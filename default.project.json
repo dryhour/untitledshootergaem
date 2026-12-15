@@ -1,0 +1,22 @@
+{
+  "name": "untitledshootergaem",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shooter": {
+        "$path": "src/ReplicatedStorage/Shooter",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "ServerScriptService": {
+      "$path": "src/ServerScriptService",
+      "$ignoreUnknownInstances": true
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$path": "src/StarterPlayer/StarterPlayerScripts",
+        "$ignoreUnknownInstances": true
+      }
+    }
+  }
+}
