@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("FootstepConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+local Volume = require(Shared:WaitForChild("Volume"))
 
 local FULL_SPEED = MovementConfig.RunSpeed * 2 / 3 -- what running gets to against friction; loudest from here on
 
@@ -56,6 +57,7 @@ local function playStep(root: BasePart, material: Enum.Material, speed: number)
 	end
 	local sound = source:Clone()
 	sound.Name = "Footstep"
+	sound.SoundGroup = Volume.group()
 	sound.Volume = source.Volume * Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1)
 	sound.PlaybackSpeed = source.PlaybackSpeed * (1 + rng:NextNumber(-Config.Pitch, Config.Pitch))
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered -- natural up close, and really silent at the far end

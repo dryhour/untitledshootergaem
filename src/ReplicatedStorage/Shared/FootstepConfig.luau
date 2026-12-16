@@ -1,5 +1,10 @@
 -- Footstep sounds. The sounds themselves are in ReplicatedStorage.Assets.Sounds.Footsteps.
 local Material = Enum.Material
+local Movement = require(script.Parent:WaitForChild("MovementConfig"))
+
+-- Walking (the walk key) levels off where its push matches friction, as running does (see
+-- MovementSimulation): about 10.7 studs/second, against running's 20.
+local WALK_TOP_SPEED = Movement.WalkSpeed * math.min(Movement.Accelerate / Movement.Friction, 1)
 
 return {
 	-- Full volume up to NearDistance from the listener, then fading to nothing at FarDistance (studs).
@@ -8,7 +13,7 @@ return {
 
 	Volume = 1, -- multiplies each sound's own Volume
 	Pitch = 0.15, -- each step sounds up to this much higher or lower (0.15 = 15%)
-	SilentSpeed = 6.5, -- studs/second; walking and crouching are slower than this and make no sound. 0 for never silent
+	SilentSpeed = WALK_TOP_SPEED + 1.5, -- studs/second; walking, crouching and anything slower make no sound. 0 for never silent
 
 	Default = "Normal", -- for every material not listed here
 	Surfaces = {

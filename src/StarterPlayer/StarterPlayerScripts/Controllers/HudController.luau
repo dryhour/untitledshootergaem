@@ -1,15 +1,14 @@
--- The gun HUD: crosshair, ammo counter and hit marker.
+-- The gun HUD: crosshair and ammo counter.
 local Players = game:GetService("Players")
 
 local camera = workspace.CurrentCamera
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 70)
 
-local gui, hitmarker, ammoLabel, statusLabel, scope
-local crossLines, hitLines = {}, {}
+local gui, ammoLabel, statusLabel, scope
+local crossLines = {}
 local ring, ringStrokes, ringDot -- the shotguns' round crosshair
 local round = false -- whether the gun in hand uses it
-local hitmarkerUntil = 0
 
 local HudController = {}
 
@@ -144,16 +143,6 @@ function HudController.init(_self)
 	ringDot = bar(ring, 3, 3, WHITE)
 	ringDot.Position = UDim2.fromScale(0.5, 0.5)
 
-	-- Hit marker: an X that flashes when the server confirms a hit.
-	hitmarker = centered("Hitmarker")
-	hitmarker.Rotation = 45
-	hitmarker.Visible = false
-	for _, dir in { Vector2.new(0, -1), Vector2.new(0, 1), Vector2.new(-1, 0), Vector2.new(1, 0) } do
-		local line = bar(hitmarker, dir.X == 0 and 2 or 9, dir.X == 0 and 9 or 2, WHITE)
-		line.Position = UDim2.fromOffset(dir.X * 10, dir.Y * 10)
-		table.insert(hitLines, line)
-	end
-
 	ammoLabel = label("Ammo", 44, -40)
 	statusLabel = label("Status", 18, -96)
 end
@@ -178,13 +167,6 @@ function HudController.scope(_self, visible: boolean)
 	scope.Visible = visible
 end
 
-function HudController.hit(_self, isHead: boolean, killed: boolean)
-	hitmarkerUntil = os.clock() + (killed and 0.3 or 0.12)
-	for _, line in hitLines do
-		line.BackgroundColor3 = (killed or isHead) and RED or WHITE
-	end
-end
-
 -- Called every frame while a gun is out. spread is the cone half-angle in degrees.
 function HudController.update(_self, spread: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string)
 	local radius = math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)) * camera.ViewportSize.Y / 2
@@ -202,7 +184,6 @@ function HudController.update(_self, spread: number, aimAlpha: number, ammo: num
 		entry[1].BackgroundTransparency = aimAlpha
 		entry[1].UIStroke.Transparency = 0.5 + 0.5 * aimAlpha
 	end
-	hitmarker.Visible = os.clock() < hitmarkerUntil
 	ammoLabel.Text = `{ammo} / {reserve}`
 	ammoLabel.TextColor3 = lowAmmo and Color3.fromRGB(255, 90, 80) or WHITE
 	statusLabel.Text = status

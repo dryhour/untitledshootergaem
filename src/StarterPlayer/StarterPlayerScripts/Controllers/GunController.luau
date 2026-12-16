@@ -530,7 +530,6 @@ end
 
 -- Called by GunService.
 function GunController.hitConfirm(_self, isHead: boolean, killed: boolean)
-	HudController:hit(isHead, killed)
 	if isHead then
 		GunSounds.playHeadshot()
 	end

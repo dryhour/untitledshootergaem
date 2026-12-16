@@ -1,6 +1,6 @@
 -- Makes shots echo to suit where they are fired: dry out in the open, ringing between walls and
 -- most of all under a roof. Client only.
-local SoundService = game:GetService("SoundService")
+local Volume = require(script.Parent:WaitForChild("Volume"))
 
 local REACH = 80 -- studs; walls further off than this don't count
 
@@ -42,7 +42,7 @@ function Echo.enclosed(position: Vector3, ignore: { Instance }): number
 end
 
 -- Each level is one SoundGroup that every shot of that level goes through, so an echo carries on
--- after the sound that made it has stopped.
+-- after the sound that made it has stopped. They sit inside the master volume group.
 local groups: { [number]: SoundGroup } = {}
 local function groupFor(level: number): SoundGroup
 	local group = groups[level]
@@ -56,7 +56,7 @@ local function groupFor(level: number): SoundGroup
 		reverb.WetLevel = settings.Wet
 		reverb.DecayTime = settings.Decay
 		reverb.Parent = group
-		group.Parent = SoundService
+		group.Parent = Volume.group()
 		groups[level] = group
 	end
 	return group
@@ -71,7 +71,7 @@ function Echo.apply(sound: Sound, position: Vector3, ignore: { Instance })
 			level = i
 		end
 	end
-	sound.SoundGroup = if level > 0 then groupFor(level) else nil
+	sound.SoundGroup = if level > 0 then groupFor(level) else Volume.group()
 end
 
 return Echo

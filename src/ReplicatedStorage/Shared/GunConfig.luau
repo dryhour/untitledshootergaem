@@ -79,7 +79,7 @@ local Base: { [string]: any } = {
 
 	-- Where the rear sight sits relative to the camera
 	HipOffset = CFrame.new(0.6, -0.55, -1.7) * CFrame.Angles(0, math.rad(3), math.rad(-3)), -- turned a little toward the crosshair
-	AimOffset = CFrame.new(0, -0.01, -0.75),
+	AimOffset = CFrame.new(0, 0, -0.75), -- the sight line goes through the middle of the screen, where bullets go
 	-- During a reload the gun turns its magazine well toward the left hand (at the rear sight)
 	ReloadTilt = CFrame.new(-0.15, 0.06, 0.05) * CFrame.Angles(math.rad(10), math.rad(6), math.rad(-24)),
 
@@ -117,7 +117,7 @@ local Categories: { [string]: any } = {
 		AimFov = 58,
 		AimTime = 0.14,
 		AimWalkSpeed = 13,
-		AimOffset = CFrame.new(0, -0.01, -1.3), -- held out at arm's length
+		AimOffset = CFrame.new(0, 0, -1.3), -- held out at arm's length
 		Arms = { Scale = 1.15 },
 		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
 	},

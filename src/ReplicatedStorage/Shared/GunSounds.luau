@@ -4,6 +4,8 @@ local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
+local Volume = require(script.Parent:WaitForChild("Volume"))
+
 local HEADSHOT = "Headshot" -- in Assets.Sounds
 local HEADSHOT_PITCH = 0.1 -- each one sounds up to this much higher or lower (0.1 = 10%)
 
@@ -19,7 +21,9 @@ local function copy(name: string): Sound?
 		warn(`No sound called "{name}" in Assets.Sounds`)
 		return nil
 	end
-	return source:Clone()
+	local sound = source:Clone()
+	sound.SoundGroup = Volume.group() -- the master volume (Settings)
+	return sound
 end
 
 -- A fresh copy of the sound `cfg` uses for `kind`, or nil if it has none.

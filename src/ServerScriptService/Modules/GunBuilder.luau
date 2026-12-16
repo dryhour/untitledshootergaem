@@ -15,6 +15,20 @@ local RIGHT_HAND = CFrame.new(0, 0, 0, 0.98480773, 0.145633623, 0.094575569, 0, 
 local LEFT_HAND = CFrame.new(0, 0, 0, 0.939692616, -0.340718627, 0.029809026, 0, -0.0871557668, -0.996194661, 0.342020124, 0.936116815, -0.081899628)
 local SIGHT_BEHIND_GRIP = 0.31 -- studs
 local HANDGUARD_DROP = 0.07 -- studs a palm-up hand sits lower, so the thumb stays beside the gun
+-- The holo sight some guns get (GunModels' Holo). Studs, except the reticle's degrees as the eye sees them.
+local HOLO = {
+	Length = 0.34,
+	Window = Vector2.new(0.16, 0.15),
+	Wall = 0.022,
+	Mount = 0.04, -- the clamp under it
+	Body = 0.065, -- between the clamp and the window
+	Dot = 0.16,
+	Ring = 1.25,
+	RingWidth = 0.12,
+	RingSegments = 24,
+	Metal = Color3.fromRGB(45, 45, 48),
+	Reticle = Color3.fromRGB(255, 40, 40),
+}
 
 local GunBuilder = {}
 
@@ -44,6 +58,61 @@ local function measure(parts: { BasePart }): (Vector3, Vector3, number)
 		end
 	end
 	return low, high, middle
+end
+
+-- Builds a holo sight on the gun at base (the gun's space) with make(name, size, cframe), the reticle
+-- sized for an eye at eyeZ. Returns the height of the middle of its window, where the sight line goes.
+local function buildHolo(base: Vector3, riser: number, eyeZ: number, make: (string, Vector3, CFrame) -> BasePart): number
+	local window, wall, length = HOLO.Window, HOLO.Wall, HOLO.Length
+	local width = window.X + 2 * wall
+	local mount = HOLO.Mount + riser
+	local bottom = base.Y + mount + HOLO.Body -- of the window
+	local axis = bottom + window.Y / 2
+
+	local function metal(size: Vector3, cframe: CFrame)
+		local part = make("Piece", size, cframe)
+		part.Transparency = 0
+		part.Color = HOLO.Metal
+		part.Material = Enum.Material.Metal
+	end
+	metal(Vector3.new(0.11, mount, length * 0.8), CFrame.new(0, base.Y + mount / 2, base.Z)) -- the clamp
+	metal(Vector3.new(width, HOLO.Body, length), CFrame.new(0, base.Y + mount + HOLO.Body / 2, base.Z))
+	for _, side in { -1, 1 } do
+		metal(Vector3.new(wall, window.Y, length), CFrame.new(side * (window.X + wall) / 2, axis, base.Z))
+	end
+	metal(Vector3.new(width, wall, length), CFrame.new(0, bottom + window.Y + wall / 2, base.Z))
+
+	local glassZ = base.Z - length / 2 + 0.03
+	local glass = make("Piece", Vector3.new(window.X, window.Y, 0.006), CFrame.new(0, axis, glassZ))
+	glass.Transparency = 0.82
+	glass.Color = Color3.fromRGB(170, 215, 255)
+	glass.Material = Enum.Material.SmoothPlastic
+	glass.CastShadow = false
+
+	-- the reticle sits just behind the glass, a dot in a ring
+	local reticleZ = glassZ + 0.006
+	local function span(degrees: number): number
+		return (eyeZ - reticleZ) * math.tan(math.rad(degrees))
+	end
+	local function glow(size: Vector3, cframe: CFrame): BasePart
+		local part = make("Piece", size, cframe)
+		part.Transparency = 0
+		part.Color = HOLO.Reticle
+		part.Material = Enum.Material.Neon
+		part.CastShadow = false
+		return part
+	end
+	local dot = span(HOLO.Dot)
+	local center = glow(Vector3.new(0.002, dot * 2, dot * 2), CFrame.new(0, axis, reticleZ) * CFrame.Angles(0, math.pi / 2, 0))
+	center.Shape = Enum.PartType.Cylinder
+	local radius, thickness = span(HOLO.Ring), span(HOLO.RingWidth)
+	local count = HOLO.RingSegments
+	for i = 0, count - 1 do
+		local angle = i / count * 2 * math.pi
+		local cframe = CFrame.new(math.cos(angle) * radius, axis + math.sin(angle) * radius, reticleZ)
+		glow(Vector3.new(2 * math.pi * radius / count * 1.15, thickness, 0.002), cframe * CFrame.Angles(0, 0, angle + math.pi / 2))
+	end
+	return axis
 end
 
 local function isMagazine(part: BasePart, name: string?): boolean
@@ -79,6 +148,18 @@ function GunBuilder.build(_self, gunType: string): Tool?
 		end
 	end
 	local low, high, middle = measure(parts)
+	-- parts the model loses (in the way of a holo sight); measured first, so the points don't move
+	if own.Remove then
+		local kept = {}
+		for _, part in parts do
+			if table.find(own.Remove, part.Name) then
+				part:Destroy()
+			else
+				table.insert(kept, part)
+			end
+		end
+		parts = kept
+	end
 	local size = high - low
 	-- the gun's own space: -Z out of the barrel, +Y up
 	local center = Vector3.new((low.X + high.X) / 2, (low.Y + high.Y) / 2, middle)
@@ -109,7 +190,6 @@ function GunBuilder.build(_self, gunType: string): Tool?
 	addAttachment("RightGrip", RIGHT_HAND + gripPoint)
 	addAttachment("LeftGrip", CFrame.Angles(0, 0, math.rad(foreRoll)) * LEFT_HAND + point(fore) + Vector3.new(foreSide, drop, 0))
 	addAttachment("Muzzle", CFrame.new(point({ 0, muzzleHeight })))
-	addAttachment("Sight", CFrame.new(0, size.Y / 2, gripPoint.Z + SIGHT_BEHIND_GRIP)) -- level with the top
 
 	local function attach(part: BasePart)
 		part.Anchored = false
@@ -124,6 +204,20 @@ function GunBuilder.build(_self, gunType: string): Tool?
 		weld.Parent = part
 	end
 	attach(body)
+
+	-- what the eye lines up when aiming: level with the top, or the middle of a holo sight's window
+	local sight = Vector3.new(0, size.Y / 2, gripPoint.Z + SIGHT_BEHIND_GRIP)
+	if own.Holo then
+		local eyeZ = sight.Z - cfg.AimOffset.Position.Z
+		local axis = buildHolo(point(own.Holo), own.HoloRiser or 0, eyeZ, function(name, partSize, cframe)
+			local part = newPart(name, partSize)
+			part.CFrame = body.CFrame * cframe
+			attach(part)
+			return part
+		end)
+		sight = Vector3.new(0, axis, sight.Z)
+	end
+	addAttachment("Sight", CFrame.new(sight))
 
 	local hasMagazine = false
 	local port = Vector3.new(0, size.Y * 0.25, gripPoint.Z - 0.4) -- where casings come out
