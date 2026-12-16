@@ -72,6 +72,14 @@ function GrenadeService.give(_self, player: Player)
 	end
 end
 
+-- One more grenade, or smoke grenade with `smoke`, such as one bought in the shop (MatchService).
+function GrenadeService.giveOne(_self, player: Player, smoke: boolean)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if backpack then
+		build(smoke).Parent = backpack
+	end
+end
+
 local function mapFolders(names: { string }): { Instance }
 	local map = workspace:FindFirstChild("Map")
 	local found = {}

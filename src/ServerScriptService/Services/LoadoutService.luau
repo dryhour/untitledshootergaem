@@ -86,6 +86,10 @@ end
 function LoadoutService.init(self)
 	local function onSpawn(player: Player)
 		player:WaitForChild("Backpack")
+		if self.kit then
+			self.kit(player) -- in a match, what they have bought (MatchService), instead of all this
+			return
+		end
 		for _, gunType in spawnGuns() do
 			self:give(player, gunType)
 		end

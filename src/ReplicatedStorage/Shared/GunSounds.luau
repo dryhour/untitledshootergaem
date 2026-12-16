@@ -40,7 +40,7 @@ function GunSounds.new(cfg: any, kind: string): Sound?
 	local name = cfg.Sounds and cfg.Sounds[kind]
 	local sound = if name then copy(name) else nil
 	if sound and kind == "Fire" then
-		sound.Volume *= cfg.Loudness
+		sound.Volume *= cfg.FireVolume or cfg.Loudness -- FireVolume: a recording that is quiet already
 	end
 	return sound
 end
