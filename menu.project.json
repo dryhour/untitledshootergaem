@@ -1,0 +1,23 @@
+{
+  "name": "untitledshootergaem-menu",
+  "servePlaceIds": [90881652790568],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Packages": { "$path": "Packages" },
+      "Shared": { "$path": "menu/src/ReplicatedStorage", "$ignoreUnknownInstances": true }
+    },
+    "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
+      "Server": { "$path": "src/ServerScriptService/Server.server.luau" },
+      "Services": { "$path": "menu/src/ServerScriptService/Services" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
+        "Client": { "$path": "src/StarterPlayer/StarterPlayerScripts/Client.client.luau" },
+        "Controllers": { "$path": "menu/src/StarterPlayerScripts/Controllers" }
+      }
+    }
+  }
+}

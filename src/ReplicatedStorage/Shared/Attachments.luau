@@ -20,7 +20,7 @@ local function suppressor(model: string, loudness: number, recoil: number, aimTi
 	return {
 		Slot = "Muzzle",
 		Model = model,
-		Config = { Loudness = loudness, Flash = false, Tracers = false },
+		Config = { Suppressed = true, Loudness = loudness, Flash = false, Tracers = false },
 		Scale = { AimTime = aimTime, Recoil = { Vertical = recoil, VerticalMin = recoil } },
 	}
 end
