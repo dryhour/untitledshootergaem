@@ -1,0 +1,787 @@
+-- Short-lived visuals, all local to this client: bullet tracers, muzzle flash and smoke,
+-- impacts that depend on the surface, bullet holes, and ejected casings and magazines.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local ContentProvider = game:GetService("ContentProvider")
+local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local Config = require(Shared:WaitForChild("GunConfig"))
+local Echo = require(Shared:WaitForChild("Echo"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
+
+local camera = workspace.CurrentCamera
+local rng = Random.new()
+
+-- Built-in textures, so nothing has to be uploaded.
+local FIREBALL_TEXTURE = "rbxasset://textures/particles/explosion01_core_main.dds"
+local GLOW_TEXTURE = "rbxasset://textures/particles/explosion01_implosion_main.dds" -- a soft white dot
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+-- A white dot, tinted to suit the surface. An image used here needs a wide clear border: its edge
+-- pixels get stretched over the rest of the wall, and from far away the whole image blurs into them (see HOLE_MIN_PIXELS).
+local HOLE_TEXTURE = GLOW_TEXTURE
+local HOLE_TEXTURE_FILL = 0.3 -- how much of the image's width the dot takes up
+local HOLE_MIN_PIXELS = 12 -- an image narrower than this on screen starts to blur over the wall, so discs take over
+
+local TRACER_SPEED = 950 -- studs per second, about what a .45 round does
+local TRACER_LENGTH = 7
+local TRACER_WIDTH = 0.0025 -- per stud from the camera, so the streak stays about 2 px wide at any range
+local GRAVITY = Vector3.new(0, -80, 0)
+local SHELL_LIFETIME = 2.5
+local MAG_LIFETIME = 4
+local HOLE_LIFETIME = 10
+local MAX_HOLES = 60
+local MAX_HOLES_PER_PART = 20 -- each decal is drawn over the whole face, so they add up on a big wall
+local IMPACT_POOL_SIZE = 24 -- a few shotgun blasts' worth
+local BRASS = Color3.fromRGB(196, 152, 72)
+local SHELL_SCALE = Vector3.new(0.72, 0.82, 0.82) -- the kit's casing is oversized for a .45
+local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+
+-- How surfaces react to a hit. Materials not listed count as "hard" (concrete, brick, plastic...).
+local SURFACES = {
+	metal = { "Metal", "DiamondPlate", "CorrodedMetal", "Foil" },
+	wood = { "Wood", "WoodPlanks" },
+	soft = { "Grass", "LeafyGrass", "Ground", "Mud", "Sand", "Snow", "Salt" },
+	glass = { "Glass", "Ice", "Glacier" },
+	cloth = { "Fabric", "Carpet", "Leather", "Rubber", "Cardboard" },
+}
+
+local EffectsController = {}
+
+local tracers = {}
+local loose = {} -- casings and magazines falling or lying on the floor
+-- Oldest first: { on = the part hit, pieces = everything it is drawn with }, and on blocks also
+-- { decals, discs, offsets = where the discs sit on the part, cframe = where the part was, width = of the smallest image }
+local holes: { any } = {}
+local holeLayer = 10 -- ZIndex of the newest hole, so it is drawn over older ones
+local lights = {} -- [PointLight] = when to switch it off
+local hotMuzzles = {} -- [muzzle fx] = true while the barrel still smokes
+local impactPool = {}
+local nextImpact = 0
+local muzzleByTool = setmetatable({}, { __mode = "k" })
+local looseParams = RaycastParams.new()
+looseParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local surfaceKind = {} -- [Enum.Material] = a key of SURFACES
+for kind, names in SURFACES do
+	for _, name in names do
+		local ok, material = pcall(function()
+			return (Enum.Material :: any)[name]
+		end)
+		if ok and material then
+			surfaceKind[material] = kind
+		end
+	end
+end
+
+-- keypoints(time0, value0, time1, value1, ...)
+local function keypoints(...: number): NumberSequence
+	local values = { ... }
+	local list = {}
+	for i = 1, #values, 2 do
+		table.insert(list, NumberSequenceKeypoint.new(values[i], values[i + 1]))
+	end
+	return NumberSequence.new(list)
+end
+
+local function emitter(properties: { [string]: any }): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Enabled = false
+	for key, value in properties do
+		(e :: any)[key] = value
+	end
+	return e
+end
+
+-- A frame at `position` whose +Y points along `normal`.
+local function facing(position: Vector3, normal: Vector3): CFrame
+	local right = normal:Cross(Vector3.zAxis)
+	if right.Magnitude < 1e-3 then
+		right = normal:Cross(Vector3.xAxis)
+	end
+	right = right.Unit
+	return CFrame.fromMatrix(position, right, normal, right:Cross(normal))
+end
+
+local function surfaceColor(result: RaycastResult): Color3
+	local hit = result.Instance
+	if hit == workspace.Terrain then
+		local ok, color = pcall(workspace.Terrain.GetMaterialColor, workspace.Terrain, result.Material)
+		return if ok then color else Color3.fromRGB(120, 110, 100)
+	end
+	return hit.Color
+end
+
+local function newImpactFx()
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "ImpactFx"
+	-- hot streaks off metal (and now and then off stone)
+	local sparks = emitter({
+		Name = "Sparks",
+		Texture = GLOW_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.06, 0.2),
+		Speed = NumberRange.new(15, 35),
+		SpreadAngle = Vector2.new(60, 60),
+		Drag = 4,
+		Acceleration = GRAVITY,
+		Orientation = Enum.ParticleOrientation.VelocityParallel,
+		Squash = keypoints(0, 2, 1, 2),
+		Size = keypoints(0, 0.05, 1, 0.01),
+		Color = ColorSequence.new(Color3.fromRGB(255, 240, 200), Color3.fromRGB(255, 140, 40)),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Brightness = 6,
+	})
+	sparks.Parent = attachment
+	-- bits of whatever was hit: chips, splinters, clods, shards
+	local chips = emitter({
+		Name = "Chips",
+		Texture = GLOW_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.35, 0.7),
+		Speed = NumberRange.new(6, 16),
+		SpreadAngle = Vector2.new(50, 50),
+		Drag = 2,
+		Acceleration = GRAVITY,
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-400, 400),
+		Size = keypoints(0, 0.05, 1, 0.04),
+		Transparency = keypoints(0, 0, 0.8, 0, 1, 1),
+		LightEmission = 0,
+		LightInfluence = 1,
+	})
+	chips.Parent = attachment
+	local dust = emitter({
+		Name = "Dust",
+		Texture = SMOKE_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.4, 0.9),
+		Speed = NumberRange.new(2, 7),
+		SpreadAngle = Vector2.new(30, 30),
+		Drag = 5,
+		Acceleration = Vector3.new(0, -1.5, 0),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-60, 60),
+		Size = keypoints(0, 0.15, 1, 0.9),
+		Transparency = keypoints(0, 0.3, 1, 1),
+		LightInfluence = 1,
+	})
+	dust.Parent = attachment
+	attachment.Parent = workspace.Terrain
+	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust }
+end
+
+-- One flat disc of a bullet hole, `lift` studs off the surface frame `base`.
+local function disc(base: CFrame, color: Color3, diameter: number, lift: number): Part
+	local part = Instance.new("Part")
+	part.Name = "BulletHole"
+	part.Shape = Enum.PartType.Cylinder
+	part.Size = Vector3.new(0.01, diameter, diameter)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.CFrame = base * CFrame.new(lift, 0, 0)
+	part.Parent = camera
+	return part
+end
+
+-- Where `result` hit a block: the face, how far across and down it (0 to 1), and its size in studs.
+-- Nil for shapes that don't have flat rectangular faces to put a decal on.
+local function blockFace(result: RaycastResult): (Enum.NormalId?, Vector2, Vector2)
+	local part = result.Instance
+	if not part:IsA("Part") or part.Shape ~= Enum.PartType.Block or part:FindFirstChildWhichIsA("DataModelMesh") then
+		return nil, Vector2.zero, Vector2.zero
+	end
+	local size = part.Size
+	local normal = part.CFrame:VectorToObjectSpace(result.Normal)
+	local at = part.CFrame:PointToObjectSpace(result.Position) / size
+	if math.abs(normal.Z) > 0.9 then
+		local front = normal.Z < 0
+		local u = if front then 0.5 - at.X else 0.5 + at.X
+		return if front then Enum.NormalId.Front else Enum.NormalId.Back, Vector2.new(u, 0.5 - at.Y), Vector2.new(size.X, size.Y)
+	elseif math.abs(normal.X) > 0.9 then
+		local right = normal.X > 0
+		local u = if right then 0.5 - at.Z else 0.5 + at.Z
+		return if right then Enum.NormalId.Right else Enum.NormalId.Left, Vector2.new(u, 0.5 - at.Y), Vector2.new(size.Z, size.Y)
+	end
+	local top = normal.Y > 0
+	local u = if top then 0.5 - at.X else 0.5 + at.X
+	return if top then Enum.NormalId.Top else Enum.NormalId.Bottom, Vector2.new(u, 0.5 - at.Z), Vector2.new(size.X, size.Z)
+end
+
+-- A circle on one face of a block: the image is shrunk until its dot is `diameter` wide, and slid to `at`.
+-- It doesn't repeat, so the rest of the face stays clear.
+local function holeDecal(part: Instance, face: Enum.NormalId, at: Vector2, faceSize: Vector2, color: Color3, diameter: number): Decal
+	local scale = faceSize / (diameter / HOLE_TEXTURE_FILL)
+	local decal = Instance.new("Decal")
+	decal.Name = "BulletHole"
+	decal.Face = face
+	decal.Texture = HOLE_TEXTURE
+	decal.Color3 = color
+	decal.UVScale = scale
+	decal.UVOffset = Vector2.one * 0.5 - at * scale
+	holeLayer += 1
+	decal.ZIndex = holeLayer
+	decal.Parent = part
+	return decal
+end
+
+local function removeHole(index: number)
+	local hole = holes[index]
+	table.remove(holes, index)
+	for _, piece in hole.pieces do
+		piece:Destroy()
+	end
+end
+
+-- Up close a hole on a block is its decals, further off its discs; both follow the part if it moves.
+local function updateHole(hole: any)
+	local part = hole.on
+	if hole.cframe ~= part.CFrame then
+		hole.cframe = part.CFrame
+		for i, piece in hole.discs do
+			piece.CFrame = part.CFrame * hole.offsets[i]
+		end
+	end
+	local offset = hole.discs[1].Position - camera.CFrame.Position
+	local distance = math.max(offset.Magnitude, 0.1)
+	local perStud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView / 2)) * distance)
+	local slant = math.abs(hole.discs[1].CFrame.RightVector:Dot(offset / distance)) -- narrower seen from the side
+	local near = hole.width * perStud * slant >= HOLE_MIN_PIXELS
+	if near ~= hole.near then
+		hole.near = near
+		for _, decal in hole.decals do
+			decal.LocalTransparencyModifier = if near then 0 else 1
+		end
+		for _, piece in hole.discs do
+			piece.LocalTransparencyModifier = if near then 1 else 0
+		end
+	end
+end
+
+-- A dark core, inside a lighter rim of chipped surface when `rimColor` is given.
+-- Blocks get decals with discs for a distance; anything else (terrain, meshes, round parts) just discs.
+local function addHole(result: RaycastResult, coreColor: Color3, coreSize: number, rimColor: Color3?, rimSize: number?)
+	local part = result.Instance
+	local scale = rng:NextNumber(0.85, 1.15)
+	-- a cylinder's axis is its X: turn it to stick out of the surface
+	local base = facing(result.Position, result.Normal) * CFrame.Angles(0, 0, math.pi / 2)
+	local discs: { BasePart } = {}
+	if rimColor and rimSize then
+		table.insert(discs, disc(base, rimColor, rimSize * scale, 0.008))
+	end
+	table.insert(discs, disc(base, coreColor, coreSize * scale, 0.011))
+
+	local pieces: { Instance } = table.clone(discs) :: any
+	local hole: any = { on = part, pieces = pieces }
+	local face, at, faceSize = blockFace(result)
+	if face then
+		local decals: { Instance } = {}
+		if rimColor and rimSize then
+			table.insert(decals, holeDecal(part, face, at, faceSize, rimColor, rimSize * scale))
+		end
+		table.insert(decals, holeDecal(part, face, at, faceSize, coreColor, coreSize * scale))
+		table.move(decals, 1, #decals, #pieces + 1, pieces)
+		hole.decals, hole.discs, hole.offsets = decals, discs, {}
+		for i, piece in discs do
+			hole.offsets[i] = part.CFrame:ToObjectSpace(piece.CFrame)
+		end
+		hole.cframe = part.CFrame
+		hole.width = coreSize * scale / HOLE_TEXTURE_FILL
+		updateHole(hole)
+	end
+
+	-- forget the ones that have faded, then make room
+	local oldest, count = nil, 0
+	for i = #holes, 1, -1 do
+		if not holes[i].pieces[1].Parent then
+			table.remove(holes, i)
+			oldest = oldest and oldest - 1
+		elseif face and holes[i].on == part then
+			oldest, count = i, count + 1
+		end
+	end
+	if oldest and count >= MAX_HOLES_PER_PART then
+		removeHole(oldest)
+	elseif #holes >= MAX_HOLES then
+		removeHole(1)
+	end
+	table.insert(holes, hole)
+
+	local fade = TweenInfo.new(1.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, HOLE_LIFETIME - 1.5)
+	for _, piece in pieces do
+		TweenService:Create(piece, fade, { Transparency = 1 }):Play()
+		Debris:AddItem(piece, HOLE_LIFETIME)
+	end
+end
+
+-- Moves a tracer along its path. Returns false once its tail has reached the end.
+-- The streak covers all the ground the bullet crossed since the last frame, like motion blur:
+-- on its first frame it reaches back to the muzzle, and it never skips a stretch.
+local function stepTracer(tracer, dt: number): boolean
+	local before = tracer.traveled
+	tracer.traveled += TRACER_SPEED * dt
+	local headAt = math.min(tracer.traveled, tracer.distance)
+	local tailAt = math.clamp(math.min(before, tracer.traveled - TRACER_LENGTH), 0, tracer.distance)
+	local head = tracer.from + tracer.direction * headAt
+	tracer.head.WorldPosition = head
+	tracer.tail.WorldPosition = tracer.from + tracer.direction * tailAt
+	local width = math.max(0.02, (head - camera.CFrame.Position).Magnitude * TRACER_WIDTH)
+	tracer.beam.Width0 = width * 0.25
+	tracer.beam.Width1 = width
+	return tailAt < tracer.distance
+end
+
+-- The rotation that lays something on a surface with normal `normal`: thinnest side down,
+-- turned as little as possible from `rotation`.
+local function lyingFlat(rotation: CFrame, size: Vector3, normal: Vector3): CFrame
+	local thin = if size.X <= size.Y and size.X <= size.Z
+		then rotation.RightVector
+		elseif size.Y <= size.Z then rotation.UpVector
+		else rotation.LookVector
+	if thin:Dot(normal) < 0 then
+		thin = -thin
+	end
+	local axis = thin:Cross(normal)
+	if axis.Magnitude < 1e-4 then
+		return rotation
+	end
+	return CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(thin:Dot(normal), -1, 1))) * rotation
+end
+
+-- Falls, bounces, tips over and comes to rest lying flat on the floor.
+local function stepLoose(item, dt: number)
+	if item.resting then
+		return
+	end
+	item.velocity += GRAVITY * dt
+	local position = item.cframe.Position
+	local rotation = item.cframe.Rotation
+	local move = item.velocity * dt
+	local hit = workspace:Raycast(position, move, looseParams)
+	if hit then
+		-- bounce, losing most of the speed
+		position = hit.Position + hit.Normal * item.radius
+		local v = item.velocity
+		item.velocity = (v - 2 * v:Dot(hit.Normal) * hit.Normal) * 0.3
+		item.spin *= 0.35
+		if hit.Normal.Y > 0.6 then
+			-- on a floor (not a wall): tip toward lying flat, and stop once slow
+			local flat = lyingFlat(rotation, item.part.Size, hit.Normal)
+			item.resting = item.velocity.Magnitude < 2
+			rotation = if item.resting then flat else rotation:Lerp(flat, 0.5)
+		end
+	else
+		position += move
+		local turn = item.spin * dt
+		rotation *= CFrame.Angles(turn.X, turn.Y, turn.Z)
+	end
+	item.cframe = CFrame.new(position) * rotation
+	item.part.CFrame = item.cframe
+end
+
+local function update(dt: number)
+	for i = #holes, 1, -1 do
+		local hole = holes[i]
+		if hole.decals then
+			if not hole.on:IsDescendantOf(workspace) then
+				removeHole(i) -- the part is gone, and its holes with it
+			elseif hole.discs[1].Parent then
+				updateHole(hole)
+			end
+		end
+	end
+
+	for i = #tracers, 1, -1 do
+		local tracer = tracers[i]
+		if not stepTracer(tracer, dt) then
+			tracer.head:Destroy()
+			tracer.tail:Destroy()
+			tracers[i] = tracers[#tracers]
+			tracers[#tracers] = nil
+		end
+	end
+
+	local now = os.clock()
+	for light, offAt in lights do
+		if now >= offAt then
+			light.Enabled = false
+			lights[light] = nil
+		end
+	end
+
+	-- a hot barrel keeps smoking for a while after a burst
+	for fx in hotMuzzles do
+		fx.heat = math.max(0, fx.heat - dt * 0.5)
+		local smoking = fx.heat > 0.1 and now - fx.lastShot > 0.2
+		fx.haze.Rate = if smoking then fx.heat * 16 else 0
+		if fx.heat <= 0 or not fx.haze.Parent then
+			fx.haze.Rate = 0
+			hotMuzzles[fx] = nil
+		end
+	end
+
+	if #loose > 0 then
+		looseParams.FilterDescendantsInstances = { camera, Players.LocalPlayer.Character }
+		for i = #loose, 1, -1 do
+			local item = loose[i]
+			item.age += dt
+			if item.age >= item.lifetime then
+				item.part:Destroy()
+				loose[i] = loose[#loose]
+				loose[#loose] = nil
+				continue
+			end
+			stepLoose(item, dt)
+			local fade = item.age - (item.lifetime - 0.4)
+			if fade > 0 then
+				item.part.Transparency = fade / 0.4
+			end
+		end
+	end
+end
+
+-- A streak that flies from `from` to `to` at bullet speed.
+function EffectsController.tracer(_self, from: Vector3, to: Vector3)
+	local offset = to - from
+	local distance = offset.Magnitude
+	if distance < 1 then
+		return
+	end
+	local tail = Instance.new("Attachment")
+	local head = Instance.new("Attachment")
+	local beam = Instance.new("Beam")
+	beam.Attachment0 = tail
+	beam.Attachment1 = head
+	beam.FaceCamera = true
+	beam.Segments = 1
+	beam.LightEmission = 1
+	beam.LightInfluence = 0
+	beam.Brightness = 4
+	beam.Color = ColorSequence.new(Color3.fromRGB(255, 110, 50), Color3.fromRGB(255, 205, 150))
+	beam.Transparency = keypoints(0, 1, 0.7, 0.45, 1, 0)
+	beam.Parent = tail
+	tail.Parent = workspace.Terrain
+	head.Parent = workspace.Terrain
+	local tracer = {
+		from = from,
+		direction = offset / distance,
+		distance = distance,
+		traveled = 0,
+		head = head,
+		tail = tail,
+		beam = beam,
+	}
+	stepTracer(tracer, 0) -- both ends at the muzzle; update() moves it this same frame
+	table.insert(tracers, tracer)
+end
+
+-- Which rounds are tracers: one in the gun's TracerEvery, plus the last three in the
+-- magazine, which tell the shooter it is nearly empty. `ammoLeft` is the count after the shot.
+function EffectsController.isTracer(_self, cfg, ammoLeft: number): boolean
+	local every = cfg and cfg.TracerEvery or 1
+	return ammoLeft % every == 0 or ammoLeft < 3
+end
+
+-- Flash, smoke and light for a gun's Muzzle attachment (its -Z points out of the barrel).
+-- Pass the result to muzzleFlash().
+function EffectsController.muzzle(_self, attachment: Attachment)
+	local function add(properties): ParticleEmitter
+		local e = emitter(properties)
+		e.Parent = attachment
+		return e
+	end
+	local fx = {
+		heat = 0,
+		lastShot = 0,
+		-- a small fireball, gone within two frames
+		flash = add({
+			Name = "MuzzleFlash",
+			Texture = FIREBALL_TEXTURE,
+			LockedToPart = true,
+			Lifetime = NumberRange.new(0.03, 0.045),
+			Speed = NumberRange.new(0),
+			Rotation = NumberRange.new(0, 360),
+			Size = keypoints(0, 0.22, 1, 0.38),
+			Transparency = keypoints(0, 0, 1, 0.6),
+			Color = ColorSequence.new(Color3.fromRGB(255, 225, 180)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 2.5,
+			ZOffset = 0.3,
+		}),
+		-- its white-hot middle
+		core = add({
+			Name = "MuzzleCore",
+			Texture = GLOW_TEXTURE,
+			LockedToPart = true,
+			Lifetime = NumberRange.new(0.02, 0.03),
+			Speed = NumberRange.new(0),
+			Size = keypoints(0, 0.16, 1, 0.1),
+			Color = ColorSequence.new(Color3.fromRGB(255, 240, 210)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 4,
+			ZOffset = 0.4,
+		}),
+		-- tongues of flame out of the barrel, stretched along their path
+		flames = add({
+			Name = "MuzzleFlames",
+			Texture = FIREBALL_TEXTURE,
+			LockedToPart = true,
+			EmissionDirection = Enum.NormalId.Front,
+			Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Lifetime = NumberRange.new(0.02, 0.035),
+			Speed = NumberRange.new(9, 15),
+			SpreadAngle = Vector2.new(12, 12),
+			Size = keypoints(0, 0.12, 1, 0.05),
+			Squash = keypoints(0, 1.5, 1, 1.5),
+			Transparency = keypoints(0, 0.05, 1, 0.7),
+			Color = ColorSequence.new(Color3.fromRGB(255, 210, 150)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 2.5,
+		}),
+		-- gas thrown up out of the muzzle brake
+		vent = add({
+			Name = "MuzzleVent",
+			Texture = FIREBALL_TEXTURE,
+			LockedToPart = true,
+			EmissionDirection = Enum.NormalId.Top,
+			Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Lifetime = NumberRange.new(0.02, 0.03),
+			Speed = NumberRange.new(5, 8),
+			SpreadAngle = Vector2.new(15, 15),
+			Size = keypoints(0, 0.07, 1, 0.03),
+			Squash = keypoints(0, 1, 1, 1),
+			Transparency = keypoints(0, 0.2, 1, 0.8),
+			Color = ColorSequence.new(Color3.fromRGB(255, 200, 140)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 2,
+		}),
+		-- a puff with each shot
+		smoke = add({
+			Name = "MuzzleSmoke",
+			Texture = SMOKE_TEXTURE,
+			EmissionDirection = Enum.NormalId.Front,
+			Lifetime = NumberRange.new(0.5, 0.9),
+			Speed = NumberRange.new(1.5, 3),
+			SpreadAngle = Vector2.new(12, 12),
+			Drag = 3,
+			Acceleration = Vector3.new(0, 1.5, 0),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-45, 45),
+			Size = keypoints(0, 0.12, 1, 0.7),
+			Transparency = keypoints(0, 0.8, 1, 1),
+			Color = ColorSequence.new(Color3.fromRGB(210, 210, 210)),
+			LightInfluence = 1,
+		}),
+		-- and a thin trail curling off the hot barrel after a burst (see update)
+		haze = add({
+			Name = "BarrelSmoke",
+			Texture = SMOKE_TEXTURE,
+			EmissionDirection = Enum.NormalId.Top,
+			Lifetime = NumberRange.new(1.2, 2),
+			Speed = NumberRange.new(0.2, 0.6),
+			SpreadAngle = Vector2.new(25, 25),
+			Drag = 1,
+			Acceleration = Vector3.new(0, 1, 0),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-30, 30),
+			Size = keypoints(0, 0.05, 1, 0.5),
+			Transparency = keypoints(0, 1, 0.15, 0.86, 1, 1),
+			Color = ColorSequence.new(Color3.fromRGB(225, 225, 225)),
+			LightInfluence = 1,
+		}),
+		light = Instance.new("PointLight"),
+	}
+	fx.haze.Rate = 0
+	fx.haze.Enabled = true
+	fx.light.Name = "MuzzleLight"
+	fx.light.Color = Color3.fromRGB(255, 190, 110)
+	fx.light.Range = 10
+	fx.light.Brightness = 2
+	fx.light.Shadows = false
+	fx.light.Enabled = false
+	fx.light.Parent = attachment
+	return fx
+end
+
+function EffectsController.muzzleFlash(_self, fx)
+	fx.flash:Emit(1)
+	fx.core:Emit(1)
+	fx.flames:Emit(rng:NextInteger(2, 4))
+	fx.vent:Emit(rng:NextInteger(1, 3))
+	if rng:NextNumber() < 0.5 then
+		fx.smoke:Emit(1)
+	end
+	fx.light.Enabled = true
+	lights[fx.light] = os.clock() + 0.03
+	fx.heat = math.min(fx.heat + 0.07, 1.6)
+	fx.lastShot = os.clock()
+	hotMuzzles[fx] = true
+end
+
+-- What a bullet does to the surface it hit: metal sparks, stone chips, wood splinters,
+-- dirt sprays, glass shards; dust, and a hole. Characters only get a puff.
+function EffectsController.impact(_self, result: RaycastResult)
+	local color = surfaceColor(result)
+	nextImpact = nextImpact % #impactPool + 1
+	local fx = impactPool[nextImpact]
+	fx.attachment.WorldCFrame = facing(result.Position, result.Normal)
+	fx.dust.Color = ColorSequence.new(color:Lerp(WHITE, 0.25))
+	if Ballistics.humanoidFromPart(result.Instance) then
+		fx.dust:Emit(3)
+		return
+	end
+
+	local kind = surfaceKind[result.Material] or "hard"
+	local light, dark = color:Lerp(WHITE, 0.35), color:Lerp(BLACK, 0.4)
+	fx.chips.Color = ColorSequence.new(dark)
+	fx.chips.Orientation = Enum.ParticleOrientation.FacingCamera
+	fx.chips.Squash = NumberSequence.new(0)
+	if kind == "metal" then
+		fx.sparks:Emit(rng:NextInteger(8, 14))
+		fx.dust:Emit(1)
+		addHole(result, Color3.new(0.05, 0.05, 0.05), 0.06, color:Lerp(WHITE, 0.55), 0.11)
+	elseif kind == "wood" then
+		fx.chips.Color = ColorSequence.new(light)
+		fx.chips.Orientation = Enum.ParticleOrientation.VelocityParallel
+		fx.chips.Squash = NumberSequence.new(2.5) -- splinters
+		fx.chips:Emit(rng:NextInteger(4, 7))
+		fx.dust:Emit(2)
+		addHole(result, dark:Lerp(BLACK, 0.6), 0.065, light, 0.13)
+	elseif kind == "soft" then
+		fx.dust.Color = ColorSequence.new(color)
+		fx.chips:Emit(rng:NextInteger(5, 9))
+		fx.dust:Emit(rng:NextInteger(4, 6))
+		addHole(result, dark:Lerp(BLACK, 0.5), 0.11)
+	elseif kind == "glass" then
+		fx.chips.Color = ColorSequence.new(Color3.fromRGB(230, 240, 245))
+		fx.chips:Emit(rng:NextInteger(5, 8))
+		addHole(result, Color3.new(0.1, 0.1, 0.1), 0.05, Color3.new(0.92, 0.95, 1), 0.17)
+	elseif kind == "cloth" then
+		fx.dust:Emit(2)
+		addHole(result, dark:Lerp(BLACK, 0.6), 0.07)
+	else -- concrete, brick, stone, plastic
+		if rng:NextNumber() < 0.5 then
+			fx.sparks:Emit(rng:NextInteger(1, 3))
+		end
+		fx.chips:Emit(rng:NextInteger(4, 7))
+		fx.dust:Emit(rng:NextInteger(3, 5))
+		addHole(result, dark:Lerp(BLACK, 0.7), 0.07, light, 0.15)
+	end
+end
+
+-- A copy of `template` that falls and bounces on its own (anchored, so nothing touches it).
+local function looseCopy(template: BasePart): BasePart
+	local part = template:Clone()
+	for _, child in part:GetChildren() do
+		if not child:IsA("DataModelMesh") then
+			child:Destroy()
+		end
+	end
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.LocalTransparencyModifier = 0
+	part.Parent = camera
+	return part
+end
+
+local function throw(part: BasePart, cframe: CFrame, velocity: Vector3, spin: number, lifetime: number)
+	local size = part.Size
+	table.insert(loose, {
+		part = part,
+		cframe = cframe,
+		velocity = velocity,
+		spin = Vector3.new(rng:NextNumber(-spin, spin), rng:NextNumber(-spin, spin), rng:NextNumber(-spin, spin)),
+		radius = math.min(size.X, size.Y, size.Z) / 2,
+		age = 0,
+		lifetime = lifetime,
+		resting = false,
+	})
+end
+
+-- Throws a brass casing out of the ejection port. `template` is the casing inside the gun.
+-- Shotgun shells pass their `color` and come out fatter.
+function EffectsController.ejectShell(_self, template: BasePart, from: CFrame, velocity: Vector3, color: Color3?)
+	local part = looseCopy(template)
+	part.Size = template.Size * SHELL_SCALE * (if color then Vector3.new(1.3, 1.7, 1.7) else Vector3.one)
+	part.Color = color or BRASS
+	part.Transparency = 0
+	part.Material = if color then Enum.Material.SmoothPlastic else Enum.Material.Metal
+	throw(part, from, velocity, 25, SHELL_LIFETIME)
+end
+
+-- Lets go of a magazine: a copy of `template` drops from where it is.
+function EffectsController.dropMagazine(_self, template: BasePart, from: CFrame, velocity: Vector3)
+	throw(looseCopy(template), from, velocity, 3, MAG_LIFETIME)
+end
+
+-- Other players' shots: flash on their gun, and a tracer and an impact for each bullet or pellet.
+-- Each of `shots` is one bullet: where it ended, then the position and normal of every surface it
+-- went into or came out of.
+function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
+	local body = tool and tool:FindFirstChild("gun")
+	local muzzle = body and body:FindFirstChild("Muzzle")
+	if not muzzle then
+		return
+	end
+	local fx = muzzleByTool[tool]
+	if not fx then
+		fx = self:muzzle(muzzle)
+		muzzleByTool[tool] = fx
+	end
+	self:muzzleFlash(fx)
+
+	local from = muzzle.WorldPosition
+	local cfg = Config[tool:GetAttribute("GunType")]
+	local traced = self:isTracer(cfg, tool:GetAttribute("Ammo") or 0)
+	for _, shot in shots do
+		if traced then
+			self:tracer(from, shot[1])
+		end
+		for i = 2, #shot, 2 do
+			local position, normal = shot[i], shot[i + 1]
+			local result = Ballistics.cast(position + normal * 0.3, -normal, 0.6, { tool.Parent })
+			if result then
+				self:impact(result)
+			end
+		end
+	end
+
+	local s = cfg and GunSounds.new(cfg, "Fire")
+	if s then
+		s.Parent = body
+		Echo.apply(s, from, { tool.Parent })
+		GunSounds.playShot(s, cfg, s.PlaybackSpeed)
+		Debris:AddItem(s, 4)
+	end
+end
+
+function EffectsController.init(_self)
+	for _ = 1, IMPACT_POOL_SIZE do
+		table.insert(impactPool, newImpactFx())
+	end
+end
+
+function EffectsController.start(_self)
+	-- right after GunController (Camera + 1), so a shot fired this frame is drawn this frame
+	RunService:BindToRenderStep("EffectsController", Enum.RenderPriority.Camera.Value + 2, update)
+	task.spawn(function()
+		ContentProvider:PreloadAsync({ FIREBALL_TEXTURE, SMOKE_TEXTURE, HOLE_TEXTURE, GLOW_TEXTURE })
+	end)
+end
+
+return EffectsController

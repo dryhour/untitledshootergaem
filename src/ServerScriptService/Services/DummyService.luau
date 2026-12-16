@@ -1,7 +1,11 @@
--- Target dummies: anything tagged "Dummy" comes back a moment after it dies.
+-- Target dummies: anything tagged "Dummy" falls limp when it dies and comes back a moment later.
 local CollectionService = game:GetService("CollectionService")
 
-local RESPAWN_TIME = 2
+local DeathService = require(script.Parent.DeathService)
+
+local RESPAWN_TIME = 3
+
+local DummyService = {}
 
 local function setup(dummy)
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
@@ -14,6 +18,7 @@ local function setup(dummy)
 	local template = dummy:Clone()
 	template:SetAttribute("DummyReady", nil)
 	local parent = dummy.Parent
+	DeathService:prepare(dummy)
 	humanoid.Died:Once(function()
 		task.wait(RESPAWN_TIME)
 		dummy:Destroy()
@@ -21,9 +26,13 @@ local function setup(dummy)
 	end)
 end
 
-CollectionService:GetInstanceAddedSignal("Dummy"):Connect(function(dummy)
-	task.defer(setup, dummy)
-end)
-for _, dummy in CollectionService:GetTagged("Dummy") do
-	setup(dummy)
+function DummyService.init(_self)
+	CollectionService:GetInstanceAddedSignal("Dummy"):Connect(function(dummy)
+		task.defer(setup, dummy)
+	end)
+	for _, dummy in CollectionService:GetTagged("Dummy") do
+		setup(dummy)
+	end
 end
+
+return DummyService

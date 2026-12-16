@@ -1,0 +1,581 @@
+-- Player side of the guns: first-person gun model, firing, recoil and aiming down sights.
+-- The server (GunService) decides what actually got hit; this script makes it feel instant.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("GunConfig"))
+local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local Echo = require(Shared:WaitForChild("Echo"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local CameraController = require(script.Parent.CameraController)
+local HudController = require(script.Parent.HudController)
+local EffectsController = require(script.Parent.EffectsController)
+local ViewmodelController = require(script.Parent.ViewmodelController)
+local MouseController = require(script.Parent.MouseController)
+local MovementController = require(script.Parent.MovementController)
+local Movement = require(Shared:WaitForChild("MovementConfig"))
+
+-- Gun controls (Input Action System), built here so they travel with this script.
+-- The context is only enabled while a gun is out and the mouse is locked.
+local context = Instance.new("InputContext")
+context.Name = "GunContext"
+context.Enabled = false
+local function action(name: string, keyboard: Enum.KeyCode, gamepad: Enum.KeyCode): InputAction
+	local a = Instance.new("InputAction")
+	a.Name = name
+	a.Type = Enum.InputActionType.Bool
+	for bindingName, keyCode in { KeyboardBinding = keyboard, GamepadBinding = gamepad } do
+		local binding = Instance.new("InputBinding")
+		binding.Name = bindingName
+		binding.KeyCode = keyCode
+		binding.Parent = a
+	end
+	a.Parent = context
+	return a
+end
+local fireAction = action("Fire", Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2)
+local aimAction = action("Aim", Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2)
+local reloadAction = action("Reload", Enum.KeyCode.R, Enum.KeyCode.ButtonX)
+context.Parent = script
+
+local BASE_FOV = CameraController.BaseFov
+local FIRE_VOICES = 8 -- how many shots can ring out over each other
+local SCOPE_AT = 0.85 -- how far into aiming (0 to 1) a scope takes over the screen
+local LANDING_SPEED = 8 -- studs per second of falling, from which landing jolts the gun
+local rng = Random.new()
+
+-- The gun in hand: { tool, cfg, viewmodel, muzzleFx, fireSounds, sounds, conns, springs, ammo, unsynced, reloading, reloadStart, reloadAnim }
+local gun = nil
+local character, humanoid, rootPart = nil, nil, nil
+
+local firing, aiming = false, false
+local nextShot, lastShotTime, shotIndex = 0, 0, 0
+local aimAlpha = 0
+local recoilPending, recoilApplied = Vector2.zero, Vector2.zero -- degrees: X right, Y up
+local shakeApplied = Vector2.zero -- the view jolt the camera has now, same units
+local bobTime = 0
+local fallSpeed = 0 -- last frame's, to notice landing
+
+local GunController = { networker = nil :: any }
+
+---------------------------------------------------------------------
+-- Equip / unequip
+---------------------------------------------------------------------
+local function syncAmmo()
+	if gun then
+		gun.ammo = gun.tool:GetAttribute("Ammo") or gun.cfg.MagSize
+	end
+end
+
+-- Gun controls only work while a gun is out and the mouse is locked (V unlocks it).
+local function refreshInput()
+	local free = MouseController.free
+	context.Enabled = gun ~= nil and not free
+	UserInputService.MouseIconEnabled = gun == nil or free
+	if free then
+		firing, aiming = false, false
+	end
+end
+
+-- The real tool stays in the character's hand for everyone else; we only see the viewmodel.
+local function setToolHidden(tool, hidden)
+	for _, d in tool:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+end
+
+local function unequip()
+	if not gun then
+		return
+	end
+	for _, conn in gun.conns do
+		conn:Disconnect()
+	end
+	ViewmodelController:destroy(gun.viewmodel)
+	setToolHidden(gun.tool, false)
+	gun = nil
+	firing, aiming = false, false
+	aimAlpha, fallSpeed = 0, 0
+	shakeApplied = Vector2.zero
+	recoilPending, recoilApplied = Vector2.zero, Vector2.zero
+	refreshInput()
+	HudController:hide()
+	CameraController:setFov(BASE_FOV)
+	UserInputService.MouseDeltaSensitivity = 1
+end
+
+-- Plays one of the sounds of the gun in hand, from the start.
+local function play(kind: string)
+	local s = gun and gun.sounds[kind]
+	if s then
+		s.TimePosition = 0
+		s:Play()
+	end
+end
+
+-- The springs that move a gun, all at rest (see Springs in GunConfig).
+local function newSprings(cfg)
+	local s = cfg.Springs
+	return {
+		pos = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping), -- bucking in the hands (studs)
+		rot = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping), -- (degrees: pitch, yaw, roll)
+		shake = Springs.new(Vector2.zero, 24.5, 0.6), -- small view jolts (degrees)
+		sway = Springs.new(Vector2.zero, s.Sway.Speed, s.Sway.Damping), -- (degrees)
+		move = Springs.new(Vector3.zero, s.Move.Speed, s.Move.Damping), -- our speed, -1 to 1 each way
+		walk = Springs.new(0, s.Walk.Speed, s.Walk.Damping),
+		equip = Springs.new(0, s.Equip.Speed, s.Equip.Damping), -- 0 lowered, 1 up
+		reload = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
+		aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping), -- 0 hip, 1 sights
+	}
+end
+
+local function equip(tool)
+	unequip()
+	local cfg = Config[tool:GetAttribute("GunType")]
+	if not cfg or not tool:FindFirstChild("gun") then
+		return
+	end
+	local viewmodel = ViewmodelController:build(tool, character, cfg.Arms, cfg.ShellTime and cfg.CasingColor)
+	if not viewmodel then
+		return
+	end
+	if not viewmodel.muzzle then
+		ViewmodelController:destroy(viewmodel)
+		return
+	end
+
+	local sounds = {}
+	for _, kind in { "Reload", "ReloadTactical", "Shell", "Cycle", "Equip" } do
+		local s = GunSounds.new(cfg, kind)
+		if s then
+			s.Parent = viewmodel.gui -- not on a part, so it plays in both ears
+			sounds[kind] = s
+		end
+	end
+	local fireSounds = {}
+	for _ = 1, FIRE_VOICES do
+		local s = GunSounds.new(cfg, "Fire")
+		if s then
+			s.Parent = viewmodel.gui
+			table.insert(fireSounds, s)
+		end
+	end
+
+	gun = {
+		tool = tool,
+		cfg = cfg,
+		viewmodel = viewmodel,
+		muzzleFx = EffectsController:muzzle(viewmodel.muzzleFx),
+		springs = newSprings(cfg),
+		sounds = sounds,
+		fireSpeed = if fireSounds[1] then fireSounds[1].PlaybackSpeed else 1,
+		fireSounds = fireSounds, -- taken in turn
+		nextVoice = 0,
+		shellAlpha = 0, -- how far the left hand is into loading shells
+		cycleAt = nil, -- when to work the lever
+		conns = {},
+		ammo = 0,
+		unsynced = false, -- fired since we last took the server's ammo count
+		reloading = false,
+		reloadStart = 0,
+	}
+	syncAmmo()
+	table.insert(gun.conns, tool:GetAttributeChangedSignal("Reloading"):Connect(function()
+		if gun and not tool:GetAttribute("Reloading") then
+			gun.reloading = false
+			syncAmmo()
+		end
+	end))
+	table.insert(gun.conns, tool:GetAttributeChangedSignal("Ammo"):Connect(function()
+		-- trust our own count mid-spray; take the server's once things are quiet
+		if gun and os.clock() - lastShotTime > 0.5 then
+			local before = gun.ammo
+			syncAmmo()
+			if cfg.ShellTime and gun.ammo > before then
+				play("Shell")
+			end
+		end
+	end))
+
+	setToolHidden(tool, true)
+	refreshInput()
+	HudController:show(cfg.DisplayName, cfg.Pellets ~= nil)
+	play("Equip")
+end
+
+---------------------------------------------------------------------
+-- Shooting
+---------------------------------------------------------------------
+local function currentSpread()
+	local cfg = gun.cfg
+	local spread = cfg.HipSpread + (cfg.AimSpread - cfg.HipSpread) * aimAlpha
+	if rootPart then
+		local v = rootPart.AssemblyLinearVelocity
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		-- stopping (or counter-strafing) gets accuracy back before you are fully still
+		local moving = (speed / Movement.RunSpeed - Movement.AccurateSpeed) / (1 - Movement.AccurateSpeed)
+		spread += cfg.MoveSpread * math.clamp(moving, 0, 1) * (1 - 0.5 * aimAlpha)
+	end
+	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
+		spread += cfg.JumpSpread
+	end
+	spread += math.min(shotIndex * cfg.HipBloomPerShot, cfg.HipBloomMax) * (1 - aimAlpha)
+	if MovementController:isCrouching() then
+		spread *= Movement.CrouchSpread
+	end
+	return spread
+end
+
+local function requestReload()
+	if not gun or gun.reloading then
+		return
+	end
+	if gun.ammo >= gun.cfg.MagSize or (gun.tool:GetAttribute("Reserve") or 0) <= 0 then
+		return
+	end
+	gun.reloading = true
+	gun.reloadStart = os.clock()
+	if gun.cfg.ShellTime then
+		local shells = math.min(gun.cfg.MagSize - gun.ammo, gun.tool:GetAttribute("Reserve"))
+		gun.reloadTime = gun.cfg.ShellStart + gun.cfg.ShellTime * shells
+	else
+		gun.reloadTime = gun.cfg.ReloadTime
+		gun.reloadAnim = gun.reloadStart -- when the magazine swap started
+	end
+	GunController.networker:fire("reload")
+	if not gun.cfg.ShellTime then
+		play(if gun.ammo > 0 and gun.sounds.ReloadTactical then "ReloadTactical" else "Reload")
+	end
+end
+
+-- Throws a casing out to the right; it keeps the shooter's momentum.
+local function ejectCasing()
+	local template = gun.viewmodel.shell
+	if not template then
+		return
+	end
+	local cf = camera.CFrame
+	local velocity = cf.RightVector * rng:NextNumber(6, 9) + cf.UpVector * rng:NextNumber(3.5, 6) - cf.LookVector * rng:NextNumber(0, 1.5)
+	if rootPart then
+		velocity += rootPart.AssemblyLinearVelocity
+	end
+	EffectsController:ejectShell(template, ViewmodelController:toWorld(template.CFrame), velocity, gun.cfg.CasingColor)
+end
+
+local function fireShot(now)
+	local cfg = gun.cfg
+	if now - lastShotTime > cfg.Recoil.ResetTime then
+		shotIndex = 0
+	end
+
+	local cf = camera.CFrame
+	local radius = math.tan(math.rad(currentSpread())) * math.sqrt(rng:NextNumber())
+	local angle = rng:NextNumber() * math.pi * 2
+	local direction = (cf.LookVector + cf.RightVector * math.cos(angle) * radius + cf.UpVector * math.sin(angle) * radius).Unit
+	local origin = cf.Position
+
+	gun.ammo -= 1
+	gun.unsynced = true
+	shotIndex += 1
+	lastShotTime = now
+	GunController.networker:fire("fire", origin, direction)
+
+	-- what we see right away
+	local traced = EffectsController:isTracer(cfg, gun.ammo)
+	for _, pellet in Ballistics.pellets(direction, cfg) do
+		local path = Ballistics.trace(origin, pellet, cfg, { character })
+		if traced then
+			EffectsController:tracer(gun.viewmodel.anchor.Position, path.finish)
+		end
+		for _, hit in path.hits do
+			EffectsController:impact(hit.result)
+		end
+		for _, exit in path.exits do
+			EffectsController:impact(exit)
+		end
+	end
+	EffectsController:muzzleFlash(gun.muzzleFx)
+	if cfg.CycleDelay then
+		gun.cycleAt = now + cfg.CycleDelay
+	else
+		ejectCasing()
+	end
+	if #gun.fireSounds > 0 then
+		gun.nextVoice = gun.nextVoice % #gun.fireSounds + 1
+		local voice = gun.fireSounds[gun.nextVoice]
+		Echo.apply(voice, origin, { character })
+		GunSounds.playShot(voice, cfg, gun.fireSpeed)
+	end
+
+	-- recoil: strong first shots that settle, with a side-to-side drift
+	local r = cfg.Recoil
+	local vertical = math.max(r.VerticalMin, r.Vertical - (shotIndex - 1) * r.VerticalDecay)
+	local horizontal = math.sin(shotIndex * r.HorizontalFreq) * r.Horizontal + rng:NextNumber(-r.HorizontalRandom, r.HorizontalRandom)
+	local multiplier = r.HipMultiplier + (r.AimMultiplier - r.HipMultiplier) * aimAlpha
+	recoilPending += Vector2.new(horizontal, vertical) * multiplier
+
+	-- the gun bucks in the hands and the view jolts a little; both settle by themselves
+	local loose = 1 - 0.5 * aimAlpha
+	local springs = gun.springs
+	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)) * loose)
+	springs.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)) * loose)
+	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
+end
+
+---------------------------------------------------------------------
+-- Every frame, right after the camera has moved
+---------------------------------------------------------------------
+local function approach(value, target, dt, time)
+	return value + (target - value) * (1 - math.exp(-dt * 4 / time))
+end
+
+local function onRenderStep(dt)
+	if not gun then
+		return
+	end
+	local cfg = gun.cfg
+	local springs = gun.springs
+	local now = os.clock()
+
+	-- a reload the server never answered must not lock the gun
+	if gun.reloading and now - gun.reloadStart > gun.reloadTime + 1.5 then
+		gun.reloading = false
+		syncAmmo()
+	end
+
+	-- once a spray is over, take the server's count (it may have refused a shot)
+	if gun.unsynced and now - lastShotTime > 0.6 then
+		gun.unsynced = false
+		syncAmmo()
+	end
+
+	-- automatic fire, independent of frame rate
+	while firing and not gun.reloading and now >= nextShot do
+		if gun.ammo <= 0 then
+			requestReload()
+			break
+		end
+		fireShot(now)
+		nextShot = math.max(nextShot, now - dt) + cfg.FireInterval
+	end
+
+	-- working the lever: the gun rocks and the spent casing comes out
+	if gun.cycleAt and now >= gun.cycleAt then
+		gun.cycleAt = nil
+		springs.pos:kick(Vector3.new(0, -1.2, 0.8))
+		springs.rot:kick(Vector3.new(110, 0, -70))
+		ejectCasing()
+		play("Cycle")
+	end
+
+	-- aim down sights
+	local wantAim = aiming and not gun.reloading
+	aimAlpha = approach(aimAlpha, wantAim and 1 or 0, dt, cfg.AimTime)
+	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
+	UserInputService.MouseDeltaSensitivity = 1 + (cfg.AimSensitivity - 1) * aimAlpha
+
+	-- recoil: feed the kick into the camera, then ease back once firing stops
+	local r = cfg.Recoil
+	local step = recoilPending * math.min(1, dt * r.KickSpeed)
+	recoilPending -= step
+	recoilApplied += step
+	local delta = step
+	if now - lastShotTime > r.RecoverDelay then
+		local back = recoilApplied * math.min(1, dt * r.RecoverSpeed)
+		recoilApplied -= back
+		delta -= back
+	end
+	-- plus a small jolt from each shot that settles by itself
+	local shake = springs.shake:step(dt)
+	delta += shake - shakeApplied
+	shakeApplied = shake
+	if delta.Magnitude > 1e-5 then
+		camera.CFrame *= CFrame.Angles(math.rad(delta.Y), -math.rad(delta.X), 0)
+	end
+
+	-- gun model: hip <-> sights, plus sway, bob, recoil, breathing, leaning, reload and equip raise
+	local mouse = UserInputService:GetMouseDelta() / (math.max(dt, 0.001) * 60) -- per 60th of a second, whatever the frame rate
+	springs.sway.target = Vector2.new(math.clamp(mouse.X, -40, 40), math.clamp(mouse.Y, -40, 40)) * 0.07
+	local speed, moving = 0, Vector3.zero
+	if rootPart then
+		local v = rootPart.AssemblyLinearVelocity
+		local flat = Vector3.new(v.X, 0, v.Z)
+		speed = flat.Magnitude
+		local right = camera.CFrame.RightVector
+		moving = Vector3.new(flat:Dot(right), v.Y, flat:Dot(Vector3.yAxis:Cross(right))) / Movement.RunSpeed
+		-- landing drops the gun, harder after a longer fall
+		if fallSpeed > LANDING_SPEED and v.Y > -1 then
+			local hit = math.min(fallSpeed / 40, 1)
+			springs.pos:kick(Vector3.new(0, -1.8 * hit, 0))
+			springs.rot:kick(Vector3.new(-60 * hit, 0, 0))
+		end
+		fallSpeed = -v.Y
+	end
+	springs.move.target = Vector3.new(math.clamp(moving.X, -1, 1), math.clamp(moving.Y, -1, 1), math.clamp(moving.Z, -1, 1))
+	springs.walk.target = math.clamp(speed / Movement.RunSpeed, 0, 1)
+	springs.equip.target = 1
+	springs.aim.target = if wantAim then 1 else 0
+	local sway, move = springs.sway:step(dt), springs.move:step(dt)
+	local gunPos, gunRot = springs.pos:step(dt), springs.rot:step(dt)
+	bobTime += dt * speed * 0.55
+	local loose = 1 - 0.8 * aimAlpha -- everything is steadier on the sights
+	local bobAmount = springs.walk:step(dt) * loose
+
+	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, springs.aim:step(dt))
+	local motion = CFrame.new(math.sin(bobTime) * 0.035 * bobAmount, math.abs(math.cos(bobTime)) * -0.03 * bobAmount, 0)
+		* CFrame.Angles(math.rad(-sway.Y * loose), math.rad(-sway.X * loose), math.rad(-sway.X * 0.6 * loose))
+		-- breathing
+		* CFrame.new(0, math.sin(now * 1.7) * 0.006 * loose, 0)
+		* CFrame.Angles(math.rad(math.sin(now * 0.85) * 0.3 * loose), math.rad(math.cos(now * 0.6) * 0.25 * loose), 0)
+		-- lagging behind our own movement, and leaning into a strafe
+		* CFrame.new(move * Vector3.new(-0.05, -0.08, -0.04) * loose)
+		* CFrame.Angles(math.rad(-move.Y * 3 * loose), 0, math.rad(-move.X * 4 * loose))
+		-- recoil
+		* CFrame.new(gunPos)
+		* CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z))
+
+	-- reload: the left hand swaps the magazine while the gun turns toward it
+	local tilt, reloadStep = 0, nil
+	if cfg.ShellTime then
+		gun.shellAlpha = approach(gun.shellAlpha, if gun.reloading then 1 else 0, dt, 0.25)
+		tilt = gun.shellAlpha
+		local loading = math.max(now - gun.reloadStart - cfg.ShellStart, 0)
+		ViewmodelController:loadShells(gun.viewmodel, gun.shellAlpha, loading / cfg.ShellTime % 1)
+	elseif gun.reloadAnim then
+		local progress = (now - gun.reloadAnim) / cfg.ReloadTime
+		if progress >= 1 then
+			gun.reloadAnim = nil
+			ViewmodelController:reload(gun.viewmodel, nil)
+		else
+			tilt, reloadStep = ViewmodelController:reload(gun.viewmodel, progress)
+		end
+	end
+	springs.reload.target = tilt
+	tilt = springs.reload:step(dt)
+	local lowered = 1 - springs.equip:step(dt)
+	local dip = CFrame.new(0, -0.55 * lowered, 0)
+		* CFrame.Angles(math.rad(-28 * lowered), 0, 0)
+		* CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * motion)
+	if reloadStep == "out" then
+		-- the empty magazine drops out of the hand
+		local velocity = camera.CFrame:VectorToWorldSpace(Vector3.new(-0.5, -2, 0))
+		if rootPart then
+			velocity += rootPart.AssemblyLinearVelocity
+		end
+		local mag = gun.viewmodel.mag
+		EffectsController:dropMagazine(mag, ViewmodelController:toWorld(mag.CFrame), velocity)
+	elseif reloadStep == "in" then
+		-- seating the new one jolts the gun
+		springs.pos:kick(Vector3.new(0, 1.5, 0))
+		springs.rot:kick(Vector3.new(45, 0, rng:NextNumber(-20, 20)))
+	end
+
+	-- snipers: once the gun is up, swap it for the view through the scope
+	local scoped = cfg.Scope == true and wantAim and aimAlpha > SCOPE_AT
+	ViewmodelController:setVisible(gun.viewmodel, not scoped)
+	HudController:scope(scoped)
+
+	-- HUD
+	HudController:update(
+		currentSpread() + (cfg.PelletSpread or 0),
+		aimAlpha,
+		gun.ammo,
+		gun.tool:GetAttribute("Reserve") or 0,
+		gun.ammo <= cfg.MagSize * 0.25,
+		gun.reloading and "RELOADING" or cfg.DisplayName
+	)
+end
+
+---------------------------------------------------------------------
+-- Character lifecycle
+---------------------------------------------------------------------
+local function isGun(instance)
+	return instance:IsA("Tool") and CollectionService:HasTag(instance, "Gun")
+end
+
+local function onCharacter(newCharacter)
+	unequip()
+	character = newCharacter
+	humanoid = newCharacter:WaitForChild("Humanoid")
+	rootPart = newCharacter:WaitForChild("HumanoidRootPart")
+	newCharacter.ChildAdded:Connect(function(child)
+		if isGun(child) then
+			equip(child)
+		end
+	end)
+	newCharacter.ChildRemoved:Connect(function(child)
+		if gun and child == gun.tool then
+			unequip()
+		end
+	end)
+	humanoid.Died:Connect(unequip)
+	for _, child in newCharacter:GetChildren() do
+		if isGun(child) then
+			equip(child)
+		end
+	end
+end
+
+-- Called by GunService.
+function GunController.hitConfirm(_self, isHead: boolean, killed: boolean)
+	if isHead then
+		GunSounds.playHeadshot()
+	end
+end
+
+-- Called by GunService.
+function GunController.shotFx(_self, tool: Instance?, shots: { { Vector3 } })
+	EffectsController:otherShot(tool, shots)
+end
+
+function GunController.init(self)
+	self.networker = Networker.client.new("GunService", self)
+end
+
+function GunController.start(_self)
+	fireAction.Pressed:Connect(function()
+		if not gun or MouseController.free then
+			return
+		end
+		if gun.reloading and gun.cfg.ShellTime and gun.ammo > 0 then
+			gun.reloading = false -- stop loading shells and shoot
+		end
+		firing = true
+		nextShot = math.max(nextShot, os.clock())
+		if gun.ammo <= 0 then
+			requestReload()
+		end
+	end)
+	fireAction.Released:Connect(function()
+		firing = false
+	end)
+	aimAction.Pressed:Connect(function()
+		aiming = not MouseController.free
+	end)
+	aimAction.Released:Connect(function()
+		aiming = false
+	end)
+	reloadAction.Pressed:Connect(requestReload)
+	MouseController:onChanged(refreshInput)
+
+	RunService:BindToRenderStep("GunController", Enum.RenderPriority.Camera.Value + 1, onRenderStep)
+
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		onCharacter(player.Character)
+	end
+end
+
+return GunController
