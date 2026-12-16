@@ -76,6 +76,7 @@ local function hold(link: Link, limit: any, folder: Folder)
 		hinge.Attachment0, hinge.Attachment1 = a0, a1
 		hinge.LimitsEnabled = true
 		hinge.LowerAngle, hinge.UpperAngle = limit.Hinge.Min, limit.Hinge.Max
+		hinge.Name = link.part1.Name
 		hinge.Parent = folder
 	else
 		local socket = Instance.new("BallSocketConstraint")
@@ -85,6 +86,7 @@ local function hold(link: Link, limit: any, folder: Folder)
 		socket.TwistLimitsEnabled = true
 		socket.TwistLowerAngle, socket.TwistUpperAngle = -limit.Twist, limit.Twist
 		socket.MaxFrictionTorque = FRICTION
+		socket.Name = link.part1.Name -- so sever can find it
 		socket.Parent = folder
 	end
 end
@@ -177,6 +179,35 @@ function Ragdoll.stop(rig: Model)
 		root:SetNetworkOwner(player)
 	end
 	rig:SetAttribute(ATTRIBUTE, nil)
+end
+
+-- Takes a limp rig apart above `name` (say "LeftLowerArm"): it and everything past it come away.
+-- For copies only, as the joint is gone for good. Returns the parts that came off.
+function Ragdoll.sever(rig: Model, name: string): { BasePart }
+	local links = findLinks(rig)
+	local off: { BasePart } = {}
+	for _, link in links do
+		if link.part1.Name == name then
+			link.joint:Destroy()
+			table.insert(off, link.part1)
+		end
+	end
+	local folder = rig:FindFirstChild(FOLDER)
+	local constraint = folder and folder:FindFirstChild(name)
+	if constraint then
+		constraint:Destroy()
+	end
+	-- whatever still hangs off those goes with them
+	local i = 1
+	while off[i] do
+		for _, link in links do
+			if link.part0 == off[i] and link.joint.Parent then
+				table.insert(off, link.part1)
+			end
+		end
+		i += 1
+	end
+	return off
 end
 
 -- Knocks a limp rig: `part` (what was hit) by `velocity` in studs/second, the rest by `share` of it.

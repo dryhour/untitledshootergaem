@@ -5,12 +5,14 @@
 -- rotation (+Y toward the wrist, -Z toward the thumb).
 -- During a reload the left hand leaves its grip to swap the magazine (the tool's "Mag" part).
 -- It is drawn in a full-screen ViewportFrame, so walls never cut into it.
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LimbIK = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("LimbIK"))
+local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local CameraController = require(script.Parent.CameraController)
 
 local camera = workspace.CurrentCamera
@@ -19,27 +21,17 @@ local ViewmodelController = {}
 
 local ARM_PARTS = { "UpperArm", "LowerArm", "Hand" }
 
--- A reload, in fractions of the reload time.
-local GRAB = 0.15 -- the hand has the magazine
-local LET_GO = 0.27 -- the old magazine drops
-local NEW_MAG = 0.45 -- a fresh one is in the hand, out of sight
-local SEATED = 0.72 -- and in the gun
-local TILT_IN, TILT_OUT = 0.12, 0.86 -- in between, the gun turns its magazine well toward the hand
--- Where the left hand is at each moment (the poses come from reloadPoses).
-local RELOAD_KEYS = {
-	{ 0, "grip" },
-	{ 0.10, "grab" },
-	{ GRAB, "grab" },
-	{ LET_GO, "pull" },
-	{ 0.42, "pouch" },
-	{ 0.62, "below" },
-	{ SEATED, "grab" },
-	{ 0.76, "slap" },
-	{ 0.80, "grab" },
-	{ 0.93, "grip" },
-	{ 1, "grip" },
+-- What happens when during a reload.
+local RELOAD_STEPS = { { ReloadPose.LetGo, "out" }, { ReloadPose.NewMag, "new" }, { ReloadPose.Seated, "in" } }
+
+-- Our arms holding something that isn't a gun, in camera space, like Arms in GunConfig
+local ITEM_ARMS = {
+	RightShoulder = Vector3.new(1.1, -1.35, 0.2),
+	LeftShoulder = Vector3.new(-1.3, -1.35, -0.1),
+	RightElbowPole = Vector3.new(1, -0.6, 0.2),
+	LeftElbowPole = Vector3.new(-0.6, -1, 0),
+	Scale = 1.15,
 }
-local RELOAD_STEPS = { { LET_GO, "out" }, { NEW_MAG, "new" }, { SEATED, "in" } }
 
 -- Viewmodel parts are anchored copies that nothing can touch and that cast no shadows.
 local function prepare(part: BasePart)
@@ -131,43 +123,10 @@ local function dress(arms: Model, character: Model)
 	shirt:Clone().Parent = arms
 end
 
-local function smooth(a: number): number
-	a = math.clamp(a, 0, 1)
-	return a * a * (3 - 2 * a)
-end
+-- A full-screen ViewportFrame under the HUD, looking through a copy of the main camera. There is only
+-- the one, made at the start and kept: a new one is lit wrong for a second or two, until its sky is in.
+local screenWorld: WorldModel, screenCamera: Camera
 
--- Turns `cframe` where it stands, by angles (degrees) about the gun body's axes.
-local function turned(cframe: CFrame, x: number, y: number, z: number): CFrame
-	return CFrame.new(cframe.Position) * CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) * cframe.Rotation
-end
-
--- The left hand's reload poses, in the gun body's space. At "grab" the hand holds the
--- magazine where it sits in the gun, and it carries a magazine that way afterwards.
-local function reloadPoses(leftGrip: CFrame, magRest: CFrame)
-	local grab = CFrame.new(magRest.Position + Vector3.new(0, -0.3, 0)) * leftGrip.Rotation
-	return {
-		grip = leftGrip,
-		grab = grab,
-		pull = turned(grab + Vector3.new(0, -0.75, 0.1), -15, 0, 0),
-		pouch = turned(grab + Vector3.new(-0.6, -2.4, 0.8), -40, 0, 0),
-		below = turned(grab + Vector3.new(0, -0.55, -0.05), 12, 0, 0),
-		slap = grab + Vector3.new(0, -0.14, 0),
-	}
-end
-
-local function reloadHand(poses, progress: number): CFrame
-	for i = 2, #RELOAD_KEYS do
-		local key = RELOAD_KEYS[i]
-		if progress <= key[1] then
-			local previous = RELOAD_KEYS[i - 1]
-			local a = (progress - previous[1]) / math.max(key[1] - previous[1], 1e-3)
-			return poses[previous[2]]:Lerp(poses[key[2]], smooth(a))
-		end
-	end
-	return poses.grip
-end
-
--- A full-screen ViewportFrame under the HUD, looking through a copy of the main camera.
 local function buildScreen()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ViewmodelGui"
@@ -198,7 +157,8 @@ local function buildScreen()
 	local world = Instance.new("WorldModel")
 	world.Parent = frame
 
-	return gui, world, viewCamera
+	screenWorld, screenCamera = world, viewCamera
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
 -- Particles and lights don't draw in a ViewportFrame, so the muzzle's effects hang off an
@@ -221,27 +181,49 @@ local function buildEffectsAnchor(): (BasePart, Attachment)
 end
 
 -- For guns loaded shell by shell: the left hand's poses, and the shell it carries.
-local function buildShellAnim(body: BasePart, leftGrip: CFrame, rightGrip: CFrame, gunModel: Model, color: Color3)
-	local shell = Instance.new("Part")
-	shell.Name = "LoadingShell"
-	shell.Shape = Enum.PartType.Cylinder
-	shell.Size = Vector3.new(0.26, 0.11, 0.11)
-	shell.Color = color
-	shell.Material = Enum.Material.SmoothPlastic
+local function buildShellAnim(leftGrip: CFrame, rightGrip: CFrame, gunModel: Model, color: Color3)
+	local shell = ReloadPose.newShell(color)
 	prepare(shell)
 	shell.Transparency = 1
 	shell.Parent = gunModel
 
-	-- the loading port is under the receiver, just ahead of the trigger
-	local port = rightGrip.Position:Lerp(leftGrip.Position, 0.4)
-	local push = CFrame.new(0, math.max(port.Y, leftGrip.Position.Y) - 0.06, port.Z) * leftGrip.Rotation
-	return {
-		shell = shell,
-		grip = leftGrip,
-		push = push,
-		below = turned(push + Vector3.new(-0.05, -0.28, 0.12), 14, 0, 0),
-		pouch = turned(push + Vector3.new(-0.6, -1.5, 0.9), -35, 0, 0),
-	}
+	return { shell = shell, poses = ReloadPose.shells(leftGrip, rightGrip) }
+end
+
+-- Where a hand goes on something held that isn't a gun: `wrist` and `thumb` are the ways those point.
+function ViewmodelController.gripPose(position: Vector3, wrist: Vector3, thumb: Vector3): CFrame
+	local up = wrist.Unit
+	local back = -(thumb - up * thumb:Dot(up)).Unit
+	return CFrame.fromMatrix(position, up:Cross(back), up, back)
+end
+
+-- The same for a tool that isn't a gun (a throwable, the bomb), drawn `scale` times its size and held
+-- at its handle. `right` and `left` are the hands' places on it, from gripPose. Hides the real one.
+function ViewmodelController.buildItem(self, tool: Tool, handle: BasePart, scale: number, right: CFrame, left: CFrame)
+	-- dressed up as a gun: a "gun" part with a grip for each hand
+	local model = Instance.new("Model")
+	for _, child in tool:GetChildren() do
+		if child:IsA("BasePart") then
+			local copy = child:Clone()
+			copy:ClearAllChildren()
+			copy.Parent = model
+			if child == handle then
+				copy.Name = "gun"
+				model.PrimaryPart = copy
+			end
+			child.LocalTransparencyModifier = 1
+		end
+	end
+	model:ScaleTo(scale)
+	for name, pose in { RightGrip = right, LeftGrip = left } do
+		local grip = Instance.new("Attachment")
+		grip.Name = name
+		grip.CFrame = pose
+		grip.Parent = model.PrimaryPart
+	end
+	local viewmodel = self:build(model :: any, Players.LocalPlayer.Character, ITEM_ARMS)
+	model:Destroy()
+	return viewmodel
 end
 
 -- Builds the viewmodel for `tool`, with `character`'s arms when `armsConfig` is given.
@@ -274,12 +256,9 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 
 	local mag = gunModel:FindFirstChild("Mag")
 	mag = if mag and mag:IsA("BasePart") then mag else nil
-	local gui, world, viewCamera = buildScreen()
 	local anchor, muzzleFx = buildEffectsAnchor()
 	local viewmodel = {
 		model = model,
-		gui = gui,
-		viewCamera = viewCamera,
 		anchor = anchor,
 		muzzleFx = muzzleFx, -- attach muzzle effects here
 		gun = gunModel,
@@ -311,11 +290,11 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 				table.insert(viewmodel.arms, arm)
 				local right = body:FindFirstChild("RightGrip")
 				if side == "Left" and shellColor and right then
-					viewmodel.shellAnim = buildShellAnim(body, grip.CFrame, right.CFrame, gunModel, shellColor)
+					viewmodel.shellAnim = buildShellAnim(grip.CFrame, right.CFrame, gunModel, shellColor)
 				end
 				if side == "Left" and mag then
-					local poses = reloadPoses(grip.CFrame, viewmodel.magRest)
-					viewmodel.reloadAnim = { poses = poses, held = poses.grab:Inverse() * viewmodel.magRest, last = 0 }
+					local poses = ReloadPose.magazine(grip.CFrame, viewmodel.magRest)
+					viewmodel.reloadAnim = { poses = poses, last = 0 }
 				end
 			end
 		end
@@ -323,8 +302,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		armsModel.Parent = model
 	end
 
-	model.Parent = world
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	model.Parent = screenWorld
 	return viewmodel
 end
 
@@ -344,8 +322,8 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		viewmodel.mag.CFrame = body * (viewmodel.magPose or viewmodel.magRest)
 	end
 	local view = camera.CFrame
-	viewmodel.viewCamera.CFrame = view
-	viewmodel.viewCamera.FieldOfView = CameraController:viewmodelFov()
+	screenCamera.CFrame = view
+	screenCamera.FieldOfView = CameraController:viewmodelFov()
 	for _, arm in viewmodel.arms do
 		local target = if arm.side == "Left" and viewmodel.left then body * viewmodel.left else arm.grip.WorldCFrame
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
@@ -376,15 +354,15 @@ function ViewmodelController.reload(_self, viewmodel, progress: number?): (numbe
 		return 0, nil
 	end
 
-	local tilt = math.min(smooth(progress / TILT_IN), smooth((1 - progress) / (1 - TILT_OUT)))
+	local tilt = ReloadPose.magazineTilt(progress)
 	if not anim then
 		return tilt, nil
 	end
 
-	local hand = reloadHand(anim.poses, progress)
+	local hand = ReloadPose.magazineHand(anim.poses, progress)
 	viewmodel.left = hand
-	viewmodel.magPose = if progress >= GRAB and progress < SEATED then hand * anim.held else nil
-	mag.LocalTransparencyModifier = if progress >= LET_GO and progress < NEW_MAG then 1 else 0
+	viewmodel.magPose = if progress >= ReloadPose.Grab and progress < ReloadPose.Seated then hand * anim.poses.held else nil
+	mag.LocalTransparencyModifier = if progress >= ReloadPose.LetGo and progress < ReloadPose.NewMag then 1 else 0
 
 	local step = nil
 	for _, mark in RELOAD_STEPS do
@@ -408,29 +386,27 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 		anim.shell.Transparency = 1
 		return
 	end
-	local hand
-	if cycle < 0.5 then
-		hand = anim.pouch:Lerp(anim.below, smooth(cycle / 0.5))
-	elseif cycle < 0.75 then
-		hand = anim.below:Lerp(anim.push, smooth((cycle - 0.5) / 0.25))
-	else
-		hand = anim.push:Lerp(anim.pouch, smooth((cycle - 0.75) / 0.25))
-	end
-	viewmodel.left = anim.grip:Lerp(hand, smooth(alpha))
-	anim.shell.Transparency = if cycle < 0.75 and alpha > 0.5 then 0 else 1
-	-- lies along the barrel on top of the fingers
-	anim.shell.CFrame = viewmodel.body.CFrame
-		* CFrame.new(viewmodel.left.Position + Vector3.new(0, 0.12, -0.12))
-		* CFrame.Angles(0, math.pi / 2, 0)
+	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, cycle)
+	anim.shell.Transparency = if ReloadPose.hasShell(cycle) and alpha > 0.5 then 0 else 1
+	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left)
 end
 
 function ViewmodelController.setVisible(_self, viewmodel, visible: boolean)
-	viewmodel.gui.Enabled = visible
+	viewmodel.model.Parent = if visible then screenWorld else nil
 end
 
 function ViewmodelController.destroy(_self, viewmodel)
-	viewmodel.gui:Destroy() -- takes the model with it
+	viewmodel.model:Destroy()
 	viewmodel.anchor:Destroy()
+end
+
+function ViewmodelController.init(_self)
+	buildScreen()
+	-- so a gun's meshes are there the first time it is taken out
+	task.spawn(function()
+		local guns = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Guns")
+		ContentProvider:PreloadAsync({ guns })
+	end)
 end
 
 return ViewmodelController

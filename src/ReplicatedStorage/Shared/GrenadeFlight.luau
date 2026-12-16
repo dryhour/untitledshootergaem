@@ -1,0 +1,106 @@
+-- How a thrown grenade flies, bounces and comes to rest. Server and clients run the same steps, so
+-- the grenade you see and the place it goes off agree.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeConfig"))
+local CoverBreak = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CoverBreak"))
+
+local RADIUS = 0.5
+local SKIN = 0.02 -- kept off surfaces, or the next cast would start inside them
+
+local GrenadeFlight = {}
+
+GrenadeFlight.STEP = 1 / 60
+
+export type State = { position: Vector3, velocity: Vector3, resting: boolean }
+
+-- What a grenade bounces off: the map and the ground, not people.
+function GrenadeFlight.params(): RaycastParams
+	local solid: { Instance } = { workspace.Terrain }
+	local map = workspace:FindFirstChild("Map")
+	for _, name in { "Floor", "Walls", "Cover", "Ramps", "TeamWalls" } do
+		local folder = map and map:FindFirstChild(name)
+		if folder then
+			table.insert(solid, folder)
+		end
+	end
+	local baseplate = workspace:FindFirstChild("Baseplate")
+	if baseplate then
+		table.insert(solid, baseplate)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = solid
+	params.RespectCanCollide = true
+	return params
+end
+
+-- The start of a throw.
+function GrenadeFlight.launch(head: Vector3, direction: Vector3, carried: Vector3, params: RaycastParams): State
+	-- out in front of the head, unless a wall is closer than that
+	local wall = CoverBreak.raycast(head, direction * 2.5, params)
+	return {
+		position = head + direction * (if wall then math.max(wall.Distance - 0.6, 0) else 2),
+		velocity = direction * Config.ThrowSpeed + Vector3.yAxis * Config.ThrowLift + carried,
+		resting = false,
+	}
+end
+
+-- Moves the grenade on by one STEP. Returns how hard it hit something, if it bounced.
+function GrenadeFlight.step(state: State, params: RaycastParams): number?
+	if state.resting then
+		-- what it sits on can be blown away
+		if CoverBreak.raycast(state.position, Vector3.new(0, -RADIUS - 0.2, 0), params) then
+			return nil
+		end
+		state.resting = false
+	end
+
+	state.velocity += Vector3.new(0, -workspace.Gravity * GrenadeFlight.STEP, 0)
+	local move = state.velocity * GrenadeFlight.STEP
+	local hit = CoverBreak.spherecast(state.position, RADIUS, move, params)
+	if not hit then
+		state.position += move
+		return nil
+	end
+
+	local normal = hit.Normal
+	state.position += move.Unit * hit.Distance + normal * SKIN
+	local into = -state.velocity:Dot(normal)
+	if into <= 0 then
+		return nil
+	end
+	local along = state.velocity + normal * into
+	local onGround = normal.Y > 0.7
+	local rebound = into * Config.Bounce
+	-- the ground takes much more of its speed than a wall does, so it doesn't roll on
+	along *= if onGround then Config.Friction else 0.8
+	if onGround and rebound < Config.RestSpeed then
+		state.velocity = Vector3.zero
+		state.resting = true
+	else
+		state.velocity = along + normal * rebound
+	end
+	return into
+end
+
+-- The placeholder grenade: a green ball with a cap, or a grey one for smoke. Swap the parts made here.
+function GrenadeFlight.parts(smoke: boolean): (Part, Part)
+	local function part(name: string, size: Vector3, color: Color3): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.Metal
+		p.CanCollide = false
+		p.Massless = true
+		return p
+	end
+	local handle = part("Handle", Vector3.one, if smoke then Color3.fromRGB(175, 180, 190) else Color3.fromRGB(60, 95, 50))
+	handle.Shape = Enum.PartType.Ball
+	local cap = part("Cap", Vector3.new(0.35, 0.3, 0.35), Color3.fromRGB(150, 150, 150))
+	cap.CFrame = handle.CFrame * CFrame.new(0, 0.6, 0)
+	return handle, cap
+end
+
+return GrenadeFlight

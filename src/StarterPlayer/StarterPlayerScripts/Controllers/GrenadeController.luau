@@ -1,0 +1,328 @@
+-- Player side of the grenade: press to pull the pin, let go to throw, and the flight and blast
+-- everyone sees, hears and feels. The server (GrenadeService) decides what it does.
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("GrenadeConfig"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
+local Volume = require(Shared:WaitForChild("Volume"))
+local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
+local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local CoverController = require(script.Parent.CoverController)
+local MouseController = require(script.Parent.MouseController)
+local RoundController = require(script.Parent.RoundController)
+local SmokeController = require(script.Parent.SmokeController)
+local ViewmodelController = require(script.Parent.ViewmodelController)
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+-- Where the grenade in hand sits, in camera space: the hands are where they are on a pistol (GunConfig.HipOffset)
+local HELD = CFrame.new(0.5, -0.88, -2.1) * CFrame.Angles(0, math.rad(3), math.rad(-3))
+local HELD_SCALE = 0.6 -- and how big it is drawn there
+local WOUND = CFrame.new(0.25, 0.12, 0.3) -- where it is drawn back to while held ready
+local WIND_TIME = 0.15 -- how long drawing it back takes
+
+local context = Instance.new("InputContext")
+context.Name = "GrenadeContext"
+context.Enabled = false
+local throwAction = Instance.new("InputAction")
+throwAction.Name = "Throw"
+for name, keyCode in { KeyboardBinding = Enum.KeyCode.MouseLeftButton, GamepadBinding = Enum.KeyCode.ButtonR2 } do
+	local binding = Instance.new("InputBinding")
+	binding.Name = name
+	binding.KeyCode = keyCode
+	binding.Parent = throwAction
+end
+throwAction.Parent = context
+context.Parent = script
+
+local held: Tool? = nil
+local viewmodel: any = nil -- from ViewmodelController
+local motion: any = nil -- how it sways, from ViewmodelMotion
+local shake = 0 -- 0 to 1, falling back to 0
+local shaken = Vector2.zero -- degrees the shake has the view turned by now
+local cooking: number? = nil -- when the pin was pulled, while it is still in hand
+
+type Flying = { state: GrenadeFlight.State, last: Vector3, model: Model, spin: CFrame, waiting: number, thrower: Player? }
+local flying: { [number]: Flying } = {}
+
+local GrenadeController = { networker = nil :: any }
+
+local function isSmoke(tool: Instance): boolean
+	return CollectionService:HasTag(tool, "SmokeGrenade")
+end
+
+local function drawnBack(): number
+	return if cooking then math.clamp((os.clock() - cooking) / WIND_TIME, 0, 1) else 0
+end
+
+local function throw()
+	if cooking and held then
+		cooking = nil
+		context.Enabled = false -- one throw
+		GrenadeController.networker:fire("throw", camera.CFrame.LookVector)
+	end
+end
+
+local function refreshInput()
+	if held == nil then
+		cooking = nil -- before the context goes off, or that would count as letting go
+	elseif MouseController.free then
+		throw() -- the pin is out, so there is no calling it off
+	end
+	context.Enabled = held ~= nil and not MouseController.free
+end
+
+local function unequip()
+	held = nil
+	if viewmodel then
+		ViewmodelController:destroy(viewmodel)
+		viewmodel = nil
+	end
+	refreshInput()
+end
+
+local gripPose = ViewmodelController.gripPose
+local RIGHT_HAND = gripPose(Vector3.new(0.2, -0.08, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
+local LEFT_HAND = gripPose(Vector3.new(-0.22, 0.3, 0.02), Vector3.new(-0.5, -0.5, 0.8), Vector3.new(0.2, 1, 0.5)) -- on the pin
+local PIN_PULLED = CFrame.new(-0.55, -0.1, 0.35) -- from there, once it is out
+
+local function equip(tool: Tool)
+	unequip()
+	held = tool
+	local handle = tool:WaitForChild("Handle", 5) :: BasePart?
+	if not handle or held ~= tool then
+		return
+	end
+	viewmodel = ViewmodelController:buildItem(tool, handle, HELD_SCALE, RIGHT_HAND, LEFT_HAND)
+	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
+	refreshInput()
+end
+
+local function watch(character: Model)
+	unequip()
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	character.ChildAdded:Connect(function(child)
+		if humanoid.Health > 0 and child:IsA("Tool") and (CollectionService:HasTag(child, "Grenade") or isSmoke(child)) then
+			equip(child)
+		end
+	end)
+	character.ChildRemoved:Connect(function(child)
+		if child == held then
+			for _, p in child:GetChildren() do
+				if p:IsA("BasePart") then
+					p.LocalTransparencyModifier = 0
+				end
+			end
+			unequip()
+		end
+	end)
+	humanoid.Died:Connect(unequip)
+end
+
+-- The explosion from Assets.Effects, plus a flash of light. Each emitter in it says how many
+-- particles it throws (EmitCount) and how late (EmitDelay).
+-- `far` is how many studs off it can be heard. `name` picks another effect than the grenade's.
+local function blast(position: Vector3, silent: boolean?, far: number?, name: string?)
+	local source = ReplicatedStorage.Assets.Effects:FindFirstChild(name or "ExplosionVFX") :: Attachment?
+	local effect = if source then source:Clone() else Instance.new("Attachment")
+	effect.Position = position
+	effect.Parent = workspace.Terrain
+
+	local longest = 0
+	for _, emitter in effect:GetDescendants() do
+		if emitter:IsA("ParticleEmitter") then
+			local delay = emitter:GetAttribute("EmitDelay") or 0
+			longest = math.max(longest, delay + emitter.Lifetime.Max)
+			task.delay(delay, function()
+				emitter:Emit(emitter:GetAttribute("EmitCount") or 20)
+			end)
+		end
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 170, 60)
+	light.Range = 30
+	light.Brightness = 6
+	light.Parent = effect
+	TweenService:Create(light, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Brightness = 0 }):Play()
+	Debris:AddItem(effect, longest + 1)
+
+	if not silent then
+		WorldSound.play("GrenadeExplosion", position, 0, 30, far or 220)
+	end
+end
+
+-- Blurs the view, clearing up over BlurTime. `strength` is 0 to 1; a weaker blast never clears a stronger one's.
+local blur: BlurEffect? = nil
+local function blurView(strength: number)
+	local effect = blur
+	if not effect then
+		effect = Instance.new("BlurEffect")
+		effect.Name = "BlastBlur"
+		effect.Size = 0
+		effect.Parent = Lighting
+		blur = effect
+	end
+	effect.Size = math.max(effect.Size, Config.BlurSize * strength)
+	TweenService:Create(effect, TweenInfo.new(Config.BlurTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = 0 }):Play()
+end
+
+local function fly(dt: number)
+	if not next(flying) then
+		return
+	end
+	local params = GrenadeFlight.params()
+	for _, grenade in flying do
+		grenade.waiting = math.min(grenade.waiting + dt, 0.25)
+		while grenade.waiting >= GrenadeFlight.STEP do
+			grenade.waiting -= GrenadeFlight.STEP
+			grenade.last = grenade.state.position
+			local hit = GrenadeFlight.step(grenade.state, params)
+			if hit and hit > Config.RestSpeed and not RoundController:isMuted(grenade.thrower) then
+				WorldSound.play("GrenadeBounce", grenade.state.position, Config.BouncePitch, 10, 80)
+			end
+		end
+		if not grenade.state.resting then
+			grenade.spin *= CFrame.Angles(8 * dt, 5 * dt, 0)
+		end
+		local at = grenade.last:Lerp(grenade.state.position, grenade.waiting / GrenadeFlight.STEP)
+		grenade.model:PivotTo(CFrame.new(at) * grenade.spin)
+	end
+end
+
+-- Called by GrenadeService: someone has thrown one.
+function GrenadeController.flying(_self, id: number, position: Vector3, velocity: Vector3, smoke: boolean, thrower: Player?)
+	local model = Instance.new("Model")
+	model.Name = "Grenade"
+	local handle, cap = GrenadeFlight.parts(smoke)
+	for _, p in { handle, cap } do
+		p.Anchored = true
+		p.CanQuery = false
+		p.Parent = model
+	end
+	model.PrimaryPart = handle
+	model:PivotTo(CFrame.new(position))
+	model.Parent = workspace
+	flying[id] = {
+		state = { position = position, velocity = velocity, resting = false },
+		last = position,
+		model = model,
+		spin = CFrame.identity,
+		waiting = 0,
+		thrower = thrower,
+	}
+end
+
+local function land(id: number)
+	local grenade = flying[id]
+	if grenade then
+		grenade.model:Destroy()
+		flying[id] = nil
+	end
+end
+
+-- Called by GrenadeService: a smoke grenade went off, and has `seconds` of smoke left.
+function GrenadeController.smoked(_self, id: number, position: Vector3, seconds: number)
+	land(id)
+	SmokeController:spawn(id, position, seconds)
+end
+
+-- What a blast does to us: the shake, and up close the blur and ringing.
+local function feel(position: Vector3)
+	local distance = (camera.CFrame.Position - position).Magnitude
+	if distance < Config.RingRadius then
+		blurView(1 - 0.5 * distance / Config.RingRadius)
+		-- let the bang itself through first
+		task.delay(Config.RingDelay, Volume.deafen, Config.RingTime, Config.RingRecovery)
+	end
+	local near = 1 - distance / Config.ShakeRadius
+	shake = math.max(shake, math.clamp(near, 0, 1))
+end
+
+-- Called by GrenadeService, on every client.
+function GrenadeController.exploded(_self, id: number, position: Vector3, thrower: Player?)
+	land(id)
+	blast(position, RoundController:isMuted(thrower))
+	feel(position)
+end
+
+-- For the bomb: its own effect, and heard all over the map.
+function GrenadeController.bombExploded(_self, position: Vector3)
+	blast(position, false, 1000, "BombExplosionVFX")
+	feel(position)
+end
+
+-- Called by GrenadeService: cover is about to break, so start cutting it.
+function GrenadeController.prepareBreak(_self, id: number, position: Vector3)
+	CoverController:prepare(id, position)
+end
+
+-- Called by GrenadeService: and now it does.
+function GrenadeController.breakCover(_self, id: number, position: Vector3, thrower: Player?)
+	CoverController:blast(id, position, RoundController:isMuted(thrower))
+end
+
+-- Called by GrenadeService: what broke before we joined.
+function GrenadeController.brokenBefore(_self, blasts: { any })
+	CoverController:catchUp(blasts)
+end
+
+local function update(dt: number)
+	fly(dt)
+
+	-- The camera keeps the turns we give it, so only the change since last frame is applied.
+	shake = math.max(shake - dt / Config.ShakeTime, 0)
+	local strength = shake * shake * Config.ShakeAngle
+	local t = os.clock() * 18
+	local turn = Vector2.new(math.noise(t, 0.5), math.noise(0.5, t)) * 2 * strength
+	local delta = turn - shaken
+	shaken = turn
+	if strength > 0 or delta.Magnitude > 1e-5 then
+		local roll = math.noise(t, t * 0.7) * strength -- the camera drops roll by itself every frame
+		camera.CFrame *= CFrame.Angles(math.rad(delta.X), math.rad(delta.Y), math.rad(roll))
+	end
+
+	if viewmodel then
+		local back = drawnBack()
+		viewmodel.left = LEFT_HAND:Lerp(PIN_PULLED * LEFT_HAND, back)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local lowered, moved = motion:step(dt, root, 0)
+		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * CFrame.identity:Lerp(WOUND, back) * lowered * moved)
+	end
+end
+
+function GrenadeController.init(self)
+	self.networker = Networker.client.new("GrenadeService", self)
+end
+
+function GrenadeController.start(self)
+	self.networker:fire("ready")
+	throwAction.Pressed:Connect(function()
+		if held and not cooking and not MouseController.free and not RoundController:refuseThrow() then
+			cooking = os.clock()
+			if not isSmoke(held) then -- smoke can be held ready as long as you like
+				self.networker:fire("cook")
+			end
+		end
+	end)
+	throwAction.Released:Connect(throw)
+	MouseController:onChanged(refreshInput)
+	RunService:BindToRenderStep("GrenadeController", Enum.RenderPriority.Camera.Value + 3, update)
+
+	player.CharacterAdded:Connect(watch)
+	if player.Character then
+		watch(player.Character)
+	end
+end
+
+return GrenadeController

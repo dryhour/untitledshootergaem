@@ -15,6 +15,12 @@ return {
 	Pitch = 0.15, -- each step sounds up to this much higher or lower (0.15 = 15%)
 	SilentSpeed = WALK_TOP_SPEED + 1.5, -- studs/second; walking, crouching and anything slower make no sound. 0 for never silent
 
+	-- Jumping and landing (Jump and Land in Assets.Sounds), heard from as far as footsteps
+	JumpVolume = 1,
+	LandVolume = 1, -- for a jump on flat ground; longer falls are louder, up to LandLoudest times
+	LandLoudest = 1.6,
+	LandSpeed = 10, -- studs/second of falling; stepping off anything lower makes no landing sound
+
 	Default = "Normal", -- for every material not listed here
 	Surfaces = {
 		[Material.Wood] = "Wood",

@@ -1,0 +1,136 @@
+-- With FLAGS.TEAMS_ENABLED, each team spawns on its own pad in Map.Spawns.
+-- Otherwise, with FLAGS.RANDOM_SPAWNS_ENABLED, moves each new character to a random spot on the map's floor that
+-- has room to stand, can be walked to from a spawn and, where possible, is away from other players.
+local PathfindingService = game:GetService("PathfindingService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
+
+local TRIES = 40
+local AWAY = 40 -- studs from other players, given up on for the last half of the tries
+local STAND_HEIGHT = 3 -- from the floor to the middle of the root part
+
+local rng = Random.new()
+
+local SpawnService = {}
+
+local function crowded(position: Vector3, player: Player): boolean
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		if other ~= player and character and (character:GetPivot().Position - position).Magnitude < AWAY then
+			return true
+		end
+	end
+	return false
+end
+
+local function findSpot(player: Player): Vector3?
+	local map = workspace:FindFirstChild("Map")
+	local floor = map and map:FindFirstChild("Floor")
+	local spawn = map and map:FindFirstChildWhichIsA("SpawnLocation", true)
+	if not floor or not spawn then
+		return nil
+	end
+	local parts = {}
+	for _, d in floor:GetDescendants() do
+		if d:IsA("BasePart") then
+			table.insert(parts, d)
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.RespectCanCollide = true
+	local boxParams = OverlapParams.new()
+	boxParams.RespectCanCollide = true
+	local from = spawn.Position + Vector3.new(0, STAND_HEIGHT, 0)
+
+	for try = 1, TRIES do
+		local part = parts[rng:NextInteger(1, #parts)]
+		local at = part.CFrame
+			* Vector3.new(part.Size.X * rng:NextNumber(-0.5, 0.5), 0, part.Size.Z * rng:NextNumber(-0.5, 0.5))
+		-- the first thing under a point high above has to be the floor, not a wall or a box
+		local hit = workspace:Raycast(at + Vector3.new(0, 100, 0), Vector3.new(0, -200, 0), rayParams)
+		if not hit or not hit.Instance:IsDescendantOf(floor) then
+			continue
+		end
+		local position = hit.Position + Vector3.new(0, STAND_HEIGHT, 0)
+		local room = workspace:GetPartBoundsInBox(
+			CFrame.new(hit.Position + Vector3.new(0, 3.5, 0)),
+			Vector3.new(4, 6, 4),
+			boxParams
+		)
+		if #room > 0 or (try <= TRIES / 2 and crowded(position, player)) then
+			continue
+		end
+		local path = PathfindingService:CreatePath()
+		local ok = pcall(path.ComputeAsync, path, from, position)
+		if ok and path.Status == Enum.PathStatus.Success then
+			return position
+		end
+	end
+	return nil -- leaves them at the SpawnLocation
+end
+
+-- A spot on their team's pad, looking toward the other team's.
+local function teamSpot(player: Player): CFrame?
+	local deadline = os.clock() + 5
+	while not player.Team and os.clock() < deadline do
+		task.wait() -- TeamService may not have got to them yet
+	end
+	local map = workspace:FindFirstChild("Map")
+	local spawns = map and map:FindFirstChild("Spawns")
+	if not spawns or not player.Team then
+		return nil
+	end
+	local attacking = player.Team.Name == "Attackers"
+	local own = spawns:FindFirstChild(if attacking then "AttackerSpawn" else "DefenderSpawn") :: BasePart?
+	local other = spawns:FindFirstChild(if attacking then "DefenderSpawn" else "AttackerSpawn") :: BasePart?
+	if not own or not other then
+		return nil
+	end
+	local offset = Vector3.new(own.Size.X * rng:NextNumber(-0.4, 0.4), own.Size.Y / 2 + STAND_HEIGHT, own.Size.Z * rng:NextNumber(-0.4, 0.4))
+	local position = own.Position + offset
+	return CFrame.lookAt(position, Vector3.new(other.Position.X, position.Y, other.Position.Z))
+end
+
+local function place(player: Player, character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	if not root then
+		return
+	end
+	if FLAGS.TEAMS_ENABLED then
+		local spot = teamSpot(player)
+		if spot and player.Character == character then
+			character:PivotTo(spot)
+		end
+		return
+	end
+	local position = findSpot(player)
+	if position and player.Character == character then
+		character:PivotTo(CFrame.new(position) * CFrame.Angles(0, rng:NextNumber(-math.pi, math.pi), 0))
+	end
+end
+
+function SpawnService.init(_self)
+	if not FLAGS.RANDOM_SPAWNS_ENABLED and not FLAGS.TEAMS_ENABLED then
+		return
+	end
+	local function onPlayer(player: Player)
+		player.CharacterAdded:Connect(function(character)
+			task.defer(place, player, character) -- after Roblox has put it on a SpawnLocation
+		end)
+		if player.Character then
+			task.spawn(place, player, player.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(onPlayer)
+	for _, player in Players:GetPlayers() do
+		onPlayer(player)
+	end
+end
+
+return SpawnService

@@ -11,9 +11,11 @@ local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdol
 
 local NAME = "Collider"
 local GROUP = "CharacterCollider"
+local BODY = "CharacterBody" -- players' own parts, so that rubble can leave them alone
 
 local CharacterCollider = {}
 
+CharacterCollider.Group = GROUP
 CharacterCollider.BulletGroup = "Bullets" -- collision group for raycasts that ignore the cylinder
 
 -- Server, once, before anything is cast.
@@ -27,6 +29,19 @@ function CharacterCollider.registerGroups()
 	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, GROUP, false)
 	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, CharacterCollider.BulletGroup, false)
 	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, Ragdoll.CollisionGroup, false)
+
+	-- grenades and rubble bounce off the world, but not off people or bullets
+	PhysicsService:RegisterCollisionGroup("Debris")
+	PhysicsService:RegisterCollisionGroup(BODY)
+	for _, other in { GROUP, BODY, CharacterCollider.BulletGroup, Ragdoll.CollisionGroup } do
+		PhysicsService:CollisionGroupSetCollidable("Debris", other, false)
+	end
+end
+
+local function asBody(item: Instance)
+	if item:IsA("BasePart") and item.Name ~= NAME and item.CollisionGroup == "Default" then
+		item.CollisionGroup = BODY
+	end
 end
 
 -- Server: adds the cylinder to a character, or fits it again if the body has changed size.
@@ -49,6 +64,10 @@ function CharacterCollider.fit(character: Model)
 	if part then
 		return
 	end
+	for _, item in character:GetDescendants() do
+		asBody(item)
+	end
+	character.DescendantAdded:Connect(asBody) -- accessories and tools arrive later
 	collider.Name = NAME
 	collider.Transparency = 1
 	collider.CanTouch = false

@@ -7,7 +7,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunDrop = require(Shared:WaitForChild("GunDrop"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+
+local DeathCameraController = require(script.Parent.DeathCameraController)
 
 local DeathController = {}
 
@@ -61,6 +64,8 @@ local function hide(character: Model)
 	for _, item in character:GetDescendants() do
 		if item:IsA("BasePart") or item:IsA("Decal") then
 			item.Transparency = 1
+		elseif item:IsA("Sound") and item.Name == "Died" then
+			item.Volume = 0 -- Roblox's own death sound; GunSounds.playDeath has ours
 		end
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -69,30 +74,15 @@ local function hide(character: Model)
 	end
 end
 
--- Watch from the body's own eyes as it falls, without the inside of the head in the way. Respawning
--- gives the camera back.
-local function lookFrom(body: Model)
-	local head = body:FindFirstChild("Head") :: BasePart?
-	if not head then
-		return
-	end
-	head.LocalTransparencyModifier = 1
-	for _, item in head:GetDescendants() do
-		if item:IsA("Decal") then
-			item.Transparency = 1
-		end
-	end
-	for _, accessory in body:GetChildren() do
-		local handle = accessory:IsA("Accessory") and accessory:FindFirstChild("Handle")
-		if handle and handle:IsA("BasePart") then
-			handle.LocalTransparencyModifier = 1
-		end
-	end
-	workspace.CurrentCamera.CameraSubject = head
-end
-
 -- Called by DeathService.
-function DeathController.died(_self, character: Model?, velocity: Vector3, partName: string?, knock: Vector3?)
+function DeathController.died(
+	_self,
+	character: Model?,
+	velocity: Vector3,
+	partName: string?,
+	knock: Vector3?,
+	blown: { limbs: { string }, from: Vector3, speed: number }?
+)
 	if not character or not character.Parent then
 		return -- too far away to be loaded here
 	end
@@ -113,8 +103,26 @@ function DeathController.died(_self, character: Model?, velocity: Vector3, partN
 	if knock then
 		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, knock)
 	end
+	local voice = body:FindFirstChild("Head") or body.PrimaryPart
+	if voice and voice:IsA("BasePart") then
+		GunSounds.playDeath(voice, blown ~= nil)
+	end
+	if blown then
+		for _, name in blown.limbs do
+			local off = Ragdoll.sever(body, name)
+			local first = off[1]
+			if first then
+				local away = first.Position - blown.from
+				away = if away.Magnitude > 1e-3 then away.Unit else Vector3.zero
+				local velocityOff = (away + Vector3.yAxis + Random.new():NextUnitVector() * 0.5).Unit * blown.speed
+				for _, limb in off do
+					limb.AssemblyLinearVelocity = velocityOff
+				end
+			end
+		end
+	end
 	if character == Players.LocalPlayer.Character then
-		lookFrom(body)
+		DeathCameraController:watch(body)
 	end
 	character.AncestryChanged:Connect(function()
 		if not character:IsDescendantOf(workspace) then

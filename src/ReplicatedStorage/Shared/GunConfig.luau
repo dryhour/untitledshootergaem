@@ -4,6 +4,8 @@
 -- it is in) changes, then what Overrides changes for that one gun.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local merge = require(script.Parent:WaitForChild("Utils"):WaitForChild("merge"))
+
 -- What every gun starts from
 local Base: { [string]: any } = {
 	-- Names of sounds in ReplicatedStorage.Assets.Sounds
@@ -15,15 +17,19 @@ local Base: { [string]: any } = {
 		-- Cycle: working the lever after a shot
 		Equip = "Equip Secondary",
 	},
+	Slot = "Main", -- or "Sidearm": with RANDOM_GUNS_ENABLED you spawn with one of each
+	Loudness = 1, -- of shots, and how far off others hear them
+	Flash = true, -- at the muzzle
 	FirePitch = 0.06, -- each shot sounds up to this much higher or lower (0.06 = 6%); 0 for always the same
 
 	-- Firing
 	FireInterval = 0.085, -- ~700 rounds per minute
 	MagSize = 30,
-	Reserve = 120,
+	Magazines = 3, -- spare magazines carried, on top of the one in the gun
 	ReloadTime = 2.2,
 	Range = 600,
 	Penetration = 2.5, -- studs of wall a bullet goes through straight on; less at an angle (see Ballistics)
+	Tracers = true,
 	TracerEvery = 3, -- one round in three is a tracer, and so are the last three in the magazine
 
 	-- Damage per hit, by where it lands. Players and dummies have 100 health, so a head shot
@@ -38,8 +44,9 @@ local Base: { [string]: any } = {
 	-- Accuracy (cone half-angle)
 	HipSpread = 1.6,
 	AimSpread = 0.12,
-	MoveSpread = 2.2, -- added at full run speed (halved while aiming)
-	JumpSpread = 4,
+	MoveSpread = 2.2, -- added at full run speed, or half of it at full aimed walking speed (all of it in a scope)
+	JumpSpread = 20, -- added while in the air, aiming or not
+	LandRecoverTime = 0.4, -- after landing, how long the jump spread takes to fade out
 	HipBloomPerShot = 0.12, -- hip fire gets looser during a spray
 	HipBloomMax = 1.5,
 
@@ -59,18 +66,19 @@ local Base: { [string]: any } = {
 		HorizontalRandom = 0.12,
 		HipMultiplier = 1.25,
 		AimMultiplier = 1,
-		KickSpeed = 28, -- how fast a kick is applied
-		RecoverDelay = 0.14, -- after the last shot
+		RecoverDelay = 0.14, -- after the last shot, before the camera comes back
 		RecoverSpeed = 7,
 		ResetTime = 0.35, -- pause that restarts the pattern
 	},
 
-	-- How the gun moves in the hands. Speed: how fast it reacts. Damping: 1 settles without
+	-- How the gun moves in the hands, and the camera with each shot. Speed: how fast it reacts. Damping: 1 settles without
 	-- overshooting, less swings more.
 	Springs = {
 		Recoil = { Speed = 16, Damping = 0.65 },
+		Kick = { Speed = 40, Damping = 0.55 }, -- the camera jumping up with a shot
 		Sway = { Speed = 12, Damping = 0.5 }, -- trailing behind the mouse
 		Move = { Speed = 10, Damping = 0.5 }, -- strafing, jumping and landing
+		Jump = { Speed = 11, Damping = 0.25 }, -- bouncing after a jump and a landing; less damping bounces longer
 		Walk = { Speed = 9, Damping = 0.8 }, -- easing in and out of the walking bob
 		Equip = { Speed = 14, Damping = 0.6 }, -- coming up when drawn
 		Reload = { Speed = 18, Damping = 0.6 }, -- turning toward the hand
@@ -106,11 +114,12 @@ local Base: { [string]: any } = {
 
 local Categories: { [string]: any } = {
 	["Pistols"] = {
+		Slot = "Sidearm",
 		Sounds = { Fire = "Pistol Fire", Reload = "Pistol Reload" },
 		Penetration = 2,
 		FireInterval = 0.17,
 		MagSize = 12,
-		Reserve = 60,
+		Magazines = 4,
 		ReloadTime = 1.6,
 		Damage = { Head = 100, Body = 30, Legs = 10 },
 		HipSpread = 1.2,
@@ -133,7 +142,6 @@ local Categories: { [string]: any } = {
 		FireInterval = 0.12,
 		Penetration = 5,
 		MagSize = 20,
-		Reserve = 80,
 		Damage = { Head = 100, Body = 50, Legs = 18 },
 		AimFov = 42,
 		Recoil = { Vertical = 1.3, VerticalMin = 0.8 },
@@ -143,7 +151,7 @@ local Categories: { [string]: any } = {
 		ModelScale = 0.6,
 		FireInterval = 1.3,
 		MagSize = 5,
-		Reserve = 20,
+		Magazines = 4,
 		ReloadTime = 3,
 		Range = 1500,
 		Penetration = 9,
@@ -156,9 +164,11 @@ local Categories: { [string]: any } = {
 		AimSensitivity = 0.3,
 		AimWalkSpeed = 7,
 		Scope = true, -- aiming looks through a scope instead of over the gun
+		MoveSpread = 4,
 		Recoil = { Vertical = 3, VerticalMin = 3 },
 	},
 	["SMGs"] = {
+		Slot = "Sidearm",
 		FireInterval = 0.075,
 		Damage = { Head = 100, Body = 26, Legs = 9 },
 		AimFov = 52,
@@ -169,7 +179,6 @@ local Categories: { [string]: any } = {
 		FireInterval = 0.095,
 		Penetration = 6,
 		MagSize = 100,
-		Reserve = 200,
 		ReloadTime = 4.5,
 		Damage = { Head = 100, Body = 38, Legs = 14 },
 		HipSpread = 2.4,
@@ -181,7 +190,7 @@ local Categories: { [string]: any } = {
 		FireInterval = 0.7,
 		Penetration = 5,
 		MagSize = 8,
-		Reserve = 40,
+		Magazines = 4,
 		ReloadTime = 2.6,
 		TracerEvery = 1,
 		Damage = { Head = 100, Body = 70, Legs = 30 },
@@ -192,7 +201,7 @@ local Categories: { [string]: any } = {
 		Sounds = { Fire = "Pump Shotty Fire", Shell = "Pump Shotty Reload" },
 		FireInterval = 0.4,
 		MagSize = 7,
-		Reserve = 35,
+		Magazines = 4,
 		Range = 200,
 		Penetration = 1, -- each pellet
 		TracerEvery = 1,
@@ -219,7 +228,6 @@ local Overrides: { [string]: any } = {
 		Sounds = { Cycle = "Default Reload" },
 		FireInterval = 0.95,
 		MagSize = 5,
-		Reserve = 30,
 		PelletSpread = 2.6,
 		Damage = { Head = 28, Body = 18, Legs = 11 },
 		CycleDelay = 0.3, -- lever action: worked this long after each shot, which throws out the casing
@@ -232,17 +240,7 @@ local CategoryOf: { [string]: string } = {
 	["1887"] = "Shotguns",
 }
 
--- A copy of `base` with `changes` on top; Sounds, Damage, Recoil, Springs, Arms and BodyHold are merged field by field.
-local function with(base: any, changes: any): any
-	local result = table.clone(base)
-	for key, value in changes do
-		local isFields = typeof(value) == "table" and typeof(base[key]) == "table"
-		result[key] = if isFields then with(base[key], value) else value
-	end
-	return result
-end
-
-local Guns = {}
+local Guns = { Base = Base } -- Base is for whatever else is held like a gun (GrenadeController)
 return setmetatable(Guns :: any, {
 	-- works out a model's entry the first time it is asked for
 	__index = function(_, gunType: any): any
@@ -253,8 +251,8 @@ return setmetatable(Guns :: any, {
 		if not category then
 			return nil
 		end
-		local cfg = with(Base, { DisplayName = gunType:upper(), ModelScale = 0.65 })
-		cfg = with(with(cfg, category), Overrides[gunType] or {})
+		local cfg = merge(Base, { DisplayName = gunType:upper(), ModelScale = 0.65 })
+		cfg = merge(merge(cfg, category), Overrides[gunType] or {})
 		rawset(Guns, gunType, cfg)
 		return cfg
 	end,

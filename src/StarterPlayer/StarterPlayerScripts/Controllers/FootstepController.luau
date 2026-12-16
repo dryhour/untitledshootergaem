@@ -1,5 +1,5 @@
--- Plays footsteps from every character near us, to suit what it walks on, in place of Roblox's own
--- running sound. Each client works them out from how the characters move, so nothing is sent.
+-- Plays footsteps from every character near us, to suit what it walks on, and its jumps and landings,
+-- in place of Roblox's own sounds. Each client works them out from how the characters move, so nothing is sent.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,6 +15,11 @@ local FULL_SPEED = MovementConfig.RunSpeed * 2 / 3 -- what running gets to again
 
 local rng = Random.new()
 local travelled: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any -- studs since the last step
+-- Whether each character is off the ground, how fast it has fallen since, and how fast it went up last frame
+type Air = { off: boolean, fall: number, rise: number }
+local airs: { [Model]: Air } = setmetatable({}, { __mode = "k" }) :: any
+local JUMP_SPEED = math.sqrt(2 * workspace.Gravity * MovementConfig.JumpHeight)
+local DEFAULT_SOUNDS = { "Running", "Jumping", "Landing" } -- Roblox's own, on the root part
 local warned: { [string]: boolean } = {}
 
 local FootstepController = {}
@@ -24,17 +29,17 @@ local function stepLength(speed: number): number
 	return 1.5 + 0.2 * speed
 end
 
-local function findSound(name: string): Sound?
+local function findSound(name: string, folderName: string?): Sound?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local sounds = assets and assets:FindFirstChild("Sounds")
-	local folder = sounds and sounds:FindFirstChild("Footsteps")
+	local folder = if folderName then sounds and sounds:FindFirstChild(folderName) else sounds
 	local sound = folder and folder:FindFirstChild(name)
 	if sound and sound:IsA("Sound") then
 		return sound
 	end
 	if not warned[name] then
 		warned[name] = true
-		warn(`No sound called "{name}" in Assets.Sounds.Footsteps`)
+		warn(`No sound called "{name}" in Assets.Sounds{if folderName then "." .. folderName else ""}`)
 	end
 	return nil
 end
@@ -50,15 +55,10 @@ local function floorMaterial(character: Model, humanoid: Humanoid, root: BasePar
 	return result and result.Material
 end
 
-local function playStep(root: BasePart, material: Enum.Material, speed: number)
-	local source = findSound(Config.Surfaces[material] or Config.Default)
-	if not source then
-		return
-	end
+local function playFrom(root: BasePart, source: Sound, volume: number)
 	local sound = source:Clone()
-	sound.Name = "Footstep"
 	sound.SoundGroup = Volume.group()
-	sound.Volume = source.Volume * Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1)
+	sound.Volume = source.Volume * volume
 	sound.PlaybackSpeed = source.PlaybackSpeed * (1 + rng:NextNumber(-Config.Pitch, Config.Pitch))
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered -- natural up close, and really silent at the far end
 	sound.RollOffMinDistance = Config.NearDistance
@@ -66,6 +66,49 @@ local function playStep(root: BasePart, material: Enum.Material, speed: number)
 	sound.Parent = root
 	sound:Play()
 	Debris:AddItem(sound, 2)
+end
+
+local function playStep(root: BasePart, material: Enum.Material, speed: number)
+	local source = findSound(Config.Surfaces[material] or Config.Default, "Footsteps")
+	if source then
+		playFrom(root, source, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
+	end
+end
+
+-- Jumps and landings. They go by how the body moves, since only its own player knows when it jumps.
+-- Returns true if it just landed.
+local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): boolean
+	local air = airs[character]
+	if not air then
+		air = { off = false, fall = 0, rise = math.huge }
+		airs[character] = air
+	end
+	local rise = root.AssemblyLinearVelocity.Y
+	local jumped = rise > JUMP_SPEED * 0.6 and air.rise <= JUMP_SPEED * 0.6
+	air.rise = rise
+	local landed = false
+	local grounded = floorMaterial(character, humanoid, root) ~= nil
+	if air.off and (grounded or jumped) then -- hopping on can be too quick to see it on the ground
+		landed = air.fall >= Config.LandSpeed
+		if landed then
+			local source = findSound("Land")
+			if source then
+				playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
+			end
+		end
+		air.off, air.fall = false, 0
+	end
+	if not grounded then
+		air.off = true
+		air.fall = math.max(air.fall, -rise)
+	end
+	if jumped then
+		local source = findSound("Jump")
+		if source then
+			playFrom(root, source, Config.JumpVolume)
+		end
+	end
+	return landed
 end
 
 local function update(dt: number)
@@ -77,10 +120,18 @@ local function update(dt: number)
 		if not character or not root or not humanoid then
 			continue
 		end
-		-- Roblox's running loop; its script starts and stops it but leaves the volume alone
-		local default = root:FindFirstChild("Running") :: any
-		if default and default.Volume > 0 then
-			default.Volume = 0
+		-- Roblox's script starts and stops its sounds but leaves their volume alone
+		for _, name in DEFAULT_SOUNDS do
+			local default = root:FindFirstChild(name) :: any
+			if default and default:IsA("Sound") and default.Volume > 0 then
+				default.Volume = 0
+			end
+		end
+
+		if humanoid.Health <= 0 or (root.Position - ear).Magnitude > Config.FarDistance then
+			airs[character] = nil
+		elseif updateAir(character, humanoid, root) then
+			travelled[character] = 0 -- the landing stands in for a footstep
 		end
 
 		local velocity = root.AssemblyLinearVelocity

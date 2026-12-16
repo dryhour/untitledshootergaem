@@ -6,18 +6,28 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Ragdoll = require(ReplicatedStorage:WaitForChild("Shared").Utils.Ragdoll)
 
+local KillFeedService = require(script.Parent.KillFeedService)
+
 local DeathService = {}
+
+export type Blown = { limbs: { string }, from: Vector3, speed: number }
 
 local dead: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Call as soon as a humanoid is out of health; `part` and `knock` are what a shot hit and the velocity
--- it gives. A second call for the same body does nothing.
-function DeathService.die(self, character: Model, part: BasePart?, knock: Vector3?)
+-- it gives. A second call for the same body does nothing. `blown` names limbs an explosion takes off,
+-- and where it went off. `kill` says who did it, for the kill feed.
+function DeathService.die(self, character: Model, part: BasePart?, knock: Vector3?, blown: Blown?, kill: KillFeedService.Kill?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if dead[character] or not root then
 		return
 	end
 	dead[character] = true
+	local player = Players:GetPlayerFromCharacter(character)
+	local backpack = player and player:FindFirstChildOfClass("Backpack")
+	if backpack then
+		backpack:ClearAllChildren() -- nothing left to take out; what is in hand stays, to be dropped
+	end
 	local velocity = root.AssemblyLinearVelocity
 	for _, child in character:GetChildren() do
 		if child:IsA("BasePart") then
@@ -26,7 +36,8 @@ function DeathService.die(self, character: Model, part: BasePart?, knock: Vector
 			child.CollisionGroup = Ragdoll.CollisionGroup -- out of the way of people and bullets
 		end
 	end
-	self.networker:fireAll("died", character, velocity, part and part.Name, knock)
+	self.networker:fireAll("died", character, velocity, part and part.Name, knock, blown)
+	KillFeedService:report(character, kill)
 end
 
 -- Gets a character, player or not, ready to die that way.
