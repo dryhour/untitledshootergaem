@@ -1,5 +1,7 @@
--- Scroll wheel switches between tools, in hotbar order, wrapping around at the ends.
+-- Scroll wheel switches between tools, in hotbar order, wrapping around at the ends. The hotbar is off
+-- while dead.
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
 
 local MouseController = require(script.Parent.MouseController)
 
@@ -66,7 +68,26 @@ function ToolController.cycle(_self, step: number)
 	end
 end
 
+local function onCharacter(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not humanoid or player.Character ~= character then
+		return
+	end
+	local function refresh()
+		if player.Character == character then
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, humanoid.Health > 0)
+		end
+	end
+	humanoid.HealthChanged:Connect(refresh)
+	refresh()
+end
+
 function ToolController.start(self)
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
+	end
+
 	scrollAction.StateChanged:Connect(function(amount: number)
 		if amount ~= 0 and not MouseController.free then
 			self:cycle(if amount < 0 then 1 else -1) -- down is the next tool, up the previous one

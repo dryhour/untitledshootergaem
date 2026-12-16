@@ -9,9 +9,10 @@ local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
-local Config = require(Shared:WaitForChild("GunConfig"))
+local GunStats = require(Shared:WaitForChild("GunStats"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local RoundController = require(script.Parent.RoundController)
 
 local camera = workspace.CurrentCamera
 local rng = Random.new()
@@ -28,6 +29,8 @@ local HOLE_MIN_PIXELS = 12 -- an image narrower than this on screen starts to bl
 
 local TRACER_SPEED = 950 -- studs per second, about what a .45 round does
 local TRACER_LENGTH = 7
+local WHIZZ_FROM = 3 -- studs the bullet must have flown by then, so a shooter beside us firing away makes none
+local WHIZZ_DISTANCE = 12 -- studs from your head that a miss can be heard going past
 local TRACER_WIDTH = 0.0025 -- per stud from the camera, so the streak stays about 2 px wide at any range
 local GRAVITY = Vector3.new(0, -80, 0)
 local SHELL_LIFETIME = 2.5
@@ -487,6 +490,9 @@ end
 -- Which rounds are tracers: one in the gun's TracerEvery, plus the last three in the
 -- magazine, which tell the shooter it is nearly empty. `ammoLeft` is the count after the shot.
 function EffectsController.isTracer(_self, cfg, ammoLeft: number): boolean
+	if cfg and not cfg.Tracers then
+		return false
+	end
 	local every = cfg and cfg.TracerEvery or 1
 	return ammoLeft % every == 0 or ammoLeft < 3
 end
@@ -616,16 +622,22 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 	return fx
 end
 
-function EffectsController.muzzleFlash(_self, fx)
-	fx.flash:Emit(1)
-	fx.core:Emit(1)
-	fx.flames:Emit(rng:NextInteger(2, 4))
-	fx.vent:Emit(rng:NextInteger(1, 3))
+-- `cfg` is the gun's; with no Flash there is only smoke.
+function EffectsController.muzzleFlash(_self, fx, cfg)
+	local flash = not cfg or cfg.Flash
+	if flash then
+		fx.flash:Emit(1)
+		fx.core:Emit(1)
+		fx.flames:Emit(rng:NextInteger(2, 4))
+		fx.vent:Emit(rng:NextInteger(1, 3))
+	end
 	if rng:NextNumber() < 0.5 then
 		fx.smoke:Emit(1)
 	end
-	fx.light.Enabled = true
-	lights[fx.light] = os.clock() + 0.03
+	if flash then
+		fx.light.Enabled = true
+		lights[fx.light] = os.clock() + 0.03
+	end
 	fx.heat = math.min(fx.heat + 0.07, 1.6)
 	fx.lastShot = os.clock()
 	hotMuzzles[fx] = true
@@ -729,6 +741,54 @@ function EffectsController.dropMagazine(_self, template: BasePart, from: CFrame,
 	throw(looseCopy(template), from, velocity, 3, MAG_LIFETIME)
 end
 
+-- Did a bullet that ended at `finish` hit us? With some room, as the server saw us a moment ago.
+local function hitUs(character: Model, finish: Vector3): boolean
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { character }
+	for _, part in workspace:GetPartBoundsInRadius(finish, 0.8, params) do
+		if part.Name ~= "Collider" then -- bullets go through that one
+			return true
+		end
+	end
+	return false
+end
+
+-- The whizz of a shot going past us: the closest of its bullets, once, as it passes.
+local function whizz(from: Vector3, shots: { { Vector3 } })
+	local character = Players.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local ear = camera.CFrame.Position
+	local closest, nearest, travelled = nil, WHIZZ_DISTANCE, 0
+	for _, shot in shots do
+		local finish = shot[1]
+		local path = finish - from
+		local length = path.Magnitude
+		if length < 1 then
+			continue
+		end
+		if hitUs(character, finish) then
+			return
+		end
+		local along = math.clamp((ear - from):Dot(path / length), 0, length)
+		local point = from + path / length * along
+		local distance = (point - ear).Magnitude
+		-- one that ends in a wall beside us counts too, but not somebody beside us firing away
+		if distance < nearest and along > WHIZZ_FROM then
+			closest, nearest, travelled = point, distance, along
+		end
+	end
+	if closest then
+		task.delay(travelled / TRACER_SPEED, GunSounds.playWhizz, closest)
+	end
+end
+
+-- Studs: other people's shots are at full volume up to the first, silent past the second
+local SHOT_NEAR, SHOT_FAR = 15, 200
+
 -- Other players' shots: flash on their gun, and a tracer and an impact for each bullet or pellet.
 -- Each of `shots` is one bullet: where it ended, then the position and normal of every surface it
 -- went into or came out of.
@@ -739,14 +799,14 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 		return
 	end
 	local fx = muzzleByTool[tool]
-	if not fx then
+	if not fx or fx.flash.Parent ~= muzzle then -- a new one comes with new attachments
 		fx = self:muzzle(muzzle)
 		muzzleByTool[tool] = fx
 	end
-	self:muzzleFlash(fx)
+	local cfg = GunStats.of(tool)
+	self:muzzleFlash(fx, cfg)
 
 	local from = muzzle.WorldPosition
-	local cfg = Config[tool:GetAttribute("GunType")]
 	local traced = self:isTracer(cfg, tool:GetAttribute("Ammo") or 0)
 	for _, shot in shots do
 		if traced then
@@ -761,8 +821,16 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 		end
 	end
 
+	if RoundController:isMuted(Players:GetPlayerFromCharacter(tool.Parent)) then
+		return
+	end
+	whizz(from, shots)
+
 	local s = cfg and GunSounds.new(cfg, "Fire")
 	if s then
+		s.RollOffMode = Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance = SHOT_NEAR
+		s.RollOffMaxDistance = SHOT_FAR * cfg.Loudness
 		s.Parent = body
 		Echo.apply(s, from, { tool.Parent })
 		GunSounds.playShot(s, cfg, s.PlaybackSpeed)

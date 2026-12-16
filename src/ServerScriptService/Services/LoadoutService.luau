@@ -1,10 +1,19 @@
 -- Hands out guns. Nothing sits in StarterPack: players get Modules/Loadout when they spawn, and any
 -- server script can call LoadoutService:give(player, "Uzi") or LoadoutService:take(player, "Uzi").
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = script.Parent.Parent:WaitForChild("Modules")
 local GunBuilder = require(Modules.GunBuilder)
 local Loadout = require(Modules.Loadout)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FLAGS = require(Shared.FLAGS)
+local GunConfig = require(Shared.GunConfig)
+local GunModels = require(Shared.GunModels)
+local GrenadeService = require(script.Parent.GrenadeService)
+
+local RANDOM_SLOTS = { "Main", "Sidearm" } -- one random gun of each, in hotbar order (see Slot in GunConfig)
+local rng = Random.new()
 
 local LoadoutService = {}
 
@@ -25,7 +34,32 @@ local function owned(player: Player, gunType: string): Tool?
 	return find(player:FindFirstChildOfClass("Backpack"), gunType) or find(player.Character, gunType)
 end
 
--- Puts a gun in the player's backpack and returns it. They never get the same gun twice.
+-- The guns for a new life: the Loadout, or with RANDOM_GUNS_ENABLED a random one for each slot.
+local function spawnGuns(): { string }
+	if not FLAGS.RANDOM_GUNS_ENABLED then
+		return Loadout
+	end
+	local choices: { [string]: { string } } = {}
+	for _, slot in RANDOM_SLOTS do
+		choices[slot] = {}
+	end
+	for _, model in ReplicatedStorage.Assets.Guns:GetDescendants() do
+		local cfg = model:IsA("Model") and GunModels.Categories[model.Parent.Name] and GunConfig[model.Name]
+		if cfg then
+			table.insert(choices[cfg.Slot], model.Name)
+		end
+	end
+	local guns = {}
+	for _, slot in RANDOM_SLOTS do
+		if #choices[slot] > 0 then
+			table.insert(guns, choices[slot][rng:NextInteger(1, #choices[slot])])
+		end
+	end
+	return guns
+end
+
+-- Puts a gun in the player's backpack and returns it. They never get the same gun twice. To put
+-- attachments on it, see AttachmentService.
 function LoadoutService.give(_self, player: Player, gunType: string): Tool?
 	local existing = owned(player, gunType)
 	if existing then
@@ -52,9 +86,10 @@ end
 function LoadoutService.init(self)
 	local function onSpawn(player: Player)
 		player:WaitForChild("Backpack")
-		for _, gunType in Loadout do
+		for _, gunType in spawnGuns() do
 			self:give(player, gunType)
 		end
+		GrenadeService:give(player) -- after the guns, so it comes last on the hotbar
 	end
 	local function onPlayer(player: Player)
 		player.CharacterAdded:Connect(function()

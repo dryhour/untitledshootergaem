@@ -1,13 +1,17 @@
 -- Server side of the guns: owns ammo, checks every shot and deals the damage.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared.GunConfig)
+local GunStats = require(Shared.GunStats)
 local Ballistics = require(Shared.Ballistics)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
+local BombService = require(script.Parent.BombService)
 local DeathService = require(script.Parent.DeathService)
+local DamageService = require(script.Parent.DamageService)
+local TeamService = require(script.Parent.TeamService)
 
 local MAX_ORIGIN_DISTANCE = 8 -- how far from the head a shot may claim to start
 -- How hard the killing shot knocks the body over, studs/second: this much, plus some for its damage
@@ -16,21 +20,24 @@ local state = {} -- [tool] = { nextShot, reloadId }
 
 local GunService = {}
 
+function GunService.cancelReload(_self, tool: Tool)
+	if state[tool] then
+		state[tool].reloadId += 1
+		tool:SetAttribute("Reloading", false)
+	end
+end
+
 local function setup(tool)
-	local cfg = Config[tool:GetAttribute("GunType")]
+	local cfg = GunStats.of(tool)
 	if not cfg or state[tool] then
 		return
 	end
 	state[tool] = { nextShot = 0, reloadId = 0 }
 	tool:SetAttribute("Ammo", cfg.MagSize)
-	tool:SetAttribute("Reserve", cfg.Reserve)
+	tool:SetAttribute("Reserve", cfg.MagSize * cfg.Magazines) -- in rounds
 	tool:SetAttribute("Reloading", false)
 	tool.Unequipped:Connect(function()
-		-- putting the gun away cancels a reload
-		if state[tool] then
-			state[tool].reloadId += 1
-			tool:SetAttribute("Reloading", false)
-		end
+		GunService:cancelReload(tool) -- when it is put away
 	end)
 	tool.Destroying:Connect(function()
 		state[tool] = nil
@@ -48,7 +55,7 @@ local function equippedGun(player)
 	if not tool or not state[tool] then
 		return nil
 	end
-	return tool, Config[tool:GetAttribute("GunType")], character
+	return tool, GunStats.of(tool), character
 end
 
 local function isVector(v)
@@ -90,6 +97,7 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 		return
 	end
 
+	BombService:stopUse(player) -- no defusing while shooting
 	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") - 1)
 
 	local shots = {} -- what others need to draw each bullet: see EffectsController.otherShot
@@ -110,24 +118,31 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 		local last = path.hits[#path.hits] -- people stop bullets, so only the last can be one
 		local result = last and last.result
 		local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
-		if result and humanoid and humanoid.Health > 0 then
+		local victim = humanoid and Players:GetPlayerFromCharacter(humanoid.Parent)
+		if result and humanoid and humanoid.Health > 0 and not TeamService:areTeammates(player, victim) then
 			local zone = Ballistics.zone(result.Instance)
-			local hit = hits[humanoid] or { damage = 0, head = false, part = result.Instance, direction = pellet }
+			local hit = hits[humanoid] or { damage = 0, head = false, part = result.Instance, position = result.Position, direction = pellet }
 			hits[humanoid] = hit
 			hit.damage += cfg.Damage[zone] * Ballistics.falloff(last.distance, cfg) * last.kept
 			if zone == "Head" then
 				hit.head = true
+				hit.position = result.Position
 			end
 		end
 	end
 	for humanoid, hit in hits do
 		local damage = math.round(hit.damage)
 		humanoid:TakeDamage(damage)
+		DamageService:hurt(humanoid, origin)
 		if humanoid.Health <= 0 and humanoid.Parent then
 			local knock = KNOCK + KNOCK_PER_DAMAGE * math.min(damage, 150)
-			DeathService:die(humanoid.Parent, hit.part, hit.direction * knock)
+			DeathService:die(humanoid.Parent, hit.part, hit.direction * knock, nil, {
+				killer = player,
+				weapon = cfg.DisplayName,
+				head = hit.head,
+			})
 		end
-		self.networker:fire(player, "hitConfirm", hit.head, humanoid.Health <= 0)
+		self.networker:fire(player, "hitConfirm", hit.head, humanoid.Health <= 0, hit.position)
 	end
 
 	-- Everyone else sees the tracers and hears the shot.

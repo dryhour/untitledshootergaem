@@ -38,7 +38,7 @@ end
 
 local function setVolume(volume: number)
 	volume = math.clamp(volume, 0, 1)
-	Volume.group().Volume = volume
+	Volume.master().Volume = volume
 	fill.Size = UDim2.fromScale(volume, 1)
 	knob.Position = UDim2.fromScale(volume, 0.5)
 	percent.Text = `{math.round(volume * 100)}%`
@@ -53,7 +53,7 @@ local function isPress(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
--- Our own sounds are put in the master group when they are made (GunSounds, Echo, FootstepController);
+-- Our own sounds are put in the volume group when they are made (GunSounds, Echo, FootstepController);
 -- this catches everything else, such as Roblox's own character sounds.
 local function adopt(instance: Instance)
 	if instance:IsA("Sound") and instance.SoundGroup == nil then
@@ -138,7 +138,7 @@ function SettingsController.init(_self)
 	hitbox.ZIndex = 3
 	hitbox.Parent = track
 
-	setVolume(Volume.group().Volume)
+	setVolume(Volume.master().Volume)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 

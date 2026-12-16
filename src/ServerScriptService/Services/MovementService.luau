@@ -34,6 +34,7 @@ local function onPlayer(player: Player)
 	-- inputs must sit under the Player for the server to receive them
 	local context = Instance.new("InputContext")
 	context.Name = Simulation.ContextName
+	addAction(context, "Jump", Config.JumpKeys)
 	addAction(context, "Walk", Config.WalkKeys)
 	addAction(context, "Crouch", Config.CrouchKeys)
 	addAction(context, "Aim", Config.AimKeys)

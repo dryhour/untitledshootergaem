@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunModels = require(Shared.GunModels)
 local GunConfig = require(Shared.GunConfig)
+local Reticles = require(Shared.Reticles)
+local Attachments = require(Shared.Attachments)
 
 -- How the character holds the handle, and where the gun sits on it (at the right hand)
 local TOOL_GRIP = CFrame.new(-0.189, -0.1645, -0.0645) * CFrame.Angles(0, math.rad(-158.56), 0)
@@ -15,19 +17,16 @@ local RIGHT_HAND = CFrame.new(0, 0, 0, 0.98480773, 0.145633623, 0.094575569, 0, 
 local LEFT_HAND = CFrame.new(0, 0, 0, 0.939692616, -0.340718627, 0.029809026, 0, -0.0871557668, -0.996194661, 0.342020124, 0.936116815, -0.081899628)
 local SIGHT_BEHIND_GRIP = 0.31 -- studs
 local HANDGUARD_DROP = 0.07 -- studs a palm-up hand sits lower, so the thumb stays beside the gun
--- The holo sight some guns get (GunModels' Holo). Studs, except the reticle's degrees as the eye sees them.
+local MUZZLE_OVERLAP = 0.03 -- studs of the barrel that go into what is put on it
+-- The holo sights, in studs. What it shows is in Reticles.
 local HOLO = {
 	Length = 0.34,
 	Window = Vector2.new(0.16, 0.15),
 	Wall = 0.022,
 	Mount = 0.04, -- the clamp under it
 	Body = 0.065, -- between the clamp and the window
-	Dot = 0.16,
-	Ring = 1.25,
-	RingWidth = 0.12,
-	RingSegments = 24,
+	RingSegments = 24, -- in a full ring
 	Metal = Color3.fromRGB(45, 45, 48),
-	Reticle = Color3.fromRGB(255, 40, 40),
 }
 
 local GunBuilder = {}
@@ -62,7 +61,13 @@ end
 
 -- Builds a holo sight on the gun at base (the gun's space) with make(name, size, cframe), the reticle
 -- sized for an eye at eyeZ. Returns the height of the middle of its window, where the sight line goes.
-local function buildHolo(base: Vector3, riser: number, eyeZ: number, make: (string, Vector3, CFrame) -> BasePart): number
+local function buildHolo(
+	base: Vector3,
+	riser: number,
+	reticle: any,
+	eyeZ: number,
+	make: (string, Vector3, CFrame) -> BasePart
+): number
 	local window, wall, length = HOLO.Window, HOLO.Wall, HOLO.Length
 	local width = window.X + 2 * wall
 	local mount = HOLO.Mount + riser
@@ -89,7 +94,7 @@ local function buildHolo(base: Vector3, riser: number, eyeZ: number, make: (stri
 	glass.Material = Enum.Material.SmoothPlastic
 	glass.CastShadow = false
 
-	-- the reticle sits just behind the glass, a dot in a ring
+	-- the reticle sits just behind the glass
 	local reticleZ = glassZ + 0.006
 	local function span(degrees: number): number
 		return (eyeZ - reticleZ) * math.tan(math.rad(degrees))
@@ -97,20 +102,41 @@ local function buildHolo(base: Vector3, riser: number, eyeZ: number, make: (stri
 	local function glow(size: Vector3, cframe: CFrame): BasePart
 		local part = make("Piece", size, cframe)
 		part.Transparency = 0
-		part.Color = HOLO.Reticle
+		part.Color = reticle.Color
 		part.Material = Enum.Material.Neon
 		part.CastShadow = false
 		return part
 	end
-	local dot = span(HOLO.Dot)
-	local center = glow(Vector3.new(0.002, dot * 2, dot * 2), CFrame.new(0, axis, reticleZ) * CFrame.Angles(0, math.pi / 2, 0))
-	center.Shape = Enum.PartType.Cylinder
-	local radius, thickness = span(HOLO.Ring), span(HOLO.RingWidth)
-	local count = HOLO.RingSegments
-	for i = 0, count - 1 do
-		local angle = i / count * 2 * math.pi
-		local cframe = CFrame.new(math.cos(angle) * radius, axis + math.sin(angle) * radius, reticleZ)
-		glow(Vector3.new(2 * math.pi * radius / count * 1.15, thickness, 0.002), cframe * CFrame.Angles(0, 0, angle + math.pi / 2))
+	local function line(x1: number, y1: number, x2: number, y2: number)
+		local from, to = Vector3.new(span(x1), span(y1)), Vector3.new(span(x2), span(y2))
+		local along, thickness = to - from, span(Reticles.LineWidth)
+		glow(
+			Vector3.new(along.Magnitude + thickness, thickness, 0.002), -- a little over, so corners close
+			CFrame.new((from + to) / 2 + Vector3.new(0, axis, reticleZ)) * CFrame.Angles(0, 0, math.atan2(along.Y, along.X))
+		)
+	end
+	local function dot(x: number, y: number)
+		local width = span(reticle.Dot) * 2
+		local at = CFrame.new(span(x), axis + span(y), reticleZ) * CFrame.Angles(0, math.pi / 2, 0)
+		local part = glow(Vector3.new(0.002, width, width), at) :: any
+		part.Shape = Enum.PartType.Cylinder
+	end
+	if reticle.Dot then
+		dot(0, 0)
+	end
+	for _, at in reticle.Dots or {} do
+		dot(at[1], at[2])
+	end
+	for _, l in reticle.Lines or {} do
+		line(l[1], l[2], l[3], l[4])
+	end
+	for _, ring in reticle.Rings or {} do
+		local radius, from, to = ring[1], math.rad(ring[2] or 0), math.rad(ring[3] or 360)
+		local count = math.ceil((to - from) / (2 * math.pi) * HOLO.RingSegments)
+		for k = 1, count do
+			local a, b = from + (to - from) * (k - 1) / count, from + (to - from) * k / count
+			line(math.cos(a) * radius, math.sin(a) * radius, math.cos(b) * radius, math.sin(b) * radius)
+		end
 	end
 	return axis
 end
@@ -122,8 +148,27 @@ local function isMagazine(part: BasePart, name: string?): boolean
 	return part.Name == "Mag" or part.Name:find("Magazine") ~= nil
 end
 
--- Builds the tool for a model, by name. Returns nil when there is no such model.
-function GunBuilder.build(_self, gunType: string): Tool?
+-- Whether a part, or a model it is in, has one of these names.
+local function isNamed(part: BasePart, names: { string }, model: Model): boolean
+	local at: Instance? = part
+	while at and at ~= model do
+		if table.find(names, at.Name) then
+			return true
+		end
+		at = at.Parent
+	end
+	return false
+end
+
+-- What a model comes with, in the form `build` takes.
+local function standard(gunType: string): { [string]: string }
+	local own = GunModels.Guns[gunType]
+	return { Sight = own and own.Sight }
+end
+
+-- Builds the tool for a model, by name. Returns nil when there is no such model. `fitted` is the name
+-- of the attachment in each slot; without it the gun has what it comes with.
+function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?): Tool?
 	local source = ReplicatedStorage.Assets.Guns:FindFirstChild(gunType, true)
 	local cfg = GunConfig[gunType]
 	if not source or not source:IsA("Model") or not cfg then
@@ -138,6 +183,9 @@ function GunBuilder.build(_self, gunType: string): Tool?
 	local muzzleHeight = own.Muzzle or category.Muzzle
 	local foreRoll = own.ForeRoll or category.ForeRoll or 0
 	local foreSide = own.ForeSide or category.ForeSide or 0
+	local on = fitted or standard(gunType)
+	local sightOn = on.Sight and Attachments.All[on.Sight]
+	local muzzleOn = on.Muzzle and Attachments.All[on.Muzzle]
 
 	local model = source:Clone()
 	model:ScaleTo(model:GetScale() * cfg.ModelScale)
@@ -148,12 +196,12 @@ function GunBuilder.build(_self, gunType: string): Tool?
 		end
 	end
 	local low, high, middle = measure(parts)
-	-- parts the model loses (in the way of a holo sight); measured first, so the points don't move
-	if own.Remove then
+	-- parts in the way of a sight; measured first, so the points don't move
+	if own.Remove and sightOn then
 		local kept = {}
 		for _, part in parts do
-			if table.find(own.Remove, part.Name) then
-				part:Destroy()
+			if isNamed(part, own.Remove, model) then
+				part.Parent = nil
 			else
 				table.insert(kept, part)
 			end
@@ -189,7 +237,6 @@ function GunBuilder.build(_self, gunType: string): Tool?
 	local drop = if foreRoll > 0 then -HANDGUARD_DROP else 0
 	addAttachment("RightGrip", RIGHT_HAND + gripPoint)
 	addAttachment("LeftGrip", CFrame.Angles(0, 0, math.rad(foreRoll)) * LEFT_HAND + point(fore) + Vector3.new(foreSide, drop, 0))
-	addAttachment("Muzzle", CFrame.new(point({ 0, muzzleHeight })))
 
 	local function attach(part: BasePart)
 		part.Anchored = false
@@ -204,20 +251,78 @@ function GunBuilder.build(_self, gunType: string): Tool?
 		weld.Parent = part
 	end
 	attach(body)
+	for _, slot in Attachments.Slots do
+		local name = Attachments.attribute(slot)
+		tool:SetAttribute(name, on[slot]) -- what should be on it
+		body:SetAttribute(name, on[slot]) -- and what is
+	end
 
-	-- what the eye lines up when aiming: level with the top, or the middle of a holo sight's window
-	local sight = Vector3.new(0, size.Y / 2, gripPoint.Z + SIGHT_BEHIND_GRIP)
-	if own.Holo then
+	-- Puts an attachment's own model on the gun, at place(its size), which gives where its middle goes.
+	local function mount(attachment: any, place: (Vector3) -> Vector3): Vector3
+		local source = ReplicatedStorage.Assets.Guns.Attachments:FindFirstChild(attachment.Model)
+		if not source then
+			warn(`No model called "{attachment.Model}" in Assets.Guns.Attachments`)
+			return Vector3.zero
+		end
+		local holder = Instance.new("Model")
+		source:Clone().Parent = holder
+		holder:ScaleTo(cfg.ModelScale)
+		local pieces: { BasePart } = {}
+		for _, d in holder:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(pieces, d)
+			end
+		end
+		local from, to = measure(pieces)
+		local extent = Vector3.new(to.Z - from.Z, to.Y - from.Y, to.X - from.X) -- in the gun's space
+		local its = CFrame.lookAlong((from + to) / 2, -Vector3.xAxis)
+		local at = CFrame.new(place(extent))
+		for _, piece in pieces do
+			piece.CFrame = body.CFrame * at * its:ToObjectSpace(piece.CFrame)
+			piece.Name = "Piece"
+			attach(piece)
+		end
+		holder:Destroy()
+		return extent
+	end
+
+	local muzzle = point({ 0, muzzleHeight })
+	if muzzleOn then
+		local length = mount(muzzleOn, function(extent)
+			return muzzle + Vector3.new(0, 0, MUZZLE_OVERLAP - extent.Z / 2)
+		end).Z
+		muzzle += Vector3.new(0, 0, MUZZLE_OVERLAP - length)
+	end
+	addAttachment("Muzzle", CFrame.new(muzzle))
+
+	-- what the eye lines up when aiming: the line over the gun's iron sights or through the middle of the
+	-- sight on it, or level with the top for a gun with neither measured
+	local sight = CFrame.new(0, size.Y / 2, gripPoint.Z + SIGHT_BEHIND_GRIP)
+	local base = point(own.Mount or category.Mount)
+	local riser = own.MountRiser or 0
+	if sightOn and sightOn.Reticle then
 		local eyeZ = sight.Z - cfg.AimOffset.Position.Z
-		local axis = buildHolo(point(own.Holo), own.HoloRiser or 0, eyeZ, function(name, partSize, cframe)
+		local axis = buildHolo(base, riser, Reticles[sightOn.Reticle], eyeZ, function(name, partSize, cframe)
 			local part = newPart(name, partSize)
 			part.CFrame = body.CFrame * cframe
 			attach(part)
 			return part
 		end)
-		sight = Vector3.new(0, axis, sight.Z)
+		sight = CFrame.new(0, axis, sight.Z)
+	elseif sightOn then
+		local eye = base
+		mount(sightOn, function(extent)
+			eye += Vector3.new(0, extent.Y / 2, 0)
+			return eye
+		end)
+		sight = CFrame.new(0, eye.Y, sight.Z)
+	elseif own.Irons then
+		local side = Vector3.xAxis * (own.IronsSide or 0)
+		local rear, front = point(own.Irons[1]) + side, point(own.Irons[2]) + side
+		local slope = (front - rear) / (front.Z - rear.Z)
+		sight = CFrame.lookAlong(rear + slope * (sight.Z - rear.Z), front - rear)
 	end
-	addAttachment("Sight", CFrame.new(sight))
+	addAttachment("Sight", sight)
 
 	local hasMagazine = false
 	local port = Vector3.new(0, size.Y * 0.25, gripPoint.Z - 0.4) -- where casings come out
@@ -246,8 +351,44 @@ function GunBuilder.build(_self, gunType: string): Tool?
 	attach(shell)
 
 	model:Destroy()
+	local count = 0
+	for _, child in tool:GetChildren() do
+		count += if child:IsA("BasePart") then 1 else 0
+	end
+	body:SetAttribute("Parts", count) -- so clients know when they have all of it
 	CollectionService:AddTag(tool, "Gun")
 	return tool
+end
+
+-- Changes the attachments on a gun that is in use: all of it but the handle, which the hand is welded
+-- to, makes way for a new one.
+function GunBuilder.refit(self, tool: Tool, fitted: { [string]: string })
+	local handle = tool:FindFirstChild("Handle") :: BasePart?
+	local fresh = self:build(tool:GetAttribute("GunType"), fitted)
+	if not handle or not fresh then
+		return
+	end
+	for _, child in tool:GetChildren() do
+		if child:IsA("BasePart") and child ~= handle then
+			child:Destroy()
+		end
+	end
+	for _, child in fresh:GetChildren() do
+		if child:IsA("BasePart") and child.Name ~= "Handle" then
+			local offset = fresh.Handle.CFrame:ToObjectSpace(child.CFrame)
+			local old = child:FindFirstChildOfClass("WeldConstraint")
+			if old then
+				old:Destroy()
+			end
+			child.CFrame = handle.CFrame * offset
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = handle
+			weld.Part1 = child
+			weld.Parent = child
+			child.Parent = tool
+		end
+	end
+	fresh:Destroy()
 end
 
 -- Turns a gun in the hand of whoever holds it, so the hand sits on RightGrip the way the first-person

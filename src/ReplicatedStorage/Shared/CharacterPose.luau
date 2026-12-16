@@ -1,5 +1,6 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
--- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, and the knees
+-- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
+-- reloads it (the magazine it carries is ReloadController's), and the knees
 -- bend when crouching so that the feet stay on the floor.
 -- (Your own first-person arms are separate: see ViewmodelController.)
 -- It runs on the server and on every client, so bullets hit the pose that people see.
@@ -9,11 +10,13 @@ local RunService = game:GetService("RunService")
 local Shared = script.Parent
 local LimbIK = require(Shared:WaitForChild("Utils"):WaitForChild("LimbIK"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 
 local MAX_TILT = math.rad(70)
 local TILT_SPEED = 18 -- how quickly the body catches up with the angle the player last sent
+local SHELL_TIME = 0.2 -- the left hand going to and from loading shells
 local RAISE_TIME = 0.15 -- arms going to and from the gun
 local MAX_AHEAD = 1.2 -- studs the right hand goes out at most to make room for a stock
 local ARM_LENGTH = 2 -- studs; hold positions below are for arms this long
@@ -37,6 +40,18 @@ CharacterPose.CrouchAttribute = "Crouched" -- likewise
 
 -- Either kind of joint (Motor6D or AnimationConstraint), with where it sits on both its parts.
 type Joint = { instance: any, c0: CFrame, c1: CFrame, base: CFrame, set: CFrame? }
+-- How a gun is held. The gun is relative to the upper torso, and the grips to the gun's body.
+type Hold = {
+	cfg: any,
+	joints: { [string]: CFrame }, -- the arm joints that hold it
+	gun: CFrame,
+	right: CFrame,
+	left: CFrame, -- slid back to where the arm can reach
+	arms: { [string]: LimbIK.Limb },
+	poles: { [string]: Vector3 },
+	magazine: ReloadPose.Poses?,
+	shells: ReloadPose.Poses?,
+}
 type Rig = {
 	joints: { [string]: Joint },
 	root: BasePart,
@@ -48,7 +63,10 @@ type Rig = {
 	pitch: number,
 	raised: number, -- 0 arms as animated, 1 on the gun
 	tool: Tool?,
-	hold: { [string]: CFrame }?, -- what the arm joints are set to
+	hold: Hold?,
+	reloading: boolean,
+	reloadStart: number?, -- os.clock(); nil once the magazine is swapped
+	shellAlpha: number, -- how far the left hand is into loading shells
 	stance: number,
 	drop: number, -- how far crouching has lowered the body, studs
 }
@@ -115,6 +133,8 @@ local function buildRig(character: Model): Rig?
 		gripL = (gripL :: Attachment).Position,
 		pitch = 0,
 		raised = 0,
+		reloading = false,
+		shellAlpha = 0,
 		stance = 0,
 		drop = 0,
 	}
@@ -136,9 +156,27 @@ local function armOf(rig: Rig, side: string): LimbIK.Limb
 	return limbOf(rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"])
 end
 
--- Works out the arm joints that hold `tool`. All of it is relative to the upper torso, so it stays
+-- The arm joints that put the hands on a gun at `gun`, the left one at `left` on it.
+local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [string]: CFrame }
+	local joints: { [string]: CFrame } = {}
+	for side, hand in
+		{
+			Right = gun * hold.right * CFrame.new(-rig.gripR),
+			Left = gun * left * CFrame.new(-rig.gripL),
+		}
+	do
+		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+		local upper, lower = LimbIK.solve(hold.arms[side], hand, shoulder.c0.Position, hold.poles[side])
+		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
+		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
+		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	end
+	return joints
+end
+
+-- Works out how to hold `tool`. All of it is relative to the upper torso, so it stays
 -- the same however the body tilts and only has to be done once per gun.
-local function holdGun(rig: Rig, tool: Tool): ({ [string]: CFrame }?, number)
+local function holdGun(rig: Rig, tool: Tool): (Hold?, number)
 	local cfg = GunConfig[tool:GetAttribute("GunType")]
 	local body = tool:FindFirstChild("gun") :: BasePart?
 	local right = body and body:FindFirstChild("RightGrip") :: Attachment?
@@ -156,31 +194,70 @@ local function holdGun(rig: Rig, tool: Tool): ({ [string]: CFrame }?, number)
 	local stock = body.Size.Z / 2 - right.Position.Z -- how far the gun goes on behind the hand
 	at = Vector3.new(at.X, at.Y, math.min(at.Z, math.max(hold.Stock - stock, -MAX_AHEAD)))
 	local gun = aim * CFrame.new(at * scale) * CFrame.new(-right.Position)
-	local handR = gun * right.CFrame * CFrame.new(-rig.gripR)
 
 	-- the left hand slides back along the gun until the arm can reach
 	local shoulderL = rig.joints.LeftShoulder.c0.Position
 	local reach = (armL.upperLength + armL.lowerLength) * 0.98
-	local handL = CFrame.identity
+	local grip = left.CFrame
 	for slide = 0, 1, 0.05 do
-		local point = left.Position:Lerp(right.Position, slide)
-		handL = gun * (left.CFrame.Rotation + point) * CFrame.new(-rig.gripL)
+		grip = left.CFrame.Rotation + left.Position:Lerp(right.Position, slide)
+		local handL = gun * grip * CFrame.new(-rig.gripL)
 		if (handL * armL.wristC - shoulderL).Magnitude <= reach then
 			break
 		end
 	end
 
-	local joints: { [string]: CFrame } = {}
-	for side, hand in { Right = handR, Left = handL } do
-		local arm = if side == "Right" then armR else armL
-		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
-		local pole = aim:VectorToWorldSpace(if side == "Right" then hold.RightElbow else hold.LeftElbow)
-		local upper, lower = LimbIK.solve(arm, hand, shoulder.c0.Position, pole)
-		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
-		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
-		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	local mag = tool:FindFirstChild("Mag") :: BasePart?
+	local result: Hold = {
+		cfg = cfg,
+		joints = {},
+		gun = gun,
+		right = right.CFrame,
+		left = grip,
+		arms = { Right = armR, Left = armL },
+		poles = { Right = aim:VectorToWorldSpace(hold.RightElbow), Left = aim:VectorToWorldSpace(hold.LeftElbow) },
+		magazine = if mag and not cfg.ShellTime then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame)) else nil,
+		shells = if cfg.ShellTime then ReloadPose.shells(grip, right.CFrame) else nil,
+	}
+	result.joints = armJoints(rig, result, gun, grip)
+	return result, stance
+end
+
+-- The arm joints right now: on the gun, or part of the way through a reload. Everyone times it from
+-- when they see the gun's Reloading attribute go on.
+local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame }
+	local cfg = hold.cfg
+	local now = os.clock()
+	local reloading = rig.tool ~= nil and rig.tool:GetAttribute("Reloading") == true
+	if reloading and not rig.reloading then
+		rig.reloadStart = now
 	end
-	return joints, stance
+	rig.reloading = reloading
+
+	local left, tilt = nil, 0
+	local elapsed = now - (rig.reloadStart or now)
+	if hold.shells then
+		rig.shellAlpha = math.clamp(rig.shellAlpha + (if reloading then dt else -dt) / SHELL_TIME, 0, 1)
+		if rig.shellAlpha > 0 then
+			tilt = rig.shellAlpha
+			left = ReloadPose.shellHand(hold.shells, tilt, math.max(elapsed - cfg.ShellStart, 0) / cfg.ShellTime % 1)
+		end
+	elseif rig.reloadStart then
+		local progress = elapsed / cfg.ReloadTime
+		if progress < 1 then
+			tilt = ReloadPose.magazineTilt(progress)
+			left = if hold.magazine then ReloadPose.magazineHand(hold.magazine, progress) else hold.left
+		else
+			rig.reloadStart = nil
+		end
+	end
+	if not left then
+		return hold.joints
+	end
+	-- the gun turns about the right hand
+	local turn = CFrame.identity:Lerp(cfg.ReloadTilt.Rotation, tilt)
+	local pivot = CFrame.new(hold.right.Position)
+	return armJoints(rig, hold, hold.gun * pivot * turn * pivot:Inverse(), left)
 end
 
 -- The joint as the animations left it. They don't always run (far away, say), and then it still
@@ -276,6 +353,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local tool = character:FindFirstChildOfClass("Tool")
 	if tool ~= rig.tool then
 		rig.tool = tool
+		rig.reloading, rig.reloadStart, rig.shellAlpha = false, nil, 0
 		local hold, stance = nil, 0
 		if tool then
 			hold, stance = holdGun(rig, tool)
@@ -308,10 +386,11 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 	set(joints.Neck, neck)
 
+	local hold = if raised > 0 and rig.hold then holdJoints(rig, rig.hold, dt) else nil
 	for _, name in JOINTS do
 		local joint = joints[name]
 		local base = animated(joint)
-		set(joint, if raised > 0 and rig.hold then base:Lerp(rig.hold[name], raised) else base)
+		set(joint, if hold then base:Lerp(hold[name], raised) else base)
 	end
 
 	poseLegs(rig)

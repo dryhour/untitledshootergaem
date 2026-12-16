@@ -11,10 +11,11 @@ return {
 	Accelerate = 6, -- higher = reach top speed sooner
 	SlowAccelerate = 12, -- the same while crouched or aiming; has to be above Friction to reach those speeds
 
-	-- Jumping and bunny hopping: jump again as you land and you skip the ground friction,
-	-- keeping your speed. In the air your momentum follows the camera, and A/D strafe.
+	-- Jumping and bunny hopping: pressing jump again just before you land skips the ground
+	-- friction and keeps your speed. In the air your momentum follows the camera, and A/D strafe.
 	JumpHeight = 3,
 	JumpBuffer = 0.15, -- a press this long before landing still jumps
+	JumpCooldown = 0.05, -- after landing, before you can jump again; keep it below JumpBuffer to bunny hop
 	AirAcceleration = 60, -- how sharply air strafing bends your path
 	AirCap = 8, -- how fast A/D can push you sideways in the air
 	MaxAirSpeed = 32, -- bunny hop speed limit
@@ -32,8 +33,10 @@ return {
 
 	-- Gun accuracy
 	AccurateSpeed = 0.3, -- below this fraction of RunSpeed, moving costs no accuracy
+	AimAccurateSpeed = 2, -- studs/second; aiming, moving any faster than this costs accuracy
 	CrouchSpread = 0.8, -- spread multiplier while crouched
 
+	JumpKeys = { Enum.KeyCode.Space, Enum.KeyCode.ButtonA },
 	WalkKeys = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 },
 	CrouchKeys = { Enum.KeyCode.LeftControl, Enum.KeyCode.C, Enum.KeyCode.ButtonB },
 	AimKeys = { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 }, -- aiming slows you to the gun's AimWalkSpeed

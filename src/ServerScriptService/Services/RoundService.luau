@@ -1,0 +1,199 @@
+-- With FLAGS.TEAMS_ENABLED, plays rounds. Everyone gets one life, starting at their spawn behind the
+-- TeamWalls for buy time; the walls go away when it ends. The round is over once the bomb
+-- explodes or is defused, or a whole team is dead; but with the bomb planted, dead attackers can still
+-- win, so it has to be defused. The dead spectate until then (SpectateController). RoundController shows the time.
+-- Each player has an Alive attribute, so clients know even when the character isn't streamed in.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.RoundConfig)
+local FLAGS = require(Shared.FLAGS)
+local Networker = require(ReplicatedStorage.Packages.Networker)
+
+local BombService = require(script.Parent.BombService)
+local GrenadeService = require(script.Parent.GrenadeService)
+local TeamService = require(script.Parent.TeamService)
+
+-- In workspace:GetServerTimeNow(), which clients share, so a late message doesn't put their clock behind.
+local buyEnds = 0
+local playing = false -- a round is going on
+local joinable = false -- it is early enough to join it
+local fielded: { [string]: boolean } = {} -- the teams that had anyone in this round
+
+local RoundService = {}
+
+-- Puts up or takes away every part in Map.TeamWalls. Down, bullets go through them too.
+local function setWalls(up: boolean)
+	local map = workspace:FindFirstChild("Map")
+	local walls = map and map:FindFirstChild("TeamWalls")
+	for _, part in if walls then walls:GetDescendants() else {} do
+		if part:IsA("BasePart") then
+			part.CanCollide = up
+			part.CanQuery = up
+			part.CanTouch = up
+			part.Transparency = if up then Config.WallTransparency else 1
+		end
+	end
+end
+
+local function waitForTeam(player: Player)
+	while player.Parent and not player.Team do
+		task.wait()
+	end
+end
+
+-- Gives a player their one life for this round.
+local function spawnPlayer(player: Player)
+	waitForTeam(player)
+	player.ReplicationFocus = nil
+	if not pcall(player.LoadCharacterAsync, player) then
+		return -- they are leaving
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 or not player.Team then
+		return
+	end
+	humanoid.Died:Once(function()
+		if player.Character == character then
+			player:SetAttribute("Alive", false)
+		end
+	end)
+	player:SetAttribute("Alive", true)
+	fielded[player.Team.Name] = true
+end
+
+local function spawnAll()
+	table.clear(fielded)
+	local waiting = 0
+	for _, player in Players:GetPlayers() do
+		waiting += 1
+		task.spawn(function()
+			spawnPlayer(player)
+			waiting -= 1
+		end)
+	end
+	local deadline = os.clock() + 5
+	while waiting > 0 and os.clock() < deadline do
+		task.wait()
+	end
+end
+
+-- Goes by the body too: one that falls out of the map can be gone without ever having died.
+local function isAlive(player: Player): boolean
+	if not player:GetAttribute("Alive") then
+		return false
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if character and character.Parent and humanoid and humanoid.Health > 0 and character:FindFirstChild("HumanoidRootPart") then
+		return true
+	end
+	player:SetAttribute("Alive", false)
+	return false
+end
+
+-- Whether everyone this team had in the round is dead or gone.
+local function eliminated(side: string): boolean
+	if not fielded[side] then
+		return false
+	end
+	for _, player in Players:GetPlayers() do
+		if TeamService:isOn(player, side) and isAlive(player) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Called by RoundController once it is listening.
+function RoundService.ready(self, player: Player)
+	self.networker:fire(player, "buying", buyEnds)
+end
+
+-- Called by SpectateController: they are dead and want to watch someone. Their surroundings are loaded
+-- instead of their own body's. Only teammates, while there are any.
+function RoundService.watch(_self, player: Player, target: Player)
+	if typeof(target) ~= "Instance" or not target:IsA("Player") then
+		return
+	end
+	if player:GetAttribute("Alive") or not target:GetAttribute("Alive") then
+		return
+	end
+	if target.Team ~= player.Team then
+		for _, other in Players:GetPlayers() do
+			if other:GetAttribute("Alive") and other.Team == player.Team then
+				return
+			end
+		end
+	end
+	local character = target.Character
+	player.ReplicationFocus = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+function RoundService.play(self)
+	setWalls(true)
+	BombService:clear()
+	TeamService:balance()
+	joinable = true
+	-- before anyone spawns, so they can't do anything early
+	buyEnds = workspace:GetServerTimeNow() + Config.BuyTime
+	GrenadeService:lockUntil(buyEnds)
+	self.networker:fireAll("buying", buyEnds)
+	spawnAll()
+	BombService:handOut(Config.BombDelay)
+	playing = true
+
+	local wallsUp = true
+	while not BombService:isOver() do
+		local now = workspace:GetServerTimeNow()
+		if wallsUp and now >= buyEnds then
+			wallsUp = false
+			joinable = false
+			setWalls(false)
+		end
+		if not BombService:isPlanted() and eliminated("Attackers") then
+			BombService:finish("attackersDead")
+		elseif eliminated("Defenders") then -- planted or not: nobody is left to defuse it
+			BombService:finish("defendersDead")
+		end
+		task.wait(0.1)
+	end
+	playing = false
+	joinable = false
+	task.wait(Config.NextRound)
+end
+
+function RoundService.init(self)
+	if not FLAGS.TEAMS_ENABLED then
+		setWalls(false)
+		return
+	end
+	self.networker = Networker.server.new("RoundService", self, { self.ready, self.watch })
+	Players.CharacterAutoLoads = false -- one life; spawnPlayer does it
+	setWalls(true)
+	Players.PlayerAdded:Connect(function(player)
+		waitForTeam(player)
+		if not player.Team then
+			return
+		end
+		if joinable then
+			if not player.Character then
+				spawnPlayer(player)
+			end
+		elseif playing and not fielded[player.Team.Name] and not BombService:isOver() then
+			BombService:finish("restart") -- there was nobody on their side to play against
+		end
+	end)
+	task.spawn(function()
+		while true do
+			repeat
+				task.wait() -- at least once, so every service has started
+			until #Players:GetPlayers() > 0
+			self:play()
+		end
+	end)
+end
+
+return RoundService

@@ -1,5 +1,6 @@
 -- Shared bullet raycast, used by the client (prediction) and the server (the real hit).
 local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"))
+local CoverBreak = require(script.Parent:WaitForChild("CoverBreak"))
 
 local Ballistics = {}
 
@@ -28,7 +29,7 @@ function Ballistics.cast(origin: Vector3, direction: Vector3, range: number, ign
 	params.FilterDescendantsInstances = ignore
 	params.CollisionGroup = CharacterCollider.BulletGroup -- hits bodies, not the cylinder they collide with
 	for _ = 1, 8 do
-		local result = workspace:Raycast(origin, direction * range, params)
+		local result = CoverBreak.raycast(origin, direction * range, params) :: any
 		if not result then
 			return nil
 		end

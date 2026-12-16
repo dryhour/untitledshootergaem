@@ -1,0 +1,377 @@
+-- Grenades: hands them out, throws them, hurts people and decides what cover is blown out.
+-- Smoke grenades too: those fly the same way, but have no fuse in the hand and only leave a cloud.
+-- Everyone sees and feels the blast through GrenadeController.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.GrenadeConfig)
+local CharacterCollider = require(Shared.CharacterCollider)
+local CoverBreak = require(Shared.CoverBreak)
+local GrenadeFlight = require(Shared.GrenadeFlight)
+local Networker = require(ReplicatedStorage.Packages.Networker)
+
+local DamageService = require(script.Parent.DamageService)
+local DeathService = require(script.Parent.DeathService)
+local TeamService = require(script.Parent.TeamService)
+
+local COVER_WALLS = { "Floor", "Walls", "Cover", "Ramps" } -- folders of Workspace.Map that stop a blast
+local PREPARE_TIME = 1 -- clients start cutting cover this long before the bang
+
+local rng = Random.new()
+local flights: { [number]: GrenadeFlight.State } = {} -- grenades in the air or on the ground
+-- A grenade with its pin out.
+type Live = {
+	id: number,
+	player: Player,
+	tool: Tool,
+	root: BasePart, -- the holder's
+	conns: { RBXScriptConnection }, -- while it is in hand
+	flight: GrenadeFlight.State?, -- once it has left the hand
+	exploded: boolean,
+	smoke: boolean,
+	burst: number?, -- os.clock() when cover breaks, once clients are cutting it
+	expected: Vector3?, -- and where they expect that to be
+}
+local cooking: { [Player]: Live } = {} -- still in hand
+local thrown = 0
+local lockedUntil = 0 -- workspace:GetServerTimeNow() when throwables may be used
+local blasts: { { id: number, position: Vector3 } } = {} -- that broke cover, for whoever joins later
+
+local smokes: { [number]: { position: Vector3, ends: number } } = {} -- clouds still up
+
+local GrenadeService = {}
+
+local function build(smoke: boolean): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = if smoke then "Smoke" else "Grenade"
+	tool.CanBeDropped = false
+
+	local handle, cap = GrenadeFlight.parts(smoke)
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1 = handle, cap
+	w.Parent = cap
+	handle.Parent = tool
+	cap.Parent = tool
+
+	CollectionService:AddTag(tool, if smoke then "SmokeGrenade" else "Grenade")
+	return tool
+end
+
+function GrenadeService.give(_self, player: Player)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if backpack then
+		for _ = 1, Config.PerLife do
+			build(false).Parent = backpack
+		end
+		for _ = 1, Config.SmokesPerLife do
+			build(true).Parent = backpack
+		end
+	end
+end
+
+local function mapFolders(names: { string }): { Instance }
+	local map = workspace:FindFirstChild("Map")
+	local found = {}
+	for _, name in names do
+		local folder = map and map:FindFirstChild(name)
+		if folder then
+			table.insert(found, folder)
+		end
+	end
+	return found
+end
+
+-- Which arms and legs a killing blast takes off: whole ones or from the elbow or knee down.
+function GrenadeService.blownLimbs(_self): { string }
+	local limbs = { "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+	local names = {}
+	for _ = 1, rng:NextInteger(Config.MinLimbsLost, Config.MaxLimbsLost) do
+		local limb = table.remove(limbs, rng:NextInteger(1, #limbs))
+		if limb then
+			local side, kind = limb:match("^(%u%l+)(%u%l+)$")
+			local half = if rng:NextNumber() < 0.5 then "Upper" else "Lower"
+			table.insert(names, `{side}{half}{kind}`)
+		end
+	end
+	return names
+end
+
+-- Whether any wall or cover is between the blast and the body.
+local function exposed(blast: Vector3, character: Model): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = mapFolders(COVER_WALLS)
+	params.CollisionGroup = CharacterCollider.BulletGroup
+	for _, name in { "Head", "HumanoidRootPart" } do
+		local target = character:FindFirstChild(name) :: BasePart?
+		if target and not CoverBreak.raycast(blast, target.Position - blast, params) then
+			return true
+		end
+	end
+	return false
+end
+
+function GrenadeService.damage(_self, position: Vector3, thrower: Player)
+	local characters = {}
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(characters, player.Character)
+		end
+	end
+	for _, dummy in CollectionService:GetTagged("Dummy") do
+		table.insert(characters, dummy)
+	end
+
+	local blast = position + Vector3.new(0, 0.5, 0)
+	for _, character in characters do
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not humanoid or not root or humanoid.Health <= 0 or character:FindFirstChildOfClass("ForceField") then
+			continue
+		end
+		if TeamService:areTeammates(thrower, Players:GetPlayerFromCharacter(character)) then
+			continue
+		end
+		local distance = (root.Position - position).Magnitude
+		if distance >= Config.DamageRadius or not exposed(blast, character) then
+			continue
+		end
+		local share = math.clamp((Config.DamageRadius - distance) / (Config.DamageRadius - Config.FullRadius), 0, 1)
+		humanoid:TakeDamage(math.round(Config.Damage * share))
+		DamageService:hurt(humanoid, position)
+		local killed = humanoid.Health <= 0
+		if killed then
+			local away = (root.Position - position) * Vector3.new(1, 0, 1)
+			away = if away.Magnitude > 1e-3 then away.Unit else Vector3.zero
+			DeathService:die(character, root, (away + Vector3.yAxis).Unit * Config.Knock, {
+				limbs = GrenadeService:blownLimbs(),
+				from = position,
+				speed = Config.LimbSpeed,
+			}, { killer = thrower, weapon = "GRENADE" })
+		end
+	end
+end
+
+local function coverNear(position: Vector3): { BasePart }
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = mapFolders({ "Cover" })
+	return workspace:GetPartBoundsInRadius(position, Config.BreakRadius, params)
+end
+
+-- Where a grenade is: in the air, or with whoever is still holding it. Not the hand, which can be
+-- through a wall.
+local function positionOf(grenade: Live): Vector3
+	return if grenade.flight then grenade.flight.position else grenade.root.Position
+end
+
+-- It is no longer in anyone's hand.
+local function leaveHand(grenade: Live)
+	for _, conn in grenade.conns do
+		conn:Disconnect()
+	end
+	table.clear(grenade.conns)
+	if cooking[grenade.player] == grenade then
+		cooking[grenade.player] = nil
+	end
+	local tool = grenade.tool
+	task.defer(function() -- it may be in the middle of being put away
+		tool:Destroy()
+	end)
+end
+
+-- Where a grenade will be `seconds` from now.
+local function predict(grenade: Live, seconds: number): Vector3
+	local flight = grenade.flight
+	if not flight then
+		return grenade.root.Position
+	end
+	local ahead = table.clone(flight)
+	local params = GrenadeFlight.params()
+	for _ = 1, math.round(seconds / GrenadeFlight.STEP) do
+		GrenadeFlight.step(ahead, params)
+	end
+	return ahead.position
+end
+
+-- Has the clients start cutting the cover where this will go off, as that takes a moment.
+function GrenadeService.prepare(self, grenade: Live)
+	local expected = predict(grenade, math.max((grenade.burst or 0) - os.clock(), 0))
+	grenade.expected = expected
+	if #coverNear(expected) > 0 then
+		self.networker:fireAll("prepareBreak", grenade.id, expected)
+	end
+end
+
+function GrenadeService.launch(self, grenade: Live, flight: GrenadeFlight.State)
+	if grenade.exploded or grenade.flight then
+		return
+	end
+	leaveHand(grenade)
+	grenade.flight = flight
+	flights[grenade.id] = flight
+	-- each client flies its own copy from the same start
+	self.networker:fireAll("flying", grenade.id, flight.position, flight.velocity, grenade.smoke, grenade.player)
+	if grenade.burst then -- thrown at the last moment: not where it was expected after all
+		self:prepare(grenade)
+	end
+end
+
+-- Sets off a grenade, thrown or still held. The cover bursts a moment before the flash and bang. Each
+-- client breaks it for itself (CoverController); here only the holes are noted down.
+function GrenadeService.detonate(self, grenade: Live, bang: number)
+	local burst = bang - Config.BreakLead
+	grenade.burst = burst
+	self:prepare(grenade)
+	task.wait(math.max(burst - os.clock(), 0))
+
+	local position = positionOf(grenade)
+	grenade.exploded = true
+	if not grenade.flight then
+		leaveHand(grenade)
+	end
+	self:damage(position, grenade.player) -- first, while the cover is still there to hide behind
+
+	local expected = grenade.expected or position
+	local center = if (position - expected).Magnitude < 2 then expected else position
+	local blocks = coverNear(center)
+	if #blocks > 0 then
+		for _, block in blocks do
+			CoverBreak.open(block, center)
+		end
+		table.insert(blasts, { id = grenade.id, position = center })
+		self.networker:fireAll("breakCover", grenade.id, center, grenade.player)
+	end
+
+	task.wait(math.max(bang - os.clock(), 0))
+	flights[grenade.id] = nil
+	self.networker:fireAll("exploded", grenade.id, position, grenade.player)
+end
+
+-- Called by GrenadeController once it is listening: tells it what is broken and smoked already.
+function GrenadeService.ready(self, player: Player)
+	self.networker:fire(player, "brokenBefore", blasts)
+	for id, smoke in smokes do
+		self.networker:fire(player, "smoked", id, smoke.position, smoke.ends - os.clock())
+	end
+end
+
+-- Called by RoundService: nothing can be thrown until this time (workspace:GetServerTimeNow()).
+function GrenadeService.lockUntil(_self, time: number)
+	lockedUntil = time
+end
+
+local function isLocked(): boolean
+	return workspace:GetServerTimeNow() < lockedUntil - 0.25 -- a client's clock can be slightly ahead
+end
+
+-- Called by GrenadeController: the pin is out. From here it goes off after Fuse, whatever happens.
+function GrenadeService.cook(self, player: Player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local tool = character and character:FindFirstChildOfClass("Tool")
+	if not humanoid or humanoid.Health <= 0 or not root or not tool or not CollectionService:HasTag(tool, "Grenade") then
+		return
+	end
+	if cooking[player] or isLocked() then
+		return
+	end
+	thrown += 1
+	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = false }
+	cooking[player] = grenade
+
+	-- putting it away or dying drops it at their feet
+	local function drop()
+		self:launch(grenade, { position = root.Position, velocity = root.AssemblyLinearVelocity * 0.5, resting = false })
+	end
+	table.insert(grenade.conns, tool.AncestryChanged:Connect(function()
+		if tool.Parent ~= character then
+			drop()
+		end
+	end))
+	table.insert(grenade.conns, humanoid.Died:Connect(drop))
+
+	local bang = os.clock() + Config.Fuse
+	task.delay(math.max(Config.Fuse - PREPARE_TIME, 0), function()
+		self:detonate(grenade, bang)
+	end)
+end
+
+-- Throws the smoke grenade in someone's hand, if there is one, and sets it off where it stops.
+function GrenadeService.throwSmoke(self, player: Player, direction: Vector3)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local head = character and character:FindFirstChild("Head") :: BasePart?
+	local tool = character and character:FindFirstChildOfClass("Tool")
+	if not humanoid or humanoid.Health <= 0 or not root or not head or not tool then
+		return
+	end
+	if not CollectionService:HasTag(tool, "SmokeGrenade") or tool:GetAttribute("Thrown") or isLocked() then
+		return
+	end
+	tool:SetAttribute("Thrown", true)
+	thrown += 1
+	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = true }
+	local flight = GrenadeFlight.launch(head.Position, direction, root.AssemblyLinearVelocity, GrenadeFlight.params())
+	self:launch(grenade, flight)
+
+	local latest = os.clock() + Config.SmokeFuse
+	while not flight.resting and os.clock() < latest do
+		task.wait()
+	end
+	grenade.exploded = true
+	flights[grenade.id] = nil
+	smokes[grenade.id] = { position = flight.position, ends = os.clock() + Config.SmokeTime }
+	self.networker:fireAll("smoked", grenade.id, flight.position, Config.SmokeTime)
+	task.wait(Config.SmokeTime)
+	smokes[grenade.id] = nil
+end
+
+-- Called by GrenadeController.
+function GrenadeService.throw(self, player: Player, direction: Vector3)
+	if typeof(direction) ~= "Vector3" or not (math.abs(direction.Magnitude - 1) < 0.01) then
+		return
+	end
+	local grenade = cooking[player]
+	if not grenade then
+		self:throwSmoke(player, direction)
+		return
+	end
+	local character = grenade and grenade.root.Parent
+	local head = character and character:FindFirstChild("Head") :: BasePart?
+	if not grenade or not head then
+		return
+	end
+	self:launch(grenade, GrenadeFlight.launch(head.Position, direction, grenade.root.AssemblyLinearVelocity, GrenadeFlight.params()))
+end
+
+function GrenadeService.init(self)
+	self.networker = Networker.server.new("GrenadeService", self, {
+		self.cook,
+		self.throw,
+		self.ready,
+	})
+
+	local waiting = 0
+	RunService.Heartbeat:Connect(function(dt)
+		if not next(flights) then
+			waiting = 0
+			return
+		end
+		waiting = math.min(waiting + dt, 0.25)
+		local params = GrenadeFlight.params()
+		while waiting >= GrenadeFlight.STEP do
+			waiting -= GrenadeFlight.STEP
+			for _, flight in flights do
+				GrenadeFlight.step(flight, params)
+			end
+		end
+	end)
+end
+
+return GrenadeService

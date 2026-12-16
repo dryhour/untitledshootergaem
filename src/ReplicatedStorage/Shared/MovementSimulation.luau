@@ -4,18 +4,21 @@ local RunService = game:GetService("RunService")
 local StarterPlayer = game:GetService("StarterPlayer")
 
 local Config = require(script.Parent:WaitForChild("MovementConfig"))
-local GunConfig = require(script.Parent:WaitForChild("GunConfig"))
+local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"))
+local GunStats = require(script.Parent:WaitForChild("GunStats"))
 local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+
+local FEET_REACH = 0.4 -- studs the floor may be below the feet and still be jumped from
 
 local Simulation = {}
 
-Simulation.ContextName = "MovementContext" -- Walk, Crouch and Aim actions, under each Player
+Simulation.ContextName = "MovementContext" -- Jump, Walk, Crouch and Aim actions, under each Player
 
 function Simulation.isServerAuthoritative(): boolean
 	return workspace.AuthorityMode == Enum.AuthorityMode.Server
 end
 
--- Roblox's own movement and jump actions
+-- Roblox's own movement actions (and its on-screen jump button)
 local function characterContext(player: Player): Instance?
 	local contexts = player:FindFirstChild("InputContexts") -- where Roblox puts them under server authority
 	if not contexts and RunService:IsClient() then
@@ -31,16 +34,17 @@ local function moveState(player: Player): Vector2
 	return if action then (action :: InputAction):GetState() else Vector2.zero
 end
 
-local function jumpHeld(player: Player): boolean
-	local context = characterContext(player)
-	local action = context and context:FindFirstChild("JumpAction")
-	return action ~= nil and (action :: InputAction):GetState() == true
-end
-
 local function held(player: Player, name: string): boolean
 	local context = player:FindFirstChild(Simulation.ContextName)
 	local action = context and context:FindFirstChild(name)
 	return action ~= nil and (action :: InputAction):GetState() == true
+end
+
+-- Our own Jump action. Phones have no key for it, so the on-screen jump button counts too.
+local function jumpHeld(player: Player): boolean
+	local context = characterContext(player)
+	local button = context and context:FindFirstChild("JumpAction")
+	return held(player, "Jump") or (button ~= nil and (button :: InputAction):GetState() == true)
 end
 
 local function cameraCFrame(player: Player): CFrame
@@ -68,24 +72,57 @@ local function accelerate(v: Vector3, direction: Vector3, targetSpeed: number, a
 	return v + direction * math.min(amount, missing)
 end
 
+-- Are the feet really on something? The humanoid still calls it floor when that is a few studs below us,
+-- which would let a press in the air jump again.
+local function feetDown(character: Model, humanoid: Humanoid, root: BasePart): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	params.CollisionGroup = CharacterCollider.Group -- what the collider could stand on: not rubble or bodies
+	local width = Config.ColliderRadius * 1.6
+	local reach = root.Size.Y / 2 + humanoid.HipHeight + FEET_REACH - 0.1
+	return workspace:Blockcast(CFrame.new(root.Position), Vector3.new(width, 0.2, width), Vector3.new(0, -reach, 0), params) ~= nil
+end
+
 -- Our own jump instead of the humanoid's: a press is remembered for a moment, so hitting it just before
--- landing hops again straight away. Returns true on the step the jump starts.
-local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean): boolean
-	local down = jumpHeld(player)
+-- landing hops again straight away.
+local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean)
+	local down = jumpHeld(player) and not root:GetAttribute("Busy")
 	if down and not root:GetAttribute("JumpHeld") then
 		root:SetAttribute("JumpQueuedUntil", time() + Config.JumpBuffer)
 	end
 	root:SetAttribute("JumpHeld", down)
-	humanoid.Jump = false -- stops the control script's own jump
+	-- Roblox's jump stays off: its state is only allowed for a moment when we start one
+	humanoid.Jump = false
+	humanoid.AutoJumpEnabled = false
+	if time() >= ((root:GetAttribute("JumpStateUntil") or 0) :: number) then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	end
 
+	-- the cooldown starts on touching down, which can't be while a jump is only just leaving the floor
 	local velocity = root.AssemblyLinearVelocity
-	if not grounded or velocity.Y > 1 or time() >= ((root:GetAttribute("JumpQueuedUntil") or 0) :: number) then
-		return false
+	local leaving = time() < ((root:GetAttribute("JumpStateUntil") or 0) :: number)
+	local landed = grounded and not leaving and feetDown(player.Character :: Model, humanoid, root)
+	if not grounded then
+		root:SetAttribute("Airborne", true)
+	elseif landed and root:GetAttribute("Airborne") then
+		root:SetAttribute("Airborne", false)
+		root:SetAttribute("JumpReadyAt", time() + Config.JumpCooldown)
+	end
+
+	if not landed or time() >= ((root:GetAttribute("JumpQueuedUntil") or 0) :: number) then
+		return
+	end
+	if time() < ((root:GetAttribute("JumpReadyAt") or 0) :: number) then
+		return
 	end
 	root:SetAttribute("JumpQueuedUntil", 0)
+	root:SetAttribute("Airborne", true) -- from the first step, so even a jump cut short has its cooldown
+	root:SetAttribute("JumpStateUntil", time() + 0.1)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 	humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
 	root.AssemblyLinearVelocity = Vector3.new(velocity.X, math.sqrt(2 * workspace.Gravity * Config.JumpHeight), velocity.Z)
-	return true
 end
 
 -- Is there room above our head to stand back up?
@@ -119,14 +156,17 @@ end
 -- Also returns whether crouching or aiming is what limits it.
 local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (number, boolean)
 	local slowed = crouching
-	local speed = if crouching then Config.CrouchSpeed elseif held(player, "Walk") then Config.WalkSpeed else Config.RunSpeed
+	local sneaking = held(player, "Walk")
+	local speed = if crouching then Config.CrouchSpeed elseif sneaking then Config.WalkSpeed else Config.RunSpeed
 
 	if held(player, "Aim") then
 		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
-		local gun = tool and GunConfig[tool:GetAttribute("GunType")]
+		local gun = tool and GunStats.of(tool)
 		if gun and not tool:GetAttribute("Reloading") then
-			slowed = slowed or gun.AimWalkSpeed < speed
-			speed = math.min(speed, gun.AimWalkSpeed)
+			-- sneaking slows aimed walking by as much as it slows running, so it stays silent
+			local aimed = gun.AimWalkSpeed * (if sneaking then Config.WalkSpeed / Config.RunSpeed else 1)
+			slowed = slowed or aimed < speed
+			speed = math.min(speed, aimed)
 		end
 	end
 
@@ -155,11 +195,16 @@ function Simulation.step(player: Player, dt: number)
 	end
 	root:SetAttribute("LastHealth", humanoid.Health)
 
-	local jumped = updateJump(player, humanoid, root, grounded)
+	updateJump(player, humanoid, root, grounded)
+	-- A jump counts as in the air until the feet are down again, and so does waiting out the cooldown
+	-- with the next jump already pressed, so hopping on doesn't lose speed to the ground
+	local hopping = time() < ((root:GetAttribute("JumpQueuedUntil") or 0) :: number)
+	local inAir = not grounded or root:GetAttribute("Airborne") == true or hopping
 	local crouching = updateCrouch(player, humanoid, root, dt)
 
 	-- where the player wants to go, turned to face the way the camera does
-	local input = moveState(player) -- X right, Y forward
+	-- X right, Y forward; BombController keeps us still while planting or defusing
+	local input = if root:GetAttribute("Busy") then Vector2.zero else moveState(player)
 	local _, yaw = cameraCFrame(player):ToOrientation()
 	local wish = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(input.X, 0, -input.Y))
 	if wish.Magnitude > 1 then
@@ -172,10 +217,10 @@ function Simulation.step(player: Player, dt: number)
 	-- In the air your momentum turns with the camera, strafing included.
 	local turned = yaw - ((root:GetAttribute("LastYaw") or yaw) :: number)
 	root:SetAttribute("LastYaw", yaw)
-	if not grounded or jumped then
+	if inAir then
 		velocity = CFrame.Angles(0, turned, 0):VectorToWorldSpace(velocity)
 	end
-	if grounded and not jumped then
+	if not inAir then
 		velocity = applyFriction(velocity, dt)
 		if pushing then
 			local limit, slowed = maxSpeed(player, root, crouching)

@@ -10,11 +10,12 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("GunConfig"))
+local GunStats = require(Shared:WaitForChild("GunStats"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
+local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local CameraController = require(script.Parent.CameraController)
 local HudController = require(script.Parent.HudController)
@@ -50,7 +51,6 @@ context.Parent = script
 local BASE_FOV = CameraController.BaseFov
 local FIRE_VOICES = 8 -- how many shots can ring out over each other
 local SCOPE_AT = 0.85 -- how far into aiming (0 to 1) a scope takes over the screen
-local LANDING_SPEED = 8 -- studs per second of falling, from which landing jolts the gun
 local rng = Random.new()
 
 -- The gun in hand: { tool, cfg, viewmodel, muzzleFx, fireSounds, sounds, conns, springs, ammo, unsynced, reloading, reloadStart, reloadAnim }
@@ -60,10 +60,7 @@ local character, humanoid, rootPart = nil, nil, nil
 local firing, aiming = false, false
 local nextShot, lastShotTime, shotIndex = 0, 0, 0
 local aimAlpha = 0
-local recoilPending, recoilApplied = Vector2.zero, Vector2.zero -- degrees: X right, Y up
-local shakeApplied = Vector2.zero -- the view jolt the camera has now, same units
-local bobTime = 0
-local fallSpeed = 0 -- last frame's, to notice landing
+local viewApplied = Vector2.zero -- how far recoil has the camera turned now (degrees: X right, Y up)
 
 local GunController = { networker = nil :: any }
 
@@ -95,7 +92,9 @@ local function setToolHidden(tool, hidden)
 	end
 end
 
-local function unequip()
+-- `swapping` is for when the same gun comes right back: the input stays on, as turning it off would let
+-- go of the aim button.
+local function unequip(swapping: boolean?)
 	if not gun then
 		return
 	end
@@ -106,10 +105,11 @@ local function unequip()
 	setToolHidden(gun.tool, false)
 	gun = nil
 	firing, aiming = false, false
-	aimAlpha, fallSpeed = 0, 0
-	shakeApplied = Vector2.zero
-	recoilPending, recoilApplied = Vector2.zero, Vector2.zero
-	refreshInput()
+	aimAlpha = 0
+	viewApplied = Vector2.zero
+	if not swapping then
+		refreshInput()
+	end
 	HudController:hide()
 	CameraController:setFov(BASE_FOV)
 	UserInputService.MouseDeltaSensitivity = 1
@@ -124,25 +124,23 @@ local function play(kind: string)
 	end
 end
 
--- The springs that move a gun, all at rest (see Springs in GunConfig).
+-- The springs of firing, aiming and reloading, all at rest (see Springs in GunConfig). ViewmodelMotion has the rest.
 local function newSprings(cfg)
 	local s = cfg.Springs
 	return {
 		pos = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping), -- bucking in the hands (studs)
 		rot = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping), -- (degrees: pitch, yaw, roll)
+		view = Springs.new(Vector2.zero, s.Kick.Speed, s.Kick.Damping), -- the camera recoil (degrees)
 		shake = Springs.new(Vector2.zero, 24.5, 0.6), -- small view jolts (degrees)
-		sway = Springs.new(Vector2.zero, s.Sway.Speed, s.Sway.Damping), -- (degrees)
-		move = Springs.new(Vector3.zero, s.Move.Speed, s.Move.Damping), -- our speed, -1 to 1 each way
-		walk = Springs.new(0, s.Walk.Speed, s.Walk.Damping),
-		equip = Springs.new(0, s.Equip.Speed, s.Equip.Damping), -- 0 lowered, 1 up
 		reload = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
 		aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping), -- 0 hip, 1 sights
 	}
 end
 
-local function equip(tool)
-	unequip()
-	local cfg = Config[tool:GetAttribute("GunType")]
+local equip: (Tool, boolean?) -> ()
+function equip(tool, swapping)
+	unequip(swapping)
+	local cfg = GunStats.of(tool)
 	if not cfg or not tool:FindFirstChild("gun") then
 		return
 	end
@@ -159,7 +157,7 @@ local function equip(tool)
 	for _, kind in { "Reload", "ReloadTactical", "Shell", "Cycle", "Equip" } do
 		local s = GunSounds.new(cfg, kind)
 		if s then
-			s.Parent = viewmodel.gui -- not on a part, so it plays in both ears
+			s.Parent = viewmodel.muzzleFx -- in the world, so it comes from where the gun is
 			sounds[kind] = s
 		end
 	end
@@ -167,7 +165,7 @@ local function equip(tool)
 	for _ = 1, FIRE_VOICES do
 		local s = GunSounds.new(cfg, "Fire")
 		if s then
-			s.Parent = viewmodel.gui
+			s.Parent = viewmodel.muzzleFx
 			table.insert(fireSounds, s)
 		end
 	end
@@ -178,6 +176,7 @@ local function equip(tool)
 		viewmodel = viewmodel,
 		muzzleFx = EffectsController:muzzle(viewmodel.muzzleFx),
 		springs = newSprings(cfg),
+		motion = ViewmodelMotion.new(cfg.Springs),
 		sounds = sounds,
 		fireSpeed = if fireSounds[1] then fireSounds[1].PlaybackSpeed else 1,
 		fireSounds = fireSounds, -- taken in turn
@@ -208,6 +207,27 @@ local function equip(tool)
 		end
 	end))
 
+	-- new attachments: the gun is built again (GunBuilder.refit), so take out the new one
+	table.insert(gun.conns, tool.ChildAdded:Connect(function(body)
+		if body.Name ~= "gun" then
+			return
+		end
+		local deadline = os.clock() + 2
+		repeat
+			task.wait()
+			local parts = 0
+			for _, child in tool:GetChildren() do
+				parts += if child:IsA("BasePart") then 1 else 0
+			end
+		until parts >= (body:GetAttribute("Parts") or 0) or os.clock() > deadline
+		if gun and gun.tool == tool and body.Parent == tool then
+			local wasAiming = aiming
+			equip(tool, true)
+			aiming = wasAiming
+			refreshInput()
+		end
+	end))
+
 	setToolHidden(tool, true)
 	refreshInput()
 	HudController:show(cfg.DisplayName, cfg.Pellets ~= nil)
@@ -217,6 +237,7 @@ end
 ---------------------------------------------------------------------
 -- Shooting
 ---------------------------------------------------------------------
+local lastAirTime = -math.huge -- os.clock() when last seen off the ground
 local function currentSpread()
 	local cfg = gun.cfg
 	local spread = cfg.HipSpread + (cfg.AimSpread - cfg.HipSpread) * aimAlpha
@@ -224,12 +245,18 @@ local function currentSpread()
 		local v = rootPart.AssemblyLinearVelocity
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 		-- stopping (or counter-strafing) gets accuracy back before you are fully still
-		local moving = (speed / Movement.RunSpeed - Movement.AccurateSpeed) / (1 - Movement.AccurateSpeed)
-		spread += cfg.MoveSpread * math.clamp(moving, 0, 1) * (1 - 0.5 * aimAlpha)
+		-- Aiming slows you below the hip-fire allowance, so it is judged against the aimed speed
+		local free = Movement.RunSpeed * Movement.AccurateSpeed
+		free += (Movement.AimAccurateSpeed - free) * aimAlpha
+		local full = Movement.RunSpeed + (cfg.AimWalkSpeed - Movement.RunSpeed) * aimAlpha
+		local moving = (speed - free) / math.max(full - free, 1)
+		local aimed = if cfg.Scope then 1 else 0.5
+		spread += cfg.MoveSpread * math.clamp(moving, 0, 1) * (1 - (1 - aimed) * aimAlpha)
 	end
 	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
-		spread += cfg.JumpSpread
+		lastAirTime = os.clock()
 	end
+	spread += cfg.JumpSpread * math.clamp(1 - (os.clock() - lastAirTime) / cfg.LandRecoverTime, 0, 1)
 	spread += math.min(shotIndex * cfg.HipBloomPerShot, cfg.HipBloomMax) * (1 - aimAlpha)
 	if MovementController:isCrouching() then
 		spread *= Movement.CrouchSpread
@@ -305,7 +332,7 @@ local function fireShot(now)
 			EffectsController:impact(exit)
 		end
 	end
-	EffectsController:muzzleFlash(gun.muzzleFx)
+	EffectsController:muzzleFlash(gun.muzzleFx, cfg)
 	if cfg.CycleDelay then
 		gun.cycleAt = now + cfg.CycleDelay
 	else
@@ -323,13 +350,15 @@ local function fireShot(now)
 	local vertical = math.max(r.VerticalMin, r.Vertical - (shotIndex - 1) * r.VerticalDecay)
 	local horizontal = math.sin(shotIndex * r.HorizontalFreq) * r.Horizontal + rng:NextNumber(-r.HorizontalRandom, r.HorizontalRandom)
 	local multiplier = r.HipMultiplier + (r.AimMultiplier - r.HipMultiplier) * aimAlpha
-	recoilPending += Vector2.new(horizontal, vertical) * multiplier
+	gun.springs.view.target += Vector2.new(horizontal, vertical) * multiplier
 
 	-- the gun bucks in the hands and the view jolts a little; both settle by themselves
+	-- on the sights it mostly comes straight back, so they stay on where the bullets go
 	local loose = 1 - 0.5 * aimAlpha
+	local off = 1 - 0.9 * aimAlpha
 	local springs = gun.springs
-	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)) * loose)
-	springs.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)) * loose)
+	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3) * off, rng:NextNumber(0.2, 0.6) * off, rng:NextNumber(3, 4) * loose))
+	springs.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)) * off)
 	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
@@ -367,7 +396,7 @@ local function onRenderStep(dt)
 			break
 		end
 		fireShot(now)
-		nextShot = math.max(nextShot, now - dt) + cfg.FireInterval
+		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + cfg.FireInterval -- no burst after a long freeze
 	end
 
 	-- working the lever: the gun rocks and the spent casing comes out
@@ -385,65 +414,24 @@ local function onRenderStep(dt)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
 	UserInputService.MouseDeltaSensitivity = 1 + (cfg.AimSensitivity - 1) * aimAlpha
 
-	-- recoil: feed the kick into the camera, then ease back once firing stops
-	local r = cfg.Recoil
-	local step = recoilPending * math.min(1, dt * r.KickSpeed)
-	recoilPending -= step
-	recoilApplied += step
-	local delta = step
-	if now - lastShotTime > r.RecoverDelay then
-		local back = recoilApplied * math.min(1, dt * r.RecoverSpeed)
-		recoilApplied -= back
-		delta -= back
+	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops
+	if now - lastShotTime > cfg.Recoil.RecoverDelay then
+		springs.view.target *= math.exp(-dt * cfg.Recoil.RecoverSpeed)
 	end
 	-- plus a small jolt from each shot that settles by itself
-	local shake = springs.shake:step(dt)
-	delta += shake - shakeApplied
-	shakeApplied = shake
+	local view = springs.view:step(dt) + springs.shake:step(dt)
+	local delta = view - viewApplied
+	viewApplied = view
 	if delta.Magnitude > 1e-5 then
 		camera.CFrame *= CFrame.Angles(math.rad(delta.Y), -math.rad(delta.X), 0)
 	end
 
-	-- gun model: hip <-> sights, plus sway, bob, recoil, breathing, leaning, reload and equip raise
-	local mouse = UserInputService:GetMouseDelta() / (math.max(dt, 0.001) * 60) -- per 60th of a second, whatever the frame rate
-	springs.sway.target = Vector2.new(math.clamp(mouse.X, -40, 40), math.clamp(mouse.Y, -40, 40)) * 0.07
-	local speed, moving = 0, Vector3.zero
-	if rootPart then
-		local v = rootPart.AssemblyLinearVelocity
-		local flat = Vector3.new(v.X, 0, v.Z)
-		speed = flat.Magnitude
-		local right = camera.CFrame.RightVector
-		moving = Vector3.new(flat:Dot(right), v.Y, flat:Dot(Vector3.yAxis:Cross(right))) / Movement.RunSpeed
-		-- landing drops the gun, harder after a longer fall
-		if fallSpeed > LANDING_SPEED and v.Y > -1 then
-			local hit = math.min(fallSpeed / 40, 1)
-			springs.pos:kick(Vector3.new(0, -1.8 * hit, 0))
-			springs.rot:kick(Vector3.new(-60 * hit, 0, 0))
-		end
-		fallSpeed = -v.Y
-	end
-	springs.move.target = Vector3.new(math.clamp(moving.X, -1, 1), math.clamp(moving.Y, -1, 1), math.clamp(moving.Z, -1, 1))
-	springs.walk.target = math.clamp(speed / Movement.RunSpeed, 0, 1)
-	springs.equip.target = 1
+	-- gun model: hip <-> sights, plus how it moves with us, recoil and reload
 	springs.aim.target = if wantAim then 1 else 0
-	local sway, move = springs.sway:step(dt), springs.move:step(dt)
-	local gunPos, gunRot = springs.pos:step(dt), springs.rot:step(dt)
-	bobTime += dt * speed * 0.55
-	local loose = 1 - 0.8 * aimAlpha -- everything is steadier on the sights
-	local bobAmount = springs.walk:step(dt) * loose
-
 	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, springs.aim:step(dt))
-	local motion = CFrame.new(math.sin(bobTime) * 0.035 * bobAmount, math.abs(math.cos(bobTime)) * -0.03 * bobAmount, 0)
-		* CFrame.Angles(math.rad(-sway.Y * loose), math.rad(-sway.X * loose), math.rad(-sway.X * 0.6 * loose))
-		-- breathing
-		* CFrame.new(0, math.sin(now * 1.7) * 0.006 * loose, 0)
-		* CFrame.Angles(math.rad(math.sin(now * 0.85) * 0.3 * loose), math.rad(math.cos(now * 0.6) * 0.25 * loose), 0)
-		-- lagging behind our own movement, and leaning into a strafe
-		* CFrame.new(move * Vector3.new(-0.05, -0.08, -0.04) * loose)
-		* CFrame.Angles(math.rad(-move.Y * 3 * loose), 0, math.rad(-move.X * 4 * loose))
-		-- recoil
-		* CFrame.new(gunPos)
-		* CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z))
+	local lowered, moved = gun.motion:step(dt, rootPart, aimAlpha)
+	local gunPos, gunRot = springs.pos:step(dt), springs.rot:step(dt)
+	moved *= CFrame.new(gunPos) * CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z))
 
 	-- reload: the left hand swaps the magazine while the gun turns toward it
 	local tilt, reloadStep = 0, nil
@@ -463,11 +451,8 @@ local function onRenderStep(dt)
 	end
 	springs.reload.target = tilt
 	tilt = springs.reload:step(dt)
-	local lowered = 1 - springs.equip:step(dt)
-	local dip = CFrame.new(0, -0.55 * lowered, 0)
-		* CFrame.Angles(math.rad(-28 * lowered), 0, 0)
-		* CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
-	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * motion)
+	local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
 	if reloadStep == "out" then
 		-- the empty magazine drops out of the hand
 		local velocity = camera.CFrame:VectorToWorldSpace(Vector3.new(-0.5, -2, 0))
@@ -511,7 +496,7 @@ local function onCharacter(newCharacter)
 	humanoid = newCharacter:WaitForChild("Humanoid")
 	rootPart = newCharacter:WaitForChild("HumanoidRootPart")
 	newCharacter.ChildAdded:Connect(function(child)
-		if isGun(child) then
+		if isGun(child) and humanoid.Health > 0 then
 			equip(child)
 		end
 	end)
@@ -529,9 +514,9 @@ local function onCharacter(newCharacter)
 end
 
 -- Called by GunService.
-function GunController.hitConfirm(_self, isHead: boolean, killed: boolean)
+function GunController.hitConfirm(_self, isHead: boolean, killed: boolean, position: Vector3)
 	if isHead then
-		GunSounds.playHeadshot()
+		GunSounds.playHeadshot(position)
 	end
 end
 
