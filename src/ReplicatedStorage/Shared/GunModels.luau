@@ -25,9 +25,9 @@ return {
 	} :: { [string]: any },
 
 	Guns = {
-		["Klobb XR177"] = { Mount = { 0.613, 0.935 }, MountRiser = 0.07, Sight = "Diamond Holo" },
-		["Klobb M-16-A1"] = { Mount = { 0.625, 0.935 }, MountRiser = 0.07, Sight = "Ladder Holo" },
-		["Klobb POLICE M4-A1"] = { Mount = { 0.600, 0.831 }, MountRiser = 0.06, Sight = "Dot Holo", Remove = { "Carry Handle" } },
+		["Klobb XR177"] = { Irons = { { 0.700, 0.970 }, { 0.166, 0.973 } }, Mount = { 0.613, 0.935 }, MountRiser = 0.07, Sight = "Diamond Holo" },
+		["Klobb M-16-A1"] = { Irons = { { 0.690, 0.968 }, { 0.170, 0.941 } }, Mount = { 0.625, 0.935 }, MountRiser = 0.07, Sight = "Ladder Holo" },
+		["Klobb POLICE M4-A1"] = { Irons = { { 0.675, 0.979 }, { 0.156, 0.972 } }, Mount = { 0.600, 0.831 }, MountRiser = 0.06, Sight = "Dot Holo", Remove = { "Carry Handle" } },
 		["Bloxxing Hi-Power"] = { Irons = { { 0.842, 1.001 }, { 0.061, 0.994 } } },
 		["Bernadetta M92FS"] = { Irons = { { 0.810, 0.998 }, { 0.066, 0.999 } } },
 		["L35"] = { Mount = { 0.76, 0.95 }, Irons = { { 0.906, 0.999 }, { 0.065, 0.991 } } },
@@ -45,24 +45,24 @@ return {
 		["CGS Takedown .30"] = { Muzzle = 0.83, Irons = { { 0.905, 1.001 }, { 0.070, 0.980 } }, IronsSide = 0.005 },
 		["AM D151"] = { Muzzle = 0.82, Irons = { { 0.815, 0.981 }, { 0.121, 0.977 } }, IronsSide = 0.004 },
 
-		["KPFD-408"] = { Grip = { 0.56, 0.42 }, Fore = { 0.27, 0.65 }, Muzzle = 0.76, Mount = { 0.662, 0.901 }, Sight = "Triangle Holo" },
-		["C8-Tactical"] = { Muzzle = 0.74, Mount = { 0.600, 0.842 }, MountRiser = 0.06, Sight = "Ring Holo", Remove = { "Carry Handle" } },
-		["Forge Tac SCAR L"] = { Grip = { 0.7, 0.3 }, Fore = { 0.36, 0.55 }, Muzzle = 0.64, Mount = { 0.613, 0.836 }, Sight = "Cross Holo", Remove = { "Front Sight", "MeshPart" } },
-		["E22"] = { Grip = { 0.68, 0.3 }, Fore = { 0.38, 0.6 }, Mount = { 0.550, 0.836 }, MountRiser = 0.06, Sight = "Chevron Holo" },
-		["Kalash-200"] = { Grip = { 0.72, 0.43 }, Fore = { 0.41, 0.65 }, Muzzle = 0.79, Mount = { 0.588, 0.944 }, Sight = "Tee Holo" },
+		["KPFD-408"] = { Irons = { { 0.510, 0.986 }, { 0.056, 0.968 } }, Grip = { 0.56, 0.42 }, Fore = { 0.27, 0.65 }, Muzzle = 0.76, Mount = { 0.662, 0.901 }, Sight = "Triangle Holo" },
+		["C8-Tactical"] = { Irons = { { 0.673, 0.979 }, { 0.181, 0.972 } }, Muzzle = 0.74, Mount = { 0.600, 0.842 }, MountRiser = 0.06, Sight = "Ring Holo", Remove = { "Carry Handle" } },
+		["Forge Tac SCAR L"] = { Irons = { { 0.739, 0.966 }, { 0.280, 0.966 } }, IronsSide = -0.005, Grip = { 0.7, 0.3 }, Fore = { 0.36, 0.55 }, Muzzle = 0.64, Mount = { 0.613, 0.836 }, Sight = "Cross Holo", Remove = { "Front Sight", "MeshPart" } },
+		["E22"] = { Irons = { { 0.707, 0.965 }, { 0.247, 0.969 } }, IronsSide = -0.017, Grip = { 0.68, 0.3 }, Fore = { 0.38, 0.6 }, Mount = { 0.550, 0.836 }, MountRiser = 0.06, Sight = "Chevron Holo" },
+		["Kalash-200"] = { Irons = { { 0.710, 0.997 }, { 0.116, 0.970 } }, IronsSide = -0.0025, Grip = { 0.72, 0.43 }, Fore = { 0.41, 0.65 }, Muzzle = 0.79, Mount = { 0.588, 0.944 }, Sight = "Tee Holo" },
 
-		["Klobb M4-A1 TACTICAL"] = { Mount = { 0.653, 0.834 }, MountRiser = 0.06, Remove = { "Carry Handle" }, Sight = "Ticked Holo" },
+		["Klobb M4-A1 TACTICAL"] = { Irons = { { 0.680, 0.978 }, { 0.205, 0.969 } }, Mount = { 0.653, 0.834 }, MountRiser = 0.06, Remove = { "Carry Handle" }, Sight = "Ticked Holo" },
 
-		["FAL"] = { Grip = { 0.72, 0.27 }, Fore = { 0.42, 0.62 }, Muzzle = 0.76, Mount = { 0.669, 0.89 }, Sight = "Drops Holo" },
-		["Forge Tac SCAR H"] = { Fore = { 0.36, 0.55 }, Mount = { 0.613, 0.810 }, Sight = "Quarters Holo", Remove = { "Front Sight", "Back Sight", "Sight 2" } },
-		["Bernadetta LK-160"] = { Grip = { 0.67, 0.28 }, Fore = { 0.32, 0.53 }, Mount = { 0.600, 0.866 }, Sight = "Brackets Holo", Remove = { "Iron" } },
+		["FAL"] = { Irons = { { 0.747, 0.967 }, { 0.269, 0.970 } }, IronsSide = -0.038, Grip = { 0.72, 0.27 }, Fore = { 0.42, 0.62 }, Muzzle = 0.76, Mount = { 0.669, 0.89 }, Sight = "Drops Holo" },
+		["Forge Tac SCAR H"] = { Irons = { { 0.742, 0.960 }, { 0.291, 0.961 } }, IronsSide = -0.009, Fore = { 0.36, 0.55 }, Mount = { 0.613, 0.810 }, Sight = "Quarters Holo", Remove = { "Front Sight", "Back Sight", "Sight 2" } },
+		["Bernadetta LK-160"] = { Irons = { { 0.720, 0.987 }, { 0.229, 0.977 } }, Grip = { 0.67, 0.28 }, Fore = { 0.32, 0.53 }, Mount = { 0.600, 0.866 }, Sight = "Brackets Holo", Remove = { "Iron" } },
 
 		["AWPer"] = { Mount = { 0.6, 0.7 }, Remove = { "XRK 14x Scope" }, Grip = { 0.72, 0.3 }, Fore = { 0.46, 0.42 } },
 		["RC BALLISTA"] = { Mount = { 0.55, 1 }, Sight = "RC Scope", Grip = { 0.74, 0.22 }, Fore = { 0.45, 0.58 }, Muzzle = 0.82 },
 		["Forge Tac Inception"] = { Mount = { 0.62, 0.74 }, Remove = { "FORGE TAC 10x20 SCOPE" }, Grip = { 0.8, 0.18 }, Fore = { 0.5, 0.38 } },
 		["M-82"] = { Mount = { 0.64, 0.61 }, Remove = { "Tobastian and Sylla 8x15mm Scope" }, Grip = { 0.78, 0.18 }, Fore = { 0.5, 0.35 }, Muzzle = 0.5 },
 
-		["Charlie and Satina MP-5"] = { Grip = { 0.76, 0.33 }, Fore = { 0.2, 0.72 }, Muzzle = 0.77, Mount = { 0.589, 0.908 }, Sight = "Sides Holo" },
+		["Charlie and Satina MP-5"] = { Irons = { { 0.720, 0.982 }, { 0.097, 0.962 } }, Grip = { 0.76, 0.33 }, Fore = { 0.2, 0.72 }, Muzzle = 0.77, Mount = { 0.589, 0.908 }, Sight = "Sides Holo" },
 		["Charlie & Satina MP-7"] = { Mount = { 0.6, 0.87 }, Remove = { "RearPart", "Rear", "FrontPart", "Front Sight" }, Grip = { 0.64, 0.45 }, Fore = { 0.19, 0.5 }, ForeRoll = 0, Muzzle = 0.72, Irons = { { 0.829, 0.985 }, { 0.213, 0.981 } }, IronsSide = -0.006 },
 		["Bernadetta KPX"] = { Mount = { 0.4, 0.84 }, Remove = { "PL Sights" }, Grip = { 0.54, 0.37 }, Fore = { 0.12, 0.57 }, Muzzle = 0.69, Irons = { { 0.547, 0.983 }, { 0.137, 0.985 } } },
 		["Charlie and Satina UMP-45 LW"] = { Mount = { 0.42, 0.88 }, Grip = { 0.56, 0.41 }, Fore = { 0.12, 0.55 }, Irons = { { 0.574, 0.974 }, { 0.078, 0.963 } } },
@@ -71,6 +71,8 @@ return {
 
 		["U-100 MK II"] = {
 			Sight = "Wings Holo",
+			Irons = { { 0.771, 0.795 }, { 0.312, 0.797 } },
+			IronsSide = -0.036,
 			Grip = { 0.69, 0.32 },
 			Fore = { 0.39, 0.46 },
 			ForeRoll = 0,
@@ -81,7 +83,7 @@ return {
 		["M-60"] = { Mount = { 0.74, 0.78 }, MountRiser = 0.1, Grip = { 0.73, 0.23 }, Fore = { 0.43, 0.36 }, Muzzle = 0.54, Mag = "Box", Irons = { { 0.599, 0.936 }, { 0.107, 0.898 } }, IronsSide = -0.007 },
 
 		["1887"] = { Mount = { 0.5, 0.96 }, Grip = { 0.72, 0.42 }, Fore = { 0.48, 0.72 }, Muzzle = 0.9, Irons = { { 0.608, 1.008 }, { 0.021, 1.001 } } },
-		["Bloxchester 1894"] = { Grip = { 0.69, 0.46 }, Fore = { 0.42, 0.63 }, Muzzle = 0.79, Mount = { 0.594, 0.894 }, Sight = "Plus Holo" },
-		["M1014"] = { Mount = { 0.551, 0.929 }, Sight = "Double Holo" },
+		["Bloxchester 1894"] = { Irons = { { 0.468, 0.955 }, { 0.025, 0.953 } }, Grip = { 0.69, 0.46 }, Fore = { 0.42, 0.63 }, Muzzle = 0.79, Mount = { 0.594, 0.894 }, Sight = "Plus Holo" },
+		["M1014"] = { Irons = { { 0.647, 0.968 }, { 0.030, 0.954 } }, IronsSide = -0.007, Mount = { 0.551, 0.929 }, Sight = "Double Holo" },
 	} :: { [string]: any },
 }
