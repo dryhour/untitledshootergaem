@@ -1,15 +1,20 @@
 -- Server side of the guns: owns ammo, checks every shot and deals the damage.
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 
-local Shooter = ReplicatedStorage:WaitForChild("Shooter")
-local Config = require(Shooter.GunConfig)
-local Ballistics = require(Shooter.Ballistics)
-local Remotes = Shooter.Remotes
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared.GunConfig)
+local Ballistics = require(Shared.Ballistics)
+local Networker = require(ReplicatedStorage.Packages.Networker)
+
+local DeathService = require(script.Parent.DeathService)
 
 local MAX_ORIGIN_DISTANCE = 8 -- how far from the head a shot may claim to start
+-- How hard the killing shot knocks the body over, studs/second: this much, plus some for its damage
+local KNOCK, KNOCK_PER_DAMAGE = 10, 0.15
 local state = {} -- [tool] = { nextShot, reloadId }
+
+local GunService = {}
 
 local function setup(tool)
 	local cfg = Config[tool:GetAttribute("GunType")]
@@ -22,17 +27,14 @@ local function setup(tool)
 	tool:SetAttribute("Reloading", false)
 	tool.Unequipped:Connect(function()
 		-- putting the gun away cancels a reload
-		state[tool].reloadId += 1
-		tool:SetAttribute("Reloading", false)
+		if state[tool] then
+			state[tool].reloadId += 1
+			tool:SetAttribute("Reloading", false)
+		end
 	end)
 	tool.Destroying:Connect(function()
 		state[tool] = nil
 	end)
-end
-
-CollectionService:GetInstanceAddedSignal("Gun"):Connect(setup)
-for _, tool in CollectionService:GetTagged("Gun") do
-	setup(tool)
 end
 
 -- The gun the player is holding, if they are alive.
@@ -53,7 +55,8 @@ local function isVector(v)
 	return typeof(v) == "Vector3" and v == v and v.Magnitude < 1e6
 end
 
-Remotes.Fire.OnServerEvent:Connect(function(player, origin, direction)
+-- Called by GunController.
+function GunService.fire(self, player: Player, origin: Vector3, direction: Vector3)
 	if not isVector(origin) or not isVector(direction) or math.abs(direction.Magnitude - 1) > 0.01 then
 		return
 	end
@@ -62,8 +65,16 @@ Remotes.Fire.OnServerEvent:Connect(function(player, origin, direction)
 		return
 	end
 	local st = state[tool]
-	if tool:GetAttribute("Reloading") or tool:GetAttribute("Ammo") <= 0 then
+	if tool:GetAttribute("Ammo") <= 0 then
 		return
+	end
+	if tool:GetAttribute("Reloading") then
+		if not cfg.ShellTime then
+			return
+		end
+		-- loading shell by shell can be cut short to shoot
+		st.reloadId += 1
+		tool:SetAttribute("Reloading", false)
 	end
 
 	-- Fire rate: a small burst allowance absorbs network jitter, nothing more.
@@ -81,34 +92,68 @@ Remotes.Fire.OnServerEvent:Connect(function(player, origin, direction)
 
 	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") - 1)
 
-	local result = Ballistics.cast(origin, direction, cfg.Range, { character })
-	local hitPosition = result and result.Position or origin + direction * cfg.Range
+	local shots = {} -- what others need to draw each bullet: see EffectsController.otherShot
+	local hits = {} -- [humanoid] = what all the pellets did to them together
+	for _, pellet in Ballistics.pellets(direction, cfg) do
+		local path = Ballistics.trace(origin, pellet, cfg, { character })
+		local shot = { path.finish }
+		for _, hit in path.hits do
+			table.insert(shot, hit.result.Position)
+			table.insert(shot, hit.result.Normal)
+		end
+		for _, exit in path.exits do
+			table.insert(shot, exit.Position)
+			table.insert(shot, exit.Normal)
+		end
+		table.insert(shots, shot)
 
-	if result then
-		local humanoid = Ballistics.humanoidFromPart(result.Instance)
-		if humanoid and humanoid.Health > 0 then
+		local last = path.hits[#path.hits] -- people stop bullets, so only the last can be one
+		local result = last and last.result
+		local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
+		if result and humanoid and humanoid.Health > 0 then
 			local zone = Ballistics.zone(result.Instance)
-			local damage = cfg.Damage
+			local hit = hits[humanoid] or { damage = 0, head = false, part = result.Instance, direction = pellet }
+			hits[humanoid] = hit
+			hit.damage += cfg.Damage[zone] * Ballistics.falloff(last.distance, cfg) * last.kept
 			if zone == "Head" then
-				damage *= cfg.HeadMultiplier
-			elseif zone == "Limb" then
-				damage *= cfg.LimbMultiplier
+				hit.head = true
 			end
-			damage = math.floor(damage + 0.5)
-			humanoid:TakeDamage(damage)
-			Remotes.HitConfirm:FireClient(player, damage, zone == "Head", humanoid.Health <= 0, hitPosition)
 		end
 	end
+	for humanoid, hit in hits do
+		local damage = math.round(hit.damage)
+		humanoid:TakeDamage(damage)
+		if humanoid.Health <= 0 and humanoid.Parent then
+			local knock = KNOCK + KNOCK_PER_DAMAGE * math.min(damage, 150)
+			DeathService:die(humanoid.Parent, hit.part, hit.direction * knock)
+		end
+		self.networker:fire(player, "hitConfirm", hit.head, humanoid.Health <= 0)
+	end
 
-	-- Everyone else sees the tracer and hears the shot.
-	for _, other in Players:GetPlayers() do
-		if other ~= player then
-			Remotes.ShotFx:FireClient(other, tool, hitPosition)
+	-- Everyone else sees the tracers and hears the shot.
+	self.networker:fireAllExcept(player, "shotFx", tool, shots)
+end
+
+-- Puts shells in one at a time until the gun is full, the reserve is empty or something cancels it.
+local function loadShells(tool, cfg, st, id)
+	task.wait(cfg.ShellStart)
+	while true do
+		task.wait(cfg.ShellTime)
+		if state[tool] ~= st or st.reloadId ~= id then
+			return -- cancelled
+		end
+		local ammo, reserve = tool:GetAttribute("Ammo") + 1, tool:GetAttribute("Reserve") - 1
+		tool:SetAttribute("Ammo", ammo)
+		tool:SetAttribute("Reserve", reserve)
+		if ammo >= cfg.MagSize or reserve <= 0 then
+			tool:SetAttribute("Reloading", false)
+			return
 		end
 	end
-end)
+end
 
-Remotes.Reload.OnServerEvent:Connect(function(player)
+-- Called by GunController.
+function GunService.reload(_self, player: Player)
 	local tool, cfg = equippedGun(player)
 	if not tool or tool:GetAttribute("Reloading") then
 		return
@@ -120,6 +165,10 @@ Remotes.Reload.OnServerEvent:Connect(function(player)
 	st.reloadId += 1
 	local id = st.reloadId
 	tool:SetAttribute("Reloading", true)
+	if cfg.ShellTime then
+		task.spawn(loadShells, tool, cfg, st, id)
+		return
+	end
 	task.delay(cfg.ReloadTime, function()
 		if state[tool] ~= st or st.reloadId ~= id then
 			return -- cancelled
@@ -130,4 +179,18 @@ Remotes.Reload.OnServerEvent:Connect(function(player)
 		tool:SetAttribute("Reserve", reserve - moved)
 		tool:SetAttribute("Reloading", false)
 	end)
-end)
+end
+
+function GunService.init(self)
+	CollectionService:GetInstanceAddedSignal("Gun"):Connect(setup)
+	for _, tool in CollectionService:GetTagged("Gun") do
+		setup(tool)
+	end
+
+	self.networker = Networker.server.new("GunService", self, {
+		self.fire,
+		self.reload,
+	})
+end
+
+return GunService

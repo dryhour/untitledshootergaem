@@ -1,0 +1,90 @@
+-- Gives characters one upright cylinder to collide with instead of their body parts, so they slide
+-- round corners and along walls the same whichever way they face. It reaches from the hips to the
+-- top of the head; like Roblox's own, it stays off the floor so stairs and slopes still work.
+-- Bullets pass through it and hit the body parts.
+local PhysicsService = game:GetService("PhysicsService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Config = require(script.Parent:WaitForChild("MovementConfig"))
+local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+
+local NAME = "Collider"
+local GROUP = "CharacterCollider"
+
+local CharacterCollider = {}
+
+CharacterCollider.BulletGroup = "Bullets" -- collision group for raycasts that ignore the cylinder
+
+-- Server, once, before anything is cast.
+function CharacterCollider.registerGroups()
+	PhysicsService:RegisterCollisionGroup(GROUP)
+	PhysicsService:RegisterCollisionGroup(CharacterCollider.BulletGroup)
+	PhysicsService:CollisionGroupSetCollidable(GROUP, CharacterCollider.BulletGroup, false)
+
+	-- limp bodies fall on the world, but don't trip people up, stop bullets or catch on themselves
+	PhysicsService:RegisterCollisionGroup(Ragdoll.CollisionGroup)
+	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, GROUP, false)
+	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, CharacterCollider.BulletGroup, false)
+	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, Ragdoll.CollisionGroup, false)
+end
+
+-- Server: adds the cylinder to a character, or fits it again if the body has changed size.
+function CharacterCollider.fit(character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	local head = character:WaitForChild("Head", 10) :: BasePart?
+	if not root or not head then
+		return
+	end
+	local bottom = -root.Size.Y / 2
+	local top = root.CFrame:PointToObjectSpace(head.Position).Y + head.Size.Y / 2
+	local height = math.max(top - bottom, 1)
+
+	local part = character:FindFirstChild(NAME) :: Part?
+	local collider = part or Instance.new("Part")
+	collider.Shape = Enum.PartType.Cylinder
+	collider.Size = Vector3.new(height, Config.ColliderRadius * 2, Config.ColliderRadius * 2)
+	local weld = collider:FindFirstChildOfClass("Weld") or Instance.new("Weld")
+	weld.C0 = CFrame.new(0, (top + bottom) / 2, 0) * CFrame.Angles(0, 0, math.pi / 2) -- a cylinder's length is its X
+	if part then
+		return
+	end
+	collider.Name = NAME
+	collider.Transparency = 1
+	collider.CanTouch = false
+	collider.Massless = true
+	collider.CollisionGroup = GROUP
+	collider.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 100, 1) -- no friction, so walls don't grip
+	weld.Part0 = root
+	weld.Part1 = collider
+	weld.Parent = collider
+	collider.CFrame = root.CFrame * weld.C0
+	collider.Parent = character
+end
+
+-- Server and every client: humanoids keep turning collision back on for the body, so it is turned
+-- off again before each physics step. Limp bodies keep theirs, to land on.
+function CharacterCollider.start()
+	RunService.PreSimulation:Connect(function()
+		for _, player in Players:GetPlayers() do
+			local character = player.Character
+			local collider = character and character:FindFirstChild(NAME) :: BasePart?
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not character or not collider or not humanoid then
+				continue
+			end
+			local limp = humanoid.Health <= 0 or Ragdoll.isRagdolled(character)
+			collider.CanCollide = not limp
+			if limp then
+				continue
+			end
+			for _, part in character:GetChildren() do
+				if part:IsA("BasePart") and part ~= collider and part.CanCollide then
+					part.CanCollide = false
+				end
+			end
+		end
+	end)
+end
+
+return CharacterCollider

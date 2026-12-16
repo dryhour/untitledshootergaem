@@ -1,0 +1,351 @@
+-- How everyone's character is posed for other people: the upper body tilts up and down with the
+-- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, and the knees
+-- bend when crouching so that the feet stay on the floor.
+-- (Your own first-person arms are separate: see ViewmodelController.)
+-- It runs on the server and on every client, so bullets hit the pose that people see.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = script.Parent
+local LimbIK = require(Shared:WaitForChild("Utils"):WaitForChild("LimbIK"))
+local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+
+local MAX_TILT = math.rad(70)
+local TILT_SPEED = 18 -- how quickly the body catches up with the angle the player last sent
+local RAISE_TIME = 0.15 -- arms going to and from the gun
+local MAX_AHEAD = 1.2 -- studs the right hand goes out at most to make room for a stock
+local ARM_LENGTH = 2 -- studs; hold positions below are for arms this long
+local JOINTS = { "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist" }
+
+-- Crouching, for a body with legs LEG_LENGTH long. Standing still, one foot goes ahead and the other
+-- back onto its toes; on the move the feet follow the walk animation.
+local LEG_LENGTH = 3
+local STANCE_SPEED = 2 -- studs/second by which the stance is gone
+local STEP_HEIGHT = 0.4 -- how high crouched steps are, next to upright ones
+local STRIDE = 0.5 -- and how long; longer ones put the back knee on the floor
+local FEET = {
+	Left = { Offset = Vector3.new(-0.1, 0, -0.6), Heel = 0, Knee = Vector3.new(-0.25, 0.2, -1) },
+	Right = { Offset = Vector3.new(0.1, 0, 0.75), Heel = math.rad(40), Knee = Vector3.new(0.35, -0.2, -1) },
+}
+
+local CharacterPose = {}
+
+CharacterPose.Attribute = "LookPitch" -- on each character, set by PoseService: radians, up is positive
+CharacterPose.CrouchAttribute = "Crouched" -- likewise
+
+-- Either kind of joint (Motor6D or AnimationConstraint), with where it sits on both its parts.
+type Joint = { instance: any, c0: CFrame, c1: CFrame, base: CFrame, set: CFrame? }
+type Rig = {
+	joints: { [string]: Joint },
+	root: BasePart,
+	humanoid: Humanoid,
+	size: Vector3,
+	footSize: Vector3,
+	gripR: Vector3,
+	gripL: Vector3,
+	pitch: number,
+	raised: number, -- 0 arms as animated, 1 on the gun
+	tool: Tool?,
+	hold: { [string]: CFrame }?, -- what the arm joints are set to
+	stance: number,
+	drop: number, -- how far crouching has lowered the body, studs
+}
+local rigs: { [Model]: Rig } = setmetatable({}, { __mode = "k" }) :: any
+
+local function findJoint(character: Model, part: string, name: string): Joint?
+	local parent = character:FindFirstChild(part)
+	for _, child in if parent then parent:GetChildren() else {} do
+		if child.Name == name then
+			if child:IsA("Motor6D") then
+				return { instance = child, c0 = child.C0, c1 = child.C1, base = CFrame.identity }
+			elseif child:IsA("AnimationConstraint") and child.Attachment0 and child.Attachment1 then
+				return { instance = child, c0 = child.Attachment0.CFrame, c1 = child.Attachment1.CFrame, base = CFrame.identity }
+			end
+		end
+	end
+	return nil
+end
+
+-- Returns nil while the character is still loading, and for R6.
+local function buildRig(character: Model): Rig?
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local torso = character:FindFirstChild("UpperTorso")
+	local rightHand, leftHand = character:FindFirstChild("RightHand"), character:FindFirstChild("LeftHand")
+	local gripR = rightHand and rightHand:FindFirstChild("RightGripAttachment")
+	local gripL = leftHand and leftHand:FindFirstChild("LeftGripAttachment")
+	if not (root and humanoid and torso and gripR and gripL) then
+		return nil
+	end
+	local joints: { [string]: Joint } = {}
+	for name, part in
+		{
+			Root = "LowerTorso",
+			Waist = "UpperTorso",
+			Neck = "Head",
+			RightShoulder = "RightUpperArm",
+			RightElbow = "RightLowerArm",
+			RightWrist = "RightHand",
+			LeftShoulder = "LeftUpperArm",
+			LeftElbow = "LeftLowerArm",
+			LeftWrist = "LeftHand",
+			RightHip = "RightUpperLeg",
+			RightKnee = "RightLowerLeg",
+			RightAnkle = "RightFoot",
+			LeftHip = "LeftUpperLeg",
+			LeftKnee = "LeftLowerLeg",
+			LeftAnkle = "LeftFoot",
+		}
+	do
+		local joint = findJoint(character, part, name)
+		if not joint then
+			return nil
+		end
+		joints[name] = joint
+	end
+	return {
+		joints = joints,
+		root = root :: BasePart,
+		humanoid = humanoid,
+		size = (torso :: BasePart).Size,
+		footSize = (character:FindFirstChild("LeftFoot") :: BasePart).Size,
+		gripR = (gripR :: Attachment).Position,
+		gripL = (gripL :: Attachment).Position,
+		pitch = 0,
+		raised = 0,
+		stance = 0,
+		drop = 0,
+	}
+end
+
+local function limbOf(shoulder: Joint, elbow: Joint, wrist: Joint): LimbIK.Limb
+	return {
+		shoulderA = shoulder.c1.Position,
+		elbowA = elbow.c0.Position,
+		elbowB = elbow.c1.Position,
+		wristB = wrist.c0.Position,
+		wristC = wrist.c1.Position,
+		upperLength = (elbow.c0.Position - shoulder.c1.Position).Magnitude,
+		lowerLength = (wrist.c0.Position - elbow.c1.Position).Magnitude,
+	}
+end
+
+local function armOf(rig: Rig, side: string): LimbIK.Limb
+	return limbOf(rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"])
+end
+
+-- Works out the arm joints that hold `tool`. All of it is relative to the upper torso, so it stays
+-- the same however the body tilts and only has to be done once per gun.
+local function holdGun(rig: Rig, tool: Tool): ({ [string]: CFrame }?, number)
+	local cfg = GunConfig[tool:GetAttribute("GunType")]
+	local body = tool:FindFirstChild("gun") :: BasePart?
+	local right = body and body:FindFirstChild("RightGrip") :: Attachment?
+	local left = body and body:FindFirstChild("LeftGrip") :: Attachment?
+	if not cfg or not body or not right or not left then
+		return nil, 0
+	end
+	local hold = cfg.BodyHold
+	local stance = math.rad(hold.Stance)
+	local aim = CFrame.Angles(0, stance, 0) -- straight ahead, seen from the turned torso
+
+	local armR, armL = armOf(rig, "Right"), armOf(rig, "Left")
+	local scale = (armR.upperLength + armR.lowerLength) / ARM_LENGTH
+	local at: Vector3 = hold.RightHand
+	local stock = body.Size.Z / 2 - right.Position.Z -- how far the gun goes on behind the hand
+	at = Vector3.new(at.X, at.Y, math.min(at.Z, math.max(hold.Stock - stock, -MAX_AHEAD)))
+	local gun = aim * CFrame.new(at * scale) * CFrame.new(-right.Position)
+	local handR = gun * right.CFrame * CFrame.new(-rig.gripR)
+
+	-- the left hand slides back along the gun until the arm can reach
+	local shoulderL = rig.joints.LeftShoulder.c0.Position
+	local reach = (armL.upperLength + armL.lowerLength) * 0.98
+	local handL = CFrame.identity
+	for slide = 0, 1, 0.05 do
+		local point = left.Position:Lerp(right.Position, slide)
+		handL = gun * (left.CFrame.Rotation + point) * CFrame.new(-rig.gripL)
+		if (handL * armL.wristC - shoulderL).Magnitude <= reach then
+			break
+		end
+	end
+
+	local joints: { [string]: CFrame } = {}
+	for side, hand in { Right = handR, Left = handL } do
+		local arm = if side == "Right" then armR else armL
+		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+		local pole = aim:VectorToWorldSpace(if side == "Right" then hold.RightElbow else hold.LeftElbow)
+		local upper, lower = LimbIK.solve(arm, hand, shoulder.c0.Position, pole)
+		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
+		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
+		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	end
+	return joints, stance
+end
+
+-- The joint as the animations left it. They don't always run (far away, say), and then it still
+-- holds what we set last time, which must not be added to again.
+local function animated(joint: Joint): CFrame
+	local current = joint.instance.Transform
+	if current ~= joint.set then
+		joint.base = current
+	end
+	return joint.base
+end
+
+local function set(joint: Joint, transform: CFrame)
+	joint.instance.Transform = transform
+	joint.set = joint.instance.Transform
+end
+
+-- How far crouching has lowered the body. Whoever moves the character has it in the Drop attribute;
+-- everyone else knows only that it crouches, and hears so before they see the body come down. So on
+-- the ground they go by the height of the body, and in the air they time it.
+local function currentDrop(character: Model, rig: Rig, dt: number): number
+	local known = rig.root:GetAttribute("Drop") :: number?
+	if known then
+		return known
+	end
+	local crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true
+	if not crouched and rig.drop <= 0 then
+		return 0
+	end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	local standing = rig.humanoid.HipHeight + rig.root.Size.Y / 2
+	local floor = workspace:Raycast(rig.root.Position, Vector3.new(0, -standing - 0.3, 0), params)
+	if floor then
+		local lowered = math.clamp(standing - floor.Distance, 0, MovementConfig.CrouchDrop)
+		return if crouched then math.max(rig.drop, lowered) else math.min(rig.drop, lowered)
+	end
+	local goal = if crouched then MovementConfig.CrouchDrop else 0
+	local step = MovementConfig.CrouchRate * dt
+	return rig.drop + math.clamp(goal - rig.drop, -step, step)
+end
+
+-- The body has come down by `rig.drop`, so each foot goes up by as much, to where it would be standing.
+local function poseLegs(rig: Rig)
+	local joints = rig.joints
+	local bent = math.clamp(rig.drop / MovementConfig.CrouchDrop, 0, 1)
+	local velocity = rig.root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+	local still = bent * (1 - math.clamp(velocity.Magnitude / STANCE_SPEED, 0, 1))
+	local hips = joints.Root.c0 * joints.Root.instance.Transform * joints.Root.c1:Inverse() -- from the root part
+
+	-- the floor when standing on it; whoever moves the character has HipHeight lowered already
+	local hipHeight = rig.humanoid.HipHeight + (if rig.root:GetAttribute("Drop") then rig.drop else 0)
+	local floor = rig.drop - hipHeight - rig.root.Size.Y / 2
+
+	for side, stand in FEET do
+		local hip, knee, ankle = joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"]
+		local hipBase, kneeBase, ankleBase = animated(hip), animated(knee), animated(ankle)
+		if bent <= 0 then
+			set(hip, hipBase)
+			set(knee, kneeBase)
+			set(ankle, ankleBase)
+			continue
+		end
+		local leg = limbOf(hip, knee, ankle)
+		local scale = (leg.upperLength + leg.lowerLength) / LEG_LENGTH
+
+		-- where the animation has the foot, then raised and moved into the stance
+		local foot = hips * hip.c0 * hipBase * hip.c1:Inverse()
+		foot = foot * knee.c0 * kneeBase * knee.c1:Inverse()
+		foot = foot * ankle.c0 * ankleBase * ankle.c1:Inverse()
+		local hipAt = hips * hip.c0.Position
+		local shorter = (hipAt.Z - foot.Z) * (1 - STRIDE) * bent
+		foot += Vector3.new(0, rig.drop, shorter) + stand.Offset * scale * still
+		local toes = CFrame.new(0, -rig.footSize.Y / 2, -rig.footSize.Z / 2)
+		foot = foot * toes * CFrame.Angles(-stand.Heel * still, 0, 0) * toes:Inverse()
+
+		-- lower steps, but never through the floor
+		local half = rig.footSize / 2
+		local lowest = foot.Y - math.abs(foot.RightVector.Y) * half.X - math.abs(foot.UpVector.Y) * half.Y - math.abs(foot.LookVector.Y) * half.Z
+		local above = lowest - floor
+		foot -= Vector3.yAxis * (if above < 0 then above else above * (1 - STEP_HEIGHT) * bent)
+
+		local upper, lower = LimbIK.solve(leg, foot, hipAt, stand.Knee, true)
+		local blend = math.min(bent * 4, 1) -- eases out of the animated pose
+		set(hip, hipBase:Lerp((hips * hip.c0):Inverse() * upper * hip.c1, blend))
+		set(knee, kneeBase:Lerp((upper * knee.c0):Inverse() * lower * knee.c1, blend))
+		set(ankle, ankleBase:Lerp((lower * ankle.c0):Inverse() * foot * ankle.c1, blend))
+	end
+end
+
+local function pose(character: Model, rig: Rig, pitch: number, dt: number)
+	local tool = character:FindFirstChildOfClass("Tool")
+	if tool ~= rig.tool then
+		rig.tool = tool
+		local hold, stance = nil, 0
+		if tool then
+			hold, stance = holdGun(rig, tool)
+		end
+		if hold then
+			rig.hold, rig.stance = hold, stance
+		else
+			rig.tool = if tool and tool:GetAttribute("GunType") then nil else tool -- still loading: try again
+		end
+	end
+	local holding = rig.tool ~= nil and rig.tool:GetAttribute("GunType") ~= nil
+	rig.raised = math.clamp(rig.raised + (if holding then dt else -dt) / RAISE_TIME, 0, 1)
+	local raised = rig.raised
+
+	-- The torso faces where the camera does, whatever the legs and hips are doing.
+	local joints = rig.joints
+	local tilt = CFrame.Angles(pitch, 0, 0)
+	local hips = joints.Root.c0.Rotation * joints.Root.instance.Transform.Rotation * joints.Root.c1.Rotation:Inverse()
+	local waist = animated(joints.Waist)
+	local toWaist = hips * joints.Waist.c0.Rotation
+	local torso = toWaist * waist.Rotation * joints.Waist.c1.Rotation:Inverse()
+	torso = tilt * torso:Lerp(CFrame.Angles(0, -rig.stance, 0), raised)
+	set(joints.Waist, toWaist:Inverse() * torso * joints.Waist.c1.Rotation + waist.Position)
+
+	local neck = animated(joints.Neck)
+	if raised > 0 then
+		-- eyes on the target, not where the turned shoulders point
+		local toNeck = torso * joints.Neck.c0.Rotation
+		neck = neck:Lerp(toNeck:Inverse() * tilt * joints.Neck.c1.Rotation + neck.Position, raised)
+	end
+	set(joints.Neck, neck)
+
+	for _, name in JOINTS do
+		local joint = joints[name]
+		local base = animated(joint)
+		set(joint, if raised > 0 and rig.hold then base:Lerp(rig.hold[name], raised) else base)
+	end
+
+	poseLegs(rig)
+end
+
+-- `localPitch` gives this client's own camera angle, which needn't wait for the server.
+function CharacterPose.start(localPitch: (() -> number)?)
+	-- after the animations have posed the joints, before they are applied
+	RunService.PreSimulation:Connect(function(dt)
+		for _, player in Players:GetPlayers() do
+			local character = player.Character
+			if not character or not character:IsDescendantOf(workspace) then
+				continue
+			end
+			local rig = rigs[character]
+			local torso = character:FindFirstChild("UpperTorso") :: BasePart?
+			if not rig or not torso or rig.size ~= torso.Size or not rig.joints.Waist.instance:IsDescendantOf(character) then
+				local new = buildRig(character)
+				rigs[character] = new :: any
+				rig = new :: any
+			end
+			if not rig or rig.humanoid.Health <= 0 or Ragdoll.isRagdolled(character) then
+				continue
+			end
+			if localPitch and player == Players.LocalPlayer then
+				rig.pitch = localPitch()
+			else
+				local target = (character:GetAttribute(CharacterPose.Attribute) or 0) :: number
+				rig.pitch += (target - rig.pitch) * (1 - math.exp(-TILT_SPEED * dt))
+			end
+			rig.drop = currentDrop(character, rig, dt)
+			pose(character, rig, math.clamp(rig.pitch, -MAX_TILT, MAX_TILT), dt)
+		end
+	end)
+end
+
+return CharacterPose

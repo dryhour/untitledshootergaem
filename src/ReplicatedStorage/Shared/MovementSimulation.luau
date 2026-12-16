@@ -1,0 +1,208 @@
+-- The movement rules. Under server authority both the server and the owning client run step(),
+-- so everything it remembers lives in attributes on the root part, where rollback can restore it.
+local RunService = game:GetService("RunService")
+local StarterPlayer = game:GetService("StarterPlayer")
+
+local Config = require(script.Parent:WaitForChild("MovementConfig"))
+local GunConfig = require(script.Parent:WaitForChild("GunConfig"))
+local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+
+local Simulation = {}
+
+Simulation.ContextName = "MovementContext" -- Walk, Crouch and Aim actions, under each Player
+
+function Simulation.isServerAuthoritative(): boolean
+	return workspace.AuthorityMode == Enum.AuthorityMode.Server
+end
+
+-- Roblox's own movement and jump actions
+local function characterContext(player: Player): Instance?
+	local contexts = player:FindFirstChild("InputContexts") -- where Roblox puts them under server authority
+	if not contexts and RunService:IsClient() then
+		local playerModule = StarterPlayer:FindFirstChild("PlayerModule")
+		contexts = playerModule and playerModule:FindFirstChild("InputContexts")
+	end
+	return contexts and contexts:FindFirstChild("CharacterContext")
+end
+
+local function moveState(player: Player): Vector2
+	local context = characterContext(player)
+	local action = context and context:FindFirstChild("MoveAction")
+	return if action then (action :: InputAction):GetState() else Vector2.zero
+end
+
+local function jumpHeld(player: Player): boolean
+	local context = characterContext(player)
+	local action = context and context:FindFirstChild("JumpAction")
+	return action ~= nil and (action :: InputAction):GetState() == true
+end
+
+local function held(player: Player, name: string): boolean
+	local context = player:FindFirstChild(Simulation.ContextName)
+	local action = context and context:FindFirstChild(name)
+	return action ~= nil and (action :: InputAction):GetState() == true
+end
+
+local function cameraCFrame(player: Player): CFrame
+	if Simulation.isServerAuthoritative() then
+		return player:GetCameraState().CFrame
+	end
+	return workspace.CurrentCamera.CFrame
+end
+
+local function applyFriction(v: Vector3, dt: number): Vector3
+	local speed = v.Magnitude
+	if speed < 0.05 then
+		return Vector3.zero
+	end
+	local loss = math.max(speed, Config.StopSpeed) * Config.Friction * dt
+	return v * (math.max(speed - loss, 0) / speed)
+end
+
+-- Push toward direction, only topping up what is missing from targetSpeed along it.
+local function accelerate(v: Vector3, direction: Vector3, targetSpeed: number, amount: number): Vector3
+	local missing = targetSpeed - v:Dot(direction)
+	if missing <= 0 then
+		return v
+	end
+	return v + direction * math.min(amount, missing)
+end
+
+-- Our own jump instead of the humanoid's: a press is remembered for a moment, so hitting it just before
+-- landing hops again straight away. Returns true on the step the jump starts.
+local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean): boolean
+	local down = jumpHeld(player)
+	if down and not root:GetAttribute("JumpHeld") then
+		root:SetAttribute("JumpQueuedUntil", time() + Config.JumpBuffer)
+	end
+	root:SetAttribute("JumpHeld", down)
+	humanoid.Jump = false -- stops the control script's own jump
+
+	local velocity = root.AssemblyLinearVelocity
+	if not grounded or velocity.Y > 1 or time() >= ((root:GetAttribute("JumpQueuedUntil") or 0) :: number) then
+		return false
+	end
+	root:SetAttribute("JumpQueuedUntil", 0)
+	humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	root.AssemblyLinearVelocity = Vector3.new(velocity.X, math.sqrt(2 * workspace.Gravity * Config.JumpHeight), velocity.Z)
+	return true
+end
+
+-- Is there room above our head to stand back up?
+local function canStand(character: Model, drop: number): boolean
+	local head = character:FindFirstChild("Head") :: BasePart?
+	if not head then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	return workspace:Raycast(head.Position, Vector3.yAxis * (drop + head.Size.Y / 2), params) == nil
+end
+
+local function updateCrouch(player: Player, humanoid: Humanoid, root: BasePart, dt: number): boolean
+	local drop = root:GetAttribute("Drop") or 0
+	local crouching = held(player, "Crouch") or (drop > 0 and not canStand(player.Character :: Model, drop))
+	local goal = if crouching then Config.CrouchDrop else 0
+	local step = math.clamp(goal - drop, -Config.CrouchRate * dt, Config.CrouchRate * dt)
+	if step ~= 0 then
+		root:SetAttribute("Drop", drop + step)
+		if humanoid.RigType == Enum.HumanoidRigType.R15 then
+			humanoid.HipHeight -= step -- lowers the body, so the hitbox and camera come down too
+		end
+	end
+	root:SetAttribute("Crouching", crouching)
+	return crouching
+end
+
+-- Also returns whether crouching or aiming is what limits it.
+local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (number, boolean)
+	local slowed = crouching
+	local speed = if crouching then Config.CrouchSpeed elseif held(player, "Walk") then Config.WalkSpeed else Config.RunSpeed
+
+	if held(player, "Aim") then
+		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
+		local gun = tool and GunConfig[tool:GetAttribute("GunType")]
+		if gun and not tool:GetAttribute("Reloading") then
+			slowed = slowed or gun.AimWalkSpeed < speed
+			speed = math.min(speed, gun.AimWalkSpeed)
+		end
+	end
+
+	local now = time() -- in step on server and client, and rewinds with a rollback
+	if now < (root:GetAttribute("HitUntil") or 0) then
+		speed *= Config.HitSlow
+	end
+	return speed, slowed
+end
+
+function Simulation.step(player: Player, dt: number)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root then
+		return
+	end
+	if humanoid.Health <= 0 or humanoid.Sit or Ragdoll.isRagdolled(character :: Model) then
+		root:SetAttribute("Velocity", Vector3.zero)
+		return
+	end
+
+	local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+	if humanoid.Health < (root:GetAttribute("LastHealth") or humanoid.Health) then
+		root:SetAttribute("HitUntil", time() + Config.HitSlowTime)
+	end
+	root:SetAttribute("LastHealth", humanoid.Health)
+
+	local jumped = updateJump(player, humanoid, root, grounded)
+	local crouching = updateCrouch(player, humanoid, root, dt)
+
+	-- where the player wants to go, turned to face the way the camera does
+	local input = moveState(player) -- X right, Y forward
+	local _, yaw = cameraCFrame(player):ToOrientation()
+	local wish = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(input.X, 0, -input.Y))
+	if wish.Magnitude > 1 then
+		wish = wish.Unit
+	end
+
+	local velocity: Vector3 = root:GetAttribute("Velocity") or Vector3.zero
+	local pushing = wish.Magnitude >= 0.05
+
+	-- In the air your momentum turns with the camera, strafing included.
+	local turned = yaw - ((root:GetAttribute("LastYaw") or yaw) :: number)
+	root:SetAttribute("LastYaw", yaw)
+	if not grounded or jumped then
+		velocity = CFrame.Angles(0, turned, 0):VectorToWorldSpace(velocity)
+	end
+	if grounded and not jumped then
+		velocity = applyFriction(velocity, dt)
+		if pushing then
+			local limit, slowed = maxSpeed(player, root, crouching)
+			local target = limit * wish.Magnitude
+			-- friction is as strong as at StopSpeed below it, so this push doesn't weaken there either
+			local push = if slowed
+				then Config.SlowAccelerate * math.max(target, Config.StopSpeed)
+				else Config.Accelerate * target
+			velocity = accelerate(velocity, wish.Unit, target, push * dt)
+		end
+	elseif pushing then
+		-- air strafing: push toward the held direction, up to AirCap that way
+		velocity = accelerate(velocity, wish.Unit, Config.AirCap, Config.AirAcceleration * dt)
+		if velocity.Magnitude > Config.MaxAirSpeed then
+			velocity = velocity.Unit * Config.MaxAirSpeed
+		end
+	end
+	root:SetAttribute("Velocity", velocity)
+
+	local speed = velocity.Magnitude
+	humanoid.WalkSpeed = speed
+	humanoid:Move(if speed > 0.05 then velocity.Unit else Vector3.zero, false)
+end
+
+-- Run step() on the fixed simulation, after Roblox's own control script (priority 2000).
+function Simulation.bind(callback: (number) -> ())
+	RunService:BindToSimulation(callback, Enum.StepFrequency.Hz60, 2100)
+end
+
+return Simulation
