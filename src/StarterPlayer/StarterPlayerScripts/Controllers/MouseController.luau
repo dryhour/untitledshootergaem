@@ -43,7 +43,7 @@ function MouseController.init(self)
 	hint.Name = "Hint"
 	hint.Visible = false
 	hint.AnchorPoint = Vector2.new(0.5, 0)
-	hint.Position = UDim2.new(0.5, 0, 0, 12)
+	hint.Position = UDim2.new(0.5, 0, 0, 78) -- under the match's top bar (TopBarController)
 	hint.Size = UDim2.fromOffset(300, 28)
 	hint.BackgroundColor3 = Color3.new(0, 0, 0)
 	hint.BackgroundTransparency = 0.45

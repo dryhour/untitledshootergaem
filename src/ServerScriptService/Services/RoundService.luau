@@ -17,6 +17,7 @@ local TeamService = require(script.Parent.TeamService)
 
 -- In workspace:GetServerTimeNow(), which clients share, so a late message doesn't put their clock behind.
 local buyEnds = 0
+local roundEnds = 0 -- unless the bomb is planted by then
 local playing = false -- a round is going on
 local joinable = false -- it is early enough to join it
 local fielded: { [string]: boolean } = {} -- the teams that had anyone in this round
@@ -135,12 +136,18 @@ end
 function RoundService.play(self)
 	setWalls(true)
 	BombService:clear()
-	TeamService:balance()
+	if not FLAGS.MATCHES_ENABLED then
+		TeamService:balance() -- in a match the teams stay as they are (MatchService)
+	end
 	joinable = true
 	-- before anyone spawns, so they can't do anything early
 	buyEnds = workspace:GetServerTimeNow() + Config.BuyTime
+	roundEnds = buyEnds + Config.RoundTime
 	GrenadeService:lockUntil(buyEnds)
 	self.networker:fireAll("buying", buyEnds)
+	if self.onStart then
+		self.onStart(buyEnds, roundEnds) -- MatchService
+	end
 	spawnAll()
 	BombService:handOut(Config.BombDelay)
 	playing = true
@@ -153,7 +160,9 @@ function RoundService.play(self)
 			joinable = false
 			setWalls(false)
 		end
-		if not BombService:isPlanted() and eliminated("Attackers") then
+		if not BombService:isPlanted() and now >= roundEnds then
+			BombService:finish("timeUp") -- nobody planted it in time
+		elseif not BombService:isPlanted() and eliminated("Attackers") then
 			BombService:finish("attackersDead")
 		elseif eliminated("Defenders") then -- planted or not: nobody is left to defuse it
 			BombService:finish("defendersDead")
@@ -162,6 +171,9 @@ function RoundService.play(self)
 	end
 	playing = false
 	joinable = false
+	if self.onEnd then
+		self.onEnd(BombService:outcome()) -- MatchService
+	end
 	task.wait(Config.NextRound)
 end
 
@@ -186,6 +198,9 @@ function RoundService.init(self)
 			BombService:finish("restart") -- there was nobody on their side to play against
 		end
 	end)
+	if FLAGS.MATCHES_ENABLED then
+		return -- MatchService plays the rounds
+	end
 	task.spawn(function()
 		while true do
 			repeat

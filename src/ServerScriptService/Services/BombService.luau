@@ -19,7 +19,7 @@ local TeamService = require(script.Parent.TeamService)
 local TICK = 0.05
 
 -- How a round ended. "restart" is for nobody winning.
-type Result = "exploded" | "defused" | "attackersDead" | "defendersDead" | "restart"
+type Result = "exploded" | "defused" | "attackersDead" | "defendersDead" | "timeUp" | "restart"
 -- "none" until someone gets one this round; "over" once the round is
 type Phase = "none" | "carried" | "dropped" | "planted" | "over"
 -- Someone holding the button, to plant or to defuse.
@@ -158,6 +158,11 @@ end
 
 function BombService.isPlanted(_self): boolean
 	return phase == "planted"
+end
+
+-- How the last round ended (see Result), once it has.
+function BombService.outcome(_self): string
+	return result
 end
 
 -- Kills everyone, wherever they are.

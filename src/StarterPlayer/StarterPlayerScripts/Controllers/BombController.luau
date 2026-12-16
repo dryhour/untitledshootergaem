@@ -180,6 +180,8 @@ function BombController.changed(_self, now: Snapshot)
 			notify("ATTACKERS ELIMINATED  ·  DEFENDERS WIN", BLUE)
 		elseif now.result == "defendersDead" then
 			notify("DEFENDERS ELIMINATED  ·  ATTACKERS WIN", RED)
+		elseif now.result == "timeUp" then
+			notify("TIME UP  ·  DEFENDERS WIN", BLUE)
 		elseif now.result == "restart" then
 			notify("BOTH TEAMS ARE HERE  ·  NEW ROUND STARTING", WHITE)
 		else
@@ -329,7 +331,7 @@ local function buildGui()
 
 	banner = text("Banner", 22, gui)
 	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 48) -- under the mouse hint
+	banner.Position = UDim2.new(0.5, 0, 0, 112) -- under the mouse hint
 	banner.Size = UDim2.fromOffset(700, 30)
 	banner.Visible = false
 

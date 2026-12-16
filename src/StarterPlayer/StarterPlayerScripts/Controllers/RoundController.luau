@@ -64,7 +64,7 @@ function RoundController.init(self)
 	label = Instance.new("TextLabel")
 	label.Name = "BuyTime"
 	label.AnchorPoint = Vector2.new(0.5, 0)
-	label.Position = UDim2.new(0.5, 0, 0, 80) -- under the bomb's banner
+	label.Position = UDim2.new(0.5, 0, 0, 146) -- under the bomb's banner
 	label.Size = UDim2.fromOffset(600, 24)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold

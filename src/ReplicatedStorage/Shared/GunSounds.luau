@@ -35,26 +35,12 @@ local function copy(name: string): Sound?
 	return sound
 end
 
--- The one sound in Assets.Sounds that every suppressed shot uses, going by its name.
-local function suppressedShot(): string?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local folder = assets and assets:FindFirstChild("Sounds")
-	for _, sound in if folder then folder:GetChildren() else {} do
-		local name = sound.Name:lower()
-		if sound:IsA("Sound") and (name:find("suppress") or name:find("silence")) then
-			return sound.Name
-		end
-	end
-	return nil
-end
-
 -- A fresh copy of the sound `cfg` uses for `kind`, or nil if it has none.
 function GunSounds.new(cfg: any, kind: string): Sound?
 	local name = cfg.Sounds and cfg.Sounds[kind]
-	local quiet = if kind == "Fire" and cfg.Suppressed then suppressedShot() else nil
-	local sound = if quiet or name then copy(quiet or name) else nil
-	if sound and kind == "Fire" and not quiet then
-		sound.Volume *= cfg.Loudness -- without its own sound, the normal one turned down
+	local sound = if name then copy(name) else nil
+	if sound and kind == "Fire" then
+		sound.Volume *= cfg.FireVolume or cfg.Loudness -- FireVolume: a recording that is quiet already
 	end
 	return sound
 end

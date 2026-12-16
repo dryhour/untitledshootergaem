@@ -19,7 +19,6 @@ local Base: { [string]: any } = {
 	},
 	Slot = "Main", -- or "Sidearm": with RANDOM_GUNS_ENABLED you spawn with one of each
 	Loudness = 1, -- of shots, and how far off others hear them
-	Suppressed = false, -- shoots with the suppressed sound
 	Flash = true, -- at the muzzle
 	FirePitch = 0.06, -- each shot sounds up to this much higher or lower (0.06 = 6%); 0 for always the same
 
