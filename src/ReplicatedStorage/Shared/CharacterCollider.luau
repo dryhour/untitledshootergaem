@@ -36,6 +36,8 @@ function CharacterCollider.registerGroups()
 	for _, other in { GROUP, BODY, CharacterCollider.BulletGroup, Ragdoll.CollisionGroup } do
 		PhysicsService:CollisionGroupSetCollidable("Debris", other, false)
 	end
+	-- and dropped guns (in the Ragdoll group) never push anyone about: not the cylinder above, nor the body parts
+	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, BODY, false)
 end
 
 local function asBody(item: Instance)

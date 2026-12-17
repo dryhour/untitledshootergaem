@@ -7,3 +7,4 @@ private = true
 
 [dependencies]
 Networker = "leifstout/networker@0.3.1"
+Cmdr = "evaera/cmdr@1.12.0"

@@ -12,8 +12,9 @@ return {
 	RushTime = 12,
 	FastestTick = 0.1, -- right before it explodes
 
-	-- The explosion kills everyone, wherever they are
-	GoreRadius = 60, -- torn apart this close
+	-- The explosion kills everyone within KillRadius of it, and nobody further off
+	KillRadius = 70,
+	GoreRadius = 40, -- torn apart this close
 	Knock = 60,
 	LimbSpeed = 55,
 }

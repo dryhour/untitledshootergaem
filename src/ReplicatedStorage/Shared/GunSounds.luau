@@ -3,6 +3,8 @@
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local SoundConfig = require(script.Parent:WaitForChild("SoundConfig"))
+
 local Volume = require(script.Parent:WaitForChild("Volume"))
 
 local HEADSHOT = "Headshot" -- in Assets.Sounds
@@ -63,11 +65,25 @@ function GunSounds.playHeadshot(position: Vector3)
 		at.Parent = workspace.Terrain
 		sound.PlaybackSpeed *= 1 + rng:NextNumber(-HEADSHOT_PITCH, HEADSHOT_PITCH)
 		sound.RollOffMode = Enum.RollOffMode.Linear
-		sound.RollOffMinDistance = 50
-		sound.RollOffMaxDistance = 1000
+		sound.RollOffMinDistance = SoundConfig.Headshot.Near
+		sound.RollOffMaxDistance = SoundConfig.Headshot.Far
 		sound.Parent = at
 		sound:Play()
 		Debris:AddItem(at, 5)
+	end
+end
+
+local PAIN = "Pain" -- you have been shot
+local PAIN_PITCH = 0.12
+
+-- Client: we were hit by a bullet. Only we hear it.
+function GunSounds.playPain()
+	local sound = copy(PAIN)
+	if sound then
+		sound.PlaybackSpeed *= 1 + rng:NextNumber(-PAIN_PITCH, PAIN_PITCH)
+		sound.Parent = game:GetService("SoundService")
+		sound:Play()
+		Debris:AddItem(sound, 5)
 	end
 end
 
@@ -77,8 +93,8 @@ function GunSounds.playDrop(part: BasePart)
 	if sound then
 		sound.PlaybackSpeed *= 1 + rng:NextNumber(-DROP_PITCH, DROP_PITCH)
 		sound.RollOffMode = Enum.RollOffMode.InverseTapered
-		sound.RollOffMinDistance = 10
-		sound.RollOffMaxDistance = 70
+		sound.RollOffMinDistance = SoundConfig.GunDrop.Near
+		sound.RollOffMaxDistance = SoundConfig.GunDrop.Far
 		sound.Parent = part
 		sound:Play()
 		Debris:AddItem(sound, 5)
@@ -95,8 +111,8 @@ function GunSounds.playWhizz(position: Vector3)
 		sound.Volume *= WHIZZ_VOLUME
 		sound.PlaybackSpeed *= 1 + rng:NextNumber(-WHIZZ_PITCH, WHIZZ_PITCH)
 		sound.RollOffMode = Enum.RollOffMode.InverseTapered
-		sound.RollOffMinDistance = 6
-		sound.RollOffMaxDistance = 40
+		sound.RollOffMinDistance = SoundConfig.Whizz.Near
+		sound.RollOffMaxDistance = SoundConfig.Whizz.Far
 		sound.Parent = at
 		sound.TimePosition = WHIZZ_SKIP
 		sound:Play()
@@ -110,8 +126,8 @@ function GunSounds.playDeath(part: BasePart, exploded: boolean)
 	if sound then
 		sound.PlaybackSpeed *= 1 + rng:NextNumber(-DEATH_PITCH, DEATH_PITCH)
 		sound.RollOffMode = Enum.RollOffMode.InverseTapered
-		sound.RollOffMinDistance = 12
-		sound.RollOffMaxDistance = 110
+		sound.RollOffMinDistance = SoundConfig.Death.Near
+		sound.RollOffMaxDistance = SoundConfig.Death.Far
 		sound.Parent = part
 		sound:Play()
 		Debris:AddItem(sound, 6)

@@ -1,5 +1,7 @@
 -- The plain white look of the match screens (lobby, agent select, top bar, shop, controls), and small helpers
 -- to build them. `props` are properties to set on the new instance.
+local Button = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("Button"))
+
 local WhiteUI = {
 	White = Color3.new(1, 1, 1),
 	Page = Color3.fromRGB(244, 245, 247), -- behind panels
@@ -77,7 +79,9 @@ function WhiteUI.button(parent: Instance, text: string, size: number, props: { [
 		Parent = parent,
 	})
 	WhiteUI.corner(button, 6)
-	return apply(button, props)
+	apply(button, props)
+	Button.animate(button) -- after `props`, which says where it goes
+	return button
 end
 
 function WhiteUI.list(parent: Instance, horizontal: boolean, padding: number, props: { [string]: any }?): UIListLayout

@@ -8,12 +8,12 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
-local MatchController = require(script.Parent.MatchController)
+local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 
 local WIDTH = 660
 local SIDE = 230 -- each team's agents
 
-local TopBarController = {}
+local TopBar = {}
 
 local gui: ScreenGui
 local ours: Frame, theirs: Frame
@@ -170,7 +170,7 @@ local function build()
 	UI.list(marks, true, 4, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
 end
 
-function TopBarController.start(_self)
+function TopBar.start(_self)
 	if not MatchController.networker then
 		return -- no matches
 	end
@@ -191,4 +191,4 @@ function TopBarController.start(_self)
 	end)
 end
 
-return TopBarController
+return TopBar

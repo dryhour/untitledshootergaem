@@ -1,12 +1,6 @@
--- The guns everyone spawns with, in hotbar order: names of models in ReplicatedStorage.Assets.Guns.
+-- The guns everyone spawns with when RANDOM_GUNS_ENABLED is off: names of models in
+-- ReplicatedStorage.Assets.Guns. One main weapon and one sidearm.
 return {
-	"Charlie and Satina USP .45",
 	"Klobb M4-A1 TACTICAL",
-	"FAL",
-	"AWPer",
-	"Charlie and Satina MP-5",
-	"U-100 MK II",
-	"Bloxchester 1894",
-	"M1014",
-	"1887",
+	"Charlie and Satina USP .45",
 }

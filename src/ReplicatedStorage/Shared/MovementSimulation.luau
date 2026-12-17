@@ -171,6 +171,9 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	end
 
 	local now = time() -- in step on server and client, and rewinds with a rollback
+	if workspace:GetServerTimeNow() < ((root:GetAttribute("SlowUntil") or 0) :: number) then
+		speed *= (root:GetAttribute("SlowScale") or 1) :: number -- mud, shocks (AbilityService)
+	end
 	if now < (root:GetAttribute("HitUntil") or 0) then
 		speed *= Config.HitSlow
 	end

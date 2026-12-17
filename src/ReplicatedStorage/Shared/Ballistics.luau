@@ -7,7 +7,7 @@ local Ballistics = {}
 -- Going through walls. A gun's Penetration is how many studs of ordinary wall it gets through
 -- straight on. A slanted shot has more wall to cross and also bites less, so it gets through less.
 local MAX_ANGLE = 70 -- degrees from straight on; beyond this bullets never go through
-local KEPT_AT_BEST, KEPT_AT_WORST = 0.9, 0.25 -- share of the damage left after a wall: thin, or nearly too thick
+local KEPT_AT_BEST, KEPT_AT_WORST = 0.9, 0.6 -- share of the damage left after a wall: thin, or nearly too thick
 -- How hard materials are next to ordinary wall (1): 2 stops bullets in half the thickness
 local HARDNESS: { [Enum.Material]: number } = {
 	[Enum.Material.Metal] = 2,

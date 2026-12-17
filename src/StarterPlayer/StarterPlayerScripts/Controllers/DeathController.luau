@@ -6,7 +6,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local GunDrop = require(Shared:WaitForChild("GunDrop"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 
@@ -89,10 +88,6 @@ function DeathController.died(
 	local body = copyBody(character)
 	if not body then
 		return
-	end
-	local tool = character:FindFirstChildOfClass("Tool")
-	if tool then
-		GunDrop.drop(tool, velocity)
 	end
 	hide(character)
 

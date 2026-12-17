@@ -235,6 +235,10 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 	for _, part in tool:GetChildren() do
 		if part:IsA("BasePart") then
 			local copy = part:Clone()
+			local slide = part:FindFirstChild("SlideWeld")
+			if slide then
+				copy:SetAttribute("SlideTravel", slide:GetAttribute("Travel")) -- before prepare takes its weld away
+			end
 			prepare(copy)
 			copy.Parent = gunModel
 		end
@@ -272,7 +276,15 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		reloadAnim = nil,
 		shellAnim = nil,
 		arms = {},
+		slides = {}, -- parts that go back when it fires: { part, rest (in the body's space), travel }
+		slide = 0, -- how far back, 0 to 1
 	}
+	for _, part in gunModel:GetChildren() do
+		local travel = part:GetAttribute("SlideTravel")
+		if part:IsA("BasePart") and travel then
+			table.insert(viewmodel.slides, { part = part, rest = body.CFrame:ToObjectSpace(part.CFrame), travel = travel })
+		end
+	end
 
 	if character and armsConfig then
 		local armsModel = Instance.new("Model")
@@ -320,6 +332,9 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	local body = viewmodel.body.CFrame
 	if viewmodel.mag then
 		viewmodel.mag.CFrame = body * (viewmodel.magPose or viewmodel.magRest)
+	end
+	for _, s in viewmodel.slides do
+		s.part.CFrame = (body * s.rest) + body.ZVector * (s.travel * viewmodel.slide)
 	end
 	local view = camera.CFrame
 	screenCamera.CFrame = view
@@ -389,6 +404,11 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, cycle)
 	anim.shell.Transparency = if ReloadPose.hasShell(cycle) and alpha > 0.5 then 0 else 1
 	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left)
+end
+
+-- How far back the slide is (0 to 1), for the next pivotTo.
+function ViewmodelController.setSlide(_self, viewmodel, amount: number)
+	viewmodel.slide = amount
 end
 
 function ViewmodelController.setVisible(_self, viewmodel, visible: boolean)

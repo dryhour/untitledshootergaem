@@ -6,12 +6,12 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local player = Players.LocalPlayer
 
-local MarketController = {}
+local Market = {}
 
 local list: ScrollingFrame, template: Frame
 local shown: { Instance } = {}
 
-function MarketController.listings(self, listings: { any })
+function Market.listings(self, listings: { any })
 	for _, item in shown do
 		item:Destroy()
 	end
@@ -32,11 +32,14 @@ function MarketController.listings(self, listings: { any })
 	end
 end
 
-function MarketController.notice(_self, text: string)
+function Market.notice(_self, text: string)
 	game:GetService("StarterGui"):SetCore("SendNotification", { Title = "Market", Text = text })
 end
 
-function MarketController.start(self)
+function Market.start(self)
+	if not player:WaitForChild("PlayerData", 10) then
+		return -- the menu's services aren't in this place
+	end
 	local main = player:WaitForChild("PlayerGui"):WaitForChild("MainMenu"):WaitForChild("Main")
 	list = main:WaitForChild("Body"):WaitForChild("MarketPlace"):WaitForChild("Frame"):WaitForChild("ScrollingFrame") :: any
 	template = list:WaitForChild("MarketItem") :: any
@@ -48,4 +51,4 @@ function MarketController.start(self)
 	self.networker:fire("ready")
 end
 
-return MarketController
+return Market

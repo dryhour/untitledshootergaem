@@ -15,14 +15,15 @@ return {
 	EndTime = 10, -- showing who won, before going back to the lobby
 
 	Credits = {
+		-- The whole economy: kills and the plant pay, nothing else does (prices are set to this, in Agents and Shop)
 		Start = 800, -- at the start of the match and of the second half
-		Max = 9000,
+		Max = 3000,
 		Kill = 200,
 		Plant = 300, -- for every attacker, when the bomb goes down
-		Win = 3000,
-		Loss = 1900,
-		LossBonus = 500, -- more for each round in a row the team has lost before
-		MaxLoss = 2900,
-		Overtime = 5000, -- everyone has exactly this at the start of each overtime round
+		Win = 0,
+		Loss = 0, -- losing pays nothing
+		LossBonus = 0, -- more for each round in a row the team has lost before
+		MaxLoss = 0,
+		Overtime = 2000, -- everyone has exactly this at the start of each overtime round
 	},
 }

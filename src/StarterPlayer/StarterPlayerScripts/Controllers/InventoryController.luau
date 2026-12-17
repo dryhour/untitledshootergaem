@@ -1,0 +1,271 @@
+-- The inventory, in place of Roblox's hotbar: 1 main weapon, 2 sidearm, 3 nothing yet, then 4, 5, 6 and 7 for
+-- the bomb and gadgets, one each (so the slots 5 to 7 only exist when something is in them).
+-- The number keys and the scroll wheel switch, G drops what is in hand and F picks up what is at your feet
+-- (InventoryService). Off while there is no match being played, so nothing can be taken out in agent select.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local Items = require(Shared:WaitForChild("Items"))
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+
+local BombController = require(script.Parent.BombController)
+local MatchController = require(script.Parent.MatchController)
+local MouseController = require(script.Parent.MouseController)
+
+local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
+
+local REACH = 8 -- a little under the server's, so what is offered can be taken
+
+local player = Players.LocalPlayer
+
+local InventoryController = { networker = nil :: any }
+
+local offered: Model? = nil -- the pickup the prompt is about
+
+local function living(): (Model?, Humanoid?)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character, humanoid
+end
+
+-- Whether there is an inventory to use at all right now.
+local function usable(): boolean
+	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
+		return true
+	end
+	local state = MatchController.current
+	return state ~= nil and state.phase == "playing"
+end
+
+local LAST_SLOT = 7
+local GADGET_ORDER = { "Bomb", "Grenade", "SmokeGrenade" } -- then the rest by name
+
+local function gadgetRank(tool: Instance): number
+	for rank, tag in GADGET_ORDER do
+		if CollectionService:HasTag(tool, tag) then
+			return rank
+		end
+	end
+	return #GADGET_ORDER + 1
+end
+
+-- Their tools in each slot: guns in 1 and 2, then the bomb and gadgets one to a slot from 4.
+local function slots(): { { Tool } }
+	local list: { { Tool } } = {}
+	for slot = 1, LAST_SLOT do
+		list[slot] = {}
+	end
+	local gadgets: { Tool } = {}
+	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
+		for _, tool in if place then place:GetChildren() else {} do
+			local slot = tool:IsA("Tool") and Items.slotOf(tool)
+			if slot == 4 then
+				table.insert(gadgets, tool :: Tool)
+			elseif slot then
+				table.insert(list[slot], tool :: Tool)
+			end
+		end
+	end
+	table.sort(gadgets, function(a, b)
+		local first, second = gadgetRank(a), gadgetRank(b)
+		if first ~= second then
+			return first < second
+		end
+		return a.Name < b.Name
+	end)
+	for index, tool in gadgets do
+		table.insert(list[math.min(3 + index, LAST_SLOT)], tool)
+	end
+	return list
+end
+
+local function held(): Tool?
+	local character = living()
+	return character and character:FindFirstChildOfClass("Tool")
+end
+
+-- Takes out what is in `slot`; again, the next thing in it.
+function InventoryController.select(_self, slot: number)
+	local _, humanoid = living()
+	if not humanoid or not usable() then
+		return
+	end
+	local tools = slots()[slot]
+	if #tools == 0 then
+		return
+	end
+	local current = held()
+	local index = current and table.find(tools, current)
+	local tool = tools[if index then index % #tools + 1 else 1]
+	if tool ~= current then
+		humanoid:EquipTool(tool)
+	end
+end
+
+-- The next tool along, in slot order, wrapping around.
+function InventoryController.cycle(_self, step: number)
+	local _, humanoid = living()
+	if not humanoid or not usable() then
+		return
+	end
+	local all = {}
+	for _, tools in slots() do
+		for _, tool in tools do
+			table.insert(all, tool)
+		end
+	end
+	if #all == 0 then
+		return
+	end
+	local current = held()
+	local index = current and table.find(all, current)
+	local nextIndex = if index then (index - 1 + step) % #all + 1 elseif step > 0 then 1 else #all
+	if all[nextIndex] ~= current then
+		humanoid:EquipTool(all[nextIndex])
+	end
+end
+
+local function nearest(): Model?
+	local character = living()
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local folder = workspace:FindFirstChild("Pickups")
+	if not root or not folder then
+		return nil
+	end
+	local best, bestDistance = nil, REACH
+	for _, model in folder:GetChildren() do
+		local main = model:IsA("Model") and model.PrimaryPart
+		local distance = main and (main.Position - root.Position).Magnitude
+		if distance and distance < bestDistance then
+			best, bestDistance = model :: Model, distance
+		end
+	end
+	return best
+end
+
+local function update()
+	local character, humanoid = living()
+	local on = usable()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	if humanoid and not on and held() then
+		humanoid:UnequipTools()
+	end
+	if not character or not on then
+		offered = nil
+		InventoryHud.set(nil, nil)
+		return
+	end
+	local current = held()
+	local shown = {}
+	for slot, tools in slots() do
+		local names, active = {}, false
+		for _, tool in tools do
+			table.insert(names, tool:GetAttribute("GunType") or tool.Name)
+			active = active or tool == current
+		end
+		shown[slot] = { name = table.concat(names, " + "), active = active }
+	end
+	offered = if MouseController.free then nil else nearest()
+	InventoryHud.set(shown, if offered then `F  PICK UP {string.upper(tostring(offered:GetAttribute("Label") or offered.Name))}` else nil)
+end
+
+local function action(context: InputContext, name: string, keys: { Enum.KeyCode }, pressed: () -> ())
+	local new = Instance.new("InputAction")
+	new.Name = name
+	for _, key in keys do
+		local binding = Instance.new("InputBinding")
+		binding.Name = key.Name
+		binding.KeyCode = key
+		binding.Parent = new
+	end
+	new.Parent = context
+	new.Pressed:Connect(function()
+		if not MouseController.free then
+			pressed()
+		end
+	end)
+end
+
+function InventoryController.init(self)
+	self.networker = Networker.client.new("InventoryService", self)
+end
+
+function InventoryController.start(self)
+	local context = Instance.new("InputContext")
+	context.Name = "InventoryContext"
+	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven }
+	for slot, key in keys do
+		action(context, `Slot{slot}`, { key }, function()
+			-- on a site with the bomb, or beside it, 4 is for planting and defusing (BombController)
+			if slot ~= 4 or not BombController:claims() then
+				self:select(slot)
+			end
+		end)
+	end
+	action(context, "Drop", { Enum.KeyCode.G }, function()
+		if usable() and held() then
+			self.networker:fire("drop")
+		end
+	end)
+	action(context, "PickUp", { Enum.KeyCode.F }, function()
+		if usable() and offered then
+			self.networker:fire("pickup", offered)
+		end
+	end)
+	local scroll = Instance.new("InputAction")
+	scroll.Name = "Scroll"
+	scroll.Type = Enum.InputActionType.Direction1D
+	local wheel = Instance.new("InputBinding")
+	wheel.Name = "WheelBinding"
+	wheel.KeyCode = Enum.KeyCode.MouseWheel
+	wheel.Parent = scroll
+	scroll.Parent = context
+	scroll.StateChanged:Connect(function(amount: number)
+		if amount ~= 0 and not MouseController.free then
+			self:cycle(if amount < 0 then 1 else -1) -- down is the next tool, up the previous one
+		end
+	end)
+	context.Parent = script
+
+	-- a gun hitting the floor
+	local folder = workspace:WaitForChild("Pickups")
+	folder.ChildAdded:Connect(function(model)
+		if model:IsA("Model") and model:GetAttribute("Kind") == "Gun" then
+			task.delay(0.35, function()
+				local main = model.PrimaryPart
+				if main and model.Parent then
+					GunSounds.playDrop(main)
+				end
+			end)
+		end
+	end)
+	-- a new life starts with the main weapon out
+	local function onCharacter(character: Model)
+		local backpack = player:WaitForChild("Backpack", 10)
+		local ends = os.clock() + 3
+		while backpack and player.Character == character and os.clock() < ends and not held() do
+			task.wait(0.2)
+			local list = slots()
+			if list[1][1] or (list[2][1] and os.clock() > ends - 1.5) then
+				self:select(if list[1][1] then 1 else 2)
+				break
+			end
+		end
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
+	end
+	RunService.PreRender:Connect(update)
+end
+
+return InventoryController

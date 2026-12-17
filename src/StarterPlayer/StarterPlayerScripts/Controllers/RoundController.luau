@@ -7,8 +7,9 @@ local RunService = game:GetService("RunService")
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
+local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BuyTimer"))
+
 local buyEnds = 0 -- workspace:GetServerTimeNow(); the walls drop then too
-local label: TextLabel
 local refusedUntil = 0 -- os.clock()
 
 local RoundController = { networker = nil :: any }
@@ -45,11 +46,12 @@ end
 
 local function update()
 	local now = workspace:GetServerTimeNow()
-	label.Visible = now < buyEnds
-	if os.clock() < refusedUntil then
-		label.Text = `NO THROWABLES UNTIL BUY TIME ENDS  ·  {clock(buyEnds - now)}`
-	elseif now < buyEnds then
-		label.Text = `BUY TIME {clock(buyEnds - now)}`
+	if now >= buyEnds then
+		BuyTimer.set(nil)
+	elseif os.clock() < refusedUntil then
+		BuyTimer.set(`NO THROWABLES UNTIL BUY TIME ENDS  ·  {clock(buyEnds - now)}`)
+	else
+		BuyTimer.set(`BUY TIME {clock(buyEnds - now)}`)
 	end
 end
 
@@ -57,24 +59,6 @@ function RoundController.init(self)
 	if not FLAGS.TEAMS_ENABLED then
 		return
 	end
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "RoundHUD"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 4
-	label = Instance.new("TextLabel")
-	label.Name = "BuyTime"
-	label.AnchorPoint = Vector2.new(0.5, 0)
-	label.Position = UDim2.new(0.5, 0, 0, 146) -- under the bomb's banner
-	label.Size = UDim2.fromOffset(600, 24)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 16
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextStrokeTransparency = 0.5
-	label.Text = ""
-	label.Visible = false
-	label.Parent = gui
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	self.networker = Networker.client.new("RoundService", self)
 end
 

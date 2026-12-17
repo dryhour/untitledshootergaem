@@ -17,12 +17,14 @@ local Agents = require(Shared.Agents)
 local Attachments = require(Shared.Attachments)
 local Config = require(Shared.MatchConfig)
 local FLAGS = require(Shared.FLAGS)
+local GunConfig = require(Shared.GunConfig)
 local Shop = require(Shared.Shop)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local AttachmentService = require(script.Parent.AttachmentService)
+local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
-local GrenadeService = require(script.Parent.GrenadeService)
+local InventoryService = require(script.Parent.InventoryService)
 local KillFeedService = require(script.Parent.KillFeedService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local RoundService = require(script.Parent.RoundService)
@@ -47,8 +49,16 @@ type Member = {
 	agent: string?, -- once locked in
 	credits: number,
 	guns: { [number]: Gun }, -- by place in their agent's Guns; the first is always there
-	grenade: boolean,
-	grenadeFresh: boolean?, -- bought this round
+	extra: { [string]: { gun: string, attached: { [string]: string } } }, -- guns picked up and kept, by slot
+	gadget: string?, -- what they have for inventory slot 4 (an Agents Item)
+	gadgetFresh: boolean?, -- bought this round, as for the rest here
+	ability: boolean?, -- a use of their Q ability
+	abilityFresh: boolean?,
+	expensive: boolean?, -- and of their E
+	expensiveFresh: boolean?,
+	armor: string?, -- the shield they have on (a Shop.Armor key), with `shield` points left of it
+	shield: number?,
+	armorFresh: boolean?,
 }
 
 local phase: Phase = "lobby"
@@ -73,8 +83,11 @@ end
 
 local function startOver(member: Member)
 	member.guns = { newGun(false) }
-	member.grenade = false
-	member.grenadeFresh = false
+	member.extra = {}
+	member.gadget, member.gadgetFresh = nil, false
+	member.ability, member.abilityFresh = false, false
+	member.expensive, member.expensiveFresh = false, false
+	member.armor, member.shield, member.armorFresh = nil, nil, false
 end
 
 local function gunsOf(member: Member): { any }
@@ -170,8 +183,14 @@ local function snapshot(player: Player): { [string]: any }
 			credits = member.credits,
 			agent = member.agent,
 			guns = guns,
-			grenade = member.grenade,
-			grenadeFresh = member.grenadeFresh == true,
+			gadget = member.gadget ~= nil,
+			gadgetFresh = member.gadgetFresh == true,
+			ability = member.ability == true,
+			abilityFresh = member.abilityFresh == true,
+			expensive = member.expensive == true,
+			expensiveFresh = member.expensiveFresh == true,
+			armor = member.armor,
+			armorFresh = member.armorFresh == true,
 		}
 	end
 	return {
@@ -267,7 +286,7 @@ local function join(player: Player)
 		squad = squadOfTeam(player),
 		credits = if isOvertime() then Config.Credits.Overtime else Config.Credits.Start,
 		guns = {},
-		grenade = false,
+		extra = {},
 	}
 	startOver(member)
 	members[player] = member
@@ -305,6 +324,17 @@ end
 ---------------------------------------------------------------------
 -- Their things
 
+-- Puts their ability charges where AbilityService and the HUD read them.
+local function charge(player: Player, member: Member)
+	local agent = member.agent and Agents.All[member.agent]
+	if agent then
+		player:SetAttribute("AbilityQ", agent.Ability.Item)
+		player:SetAttribute("AbilityE", agent.Expensive.Item)
+		player:SetAttribute("ChargesQ", if member.ability then 1 else 0)
+		player:SetAttribute("ChargesE", if member.expensive then 1 else 0)
+	end
+end
+
 -- Called by LoadoutService each time they spawn, instead of its own guns: what they have.
 local function equip(player: Player)
 	local member = members[player]
@@ -318,49 +348,124 @@ local function equip(player: Player)
 			fit(tool, entry.Gun, gun)
 		end
 	end
-	if member.grenade then
-		GrenadeService:giveOne(player, false)
-	end
-end
-
--- Whoever is alive at the end of a round keeps what they still have; the dead start over.
-local function keepOrLose()
-	for player, member in members do
-		if not player:GetAttribute("Alive") then
-			startOver(member)
-			continue
-		end
-		for index, entry in gunsOf(member) do
-			if index > 1 and not toolFor(player, entry.Gun) then
-				member.guns[index] = nil
-			end
-		end
-		member.grenade = false
-		for _, place in { player:FindFirstChildOfClass("Backpack"), player.Character } do
-			for _, tool in if place then place:GetChildren() else {} do
-				if tool:IsA("Tool") and CollectionService:HasTag(tool, "Grenade") then
-					member.grenade = true
+	for _, kept in member.extra do -- in place of whichever of those was in its slot
+		local tool = LoadoutService:give(player, kept.gun)
+		if tool then
+			for _, slot in Attachments.Slots do
+				if kept.attached[slot] then
+					AttachmentService:attach(tool, kept.attached[slot])
+				else
+					AttachmentService:detach(tool, slot)
 				end
 			end
 		end
 	end
+	if member.gadget then
+		AbilityService:giveGadget(player, member.gadget)
+	end
+	local character = player.Character
+	if character then
+		character:SetAttribute("Shield", member.shield or 0)
+	end
+	charge(player, member)
 end
 
--- Their grenade that hasn't been thrown, in hand or in the backpack.
-local function grenadeTool(player: Player): Tool?
+-- Their tools, in hand or in the backpack.
+local function toolsOf(player: Player): { Tool }
+	local list = {}
 	for _, place in { player:FindFirstChildOfClass("Backpack"), player.Character } do
 		for _, tool in if place then place:GetChildren() else {} do
-			if tool:IsA("Tool") and CollectionService:HasTag(tool, "Grenade") and not tool:GetAttribute("Thrown") then
-				return tool
+			if tool:IsA("Tool") then
+				table.insert(list, tool)
 			end
 		end
 	end
-	return nil
+	return list
+end
+
+-- Their gadget that hasn't been thrown, and which one it is.
+local function gadgetTool(player: Player): (Tool?, string?)
+	for _, tool in toolsOf(player) do
+		if not tool:GetAttribute("Thrown") then
+			if tool:GetAttribute("Kind") then
+				return tool, tool:GetAttribute("Kind")
+			elseif CollectionService:HasTag(tool, "Grenade") then
+				return tool, "Grenade"
+			elseif CollectionService:HasTag(tool, "SmokeGrenade") then
+				return tool, "Smoke"
+			elseif CollectionService:HasTag(tool, "Gadget") then
+				return tool, tool:GetAttribute("Kind")
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Everyone keeps the guns they bought into the next round. Whoever is alive at the end keeps whatever else
+-- they still have; the dead lose what was in their hands (a picked up gun, gadgets, abilities, armor).
+local function keepOrLose()
+	for player, member in members do
+		if not player:GetAttribute("Alive") then
+			table.clear(member.extra)
+			member.gadget, member.gadgetFresh = nil, false
+			member.ability, member.abilityFresh = false, false
+			member.expensive, member.expensiveFresh = false, false
+			member.armor, member.shield, member.armorFresh = nil, nil, false
+			continue
+		end
+		local own = {}
+		for index, entry in gunsOf(member) do
+			if index > 1 and not toolFor(player, entry.Gun) then
+				member.guns[index] = nil
+			end
+			if member.guns[index] then
+				own[entry.Gun] = true
+			end
+		end
+		table.clear(member.extra)
+		for _, tool in toolsOf(player) do
+			local name = tool:GetAttribute("GunType")
+			if name and not own[name] then
+				local attached = {}
+				for _, slot in Attachments.Slots do
+					attached[slot] = tool:GetAttribute(Attachments.attribute(slot))
+				end
+				member.extra[GunConfig[name].Slot] = { gun = name, attached = attached }
+			end
+		end
+		local _, gadget = gadgetTool(player)
+		member.gadget = gadget
+		member.ability = member.ability == true and ((player:GetAttribute("ChargesQ") or 0) :: number) > 0
+		member.expensive = member.expensive == true and ((player:GetAttribute("ChargesE") or 0) :: number) > 0
+		local character = player.Character
+		local shield = (character and character:GetAttribute("Shield") or 0) :: number
+		-- only what they bought is kept, not an ability's shield
+		member.shield = if member.armor and shield > 0 then math.min(shield, Shop.armor(member.armor).Amount) else nil
+		member.armor = if member.shield then member.armor else nil
+	end
+end
+
+-- After InventoryService: a gun dropped is not theirs any more, so it can't be sold back.
+local function inventoryChanged(player: Player)
+	local member = members[player]
+	if phase ~= "playing" or not member then
+		return
+	end
+	for index, entry in gunsOf(member) do
+		if index > 1 and member.guns[index] and not toolFor(player, entry.Gun) then
+			member.guns[index] = nil
+		end
+	end
+	if member.gadget and not gadgetTool(player) then
+		member.gadget, member.gadgetFresh = nil, false
+	end
+	MatchService:tellAll()
 end
 
 -- Buys `item` for them, or with `selling` sells it back. `item` is "gun:2" (the second of their agent's guns),
--- "attachment:2:Holo" (an attachment for it, by Shop key), "gadget" or "ability". Only what was bought this
--- round can be sold, for all it cost. An attachment bought for a slot that has one already takes its place;
+-- "attachment:2:Holo" (an attachment for it, by Shop key), "gadget", "ability", "expensive" or "armor:light".
+-- A main weapon takes the place of another, as a sidearm does. Only what was bought this round can be sold,
+-- for all it cost. An attachment bought for a slot that has one already takes its place;
 -- the old one is sold back if it was bought this round, and gone if not.
 local function trade(self, player: Player, item: any, selling: boolean)
 	local member = members[player]
@@ -417,9 +522,28 @@ local function trade(self, player: Player, item: any, selling: boolean)
 			if gun then
 				return refuse("YOU ALREADY HAVE IT")
 			end
-			if not pay(entry.Price) then
+			-- it takes the place of the one in its slot, which is sold back if it was bought this round
+			local slot = GunConfig[entry.Gun].Slot
+			local replaced, back = {}, 0
+			for other, otherEntry in agent.Guns do
+				local owned = other > 1 and member.guns[other]
+				if owned and GunConfig[otherEntry.Gun].Slot == slot then
+					table.insert(replaced, other)
+					if owned.fresh then
+						back += otherEntry.Price
+						for key in owned.parts do
+							back += Shop.attachment(key).Price
+						end
+					end
+				end
+			end
+			if not pay(entry.Price, back) then
 				return
 			end
+			for _, other in replaced do
+				member.guns[other] = nil
+			end
+			member.extra[slot] = nil
 			gun = newGun(true)
 			member.guns[index :: number] = gun
 			local tool = LoadoutService:give(player, entry.Gun)
@@ -462,48 +586,98 @@ local function trade(self, player: Player, item: any, selling: boolean)
 		if tool then
 			fit(tool, entry.Gun, gun)
 		end
-	elseif kind == "gadget" or kind == "ability" then
-		local thing = if kind == "gadget" then agent.Gadget else agent.Ability
-		if thing.Item ~= "Grenade" then
-			return refuse(`{string.upper(thing.Name)} ISN'T MADE YET`)
-		end
+	elseif kind == "gadget" then
+		local thing = agent.Gadget
 		if selling then
-			if not member.grenade then
+			local tool = gadgetTool(player)
+			if not member.gadget then
 				return
-			end
-			local tool = grenadeTool(player)
-			if not member.grenadeFresh then
+			elseif not member.gadgetFresh then
 				return refuse(OLD)
 			elseif not tool then
-				return refuse("IT HAS BEEN THROWN")
+				return refuse("IT HAS BEEN USED")
 			end
 			tool:Destroy()
 			refund(thing.Price)
-			member.grenade = false
-			member.grenadeFresh = false
+			member.gadget, member.gadgetFresh = nil, false
 		else
-			if member.grenade then
+			if gadgetTool(player) then
+				return refuse("YOUR GADGET SLOT IS FULL")
+			end
+			if not pay(thing.Price) then
+				return
+			end
+			member.gadget, member.gadgetFresh = thing.Item, true
+			AbilityService:giveGadget(player, thing.Item)
+		end
+	elseif kind == "ability" or kind == "expensive" then
+		local thing, key = agent.Ability, "Q"
+		if kind == "expensive" then
+			thing, key = agent.Expensive, "E"
+		end
+		local has = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0
+		local record = member :: any -- kind is the field's name
+		local fresh = record[kind .. "Fresh"]
+		if selling then
+			if not record[kind] then
+				return
+			elseif not fresh then
+				return refuse(OLD)
+			elseif not has then
+				return refuse("IT HAS BEEN USED")
+			end
+			refund(thing.Price)
+			record[kind], record[kind .. "Fresh"] = false, false
+		else
+			if has then
 				return refuse("YOU ALREADY HAVE IT")
 			end
 			if not pay(thing.Price) then
 				return
 			end
-			member.grenade = true
-			member.grenadeFresh = true
-			GrenadeService:giveOne(player, false)
+			record[kind], record[kind .. "Fresh"] = true, true
 		end
+		charge(player, member)
+	elseif kind == "armor" and typeof(a) == "string" then
+		local offer = Shop.armor(a)
+		local character = player.Character
+		if not offer or not character then
+			return
+		end
+		local left = (character:GetAttribute("Shield") or 0) :: number
+		local old = member.armor and Shop.armor(member.armor)
+		-- the old one comes back in full only if it was bought now and hasn't taken a hit
+		local whole = old ~= nil and member.armorFresh == true and left >= old.Amount
+		if selling then
+			if member.armor ~= a then
+				return
+			elseif not whole then
+				return refuse(OLD)
+			end
+			refund(offer.Price)
+			member.armor, member.shield, member.armorFresh = nil, nil, false
+		else
+			if member.armor == a and left >= offer.Amount then
+				return refuse("YOU ALREADY HAVE IT")
+			end
+			if not pay(offer.Price, if whole then old.Price else 0) then
+				return
+			end
+			member.armor, member.shield, member.armorFresh = a, offer.Amount, true
+		end
+		character:SetAttribute("Shield", member.shield or 0)
 	else
 		return
 	end
 	self:tellAll()
 end
 
--- Called by ShopController: clicking something not bought yet.
+-- Called by the Shop screen: clicking something not bought yet.
 function MatchService.buy(self, player: Player, item: any)
 	trade(self, player, item, false)
 end
 
--- Called by ShopController: clicking something bought this round.
+-- Called by the Shop screen: right clicking something bought this round.
 function MatchService.sell(self, player: Player, item: any)
 	trade(self, player, item, true)
 end
@@ -521,7 +695,7 @@ local function roundStarted(buy: number, ends: number)
 			gun.fresh = false
 			table.clear(gun.parts)
 		end
-		member.grenadeFresh = false
+		member.gadgetFresh, member.abilityFresh, member.expensiveFresh, member.armorFresh = false, false, false, false
 	end
 	MatchService:tellAll()
 	task.spawn(function() -- the bomb going down pays every attacker
@@ -605,7 +779,7 @@ function MatchService.play(self)
 	winner = 0
 	table.clear(members)
 	for _, player in Players:GetPlayers() do
-		local member: Member = { squad = squadOfTeam(player), credits = Config.Credits.Start, guns = {}, grenade = false }
+		local member: Member = { squad = squadOfTeam(player), credits = Config.Credits.Start, guns = {}, extra = {} }
 		startOver(member)
 		members[player] = member
 	end
@@ -703,6 +877,7 @@ function MatchService.init(self)
 	LoadoutService.kit = equip
 	RoundService.onStart = roundStarted
 	RoundService.onEnd = roundEnded
+	InventoryService.onChanged = inventoryChanged
 	KillFeedService:onKilled(onKilled)
 	Players.PlayerAdded:Connect(function(player)
 		join(player)

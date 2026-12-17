@@ -7,9 +7,7 @@ local Movement = require(script.Parent:WaitForChild("MovementConfig"))
 local WALK_TOP_SPEED = Movement.WalkSpeed * math.min(Movement.Accelerate / Movement.Friction, 1)
 
 return {
-	-- Full volume up to NearDistance from the listener, then fading to nothing at FarDistance (studs).
-	NearDistance = 8,
-	FarDistance = 70,
+	-- How far they carry is in SoundConfig.
 
 	Volume = 1, -- multiplies each sound's own Volume
 	Pitch = 0.15, -- each step sounds up to this much higher or lower (0.15 = 15%)
@@ -19,7 +17,7 @@ return {
 	JumpVolume = 1,
 	LandVolume = 1, -- for a jump on flat ground; longer falls are louder, up to LandLoudest times
 	LandLoudest = 1.6,
-	LandSpeed = 10, -- studs/second of falling; stepping off anything lower makes no landing sound
+	LandHeight = 2.2, -- studs fallen from the highest point; less than this lands silently (a jump on the flat falls 3)
 
 	Default = "Normal", -- for every material not listed here
 	Surfaces = {

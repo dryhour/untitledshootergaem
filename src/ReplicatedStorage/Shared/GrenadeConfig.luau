@@ -6,6 +6,7 @@ return {
 	-- Throwing
 	ThrowSpeed = 70,
 	ThrowLift = 14, -- extra upward speed, so it arcs
+	FlashFuse = 2, -- the same for a flashbang
 	Fuse = 2.5, -- from pulling the pin (pressing the button) to the bang, thrown by then or not
 
 	-- Bouncing

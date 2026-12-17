@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
@@ -131,8 +132,8 @@ end
 
 -- The explosion from Assets.Effects, plus a flash of light. Each emitter in it says how many
 -- particles it throws (EmitCount) and how late (EmitDelay).
--- `far` is how many studs off it can be heard. `name` picks another effect than the grenade's.
-local function blast(position: Vector3, silent: boolean?, far: number?, name: string?)
+-- `range` is how far off it can be heard (see SoundConfig). `name` picks another effect than the grenade's.
+local function blast(position: Vector3, silent: boolean?, range: { Near: number, Far: number }?, name: string?)
 	local source = ReplicatedStorage.Assets.Effects:FindFirstChild(name or "ExplosionVFX") :: Attachment?
 	local effect = if source then source:Clone() else Instance.new("Attachment")
 	effect.Position = position
@@ -158,7 +159,8 @@ local function blast(position: Vector3, silent: boolean?, far: number?, name: st
 	Debris:AddItem(effect, longest + 1)
 
 	if not silent then
-		WorldSound.play("GrenadeExplosion", position, 0, 30, far or 220)
+		local heard = range or SoundConfig.GrenadeExplosion
+		WorldSound.play("GrenadeExplosion", position, 0, heard.Near, heard.Far)
 	end
 end
 
@@ -189,7 +191,7 @@ local function fly(dt: number)
 			grenade.last = grenade.state.position
 			local hit = GrenadeFlight.step(grenade.state, params)
 			if hit and hit > Config.RestSpeed and not RoundController:isMuted(grenade.thrower) then
-				WorldSound.play("GrenadeBounce", grenade.state.position, Config.BouncePitch, 10, 80)
+				WorldSound.play("GrenadeBounce", grenade.state.position, Config.BouncePitch, SoundConfig.GrenadeBounce.Near, SoundConfig.GrenadeBounce.Far)
 			end
 		end
 		if not grenade.state.resting then
@@ -231,6 +233,11 @@ local function land(id: number)
 	end
 end
 
+-- Called by GrenadeService: a flashbang went off, which has its own light and sound (AbilityService).
+function GrenadeController.gone(_self, id: number)
+	land(id)
+end
+
 -- Called by GrenadeService: a smoke grenade went off, and has `seconds` of smoke left.
 function GrenadeController.smoked(_self, id: number, position: Vector3, seconds: number)
 	land(id)
@@ -258,7 +265,7 @@ end
 
 -- For the bomb: its own effect, and heard all over the map.
 function GrenadeController.bombExploded(_self, position: Vector3)
-	blast(position, false, 1000, "BombExplosionVFX")
+	blast(position, false, SoundConfig.BombExplosion, "BombExplosionVFX")
 	feel(position)
 end
 
@@ -299,6 +306,19 @@ local function update(dt: number)
 		local lowered, moved = motion:step(dt, root, 0)
 		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * CFrame.identity:Lerp(WOUND, back) * lowered * moved)
 	end
+end
+
+-- Called by GrenadeService when a new round starts.
+function GrenadeController.reset(_self)
+	local ids = {}
+	for id in flying do
+		table.insert(ids, id)
+	end
+	for _, id in ids do
+		land(id)
+	end
+	SmokeController:clear()
+	CoverController:reset()
 end
 
 function GrenadeController.init(self)

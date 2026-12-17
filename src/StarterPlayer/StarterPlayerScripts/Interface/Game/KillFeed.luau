@@ -22,7 +22,7 @@ local list: Frame
 local rows: { Frame } = {}
 local count = 0
 
-local KillFeedController = {}
+local KillFeed = {}
 
 local function remove(row: Frame)
 	local i = table.find(rows, row)
@@ -106,7 +106,7 @@ local function build(kill: Kill): Frame
 end
 
 -- Called by KillFeedService.
-function KillFeedController.killed(_self, kill: Kill)
+function KillFeed.killed(_self, kill: Kill)
 	if #rows >= MAX_ROWS then
 		remove(rows[1])
 	end
@@ -118,7 +118,7 @@ function KillFeedController.killed(_self, kill: Kill)
 	task.delay(LIFETIME, fade, row)
 end
 
-function KillFeedController.init(self)
+function KillFeed.init(self)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "KillFeedHUD"
 	gui.ResetOnSpawn = false
@@ -139,4 +139,4 @@ function KillFeedController.init(self)
 	self.networker = Networker.client.new("KillFeedService", self)
 end
 
-return KillFeedController
+return KillFeed

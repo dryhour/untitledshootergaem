@@ -8,7 +8,9 @@ local Ragdoll = require(ReplicatedStorage:WaitForChild("Shared").Utils.Ragdoll)
 
 local KillFeedService = require(script.Parent.KillFeedService)
 
-local DeathService = {}
+local DeathService = {
+	onDie = nil :: ((Model) -> ())?, -- InventoryService
+}
 
 export type Blown = { limbs: { string }, from: Vector3, speed: number }
 
@@ -23,6 +25,9 @@ function DeathService.die(self, character: Model, part: BasePart?, knock: Vector
 		return
 	end
 	dead[character] = true
+	if self.onDie then
+		self.onDie(character) -- InventoryService: their gun falls to the ground
+	end
 	local player = Players:GetPlayerFromCharacter(character)
 	local backpack = player and player:FindFirstChildOfClass("Backpack")
 	if backpack then

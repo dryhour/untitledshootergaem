@@ -14,6 +14,8 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local BombService = require(script.Parent.BombService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
+local AbilityService = require(script.Parent.AbilityService)
+local InventoryService = require(script.Parent.InventoryService)
 
 -- In workspace:GetServerTimeNow(), which clients share, so a late message doesn't put their clock behind.
 local buyEnds = 0
@@ -136,6 +138,9 @@ end
 function RoundService.play(self)
 	setWalls(true)
 	BombService:clear()
+	GrenadeService:reset() -- cover whole again
+	AbilityService:reset()
+	InventoryService:clear()
 	if not FLAGS.MATCHES_ENABLED then
 		TeamService:balance() -- in a match the teams stay as they are (MatchService)
 	end

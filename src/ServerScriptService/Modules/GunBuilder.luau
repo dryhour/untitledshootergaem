@@ -18,6 +18,7 @@ local LEFT_HAND = CFrame.new(0, 0, 0, 0.939692616, -0.340718627, 0.029809026, 0,
 local SIGHT_BEHIND_GRIP = 0.31 -- studs
 local HANDGUARD_DROP = 0.07 -- studs a palm-up hand sits lower, so the thumb stays beside the gun
 local MUZZLE_OVERLAP = 0.03 -- studs of the barrel that go into what is put on it
+local SLIDE_TRAVEL = 0.12 -- how far a slide goes back, as a share of the gun's length
 -- The holo sights, in studs. What it shows is in Reticles.
 local HOLO = {
 	Length = 0.34,
@@ -238,13 +239,25 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	addAttachment("RightGrip", RIGHT_HAND + gripPoint)
 	addAttachment("LeftGrip", CFrame.Angles(0, 0, math.rad(foreRoll)) * LEFT_HAND + point(fore) + Vector3.new(foreSide, drop, 0))
 
-	local function attach(part: BasePart)
+	local function attach(part: BasePart, slide: boolean?)
 		part.Anchored = false
 		part.CanCollide = false
 		part.CanTouch = false
 		part.CanQuery = false
 		part.Massless = true
 		part.Parent = tool
+		if slide then
+			-- a slide can move on its weld (Shared/Slide): back is the way it goes, in the handle's space
+			local weld = Instance.new("Weld")
+			weld.Name = "SlideWeld"
+			weld.Part0 = handle
+			weld.Part1 = part
+			weld.C0 = handle.CFrame:ToObjectSpace(part.CFrame)
+			weld:SetAttribute("Back", handle.CFrame:VectorToObjectSpace(body.CFrame.ZVector))
+			weld:SetAttribute("Travel", size.X * SLIDE_TRAVEL)
+			weld.Parent = part
+			return
+		end
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0 = handle
 		weld.Part1 = part
@@ -325,9 +338,11 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	addAttachment("Sight", sight)
 
 	local hasMagazine = false
+	local slides: { [BasePart]: boolean } = {}
 	local port = Vector3.new(0, size.Y * 0.25, gripPoint.Z - 0.4) -- where casings come out
 	for _, part in parts do
 		local magazine = isMagazine(part, own.Mag)
+		slides[part] = isNamed(part, { "Slide" }, model)
 		if part.Name == "Bolt" then
 			port = frame:PointToObjectSpace(part.Position)
 		end
@@ -341,7 +356,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		hasMagazine = hasMagazine or magazine
 	end
 	for _, part in parts do
-		attach(part)
+		attach(part, slides[part])
 	end
 
 	-- unseen too: only a template for the casings that fly out
@@ -381,10 +396,15 @@ function GunBuilder.refit(self, tool: Tool, fitted: { [string]: string })
 				old:Destroy()
 			end
 			child.CFrame = handle.CFrame * offset
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0 = handle
-			weld.Part1 = child
-			weld.Parent = child
+			local slide = child:FindFirstChild("SlideWeld")
+			if slide and slide:IsA("Weld") then
+				slide.Part0 = handle
+			else
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = handle
+				weld.Part1 = child
+				weld.Parent = child
+			end
 			child.Parent = tool
 		end
 	end

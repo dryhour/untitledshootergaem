@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
-local QueueController = {}
+local Queue = {}
 
 local timer: TextLabel, playLabel: TextLabel
 local queuedAt: number? = nil
@@ -15,7 +15,7 @@ local function elapsed(): string
 	return `({count}/{max}) Elapsed Time: {string.format("%d:%02d", seconds // 60, seconds % 60)}`
 end
 
-function QueueController.state(_self, state: string, queued: number?, most: number?)
+function Queue.state(_self, state: string, queued: number?, most: number?)
 	playLabel.Text = if state == "queued" then "UNQUEUE" else "PLAY"
 	if state == "queued" then
 		queuedAt = queuedAt or os.clock()
@@ -30,11 +30,15 @@ function QueueController.state(_self, state: string, queued: number?, most: numb
 		else "Awaiting Queue..."
 end
 
-function QueueController.start(self)
+function Queue.start(self)
 	local main = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("MainMenu"):WaitForChild("Main")
 	local row = main:WaitForChild("Body"):WaitForChild("HomePage"):WaitForChild("LeftFloat"):WaitForChild("Row1Buttons")
 	timer = main:WaitForChild("NavBar"):WaitForChild("Timer"):WaitForChild("Label")
-	playLabel = row:WaitForChild("PlayButton"):WaitForChild("Label")
+	playLabel = row:WaitForChild("PlayButton"):FindFirstChild("Label", true) :: TextLabel -- it may sit inside a frame
+	-- PlayTeleport, when it is in the button, is what Play does; and the queue needs the menu's services
+	if row.PlayButton:FindFirstChild("PlayTeleport") or not Players.LocalPlayer:WaitForChild("PlayerData", 10) then
+		return
+	end
 	self.networker = Networker.client.new("QueueService", self)
 
 	row.PlayButton.Activated:Connect(function()
@@ -50,4 +54,4 @@ function QueueController.start(self)
 	end
 end
 
-return QueueController
+return Queue

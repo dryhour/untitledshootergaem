@@ -130,6 +130,31 @@ function BombService.drop(self)
 	self:tellAll()
 end
 
+local dropped: { [Player]: number } = {} -- os.clock() until when they won't pick it straight back up
+
+-- Its carrier throws it down in front of them (InventoryService).
+function BombService.dropBy(self, player: Player)
+	local root = living(player)
+	if phase ~= "carried" or carrier ~= player or not root then
+		return
+	end
+	local ahead = root.Position + root.CFrame.LookVector * 5
+	local ground = Bomb.ground(ahead, 40) or Bomb.ground(root.Position, 40)
+	position = ground or root.Position
+	dropped[player] = os.clock() + 2
+	self:stopUse(player)
+	self:enter("dropped")
+	self:tellAll()
+end
+
+-- Where it is and whose hands it is in, for the minimap; nothing while there isn't one.
+function BombService.where(_self): (Vector3?, Player?)
+	if phase == "carried" or phase == "dropped" or phase == "planted" then
+		return position, carrier
+	end
+	return nil
+end
+
 -- Ends the round. RoundService calls it too, when it ends without the bomb.
 function BombService.finish(self, how: Result)
 	self:enter("over")
@@ -165,7 +190,7 @@ function BombService.outcome(_self): string
 	return result
 end
 
--- Kills everyone, wherever they are.
+-- Kills everyone within Config.KillRadius.
 function BombService.explode(self)
 	self:finish("exploded")
 	local characters = CollectionService:GetTagged("Dummy")
@@ -177,7 +202,7 @@ function BombService.explode(self)
 	for _, character in characters do
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not humanoid or not root or humanoid.Health <= 0 then
+		if not humanoid or not root or humanoid.Health <= 0 or (root.Position - position).Magnitude > Config.KillRadius then
 			continue
 		end
 		humanoid.Health = 0
@@ -281,7 +306,7 @@ function BombService.update(self)
 	elseif phase == "dropped" then
 		for _, player in Players:GetPlayers() do
 			local root = TeamService:isOn(player, "Attackers") and living(player)
-			if root and (root.Position - position).Magnitude < Config.PickupRange then
+			if root and (root.Position - position).Magnitude < Config.PickupRange and os.clock() >= (dropped[player] or 0) then
 				self:give(player)
 				break
 			end

@@ -2,8 +2,8 @@
 --   Short = what their icon says
 --   Guns = three models in Assets.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
---   Gadget, Ability = their other things in the shop. Item says what buying one gives ("Grenade");
---     without one there is nothing to buy yet.
+--   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
+--     Item says what each one is (AbilityService does them). Buying one gives one use.
 return {
 	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1" },
 
@@ -11,67 +11,77 @@ return {
 		Fragger1 = {
 			Name = "Fragger 1",
 			Short = "F1",
+			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
 			Guns = {
 				{ Gun = "Charlie and Satina USP .45", Kind = "Pistol" },
-				{ Gun = "Klobb M4-A1 TACTICAL", Kind = "Rifle", Price = 2050 },
-				{ Gun = "U-100 MK II", Kind = "LMG", Price = 3200 },
+				{ Gun = "Klobb M4-A1 TACTICAL", Kind = "Rifle", Price = 700 },
+				{ Gun = "U-100 MK II", Kind = "LMG", Price = 1000 },
 			},
-			Gadget = { Name = "Grenade", Item = "Grenade", Price = 300 },
-			Ability = { Name = "Unnamed Ability" },
+			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
+			Ability = { Name = "Shock", Item = "Shock", Price = 100 }, -- Q
+			Expensive = { Name = "Breach", Item = "Breach", Price = 300 }, -- E
 		},
 		Fragger2 = {
 			Name = "Fragger 2",
 			Short = "F2",
+			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
 			Guns = {
 				{ Gun = "Klobb M1911", Kind = "Pistol" },
-				{ Gun = "M1014", Kind = "Shotgun", Price = 1850 },
-				{ Gun = "Forge Tac SCAR H", Kind = "Heavy Rifle", Price = 2900 },
+				{ Gun = "M1014", Kind = "Shotgun", Price = 600 },
+				{ Gun = "Forge Tac SCAR H", Kind = "Heavy Rifle", Price = 900 },
 			},
-			Gadget = { Name = "Grenade", Item = "Grenade", Price = 300 },
-			Ability = { Name = "Unnamed Ability" },
+			Gadget = { Name = "Flashbang", Item = "Flash", Price = 125 },
+			Ability = { Name = "Flame Wall", Item = "FlameWall", Price = 100 }, -- Q
+			Expensive = { Name = "Flame Armor", Item = "FlameArmor", Price = 300 }, -- E
 		},
 		Scanner1 = {
 			Name = "Scanner 1",
 			Short = "S1",
+			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
 			Guns = {
 				{ Gun = "Bloxxing Hi-Power", Kind = "Pistol" },
-				{ Gun = "Bloxchester 1894", Kind = "Single Shot Rifle", Price = 1100 },
-				{ Gun = "Kalash-200", Kind = "Rifle", Price = 2900 },
+				{ Gun = "Bloxchester 1894", Kind = "Single Shot Rifle", Price = 400 },
+				{ Gun = "Kalash-200", Kind = "Rifle", Price = 900 },
 			},
-			Gadget = { Name = "Unnamed Gadget" },
-			Ability = { Name = "Unnamed Ability" },
+			Gadget = { Name = "Shootable Drone", Item = "Drone", Price = 200 },
+			Ability = { Name = "Mud Puddle", Item = "Mud", Price = 100 }, -- Q
+			Expensive = { Name = "Scan", Item = "Scan", Price = 250 }, -- E
 		},
 		Smokes1 = {
 			Name = "Smokes 1",
 			Short = "C1",
+			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
 			Guns = {
 				{ Gun = "Hawk & Little P226", Kind = "Pistol" },
-				{ Gun = "1887", Kind = "Shotgun", Price = 1600 },
-				{ Gun = "C8-Tactical", Kind = "Rifle", Price = 2900 },
+				{ Gun = "1887", Kind = "Shotgun", Price = 500 },
+				{ Gun = "C8-Tactical", Kind = "Rifle", Price = 900 },
 			},
-			Gadget = { Name = "Unnamed Gadget" },
-			Ability = { Name = "Unnamed Ability" },
+			Gadget = { Name = "Smoke", Item = "Smoke", Price = 100 },
+			Ability = { Name = "Water Wall", Item = "WaterWall", Price = 150 }, -- Q
+			Expensive = { Name = "Soothe", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
 			Name = "Anchor 1",
 			Short = "A1",
+			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),
 			Guns = {
-				{ Gun = "Uzi", Kind = "Machine Pistol" },
-				{ Gun = "E22", Kind = "Rifle", Price = 2050 },
-				{ Gun = "AWPer", Kind = "Sniper", Price = 4700 },
+				{ Gun = "Tecci", Kind = "Machine Pistol" },
+				{ Gun = "E22", Kind = "Rifle", Price = 700 },
+				{ Gun = "AWPer", Kind = "Sniper", Price = 1400 },
 			},
-			Gadget = { Name = "Unnamed Gadget" },
-			Ability = { Name = "Unnamed Ability" },
+			Gadget = { Name = "C4", Item = "C4", Price = 200 },
+			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 100 }, -- Q
+			Expensive = { Name = "Camera Drone", Item = "Camera", Price = 300 }, -- E
 		},
 	} :: { [string]: any },
 }

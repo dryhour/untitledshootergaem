@@ -71,6 +71,16 @@ function LoadoutService.give(_self, player: Player, gunType: string): Tool?
 		return nil
 	end
 	built[gunType] = source
+	-- one main weapon and one sidearm: this one takes the old one's place
+	local slot = GunConfig[gunType].Slot
+	for _, place in { backpack, player.Character :: any } :: { Instance } do
+		for _, other in place:GetChildren() do
+			local kind = other:IsA("Tool") and other:GetAttribute("GunType")
+			if kind and GunConfig[kind].Slot == slot then
+				other:Destroy()
+			end
+		end
+	end
 	local tool = source:Clone()
 	tool.Parent = backpack
 	return tool

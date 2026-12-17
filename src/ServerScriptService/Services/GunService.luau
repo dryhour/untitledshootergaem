@@ -11,6 +11,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local BombService = require(script.Parent.BombService)
 local DeathService = require(script.Parent.DeathService)
 local DamageService = require(script.Parent.DamageService)
+local AbilityService = require(script.Parent.AbilityService)
 local TeamService = require(script.Parent.TeamService)
 
 local MAX_ORIGIN_DISTANCE = 8 -- how far from the head a shot may claim to start
@@ -33,8 +34,9 @@ local function setup(tool)
 		return
 	end
 	state[tool] = { nextShot = 0, reloadId = 0 }
-	tool:SetAttribute("Ammo", cfg.MagSize)
-	tool:SetAttribute("Reserve", cfg.MagSize * cfg.Magazines) -- in rounds
+	-- one picked up off the ground still has what was in it
+	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") or cfg.MagSize)
+	tool:SetAttribute("Reserve", tool:GetAttribute("Reserve") or cfg.MagSize * cfg.Magazines) -- in rounds
 	tool:SetAttribute("Reloading", false)
 	tool.Unequipped:Connect(function()
 		GunService:cancelReload(tool) -- when it is put away
@@ -87,10 +89,13 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 	-- Fire rate: a small burst allowance absorbs network jitter, nothing more.
 	local now = os.clock()
 	st.nextShot = math.max(st.nextShot, now - 0.25)
-	if st.nextShot > now + 0.05 then
+	-- a burst gun's rounds come close together, then pause; on average they are `each` apart
+	local burst = cfg.Burst or 1
+	local each = (cfg.FireInterval + (burst - 1) * (cfg.BurstInterval or 0)) / burst
+	if st.nextShot > now + 0.05 + (burst - 1) * (each - (cfg.BurstInterval or 0)) then
 		return
 	end
-	st.nextShot += cfg.FireInterval
+	st.nextShot += each
 
 	local head = character:FindFirstChild("Head")
 	if not head or (origin - head.Position).Magnitude > MAX_ORIGIN_DISTANCE then
@@ -115,6 +120,10 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 		end
 		table.insert(shots, shot)
 
+		for _, hit in path.hits do -- drones and cameras can be shot
+			AbilityService:shot(hit.result.Instance, cfg.Damage.Body, player)
+		end
+
 		local last = path.hits[#path.hits] -- people stop bullets, so only the last can be one
 		local result = last and last.result
 		local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
@@ -132,8 +141,8 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 	end
 	for humanoid, hit in hits do
 		local damage = math.round(hit.damage)
-		humanoid:TakeDamage(damage)
-		DamageService:hurt(humanoid, origin)
+		DamageService:damage(humanoid, damage)
+		DamageService:hurt(humanoid, origin, true)
 		if humanoid.Health <= 0 and humanoid.Parent then
 			local knock = KNOCK + KNOCK_PER_DAMAGE * math.min(damage, 150)
 			DeathService:die(humanoid.Parent, hit.part, hit.direction * knock, nil, {

@@ -1,5 +1,5 @@
--- The player's side of the bomb, with FLAGS.TEAMS_ENABLED. Hold E on a site to plant it (or the left
--- button with it in hand), and hold E next to it to defuse it. Shows who has it and how long is left,
+-- The player's side of the bomb, with FLAGS.TEAMS_ENABLED. 4 takes it out; hold 4 on a site to plant it
+-- (the mouse does nothing), and hold 4 next to it to defuse it. Shows who has it and how long is left,
 -- but not where: that takes looking, or listening for the ticking. BombService decides what really happens.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Bomb = require(Shared:WaitForChild("Bomb"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
@@ -17,6 +18,8 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local GrenadeController = require(script.Parent.GrenadeController)
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
+
+local BombHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BombHud"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -52,8 +55,6 @@ local viewmodel: any = nil -- from ViewmodelController
 local motion: any = nil -- how it sways, from ViewmodelMotion
 local notice, noticeColor, noticeUntil = "", WHITE, 0
 
-local plantAction: InputAction -- the left button
-local banner: TextLabel, prompt: TextLabel, barBack: Frame, barFill: Frame
 
 local BombController = { networker = nil :: any }
 
@@ -103,6 +104,11 @@ local function available(root: BasePart?): ("plant" | "defuse")?
 	return nil
 end
 
+-- Whether pressing 4 here plants or defuses (so InventoryController leaves it to us).
+function BombController.claims(_self): boolean
+	return available(livingRoot()) ~= nil
+end
+
 -- Stops what we were doing here. The server is told by whoever calls this, if it doesn't know.
 local function release()
 	if using then
@@ -123,9 +129,6 @@ local function begin(input: InputAction)
 	local kind = available(root)
 	if using or not root or not kind or MouseController.free then
 		return
-	end
-	if input == plantAction and (kind ~= "plant" or not heldTool) then
-		return -- the left button shoots, unless the bomb is out
 	end
 	local tool = findBombTool()
 	local humanoid = (root.Parent :: Model):FindFirstChildOfClass("Humanoid")
@@ -193,12 +196,12 @@ end
 
 -- Called by BombService: the carrier has started planting it.
 function BombController.planting(_self, position: Vector3)
-	WorldSound.play("BombPlanted", position, 0, 1000, 2000) -- the whole map hears it
+	WorldSound.play("BombPlanted", position, 0, SoundConfig.BombPlanted.Near, SoundConfig.BombPlanted.Far)
 end
 
 -- Called by BombService: a defender has started on it.
 function BombController.defusing(_self, position: Vector3)
-	WorldSound.play("BombDefuse", position, 0, 15, 100)
+	WorldSound.play("BombDefuse", position, 0, SoundConfig.BombDefuse.Near, SoundConfig.BombDefuse.Far)
 end
 
 ---------------------------------------------------------------------
@@ -246,7 +249,7 @@ local function updateTick(now: Snapshot?, time: number)
 	end
 	local rush = math.clamp((endsAt - time) / Config.RushTime, 0, 1)
 	nextTick = time + Config.FastestTick + (Config.TickTime - Config.FastestTick) * rush
-	WorldSound.play("BombTick", now.position, 0, 15, 140)
+	WorldSound.play("BombTick", now.position, 0, SoundConfig.BombTick.Near, SoundConfig.BombTick.Far)
 end
 
 local function update(dt: number)
@@ -265,25 +268,21 @@ local function update(dt: number)
 	local planted = now ~= nil and now.phase == "planted"
 	if planted and now then
 		local left = if time < endsAt then math.ceil(endsAt - time) else 0
-		banner.Text = `BOMB PLANTED  ·  {left // 60}:{string.format("%02d", left % 60)}`
-		banner.TextColor3 = if left <= 10 then RED else WHITE
+		BombHud.banner(`BOMB PLANTED  ·  {left // 60}:{string.format("%02d", left % 60)}`, if left <= 10 then RED else WHITE)
 	else
-		banner.Text = notice
-		banner.TextColor3 = noticeColor
+		BombHud.banner(if time < noticeUntil then notice else nil, noticeColor)
 	end
-	banner.Visible = planted or time < noticeUntil
 
 	-- in the middle: what holding the button does, and how far along it is
 	local current = using
 	local kind = if current then current.kind else available(livingRoot())
-	prompt.Visible = kind ~= nil
-	barBack.Visible = current ~= nil
 	if current then
 		local total = if current.kind == "plant" then Config.PlantTime else Config.DefuseTime
-		prompt.Text = if current.kind == "plant" then "PLANTING" else "DEFUSING"
-		barFill.Size = UDim2.fromScale(math.clamp((time - current.since) / total, 0, 1), 1)
-	elseif kind then
-		prompt.Text = if kind == "plant" then "HOLD E TO PLANT THE BOMB" else "HOLD E TO DEFUSE THE BOMB"
+		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
+		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))
+	else
+		BombHud.prompt(if kind == "plant" then "HOLD 4 TO PLANT THE BOMB" elseif kind then "HOLD 4 TO DEFUSE THE BOMB" else nil)
+		BombHud.progress(nil)
 	end
 end
 
@@ -310,57 +309,6 @@ local function action(context: InputContext, name: string, keys: { Enum.KeyCode 
 	return new
 end
 
-local function text(name: string, size: number, parent: Instance): TextLabel
-	local label = Instance.new("TextLabel")
-	label.Name = name
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = size
-	label.TextColor3 = WHITE
-	label.TextStrokeTransparency = 0.5
-	label.Text = ""
-	label.Parent = parent
-	return label
-end
-
-local function buildGui()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "BombHUD"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 4
-
-	banner = text("Banner", 22, gui)
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 112) -- under the mouse hint
-	banner.Size = UDim2.fromOffset(700, 30)
-	banner.Visible = false
-
-	prompt = text("Prompt", 16, gui)
-	prompt.AnchorPoint = Vector2.new(0.5, 0.5)
-	prompt.Position = UDim2.fromScale(0.5, 0.68)
-	prompt.Size = UDim2.fromOffset(400, 24)
-	prompt.Visible = false
-
-	barBack = Instance.new("Frame")
-	barBack.Name = "Progress"
-	barBack.AnchorPoint = Vector2.new(0.5, 0)
-	barBack.Position = UDim2.new(0.5, 0, 0.68, 16)
-	barBack.Size = UDim2.fromOffset(260, 8)
-	barBack.BackgroundColor3 = Color3.new(0, 0, 0)
-	barBack.BackgroundTransparency = 0.4
-	barBack.BorderSizePixel = 0
-	barBack.Visible = false
-	barBack.Parent = gui
-	barFill = Instance.new("Frame")
-	barFill.Name = "Fill"
-	barFill.Size = UDim2.fromScale(0, 1)
-	barFill.BackgroundColor3 = WHITE
-	barFill.BorderSizePixel = 0
-	barFill.Parent = barBack
-
-	gui.Parent = player:WaitForChild("PlayerGui")
-end
-
 local function welcome()
 	if isOn("Attackers") then
 		notify("ATTACKERS  ·  PLANT THE BOMB ON A SITE", RED)
@@ -373,7 +321,6 @@ function BombController.init(self)
 	if not FLAGS.TEAMS_ENABLED then
 		return
 	end
-	buildGui()
 	self.networker = Networker.client.new("BombService", self)
 end
 
@@ -383,8 +330,7 @@ function BombController.start(self)
 	end
 	local context = Instance.new("InputContext")
 	context.Name = "BombContext"
-	action(context, "Use", { Enum.KeyCode.E, Enum.KeyCode.DPadUp })
-	plantAction = action(context, "Plant", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 })
+	action(context, "Use", { Enum.KeyCode.Four, Enum.KeyCode.DPadUp })
 	context.Parent = script
 	MouseController:onChanged(function(free)
 		if free then

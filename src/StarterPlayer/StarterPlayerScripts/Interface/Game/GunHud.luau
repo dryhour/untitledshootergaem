@@ -10,7 +10,7 @@ local crossLines = {}
 local ring, ringStrokes, ringDot -- the shotguns' round crosshair
 local round = false -- whether the gun in hand uses it
 
-local HudController = {}
+local GunHud = {}
 
 local function bar(parent, width, height, color)
 	local f = Instance.new("Frame")
@@ -100,7 +100,7 @@ local function buildScope()
 	return f
 end
 
-function HudController.init(_self)
+function GunHud.init(_self)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "ShooterHUD"
 	gui.ResetOnSpawn = false
@@ -148,7 +148,7 @@ function HudController.init(_self)
 end
 
 -- `circle` picks the round crosshair.
-function HudController.show(_self, title: string, circle: boolean?)
+function GunHud.show(_self, title: string, circle: boolean?)
 	gui.Enabled = true
 	round = circle == true
 	ring.Visible = round
@@ -158,17 +158,17 @@ function HudController.show(_self, title: string, circle: boolean?)
 	statusLabel.Text = title
 end
 
-function HudController.hide(_self)
+function GunHud.hide(_self)
 	gui.Enabled = false
 	scope.Visible = false
 end
 
-function HudController.scope(_self, visible: boolean)
+function GunHud.scope(_self, visible: boolean)
 	scope.Visible = visible
 end
 
 -- Called every frame while a gun is out. spread is the cone half-angle in degrees.
-function HudController.update(_self, spread: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string)
+function GunHud.update(_self, spread: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string)
 	local radius = math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)) * camera.ViewportSize.Y / 2
 	if round then
 		ring.Size = UDim2.fromOffset(radius * 2, radius * 2)
@@ -189,4 +189,4 @@ function HudController.update(_self, spread: number, aimAlpha: number, ammo: num
 	statusLabel.Text = status
 end
 
-return HudController
+return GunHud

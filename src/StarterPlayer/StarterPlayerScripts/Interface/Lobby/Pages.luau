@@ -7,7 +7,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local player = Players.LocalPlayer
 
-local MenuController = {}
+local Pages = {}
 
 local function comma(number: number): string
 	local text = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -37,7 +37,7 @@ local function buildCareer(body: Frame): (Frame, TextLabel)
 	return page, text
 end
 
-function MenuController.start(self)
+function Pages.start(self)
 	local main = player:WaitForChild("PlayerGui"):WaitForChild("MainMenu"):WaitForChild("Main")
 	local nav = main:WaitForChild("NavBar")
 	local body = main:WaitForChild("Body")
@@ -64,6 +64,13 @@ function MenuController.start(self)
 	end
 	show("home")
 
+	-- the rest needs the menu's data, which only DataService makes
+	local data = player:WaitForChild("PlayerData", 10)
+	if not data then
+		return
+	end
+	self.networker = Networker.client.new("DataService", self)
+
 	local points = nav:WaitForChild("SeigePoints")
 	points:WaitForChild("TextButton").Activated:Connect(function()
 		self.networker:fire("addPoints")
@@ -71,7 +78,6 @@ function MenuController.start(self)
 
 	local bar = nav:WaitForChild("Frame")
 	local fill = bar:WaitForChild("Frame"):WaitForChild("Frame")
-	local data = player:WaitForChild("PlayerData")
 	local function refresh()
 		local level, xp, max = data.AccountLevel.Value, data.AccountXP.Value, data.MaxAccountXP.Value
 		points.Text = `{comma(data.SeigePoints.Value)} SP`
@@ -85,8 +91,4 @@ function MenuController.start(self)
 	refresh()
 end
 
-function MenuController.init(self)
-	self.networker = Networker.client.new("DataService", self)
-end
-
-return MenuController
+return Pages

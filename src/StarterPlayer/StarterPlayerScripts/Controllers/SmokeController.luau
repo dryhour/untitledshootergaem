@@ -1,21 +1,22 @@
 -- Draws smoke clouds: a solid ball, so nobody sees through it whatever their graphics settings, with
 -- puffs of smoke over it to hide its edge. From inside, the whole view is smoke.
 -- Bullets and people go straight through. GrenadeController passes on where they are.
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+
+local SmokeFog = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SmokeFog"))
 
 local COLOR = Color3.fromRGB(190, 194, 200)
 local EDGE = 1 -- studs outside the cloud where the view starts to fill with smoke; full at its edge
 
 local camera = workspace.CurrentCamera
 local clouds: { [number]: Part } = {}
-local fog: Frame
 
 local SmokeController = {}
 
@@ -66,7 +67,7 @@ function SmokeController.spawn(_self, id: number, position: Vector3, seconds: nu
 
 	local grow = TweenInfo.new(Config.SmokeGrowTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(ball, grow, { Size = Vector3.one * Config.SmokeRadius * 2 }):Play()
-	WorldSound.play("SmokePop", position, Config.BouncePitch, 15, 120)
+	WorldSound.play("SmokePop", position, Config.BouncePitch, SoundConfig.SmokePop.Near, SoundConfig.SmokePop.Far)
 
 	task.delay(math.max(seconds - Config.SmokeFadeTime, 0), function()
 		emitter.Enabled = false
@@ -84,24 +85,18 @@ local function update()
 		local out = (camera.CFrame.Position - ball.Position).Magnitude - ball.Size.X / 2
 		thickest = math.max(thickest, math.clamp(1 - out / EDGE, 0, 1) * (1 - ball.Transparency))
 	end
-	fog.Visible = thickest > 0
-	fog.BackgroundTransparency = 1 - thickest
+	SmokeFog.set(thickest, COLOR)
+end
+
+-- A new round: the air is clear.
+function SmokeController.clear(_self)
+	for _, ball in clouds do
+		ball:Destroy()
+	end
+	table.clear(clouds)
 end
 
 function SmokeController.init(_self)
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "SmokeHUD"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = -2 -- behind the gun in hand
-	fog = Instance.new("Frame")
-	fog.Name = "Fog"
-	fog.Size = UDim2.fromScale(1, 1)
-	fog.BackgroundColor3 = COLOR
-	fog.BorderSizePixel = 0
-	fog.Visible = false
-	fog.Parent = gui
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	RunService.PreRender:Connect(update)
 end
 

@@ -40,6 +40,9 @@ function GunStats.of(tool: Instance): any
 			cfg = merge(cfg, scaled(cfg, attachment.Scale or {}))
 		end
 	end
+	if cfg.Suppressed and on.Muzzle and string.find(on.Muzzle, "Suppressor") then
+		cfg = merge(cfg, cfg.Suppressed)
+	end
 	known[key] = cfg
 	return cfg
 end

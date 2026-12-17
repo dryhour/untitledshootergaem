@@ -7,14 +7,14 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
-local MatchController = require(script.Parent.MatchController)
-local MouseController = require(script.Parent.MouseController)
+local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
+local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 
 local TILE = 104
 
 local player = Players.LocalPlayer
 
-local AgentSelectController = {}
+local AgentSelect = {}
 
 local gui: ScreenGui
 local timer: TextLabel, nameLabel: TextLabel, roleLabel: TextLabel, colorBar: Frame
@@ -91,10 +91,9 @@ local function showKit(id: string)
 		local price = if entry.Price then UI.credits(entry.Price) else "FREE"
 		row(index, string.upper(entry.Kind), entry.Gun, price, if entry.Price then UI.Text else UI.Good, Shop.modelOf(entry.Gun))
 	end
-	for order, thing in { agent.Gadget, agent.Ability } do
-		local kind = if order == 1 then "GADGET" else "ABILITY"
-		local price = if thing.Item then UI.credits(thing.Price) else "SOON"
-		row(10 + order, kind, thing.Name, price, if thing.Item then UI.Text else UI.Muted)
+	for order, thing in { agent.Gadget, agent.Ability, agent.Expensive } do
+		local kind = ({ "GADGET  4", "ABILITY  Q", "ABILITY  E" })[order]
+		row(10 + order, kind, thing.Name, UI.credits(thing.Price), UI.Text)
 	end
 end
 
@@ -279,7 +278,7 @@ local function build()
 	UI.list(teamRow, true, 10, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
 end
 
-function AgentSelectController.start(_self)
+function AgentSelect.start(_self)
 	if not MatchController.networker then
 		return -- no matches
 	end
@@ -289,4 +288,4 @@ function AgentSelectController.start(_self)
 	end)
 end
 
-return AgentSelectController
+return AgentSelect

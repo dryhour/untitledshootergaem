@@ -62,6 +62,11 @@ end
 ---------------------------------------------------------------------
 local holes: { [BasePart]: { Vector3 } } = {}
 
+-- Forgets every hole, when cover is put back.
+function CoverBreak.reset()
+	table.clear(holes)
+end
+
 -- Remembers that a blast at `position` went through `block`.
 function CoverBreak.open(block: BasePart, position: Vector3)
 	local list = holes[block]

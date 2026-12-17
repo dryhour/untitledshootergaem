@@ -6,6 +6,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local merge = require(script.Parent:WaitForChild("Utils"):WaitForChild("merge"))
 
+-- Damage ranges are written in metres. A gun does full damage up to its range, then tapers to
+-- `keep` of it by twice that far.
+local STUDS_PER_METER = 3.57
+local function falloff(meters: number, keep: number?): any
+	return { Start = meters * STUDS_PER_METER, End = meters * 2 * STUDS_PER_METER, Min = keep or 0.75 }
+end
+-- What a category does with a suppressor on (GunStats puts it on top)
+local function suppressed(head: number, body: number, legs: number, meters: number): any
+	return { Damage = { Head = head, Body = body, Legs = legs }, Falloff = falloff(meters) }
+end
+
 -- What every gun starts from
 local Base: { [string]: any } = {
 	-- Names of sounds in ReplicatedStorage.Assets.Sounds
@@ -42,10 +53,10 @@ local Base: { [string]: any } = {
 	},
 
 	-- Accuracy (cone half-angle)
-	HipSpread = 1.6,
-	AimSpread = 0.12,
-	MoveSpread = 2.2, -- added at full run speed, or half of it at full aimed walking speed (all of it in a scope)
-	JumpSpread = 20, -- added while in the air, aiming or not
+	HipSpread = 0.3, -- standing still it is nearly exact
+	AimSpread = 0.05,
+	MoveSpread = 3.4, -- added at full run speed, or half of it at full aimed walking speed (all of it in a scope)
+	JumpSpread = 14, -- added while in the air, aiming or not
 	LandRecoverTime = 0.4, -- after landing, how long the jump spread takes to fade out
 	HipBloomPerShot = 0.12, -- hip fire gets looser during a spray
 	HipBloomMax = 1.5,
@@ -121,8 +132,9 @@ local Categories: { [string]: any } = {
 		MagSize = 12,
 		Magazines = 4,
 		ReloadTime = 1.6,
-		Damage = { Head = 100, Body = 30, Legs = 10 },
-		HipSpread = 1.2,
+		Damage = { Head = 78, Body = 26, Legs = 22 }, -- a light pistol; heavy ones are in Overrides
+		Falloff = falloff(20),
+		HipSpread = 0.25,
 		AimFov = 58,
 		AimTime = 0.14,
 		AimWalkSpeed = 13,
@@ -134,7 +146,9 @@ local Categories: { [string]: any } = {
 		Sounds = { Fire = "AR Fire" },
 		FireInterval = 0.092,
 		Penetration = 4,
-		Damage = { Head = 100, Body = 36, Legs = 12 },
+		Damage = { Head = 160, Body = 40, Legs = 34 },
+		Falloff = falloff(30),
+		Suppressed = suppressed(140, 30, 20, 20),
 		AimFov = 45,
 	},
 	["Battle Rifles"] = {
@@ -156,7 +170,9 @@ local Categories: { [string]: any } = {
 		Range = 1500,
 		Penetration = 9,
 		TracerEvery = 1,
-		Damage = { Head = 100, Body = 100, Legs = 60 },
+		Damage = { Head = 255, Body = 160, Legs = 120 },
+		Falloff = falloff(50, 0.85),
+		Suppressed = suppressed(180, 155, 110, 40),
 		HipSpread = 5,
 		AimSpread = 0,
 		AimFov = 20,
@@ -168,7 +184,6 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 3, VerticalMin = 3 },
 	},
 	["SMGs"] = {
-		Slot = "Sidearm",
 		FireInterval = 0.075,
 		Damage = { Head = 100, Body = 26, Legs = 9 },
 		AimFov = 52,
@@ -180,8 +195,10 @@ local Categories: { [string]: any } = {
 		Penetration = 6,
 		MagSize = 100,
 		ReloadTime = 4.5,
-		Damage = { Head = 100, Body = 38, Legs = 14 },
-		HipSpread = 2.4,
+		Damage = { Head = 87, Body = 30, Legs = 32 },
+		Falloff = falloff(30),
+		Suppressed = suppressed(60, 25, 22, 20),
+		HipSpread = 0.7,
 		AimTime = 0.32,
 		AimWalkSpeed = 7,
 	},
@@ -224,6 +241,24 @@ local Categories: { [string]: any } = {
 
 -- Changes for a single gun, by model name, e.g. ["Uzi"] = { FireInterval = 0.06 }
 local Overrides: { [string]: any } = {
+	-- the heavy pistol: hits hard, kicks hard, slow
+	["AceShot .45"] = {
+		Damage = { Head = 160, Body = 55, Legs = 47 },
+		Falloff = falloff(30),
+		FireInterval = 0.4,
+		MagSize = 7,
+		Recoil = { Vertical = 2.6, VerticalMin = 2.2 },
+	},
+	-- a machine pistol that fires three rounds for each pull of the trigger
+	["Tecci"] = {
+		Slot = "Sidearm",
+		Burst = 3,
+		BurstInterval = 0.07,
+		FireInterval = 0.4, -- from the last round of one burst to the next
+		MagSize = 24,
+		Damage = { Head = 78, Body = 26, Legs = 22 },
+		Falloff = falloff(20),
+	},
 	["1887"] = {
 		Sounds = { Cycle = "Default Reload" },
 		FireInterval = 0.95,

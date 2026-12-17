@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Echo = require(Shared:WaitForChild("Echo"))
@@ -787,7 +788,7 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 end
 
 -- Studs: other people's shots are at full volume up to the first, silent past the second
-local SHOT_NEAR, SHOT_FAR = 15, 200
+local SHOT_NEAR, SHOT_FAR = SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far
 
 -- Other players' shots: flash on their gun, and a tracer and an impact for each bullet or pellet.
 -- Each of `shots` is one bullet: where it ended, then the position and normal of every surface it

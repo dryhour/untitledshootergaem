@@ -10,10 +10,26 @@ local Shop = {}
 
 -- In the order the shop shows them. Slot is the gun's slot it goes in (see Attachments).
 Shop.Attachments = {
-	{ Key = "Holo", Name = "Holo Sight", Slot = "Sight", Price = 300 },
-	{ Key = "Scope", Name = "Scope", Slot = "Sight", Price = 700 },
-	{ Key = "Suppressor", Name = "Suppressor", Slot = "Muzzle", Price = 500 },
+	{ Key = "Holo", Name = "Holo Sight", Slot = "Sight", Price = 150 },
+	{ Key = "Scope", Name = "Scope", Slot = "Sight", Price = 350 },
+	{ Key = "Suppressor", Name = "Suppressor", Slot = "Muzzle", Price = 250 },
 }
+
+-- Shields: extra points on top of health that soak up Absorb of each hit until they run out.
+Shop.Absorb = 0.66
+Shop.Armor = {
+	{ Key = "light", Name = "25 HP Shield", Amount = 25, Price = 200 },
+	{ Key = "heavy", Name = "50 HP Shield", Amount = 50, Price = 500 },
+}
+
+function Shop.armor(key: string): any
+	for _, entry in Shop.Armor do
+		if entry.Key == key then
+			return entry
+		end
+	end
+	return nil
+end
 
 local function category(gun: string): string?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")

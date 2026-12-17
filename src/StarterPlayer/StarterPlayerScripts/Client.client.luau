@@ -1,7 +1,12 @@
 -- Starts every controller: all the init()s first, then all the start()s.
+-- The main menu place has no Assets or Map, so the game's controllers would error there. Only the menu's own run.
+local MENU_PLACE = 90881652790568
+local MENU_MODULES = { InterfaceController = true }
 local controllers = {}
 for _, module in script.Parent:WaitForChild("Controllers"):GetChildren() do
-	table.insert(controllers, require(module))
+	if game.PlaceId ~= MENU_PLACE or MENU_MODULES[module.Name] then
+		table.insert(controllers, require(module))
+	end
 end
 
 for _, controller in controllers do

@@ -7,13 +7,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local EffectsController = require(script.Parent.EffectsController)
 local RoundController = require(script.Parent.RoundController)
 
-local NEAR, FAR = 8, 90 -- studs: full volume up to the first, silent past the second
+local NEAR, FAR = SoundConfig.Reload.Near, SoundConfig.Reload.Far
 
 local ReloadController = {}
 

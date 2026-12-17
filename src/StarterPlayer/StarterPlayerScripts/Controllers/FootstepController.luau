@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("FootstepConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
@@ -61,8 +62,8 @@ local function playFrom(root: BasePart, source: Sound, volume: number)
 	sound.Volume = source.Volume * volume
 	sound.PlaybackSpeed = source.PlaybackSpeed * (1 + rng:NextNumber(-Config.Pitch, Config.Pitch))
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered -- natural up close, and really silent at the far end
-	sound.RollOffMinDistance = Config.NearDistance
-	sound.RollOffMaxDistance = Config.FarDistance
+	sound.RollOffMinDistance = SoundConfig.Footstep.Near
+	sound.RollOffMaxDistance = SoundConfig.Footstep.Far
 	sound.Parent = root
 	sound:Play()
 	Debris:AddItem(sound, 2)
@@ -80,27 +81,30 @@ end
 local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): boolean
 	local air = airs[character]
 	if not air then
-		air = { off = false, fall = 0, rise = math.huge }
+		air = { off = false, fall = 0, rise = math.huge, peak = -math.huge }
 		airs[character] = air
 	end
 	local rise = root.AssemblyLinearVelocity.Y
 	local jumped = rise > JUMP_SPEED * 0.6 and air.rise <= JUMP_SPEED * 0.6
+	local height = root.Position.Y
 	air.rise = rise
 	local landed = false
 	local grounded = floorMaterial(character, humanoid, root) ~= nil
 	if air.off and (grounded or jumped) then -- hopping on can be too quick to see it on the ground
-		landed = air.fall >= Config.LandSpeed
+		-- only after a real drop: hopping up a small step stays quiet
+		landed = air.peak - height >= Config.LandHeight
 		if landed then
 			local source = findSound("Land")
 			if source then
 				playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
 			end
 		end
-		air.off, air.fall = false, 0
+		air.off, air.fall, air.peak = false, 0, -math.huge
 	end
 	if not grounded then
 		air.off = true
 		air.fall = math.max(air.fall, -rise)
+		air.peak = math.max(air.peak, height)
 	end
 	if jumped then
 		local source = findSound("Jump")
@@ -128,7 +132,7 @@ local function update(dt: number)
 			end
 		end
 
-		if humanoid.Health <= 0 or (root.Position - ear).Magnitude > Config.FarDistance then
+		if humanoid.Health <= 0 or (root.Position - ear).Magnitude > SoundConfig.Footstep.Far then
 			airs[character] = nil
 		elseif updateAir(character, humanoid, root) then
 			travelled[character] = 0 -- the landing stands in for a footstep
@@ -146,7 +150,7 @@ local function update(dt: number)
 			travelled[character] = far
 			continue
 		end
-		if speed <= Config.SilentSpeed or (root.Position - ear).Magnitude > Config.FarDistance then
+		if speed <= Config.SilentSpeed or (root.Position - ear).Magnitude > SoundConfig.Footstep.Far then
 			travelled[character] = 0
 			continue
 		end

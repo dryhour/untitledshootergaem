@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
@@ -134,7 +135,20 @@ local function fits(cuts: { Cut }, pieces: { BasePart }): boolean
 	return true
 end
 
+-- How hidden blocks were, to put them back.
+local shown: { [BasePart]: { Transparency: number, CanCollide: boolean, CanQuery: boolean, CanTouch: boolean, decals: { [Decal]: number } } } =
+	setmetatable({}, { __mode = "k" }) :: any
+
 local function hide(block: BasePart)
+	if not shown[block] then
+		local decals = {}
+		for _, item in block:GetDescendants() do
+			if item:IsA("Decal") then
+				decals[item] = item.Transparency
+			end
+		end
+		shown[block] = { Transparency = block.Transparency, CanCollide = block.CanCollide, CanQuery = block.CanQuery, CanTouch = block.CanTouch, decals = decals }
+	end
 	block.Transparency = 1
 	block.CanCollide = false
 	block.CanQuery = false
@@ -262,7 +276,7 @@ local function follow(pieces: { BasePart }, silent: boolean?)
 				return
 			end
 			landing:Disconnect()
-			WorldSound.play("RockHit", piece.AssemblyCenterOfMass, Config.RockPitch, 10, 80)
+			WorldSound.play("RockHit", piece.AssemblyCenterOfMass, Config.RockPitch, SoundConfig.CoverHit.Near, SoundConfig.CoverHit.Far)
 		end)
 	end
 
@@ -344,7 +358,7 @@ local function doBlast(blast: Blast, show: boolean)
 		swap(made, blast, loose)
 	end
 	if show and not blast.silent then
-		task.delay(Config.BreakLead, WorldSound.play, "RockBreak", blast.position, Config.RockPitch, 30, 180)
+		task.delay(Config.BreakLead, WorldSound.play, "RockBreak", blast.position, Config.RockPitch, SoundConfig.CoverBreak.Near, SoundConfig.CoverBreak.Far)
 	end
 	local near = (workspace.CurrentCamera.CFrame.Position - blast.position).Magnitude < Config.PieceDistance
 	scatter(loose, blast.position, show and near, blast.silent)
@@ -436,6 +450,29 @@ local function streamedOut(block: Instance)
 			piece:Destroy()
 		end
 	end
+end
+
+-- A new round: every block is whole again.
+function CoverController.reset(_self)
+	queue(function()
+		for block, was in shown do
+			block.Transparency, block.CanCollide = was.Transparency, was.CanCollide
+			block.CanQuery, block.CanTouch = was.CanQuery, was.CanTouch
+			for decal, transparency in was.decals do
+				decal.Transparency = transparency
+			end
+		end
+		table.clear(shown)
+		for _, ahead in prepared do
+			discard(ahead.cuts)
+		end
+		table.clear(prepared)
+		table.clear(left)
+		table.clear(applied)
+		table.clear(blasts)
+		standing:ClearAllChildren()
+		CoverBreak.reset()
+	end)
 end
 
 function CoverController.init(_self)

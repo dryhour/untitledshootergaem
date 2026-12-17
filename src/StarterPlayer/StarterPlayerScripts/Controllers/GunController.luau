@@ -14,12 +14,15 @@ local GunStats = require(Shared:WaitForChild("GunStats"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
+local Slide = require(Shared:WaitForChild("Slide"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local CameraController = require(script.Parent.CameraController)
-local HudController = require(script.Parent.HudController)
+local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
 local EffectsController = require(script.Parent.EffectsController)
+local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 local MouseController = require(script.Parent.MouseController)
 local MovementController = require(script.Parent.MovementController)
@@ -59,6 +62,7 @@ local character, humanoid, rootPart = nil, nil, nil
 
 local firing, aiming = false, false
 local nextShot, lastShotTime, shotIndex = 0, 0, 0
+local burstLeft = 0 -- rounds still to come of a burst
 local aimAlpha = 0
 local viewApplied = Vector2.zero -- how far recoil has the camera turned now (degrees: X right, Y up)
 
@@ -80,6 +84,7 @@ local function refreshInput()
 	UserInputService.MouseIconEnabled = gun == nil or free
 	if free then
 		firing, aiming = false, false
+		burstLeft = 0
 	end
 end
 
@@ -105,14 +110,15 @@ local function unequip(swapping: boolean?)
 	setToolHidden(gun.tool, false)
 	gun = nil
 	firing, aiming = false, false
+	burstLeft = 0
 	aimAlpha = 0
 	viewApplied = Vector2.zero
 	if not swapping then
 		refreshInput()
 	end
-	HudController:hide()
+	GunHud:hide()
 	CameraController:setFov(BASE_FOV)
-	UserInputService.MouseDeltaSensitivity = 1
+	Sensitivity.apply()
 end
 
 -- Plays one of the sounds of the gun in hand, from the start.
@@ -176,6 +182,7 @@ function equip(tool, swapping)
 		viewmodel = viewmodel,
 		muzzleFx = EffectsController:muzzle(viewmodel.muzzleFx),
 		springs = newSprings(cfg),
+		slide = Slide.new(),
 		motion = ViewmodelMotion.new(cfg.Springs),
 		sounds = sounds,
 		fireSpeed = if fireSounds[1] then fireSounds[1].PlaybackSpeed else 1,
@@ -230,7 +237,7 @@ function equip(tool, swapping)
 
 	setToolHidden(tool, true)
 	refreshInput()
-	HudController:show(cfg.DisplayName, cfg.Pellets ~= nil)
+	GunHud:show(cfg.DisplayName, cfg.Pellets ~= nil)
 	play("Equip")
 end
 
@@ -257,7 +264,9 @@ local function currentSpread()
 		lastAirTime = os.clock()
 	end
 	spread += cfg.JumpSpread * math.clamp(1 - (os.clock() - lastAirTime) / cfg.LandRecoverTime, 0, 1)
-	spread += math.min(shotIndex * cfg.HipBloomPerShot, cfg.HipBloomMax) * (1 - aimAlpha)
+	if os.clock() - lastShotTime <= cfg.Recoil.ResetTime then -- the bloom of firing wears off
+		spread += math.min(shotIndex * cfg.HipBloomPerShot, cfg.HipBloomMax) * (1 - aimAlpha)
+	end
 	if MovementController:isCrouching() then
 		spread *= Movement.CrouchSpread
 	end
@@ -333,6 +342,7 @@ local function fireShot(now)
 		end
 	end
 	EffectsController:muzzleFlash(gun.muzzleFx, cfg)
+	gun.slide:fire()
 	if cfg.CycleDelay then
 		gun.cycleAt = now + cfg.CycleDelay
 	else
@@ -390,13 +400,25 @@ local function onRenderStep(dt)
 	end
 
 	-- automatic fire, independent of frame rate
-	while firing and not gun.reloading and now >= nextShot do
+	while (firing or burstLeft > 0) and not gun.reloading and now >= nextShot do
 		if gun.ammo <= 0 then
+			burstLeft = 0
 			requestReload()
 			break
 		end
 		fireShot(now)
-		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + cfg.FireInterval -- no burst after a long freeze
+		local wait = cfg.FireInterval
+		if cfg.Burst then -- one burst for each pull of the trigger, which finishes by itself
+			if burstLeft == 0 then
+				burstLeft = cfg.Burst
+				firing = false
+			end
+			burstLeft -= 1
+			if burstLeft > 0 then
+				wait = cfg.BurstInterval
+			end
+		end
+		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + wait -- no catching up after a long freeze
 	end
 
 	-- working the lever: the gun rocks and the spent casing comes out
@@ -412,7 +434,7 @@ local function onRenderStep(dt)
 	local wantAim = aiming and not gun.reloading
 	aimAlpha = approach(aimAlpha, wantAim and 1 or 0, dt, cfg.AimTime)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
-	UserInputService.MouseDeltaSensitivity = 1 + (cfg.AimSensitivity - 1) * aimAlpha
+	Sensitivity.scale = Sensitivity.mouse(cfg.AimSensitivity, aimAlpha)
 
 	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops
 	if now - lastShotTime > cfg.Recoil.RecoverDelay then
@@ -452,6 +474,7 @@ local function onRenderStep(dt)
 	springs.reload.target = tilt
 	tilt = springs.reload:step(dt)
 	local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
 	if reloadStep == "out" then
 		-- the empty magazine drops out of the hand
@@ -470,10 +493,10 @@ local function onRenderStep(dt)
 	-- snipers: once the gun is up, swap it for the view through the scope
 	local scoped = cfg.Scope == true and wantAim and aimAlpha > SCOPE_AT
 	ViewmodelController:setVisible(gun.viewmodel, not scoped)
-	HudController:scope(scoped)
+	GunHud:scope(scoped)
 
 	-- HUD
-	HudController:update(
+	GunHud:update(
 		currentSpread() + (cfg.PelletSpread or 0),
 		aimAlpha,
 		gun.ammo,
@@ -523,6 +546,8 @@ end
 -- Called by GunService.
 function GunController.shotFx(_self, tool: Instance?, shots: { { Vector3 } })
 	EffectsController:otherShot(tool, shots)
+	SpectateController:shot(tool)
+	Slide.kick(tool)
 end
 
 function GunController.init(self)

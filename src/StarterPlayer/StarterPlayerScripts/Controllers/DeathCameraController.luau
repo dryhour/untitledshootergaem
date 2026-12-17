@@ -5,7 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local GrenadeFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeFlight"))
-local DamageController = require(script.Parent.DamageController)
+local DamageArcs = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("DamageArcs"))
 
 local camera = workspace.CurrentCamera
 
@@ -55,7 +55,7 @@ function DeathCameraController.watch(_self, body: Model)
 	camera.CameraSubject = head -- the old one is about to go
 
 	local look = camera.CFrame.LookVector
-	local from = DamageController:lastHurtFrom()
+	local from = DamageArcs:lastHurtFrom()
 	local toward = if from then from - head.Position else look
 	local flat = toward * Vector3.new(1, 0, 1)
 	if flat.Magnitude < 3 and from then -- our own grenade, say

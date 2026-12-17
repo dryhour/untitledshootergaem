@@ -32,6 +32,7 @@ type Live = {
 	flight: GrenadeFlight.State?, -- once it has left the hand
 	exploded: boolean,
 	smoke: boolean,
+	flash: boolean, -- a flashbang: blinds instead of hurting
 	burst: number?, -- os.clock() when cover breaks, once clients are cutting it
 	expected: Vector3?, -- and where they expect that to be
 }
@@ -42,11 +43,11 @@ local blasts: { { id: number, position: Vector3 } } = {} -- that broke cover, fo
 
 local smokes: { [number]: { position: Vector3, ends: number } } = {} -- clouds still up
 
-local GrenadeService = {}
+local GrenadeService = { flashed = nil :: ((Vector3, Player) -> ())? } -- flashed: set by AbilityService, which knows who is blinded
 
-local function build(smoke: boolean): Tool
+local function build(smoke: boolean, flash: boolean?): Tool
 	local tool = Instance.new("Tool")
-	tool.Name = if smoke then "Smoke" else "Grenade"
+	tool.Name = if smoke then "Smoke" elseif flash then "Flashbang" else "Grenade"
 	tool.CanBeDropped = false
 
 	local handle, cap = GrenadeFlight.parts(smoke)
@@ -56,7 +57,10 @@ local function build(smoke: boolean): Tool
 	handle.Parent = tool
 	cap.Parent = tool
 
-	CollectionService:AddTag(tool, if smoke then "SmokeGrenade" else "Grenade")
+	CollectionService:AddTag(tool, if smoke then "SmokeGrenade" else "Grenade") -- a flashbang is held and cooked like a grenade
+	if flash then
+		tool:SetAttribute("Kind", "Flash")
+	end
 	return tool
 end
 
@@ -73,10 +77,10 @@ function GrenadeService.give(_self, player: Player)
 end
 
 -- One more grenade, or smoke grenade with `smoke`, such as one bought in the shop (MatchService).
-function GrenadeService.giveOne(_self, player: Player, smoke: boolean)
+function GrenadeService.giveOne(_self, player: Player, smoke: boolean, flash: boolean?)
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if backpack then
-		build(smoke).Parent = backpack
+		build(smoke, flash).Parent = backpack
 	end
 end
 
@@ -122,7 +126,8 @@ local function exposed(blast: Vector3, character: Model): boolean
 	return false
 end
 
-function GrenadeService.damage(_self, position: Vector3, thrower: Player)
+-- `scale` for something weaker than a grenade, `weapon` for what the kill feed calls it.
+function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale: number?, weapon: string?)
 	local characters = {}
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -148,7 +153,7 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player)
 			continue
 		end
 		local share = math.clamp((Config.DamageRadius - distance) / (Config.DamageRadius - Config.FullRadius), 0, 1)
-		humanoid:TakeDamage(math.round(Config.Damage * share))
+		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)))
 		DamageService:hurt(humanoid, position)
 		local killed = humanoid.Health <= 0
 		if killed then
@@ -158,7 +163,7 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player)
 				limbs = GrenadeService:blownLimbs(),
 				from = position,
 				speed = Config.LimbSpeed,
-			}, { killer = thrower, weapon = "GRENADE" })
+			}, { killer = thrower, weapon = weapon or "GRENADE" })
 		end
 	end
 end
@@ -231,6 +236,20 @@ end
 -- Sets off a grenade, thrown or still held. The cover bursts a moment before the flash and bang. Each
 -- client breaks it for itself (CoverController); here only the holes are noted down.
 function GrenadeService.detonate(self, grenade: Live, bang: number)
+	if grenade.flash then
+		task.wait(math.max(bang - os.clock(), 0))
+		local at = positionOf(grenade)
+		grenade.exploded = true
+		if not grenade.flight then
+			leaveHand(grenade)
+		end
+		flights[grenade.id] = nil
+		self.networker:fireAll("gone", grenade.id)
+		if GrenadeService.flashed then
+			GrenadeService.flashed(at, grenade.player)
+		end
+		return
+	end
 	local burst = bang - Config.BreakLead
 	grenade.burst = burst
 	self:prepare(grenade)
@@ -257,6 +276,49 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 	task.wait(math.max(bang - os.clock(), 0))
 	flights[grenade.id] = nil
 	self.networker:fireAll("exploded", grenade.id, position, grenade.player)
+end
+
+-- A blast right now, for abilities: hurts, blows out cover, and everyone sees it.
+function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scale: number, weapon: string)
+	thrown += 1
+	local id = thrown
+	self:damage(position, thrower, scale, weapon)
+	local blocks = coverNear(position)
+	if #blocks > 0 then
+		for _, block in blocks do
+			CoverBreak.open(block, position)
+		end
+		table.insert(blasts, { id = id, position = position })
+		self.networker:fireAll("breakCover", id, position, thrower)
+	end
+	self.networker:fireAll("exploded", id, position, thrower)
+end
+
+-- Whether a smoke cloud is between two points.
+function GrenadeService.smokeBetween(_self, from: Vector3, to: Vector3): boolean
+	local line = to - from
+	for _, smoke in smokes do
+		local middle = smoke.position + Vector3.yAxis * Config.SmokeRise
+		local along = if line.Magnitude > 0 then math.clamp((middle - from):Dot(line) / line:Dot(line), 0, 1) else 0
+		if (from + line * along - middle).Magnitude < Config.SmokeRadius then
+			return true
+		end
+	end
+	return false
+end
+
+-- A new round: cover is whole again, and the smoke has gone.
+function GrenadeService.reset(self)
+	CoverBreak.reset()
+	table.clear(blasts)
+	table.clear(smokes)
+	table.clear(flights)
+	self.networker:fireAll("reset")
+end
+
+-- Whether it is still too early in the round to throw or use anything.
+function GrenadeService.isLocked(_self): boolean
+	return workspace:GetServerTimeNow() < lockedUntil - 0.25
 end
 
 -- Called by GrenadeController once it is listening: tells it what is broken and smoked already.
@@ -289,7 +351,7 @@ function GrenadeService.cook(self, player: Player)
 		return
 	end
 	thrown += 1
-	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = false }
+	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = false, flash = tool:GetAttribute("Kind") == "Flash" }
 	cooking[player] = grenade
 
 	-- putting it away or dying drops it at their feet
@@ -303,8 +365,9 @@ function GrenadeService.cook(self, player: Player)
 	end))
 	table.insert(grenade.conns, humanoid.Died:Connect(drop))
 
-	local bang = os.clock() + Config.Fuse
-	task.delay(math.max(Config.Fuse - PREPARE_TIME, 0), function()
+	local fuse = if grenade.flash then Config.FlashFuse else Config.Fuse
+	local bang = os.clock() + fuse
+	task.delay(if grenade.flash then fuse else math.max(fuse - PREPARE_TIME, 0), function()
 		self:detonate(grenade, bang)
 	end)
 end
@@ -324,7 +387,7 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3)
 	end
 	tool:SetAttribute("Thrown", true)
 	thrown += 1
-	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = true }
+	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = true, flash = false }
 	local flight = GrenadeFlight.launch(head.Position, direction, root.AssemblyLinearVelocity, GrenadeFlight.params())
 	self:launch(grenade, flight)
 

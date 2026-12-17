@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local GunSounds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunSounds"))
 
 local camera = workspace.CurrentCamera
 
@@ -21,7 +22,10 @@ local arcs: { { from: Vector3, frame: Frame, bars: { Frame }, age: number } } = 
 local lastFrom: Vector3? = nil -- where we were last hurt from
 local lastAt = -math.huge -- and when (os.clock)
 
-local DamageController = {}
+local PAIN_EVERY = 0.35 -- a burst of hits is one grunt
+local lastPain = 0
+
+local DamageArcs = {}
 
 local function build(): (Frame, { Frame })
 	local holder = Instance.new("Frame") -- turning this swings the arc round the middle of the screen
@@ -57,15 +61,19 @@ local function bearing(position: Vector3): number
 end
 
 -- Called by DamageService.
-function DamageController.hurt(_self, from: Vector3)
+function DamageArcs.hurt(_self, from: Vector3, bullet: boolean?)
 	lastFrom, lastAt = from, os.clock()
+	if bullet and os.clock() - lastPain >= PAIN_EVERY then
+		lastPain = os.clock()
+		GunSounds.playPain()
+	end
 	local frame, bars = build()
 	frame.Rotation = bearing(from)
 	table.insert(arcs, { from = from, frame = frame, bars = bars, age = 0 })
 end
 
 -- Where the damage came from, if we were hurt just now.
-function DamageController.lastHurtFrom(_self): Vector3?
+function DamageArcs.lastHurtFrom(_self): Vector3?
 	return if os.clock() - lastAt < 1 then lastFrom else nil
 end
 
@@ -86,7 +94,7 @@ local function update(dt: number)
 	end
 end
 
-function DamageController.init(self)
+function DamageArcs.init(self)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "DamageHUD"
 	gui.ResetOnSpawn = false
@@ -96,14 +104,14 @@ function DamageController.init(self)
 	self.networker = Networker.client.new("DamageService", self)
 end
 
-function DamageController.start(_self)
+function DamageArcs.start(_self)
 	Players.LocalPlayer.CharacterAdded:Connect(function()
 		for _, arc in arcs do
 			arc.frame:Destroy()
 		end
 		table.clear(arcs)
 	end)
-	RunService:BindToRenderStep("DamageController", Enum.RenderPriority.Camera.Value + 4, update)
+	RunService:BindToRenderStep("DamageArcs", Enum.RenderPriority.Camera.Value + 4, update)
 end
 
-return DamageController
+return DamageArcs

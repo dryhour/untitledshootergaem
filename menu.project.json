@@ -5,7 +5,19 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "Packages": { "$path": "Packages" },
-      "Shared": { "$path": "menu/src/ReplicatedStorage", "$ignoreUnknownInstances": true }
+      "Shared": {
+        "$path": "menu/src/ReplicatedStorage",
+        "$ignoreUnknownInstances": true,
+        "UI": { "$path": "src/ReplicatedStorage/Shared/UI" },
+        "Utils": {
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true,
+          "Springs": { "$path": "src/ReplicatedStorage/Shared/Utils/Springs.luau" }
+        }
+      }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": false }
     },
     "ServerScriptService": {
       "$ignoreUnknownInstances": true,
@@ -16,7 +28,14 @@
       "StarterPlayerScripts": {
         "$ignoreUnknownInstances": true,
         "Client": { "$path": "src/StarterPlayer/StarterPlayerScripts/Client.client.luau" },
-        "Controllers": { "$path": "menu/src/StarterPlayerScripts/Controllers" }
+        "Controllers": {
+          "$className": "Folder",
+          "InterfaceController": { "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers/InterfaceController.luau" }
+        },
+        "Interface": {
+          "$className": "Folder",
+          "Lobby": { "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Lobby" }
+        }
       }
     }
   }

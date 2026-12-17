@@ -1,6 +1,6 @@
 -- The shop, during a match: B opens and closes it (the mouse is freed while it is open). Your agent's three guns,
--- the first one free; attachments for each gun you have; your gadget and ability; and your team's credits and
--- best guns. Click something to buy it, and click it again to sell it back, in the round it was bought.
+-- the first one free; attachments for each gun you have; your gadget, abilities and shields; and your team's
+-- credits and best guns. Click something to buy it, and right click it to sell it back, in the round it was bought.
 -- Only in the buy phase; MatchService decides everything.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,14 +11,14 @@ local Agents = require(Shared:WaitForChild("Agents"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
-local MatchController = require(script.Parent.MatchController)
-local MouseController = require(script.Parent.MouseController)
+local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
+local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 
 local GUN_WIDTH = 196
 
 local player = Players.LocalPlayer
 
-local ShopController = { open = false }
+local ShopScreen = { open = false }
 
 local gui: ScreenGui
 local credits: TextLabel, status: TextLabel
@@ -154,7 +154,7 @@ local function fillGoods(state: any)
 		MatchController:send(if selling then "sell" else "buy", item)
 	end
 	local function sell(price: number): string
-		return `SELL  +{UI.credits(price)}`
+		return `RIGHT CLICK SELLS  +{UI.credits(price)}`
 	end
 
 	for index, entry in agent.Guns do
@@ -167,9 +167,13 @@ local function fillGoods(state: any)
 		local color = if fresh then UI.Ours elseif owned then UI.Good elseif price > me.credits then UI.Theirs else UI.Text
 		local kind = if index == 1 then `{string.upper(entry.Kind)}  ·  FREE` else string.upper(entry.Kind)
 		local button = card(goods, { Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(GUN_WIDTH, 130) }, kind, entry.Gun, bottom, color, owned, Shop.modelOf(entry.Gun))
-		if not owned or fresh then
+		if not owned then
 			button.Activated:Connect(function()
-				trade(`gun:{index}`, fresh)
+				trade(`gun:{index}`, false)
+			end)
+		elseif fresh then
+			button.MouseButton2Click:Connect(function()
+				trade(`gun:{index}`, true)
 			end)
 		end
 
@@ -182,7 +186,7 @@ local function fillGoods(state: any)
 			local on = owned and gun.fitted[offer.Slot] == offer.Key
 			local mine = on and gun.parts[offer.Key] == true -- bought this round
 			local usable = owned and (mine or not on)
-			local status = if mine then sell(offer.Price) elseif on then "ON" else UI.credits(offer.Price)
+			local status = if mine then `R-CLICK SELL +{offer.Price}` elseif on then "ON" else UI.credits(offer.Price)
 			local row = UI.button(goods, "", 13, {
 				Position = UDim2.fromOffset(x, y),
 				Size = UDim2.fromOffset(GUN_WIDTH, 34),
@@ -202,33 +206,46 @@ local function fillGoods(state: any)
 				Size = UDim2.new(1, -64, 0, 13),
 				TextColor3 = if not owned then UI.Muted elseif mine then UI.Ours elseif on then UI.Good else UI.Text,
 			})
-			if usable then
+			if mine then
+				row.MouseButton2Click:Connect(function()
+					trade(`attachment:{index}:{offer.Key}`, true)
+				end)
+			elseif usable then
 				row.Activated:Connect(function()
-					trade(`attachment:{index}:{offer.Key}`, mine)
+					trade(`attachment:{index}:{offer.Key}`, false)
 				end)
 			end
 			y += 40
 		end
 	end
 
-	-- gadget and ability, along the bottom
-	for order, thing in { agent.Gadget, agent.Ability } do
-		local kind = if order == 1 then "GADGET" else "ABILITY"
-		local has = thing.Item == "Grenade" and me.grenade
-		local fresh = has and me.grenadeFresh == true
-		local bottom = if not thing.Item then "NOT MADE YET" elseif fresh then sell(thing.Price) elseif has then "OWNED" else UI.credits(thing.Price)
-		local color = if not thing.Item then UI.Muted
-			elseif fresh then UI.Ours
-			elseif has then UI.Good
-			elseif thing.Price > me.credits then UI.Theirs
-			else UI.Text
+	-- gadget, abilities and shields, along the bottom
+	local things = {
+		{ item = "gadget", kind = "GADGET  4", thing = agent.Gadget, has = me.gadget, fresh = me.gadgetFresh },
+		{ item = "ability", kind = "ABILITY  Q", thing = agent.Ability, has = me.ability, fresh = me.abilityFresh },
+		{ item = "expensive", kind = "ABILITY  E", thing = agent.Expensive, has = me.expensive, fresh = me.expensiveFresh },
+	}
+	for _, shield in Shop.Armor do
+		local on = me.armor == shield.Key
+		table.insert(things, { item = `armor:{shield.Key}`, kind = "ARMOR", thing = shield, has = on, fresh = on and me.armorFresh })
+	end
+	for order, entry in things do
+		local thing, has, fresh = entry.thing, entry.has == true, entry.fresh == true
+		local bottom = if fresh then `R-CLICK +{thing.Price}` elseif has then "OWNED" else UI.credits(thing.Price)
+		local color = if fresh then UI.Ours elseif has then UI.Good elseif thing.Price > me.credits then UI.Theirs else UI.Text
 		local button = card(goods, {
-			Position = UDim2.new(0, (order - 1) * (GUN_WIDTH * 1.5 + 18), 1, -120),
-			Size = UDim2.fromOffset(GUN_WIDTH * 1.5 + 6, 120),
-		}, kind, thing.Name, bottom, color, has, if thing.Item == "Grenade" then grenadeModel() else nil)
-		if thing.Item and (not has or fresh) then
+			Position = UDim2.new(0, (order - 1) * 126, 1, -120),
+			Size = UDim2.fromOffset(116, 120),
+		}, entry.kind, thing.Name, bottom, color, has, if thing.Item == "Grenade" then grenadeModel() else nil)
+		-- a shield that has taken hits can be bought again
+		if not has or entry.kind == "ARMOR" then
 			button.Activated:Connect(function()
-				trade(if order == 1 then "gadget" else "ability", fresh)
+				trade(entry.item, false)
+			end)
+		end
+		if fresh then
+			button.MouseButton2Click:Connect(function()
+				trade(entry.item, true)
 			end)
 		end
 	end
@@ -236,7 +253,7 @@ end
 
 local function refresh()
 	local state = MatchController.current
-	if not ShopController.open or not state then
+	if not ShopScreen.open or not state then
 		return
 	end
 	credits.Text = `CREDITS  {UI.credits(if state.me then state.me.credits else 0)}`
@@ -244,7 +261,7 @@ local function refresh()
 	fillGoods(state)
 end
 
-function ShopController.setOpen(self, open: boolean)
+function ShopScreen.setOpen(self, open: boolean)
 	local state = MatchController.current
 	if open and (not state or state.phase ~= "playing" or not state.me) then
 		return
@@ -276,7 +293,7 @@ local function build()
 	})
 	local close = UI.button(panel, "X", 16, { Position = UDim2.new(1, -52, 0, 14), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = UI.Soft })
 	close.Activated:Connect(function()
-		ShopController:setOpen(false)
+		ShopScreen:setOpen(false)
 	end)
 	UI.text(panel, "B TO CLOSE", 11, { Position = UDim2.new(1, -150, 1, -24), Size = UDim2.fromOffset(130, 14), TextColor3 = UI.Muted, TextXAlignment = Enum.TextXAlignment.Right })
 
@@ -294,7 +311,7 @@ local function build()
 	goods.Parent = panel
 end
 
-function ShopController.start(self)
+function ShopScreen.start(self)
 	if not MatchController.networker then
 		return -- no matches
 	end
@@ -339,4 +356,4 @@ function ShopController.start(self)
 	end)
 end
 
-return ShopController
+return ShopScreen
