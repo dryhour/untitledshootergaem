@@ -140,6 +140,41 @@ function AbilityAim.floorAt(point: Vector3): RaycastResult?
 	return nil
 end
 
+-- Placed from the map: the floor at this spot on the level at height `level` (the first one going down from
+-- a little above it), or why not. A spot inside a wall or a crate doesn't count.
+local MAP_LIFT = 6 -- how far above the level a floor still belongs to it (the top of a crate)
+local MAP_DROP = 30 -- and how far below
+
+function AbilityAim.mapFloor(x: number, z: number, level: number): (RaycastResult?, string?)
+	local hit = workspace:Raycast(Vector3.new(x, level + MAP_LIFT, z), Vector3.yAxis * -(MAP_LIFT + MAP_DROP), GrenadeFlight.params())
+	if not hit or hit.Normal.Y <= 0.6 then
+		return nil, "NO FLOOR"
+	end
+	if not AbilityAim.clearAbove(hit.Position) then
+		return nil, "BLOCKED"
+	end
+	return hit, nil
+end
+
+-- Whether there is room to stand on a floor here.
+function AbilityAim.clearAbove(point: Vector3): boolean
+	return #workspace:GetPartBoundsInBox(CFrame.new(point + Vector3.yAxis * 1.6), Vector3.new(0.8, 2.4, 0.8), AbilityAim.overlap()) == 0
+end
+
+-- Whether a marked spot is in reach of feet at `feet`, or why not. `slack`: studs more to allow (the server,
+-- as they may have moved a little since).
+function AbilityAim.mapCheck(feet: Vector3, spot: Vector3, slack: number?): (boolean, string?)
+	local info = Config.Crackers
+	local extra = slack or 0
+	if Vector3.new(spot.X - feet.X, 0, spot.Z - feet.Z).Magnitude > info.Reach + extra then
+		return false, "OUT OF RANGE"
+	end
+	if math.abs(spot.Y - feet.Y) > info.Climb + extra then
+		return false, if spot.Y > feet.Y then "TOO HIGH" else "TOO LOW"
+	end
+	return true, nil
+end
+
 -- The throw from a to b: where it is at 0..1 of the way, and how long it takes.
 function AbilityAim.arc(a: Vector3, b: Vector3): ((number) -> Vector3, number)
 	local distance = (b - a).Magnitude
@@ -189,6 +224,40 @@ function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, 
 end
 
 AbilityAim.MUD_STEP = MUD_STEP
+
+---------------------------------------------------------------------
+-- Shock: thrown like a grenade, it sticks to the first thing it touches
+---------------------------------------------------------------------
+local SHOCK_STEP = 1 / 40
+
+-- The points the ball passes through (SHOCK_STEP apart) and what it sticks to, if it touches anything in
+-- time; why not otherwise. Server and client run the same steps.
+function AbilityAim.shockPath(origin: Vector3, direction: Vector3): ({ Vector3 }, RaycastResult?, string?)
+	local info = Config.Shock
+	local params = GrenadeFlight.params()
+	-- right up against a wall: it sticks there
+	local close = workspace:Raycast(origin, direction * 1.5, params)
+	if close then
+		return { origin, close.Position }, close, nil
+	end
+	local position = origin + direction * 1.5
+	local velocity = direction * info.Throw + Vector3.yAxis * info.Lift
+	local points = { position }
+	for _ = 1, math.floor(info.Flight / SHOCK_STEP) do
+		velocity += Vector3.yAxis * -info.Gravity * SHOCK_STEP
+		local move = velocity * SHOCK_STEP
+		local hit = workspace:Spherecast(position, 0.3, move, params)
+		if hit then
+			table.insert(points, position + move.Unit * math.max(hit.Distance - 0.02, 0))
+			return points, hit, nil
+		end
+		position += move
+		table.insert(points, position)
+	end
+	return points, nil, "TOO FAR"
+end
+
+AbilityAim.SHOCK_STEP = SHOCK_STEP
 
 ---------------------------------------------------------------------
 -- Scan: a straight lane along the ground

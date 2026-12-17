@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared.FLAGS)
 
-local AT_START = { TEAMS_ENABLED = true, MATCHES_ENABLED = true } -- only read as the server starts
+local AT_START = { TEAMS_ENABLED = true, MATCHES_ENABLED = true, ABILITY_TEST_MODE = true } -- only read as the server starts
 
 return function(_context, name: string, on: boolean): string
 	name = string.upper(name)

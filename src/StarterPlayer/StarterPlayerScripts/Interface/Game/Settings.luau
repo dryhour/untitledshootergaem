@@ -1,10 +1,13 @@
 -- Settings: a button at the top right that opens a small panel with sliders for the volume and the mouse
--- sensitivity (looking, and aiming down sights).
+-- sensitivity (looking, aiming down sights, and the cursor on a placement map). Each value can also be typed
+-- in exactly: click the number. They are saved (SettingsService) and come back next time.
 -- The mouse has to be free (V) to click it; locking it again closes the panel.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
+
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
@@ -13,23 +16,30 @@ local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseCon
 
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(35, 35, 35)
+local SAVE_AFTER = 1 -- seconds without a change before they are sent to be saved
 
 local Settings = {}
+
+local networker: any = nil
+local saveId = 0
+local loaded = false -- the saved ones have come (or there were none): only then is anything saved
 
 local panel: Frame
 local button: TextButton
 
 type Slider = {
+	key: string, -- what it is called when saved
 	track: Frame,
 	fill: Frame,
 	knob: Frame,
-	value: TextLabel,
+	value: TextBox,
 	hitbox: TextButton,
 	min: number,
 	max: number,
 	read: () -> number,
 	write: (number) -> (),
 	show: (number) -> string,
+	parse: (string) -> number?,
 }
 local sliders: { Slider } = {}
 local dragging: Slider? = nil
@@ -53,13 +63,42 @@ local function label(name: string, text: string, size: number, font: Enum.Font):
 	return l
 end
 
+-- Sends everything to be saved, SAVE_AFTER seconds after the last change.
+local function save()
+	if not loaded or not networker then
+		return
+	end
+	saveId += 1
+	local id = saveId
+	task.delay(SAVE_AFTER, function()
+		if id ~= saveId then
+			return
+		end
+		local values = {}
+		for _, slider in sliders do
+			values[slider.key] = slider.read()
+		end
+		networker:fire("save", values)
+	end)
+end
+
 local function setSlider(slider: Slider, value: number)
+	if value ~= value then
+		value = slider.read() -- not a number
+	end
 	value = math.clamp(value, slider.min, slider.max)
 	slider.write(value)
 	local along = (value - slider.min) / (slider.max - slider.min)
 	slider.fill.Size = UDim2.fromScale(along, 1)
 	slider.knob.Position = UDim2.fromScale(along, 0.5)
 	slider.value.Text = slider.show(value)
+	save()
+end
+
+-- A sensitivity, shown with as many decimals as it needs (up to three).
+local function exact(value: number): string
+	local text = string.format("%.3f", value):gsub("0+$", ""):gsub("%.$", "")
+	return text
 end
 
 -- Where along the slider the pointer is.
@@ -86,11 +125,22 @@ local function addSlider(name: string, row: number, spec: any)
 	local title = label(name .. "Label", name, 14, Enum.Font.Gotham)
 	title.Position = UDim2.fromOffset(12, top)
 	title.Size = UDim2.fromOffset(150, 18)
-	local value = label(name .. "Value", "", 14, Enum.Font.GothamBold)
+	-- the number: click it to type one in
+	local value = Instance.new("TextBox")
+	value.Name = name .. "Value"
 	value.AnchorPoint = Vector2.new(1, 0)
-	value.Position = UDim2.new(1, -12, 0, top)
-	value.Size = UDim2.fromOffset(60, 18)
-	value.TextXAlignment = Enum.TextXAlignment.Right
+	value.Position = UDim2.new(1, -12, 0, top - 2)
+	value.Size = UDim2.fromOffset(64, 22)
+	value.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+	value.Font = Enum.Font.GothamBold
+	value.TextSize = 14
+	value.TextColor3 = DARK
+	value.TextXAlignment = Enum.TextXAlignment.Center
+	value.ClearTextOnFocus = true
+	value.PlaceholderText = "type"
+	value.Text = ""
+	value.Parent = panel
+	corner(value, UDim.new(0, 4))
 
 	local track = Instance.new("Frame")
 	track.Name = name .. "Slider"
@@ -129,6 +179,7 @@ local function addSlider(name: string, row: number, spec: any)
 	hitbox.Parent = track
 
 	local slider: Slider = {
+		key = spec.key,
 		track = track,
 		fill = fill,
 		knob = knob,
@@ -139,9 +190,14 @@ local function addSlider(name: string, row: number, spec: any)
 		read = spec.read,
 		write = spec.write,
 		show = spec.show,
+		parse = spec.parse or tonumber,
 	}
 	table.insert(sliders, slider)
 	setSlider(slider, slider.read())
+	value.FocusLost:Connect(function()
+		local typed = slider.parse(value.Text)
+		setSlider(slider, typed or slider.read()) -- something that isn't a number puts the old one back
+	end)
 end
 
 function Settings.init(_self)
@@ -178,6 +234,7 @@ function Settings.init(_self)
 	title.Position = UDim2.fromOffset(12, 8)
 	title.Size = UDim2.new(1, -24, 0, 22)
 	addSlider("Volume", 0, {
+		key = "volume",
 		min = 0,
 		max = 1,
 		read = function()
@@ -189,8 +246,13 @@ function Settings.init(_self)
 		show = function(value)
 			return `{math.round(value * 100)}%`
 		end,
+		parse = function(text)
+			local number = tonumber((string.gsub(text, "%%", "")))
+			return if number then number / 100 else nil
+		end,
 	})
 	addSlider("Sensitivity", 1, {
+		key = "hip",
 		min = Sensitivity.MinHip,
 		max = Sensitivity.MaxHip,
 		read = function()
@@ -200,11 +262,10 @@ function Settings.init(_self)
 			Sensitivity.hip = value
 			Sensitivity.apply() -- a gun in hand sets it again each frame
 		end,
-		show = function(value)
-			return string.format("%.2fx", value)
-		end,
+		show = exact,
 	})
-	addSlider("Aim sensitivity", 2, {
+	addSlider("ADS sensitivity", 2, {
+		key = "aim",
 		min = Sensitivity.MinAim,
 		max = Sensitivity.MaxAim,
 		read = function()
@@ -213,16 +274,43 @@ function Settings.init(_self)
 		write = function(value)
 			Sensitivity.aim = value
 		end,
-		show = function(value)
-			return string.format("%.2fx", value)
+		show = exact,
+	})
+	addSlider("Map sensitivity", 3, {
+		key = "map",
+		min = Sensitivity.MinMap,
+		max = Sensitivity.MaxMap,
+		read = function()
+			return Sensitivity.map
 		end,
+		write = function(value)
+			Sensitivity.map = value
+		end,
+		show = exact,
 	})
 	panel.Size = UDim2.fromOffset(240, 40 + 52 * #sliders)
 
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
-function Settings.start(_self)
+-- Called by SettingsService: what they saved last time (nil for each one they never changed).
+function Settings.loaded(_self, values: any)
+	if typeof(values) == "table" then
+		for _, slider in sliders do
+			local value = values[slider.key]
+			if type(value) == "number" then
+				setSlider(slider, value)
+			end
+		end
+	end
+	loaded = true
+end
+
+function Settings.start(self)
+	task.spawn(function() -- it waits for SettingsService
+		networker = Networker.client.new("SettingsService", self)
+		networker:fire("ready")
+	end)
 	button.Activated:Connect(function()
 		panel.Visible = not panel.Visible
 		dragging = nil

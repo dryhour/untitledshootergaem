@@ -7,15 +7,17 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.AbilityConfig)
+local FLAGS = require(Shared.FLAGS)
+local GrenadeConfig = require(Shared.GrenadeConfig)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local CoverBreak = require(Shared.CoverBreak)
+local DroneWalk = require(Shared.DroneWalk)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
-local DamageService = require(script.Parent.DamageService)
-local DeathService = require(script.Parent.DeathService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local KillFeedService = require(script.Parent.KillFeedService)
 local TeamService = require(script.Parent.TeamService)
@@ -23,8 +25,17 @@ local Tower = require(script.Parent.Parent.Modules.TowerAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
 
-type Device = { part: BasePart, owner: Player, health: number, gone: (() -> ())?, sees: boolean, mine: boolean }
-type Pilot = { part: BasePart, move: Vector3, speed: number, ends: number, finished: () -> () }
+type Device = { part: BasePart, owner: Player, health: number, gone: (() -> ())?, sees: boolean, mine: boolean, range: number? }
+type Pilot = {
+	part: BasePart,
+	move: Vector3, -- flat, the way the pilot wants it to walk
+	facing: Vector3, -- flat, the way it looks
+	state: DroneWalk.State,
+	speed: number,
+	ends: number,
+	nextJump: number,
+	finished: () -> (),
+}
 
 local rng = Random.new()
 local folder: Folder
@@ -47,17 +58,6 @@ local function living(player: Player): (Model?, Humanoid?, BasePart?, BasePart?)
 		return nil
 	end
 	return character, humanoid, root, head
-end
-
--- Everyone alive who is not on `owner`'s side.
-local function enemies(owner: Player): { Player }
-	local list = {}
-	for _, other in Players:GetPlayers() do
-		if other ~= owner and not TeamService:areTeammates(owner, other) and living(other) then
-			table.insert(list, other)
-		end
-	end
-	return list
 end
 
 local function part(props: { [string]: any }): Part
@@ -91,18 +91,6 @@ end
 local function burst(position: Vector3, color: Color3, radius: number)
 	local ball = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * radius * 2, Position = position, Color = color, Transparency = 0.6 })
 	task.delay(0.15, ball.Destroy, ball)
-end
-
-local function hurt(victim: Player, amount: number, from: Vector3, killer: Player, weapon: string)
-	local character, humanoid, root = living(victim)
-	if not character or not humanoid or not root then
-		return
-	end
-	DamageService:damage(humanoid, amount)
-	DamageService:hurt(humanoid, from)
-	if humanoid.Health <= 0 then
-		DeathService:die(character, root, Vector3.yAxis * 10, nil, { killer = killer, weapon = weapon })
-	end
 end
 
 local function slow(victim: Player, scale: number, seconds: number)
@@ -197,102 +185,126 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 	end
 end
 
-local function stopPilot(self: any, player: Player)
+-- The drone going off: a small blast (at most Blast damage, none past BlastReach) that blows out the cover
+-- round it, like a grenade's.
+local function droneBlast(player: Player, position: Vector3)
+	local info = Config.Drone
+	GrenadeService:damage(position, player, info.Blast / GrenadeConfig.Damage, "DRONE", info.BlastReach)
+	GrenadeService:breakAt(position, player)
+	local flash = part({ Shape = Enum.PartType.Ball, Size = Vector3.one, Position = position, Color = Color3.fromRGB(255, 210, 140) })
+	TweenService:Create(flash, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * info.BlastReach * 0.7,
+		Transparency = 1,
+		Color = Color3.fromRGB(255, 120, 40),
+	}):Play()
+	task.delay(0.3, flash.Destroy, flash)
+	local holder = part({ Size = Vector3.one * 0.2, Position = position, Transparency = 1 })
+	local puff = Instance.new("ParticleEmitter")
+	puff.Color = ColorSequence.new(Color3.fromRGB(90, 88, 85))
+	puff.LightEmission = 0
+	puff.Rate = 0
+	puff.Speed = NumberRange.new(4, 9)
+	puff.SpreadAngle = Vector2.new(180, 180)
+	puff.Drag = 3
+	puff.Lifetime = NumberRange.new(0.4, 0.9)
+	puff.Size = NumberSequence.new(1, 2.6)
+	puff.Transparency = NumberSequence.new(0.3, 1)
+	puff.Parent = holder
+	puff:Emit(16)
+	sound(holder, "Explosion", 0.6)
+	task.delay(2, holder.Destroy, holder)
+end
+
+-- Stops their piloting; with `blow`, the drone goes off where it is.
+local function stopPilot(self: any, player: Player, blow: boolean?)
 	local pilot = pilots[player]
 	if not pilot then
 		return
 	end
 	pilots[player] = nil
 	player.ReplicationFocus = nil
+	player:SetAttribute("DroneJump", nil)
 	self.networker:fire(player, "pilot", nil, 0)
+	if blow and pilot.part.Parent then
+		droneBlast(player, pilot.part.Position)
+	end
 	pilot.finished()
 end
 
-local function fly(self: any, player: Player, craft: BasePart, speed: number, seconds: number, finished: () -> ())
-	pilots[player] = { part = craft, move = Vector3.zero, speed = speed, ends = os.clock() + seconds, finished = finished }
+-- The pilot walks `craft` (Shared/DroneWalk) for `seconds`. It carries their UserId, so their client finds it
+-- even if the remote's reference to it arrives before the part has streamed in.
+local function fly(self: any, player: Player, craft: BasePart, facing: Vector3, seconds: number)
+	local info = Config.Drone
+	pilots[player] = {
+		part = craft,
+		move = Vector3.zero,
+		facing = facing,
+		state = DroneWalk.new(craft.Position),
+		speed = info.Speed,
+		ends = os.clock() + seconds,
+		nextJump = 0,
+		finished = function()
+			craft:Destroy()
+		end,
+	}
+	craft:SetAttribute("DroneOwner", player.UserId)
 	player.ReplicationFocus = craft
-	self.networker:fire(player, "pilot", craft, seconds, speed)
+	self.networker:fire(player, "pilot", craft, seconds, info.Speed)
 end
 
--- Called by AbilityController while flying: which way, and which way the view faces.
+local function flat(vector: Vector3): Vector3?
+	local level = Vector3.new(vector.X, 0, vector.Z)
+	return if level.Magnitude > 1e-3 then level.Unit else nil
+end
+
+-- Called by AbilityController while piloting: which way to walk, and which way the view faces.
 function AbilityService.steer(_self, player: Player, move: any, look: any)
 	local pilot = pilots[player]
 	if not pilot or typeof(move) ~= "Vector3" or typeof(look) ~= "Vector3" or not (move.Magnitude < 1.01) then
 		return
 	end
-	pilot.move = move
-	if look.Magnitude > 0.9 and look.Magnitude < 1.1 then
-		pilot.part.CFrame = CFrame.lookAlong(pilot.part.Position, look)
+	pilot.move = Vector3.new(move.X, 0, move.Z)
+	pilot.facing = flat(look) or pilot.facing
+end
+
+-- Called by AbilityController: the left button, while piloting. It goes off now.
+function AbilityService.blowDrone(self, player: Player)
+	if pilots[player] then
+		stopPilot(self, player, true)
+	end
+end
+
+-- Called by AbilityController: space, while piloting. Once every JumpEvery seconds, off the floor.
+function AbilityService.jump(_self, player: Player)
+	local pilot = pilots[player]
+	if not pilot or os.clock() < pilot.nextJump then
+		return
+	end
+	if DroneWalk.jump(pilot.state, Config.Drone.Jump) then
+		pilot.nextJump = os.clock() + Config.Drone.JumpEvery
+		player:SetAttribute("DroneJump", workspace:GetServerTimeNow() + Config.Drone.JumpEvery)
 	end
 end
 
 local function update(self: any, dt: number)
 	local params = GrenadeFlight.params()
 	for player, pilot in pilots do
-		if os.clock() >= pilot.ends or not pilot.part.Parent or not living(player) then
-			stopPilot(self, player)
+		if not pilot.part.Parent or not living(player) then
+			stopPilot(self, player) -- shot down, or its pilot died: it just goes
 			continue
 		end
-		local step = pilot.move * pilot.speed * dt
-		if step.Magnitude > 1e-4 then
-			local hit = workspace:Spherecast(pilot.part.Position, 0.8, step, params)
-			pilot.part.Position += if hit then step.Unit * math.max(hit.Distance - 0.05, 0) else step
+		if os.clock() >= pilot.ends then
+			stopPilot(self, player, true) -- out of time: it goes off
+			continue
 		end
+		DroneWalk.step(pilot.state, pilot.move, pilot.speed, Config.Drone.Gravity, dt, params)
+		pilot.part.CFrame = CFrame.lookAlong(pilot.state.position, pilot.facing)
 	end
 end
 
 ---------------------------------------------------------------------
 -- Walls
 ---------------------------------------------------------------------
--- A wall along the ground, away from the caster. `inside(enemy)` every `every` seconds for who is in it.
-local function wall(owner: Player, root: BasePart, direction: Vector3, info: any, color: Color3, transparency: number, inside: ((Player) -> ())?)
-	local flat = Vector3.new(direction.X, 0, direction.Z)
-	flat = if flat.Magnitude > 1e-3 then flat.Unit else root.CFrame.LookVector
-	local params = GrenadeFlight.params()
-	local height = info.Height
-	local segments = {}
-	for i = 0, math.ceil(info.Length / 4) - 1 do
-		local at = root.Position + flat * (6 + i * 4)
-		local ground = workspace:Raycast(at + Vector3.new(0, 8, 0), Vector3.new(0, -40, 0), params)
-		local y = if ground then ground.Position.Y else root.Position.Y - 3
-		local segment = part({
-			Size = Vector3.new(0.8, height, 4.05),
-			-- thin across the wall: the part's Z runs along it
-			CFrame = CFrame.lookAlong(Vector3.new(at.X, y + height / 2, at.Z), flat),
-			Color = color,
-			Transparency = transparency,
-		})
-		table.insert(segments, segment)
-		table.insert(walls, segment)
-	end
-	local this = round
-	task.spawn(function()
-		local ends = os.clock() + info.Time
-		while os.clock() < ends and round == this do
-			if inside then
-				for _, enemy in enemies(owner) do
-					local _, _, body = living(enemy)
-					for _, segment in segments do
-						local at = segment.CFrame:PointToObjectSpace((body :: BasePart).Position)
-						if math.abs(at.X) < 2 and math.abs(at.Y) < height / 2 + 2 and math.abs(at.Z) < 2.2 then
-							inside(enemy)
-							break
-						end
-					end
-				end
-			end
-			task.wait(info.Every or 0.25)
-		end
-		for _, segment in segments do
-			local index = table.find(walls, segment)
-			if index then
-				table.remove(walls, index)
-			end
-			segment:Destroy()
-		end
-	end)
-end
-
 -- Whether a wall of flame or water is between two points.
 function AbilityService.blocksSight(_self, from: Vector3, to: Vector3): boolean
 	for _, segment in walls do
@@ -337,14 +349,6 @@ function abilities.Breach(cast: Cast)
 			GrenadeService:explodeAt(hit.Position - hit.Normal * 0.5, cast.player, info.Damage, "BREACH")
 			mark:Destroy()
 		end
-	end)
-	return true
-end
-
-function abilities.FlameWall(cast: Cast)
-	local info = Config.FlameWall
-	wall(cast.player, cast.root, cast.direction, info, Color3.fromRGB(255, 120, 30), 0.3, function(enemy)
-		hurt(enemy, info.Damage, cast.root.Position, cast.player, "FLAME WALL")
 	end)
 	return true
 end
@@ -428,11 +432,34 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			return
 		end
 		local info = Config.Drone
-		local drone = device(player, CFrame.lookAlong(from.head.Position + from.direction * 2, from.direction), Vector3.new(2, 0.6, 2), Color3.fromRGB(60, 175, 120), info.Health)
+		-- set down just ahead (not through a wall), facing the way they look; it drops to the floor
+		local ahead = workspace:Raycast(from.head.Position, from.direction * 3, GrenadeFlight.params())
+		local at = from.head.Position + from.direction * (if ahead then math.max(ahead.Distance - 1, 0) else 2)
+		local facing = flat(from.direction) or from.root.CFrame.LookVector
+		local drone = device(player, CFrame.lookAlong(at, facing), Vector3.new(1.4, 0.6, 1.6), Color3.fromRGB(60, 175, 120), info.Health)
+		local seen = devices[drone]
+		if seen then
+			seen.range = info.Vision -- on the minimap too it only sees so far
+		end
+		-- a lens at the front and four wheels
+		for _, look in {
+			{ Vector3.new(0.5, 0.3, 0.2), CFrame.new(0, 0.05, -0.82), Color3.fromRGB(150, 255, 200), Enum.PartType.Block },
+			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(-0.75, -0.2, -0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
+			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(0.75, -0.2, -0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
+			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(-0.75, -0.2, 0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
+			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(0.75, -0.2, 0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
+		} do
+			local piece = part({ Size = look[1], CFrame = drone.CFrame * look[2], Color = look[3], Shape = look[4] })
+			piece.Material = if look[4] == Enum.PartType.Block then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			piece.Anchored = false
+			piece.Massless = true
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = drone, piece
+			weld.Parent = piece
+			piece.Parent = drone
+		end
 		tool:Destroy()
-		fly(self, player, drone, info.Speed, info.Time, function()
-			drone:Destroy()
-		end)
+		fly(self, player, drone, facing, info.Time)
 	elseif kind == "C4" then
 		local placed = charges[tool :: Tool]
 		if placed and placed.Parent then
@@ -451,6 +478,11 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 	end
 end
 
+-- For testing (the agent, ability and freeabilities commands, F2): whose abilities are free, and the
+-- abilities put on their keys, kept there when a match hands out its agent's.
+local free: { [Player]: boolean } = {}
+local chosen: { [Player]: { [string]: string } } = {}
+
 -- Called by AbilityController: Q or E.
 function AbilityService.use(self, player: Player, key: any, origin: any, direction: any)
 	if key ~= "Q" and key ~= "E" then
@@ -463,17 +495,20 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 	local from = aim(self, player, origin, direction)
 	local ability = if name then abilities[name] else nil
 	local left = (player:GetAttribute("Charges" .. key) or 0) :: number
-	if not from or not ability or left <= 0 or pilots[player] or GrenadeService:isLocked() then
+	if not from or not ability or pilots[player] or (not free[player] and (left <= 0 or GrenadeService:isLocked())) then
 		return
 	end
-	if ability(from) then
+	if ability(from) and not free[player] then
 		player:SetAttribute("Charges" .. key, left - 1)
 	end
 end
 
 -- A tower ability may be used when it was bought (a charge left, or paid for already this round), its
--- cooldown is over and the round isn't in its buy phase.
+-- cooldown is over and the round isn't in its buy phase. Free ones only wait for a Dropcam to be let go.
 local function ready(player: Player, key: string): boolean
+	if free[player] then
+		return not pilots[player]
+	end
 	if GrenadeService:isLocked() or pilots[player] then
 		return false
 	end
@@ -483,6 +518,9 @@ end
 
 -- The first use in a round takes the charge; after that it only waits out its cooldown.
 local function spend(player: Player, key: string, cooldown: number?)
+	if free[player] then
+		return
+	end
 	owned[player] = owned[player] or {}
 	if not owned[player][key] then
 		owned[player][key] = true
@@ -494,11 +532,11 @@ local function spend(player: Player, key: string, cooldown: number?)
 	end
 end
 
-local PHASES = { equip = true, cancel = true, use = true, toggle = true, drop = true, blow = true }
+local PHASES = { equip = true, cancel = true, use = true, toggle = true, drop = true, blow = true, release = true }
 
 -- Called by AbilityController for every ability: Q or E taking it out ("equip", an orb in hand), the left
 -- button using it ("use", with what they aimed at), putting it away ("cancel"), and for one already out
--- "toggle" (Water Wall), "drop" and "blow" (Dropcam). See TowerAbilities.
+-- "toggle" (Water Wall), "drop" and "blow" (Dropcam), and "release" (letting go of a Flame Wall). See TowerAbilities.
 function AbilityService.cast(self, player: Player, key: any, phase: any, a: any, b: any, c: any)
 	if (key ~= "Q" and key ~= "E") or type(phase) ~= "string" or not PHASES[phase] then
 		return
@@ -539,27 +577,95 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 	end
 end
 
--- Called by AbilityController while driving a Dropcam: the yaw they are looking along.
+-- Called by AbilityController while driving a Dropcam or steering a Flame Wall: the yaw they are looking along.
 function AbilityService.drive(_self, player: Player, yaw: any)
 	if type(yaw) == "number" and yaw == yaw then
 		Tower.drive(player, yaw)
 	end
 end
 
--- For MinimapService: what each side's drones and cameras can see from.
-function AbilityService.observers(_self, team: Team?): { CFrame }
-	local list = {}
+-- For MinimapService: what each side's drones and cameras can see from, and how far each of those sees when
+-- it is short-sighted (by index; the rest see as far as anyone).
+function AbilityService.observers(_self, team: Team?): ({ CFrame }, { [number]: number })
+	local list, reach = {}, {}
 	for _, found in devices do
 		if found.sees and found.owner.Team == team then
 			table.insert(list, found.part.CFrame)
+			if found.range then
+				reach[#list] = found.range
+			end
 		end
 	end
-	return list
+	return list, reach
 end
 
 -- Whether a scan has them showing to the other side right now.
 function AbilityService.isRevealed(_self, player: Player): boolean
 	return (revealed[player] or 0) > os.clock()
+end
+
+-- For testing: with `on`, their abilities have no charges or cooldowns and work in the buy phase too. Off,
+-- everything counts again and a match's agent gets its own abilities back from the next spawn.
+function AbilityService.setFree(_self, player: Player, on: boolean)
+	free[player] = on or nil
+	player:SetAttribute("FreeAbilities", on or nil)
+	if on then
+		player:SetAttribute("CooldownQ", nil)
+		player:SetAttribute("CooldownE", nil)
+	else
+		chosen[player] = nil
+	end
+end
+
+-- For testing: puts the ability called `name` (as in Agents, e.g. "Rift") on Q or E.
+function AbilityService.setAbility(_self, player: Player, key: string, name: string)
+	if not chosen[player] then
+		chosen[player] = {}
+		player.AttributeChanged:Connect(function(attribute)
+			local want = chosen[player] and chosen[player][string.sub(attribute, -1)]
+			if string.sub(attribute, 1, 7) == "Ability" and want and player:GetAttribute(attribute) ~= want then
+				player:SetAttribute(attribute, want) -- a match handing out its agent's: put ours back
+			end
+		end)
+	end
+	Tower.hold(player, nil)
+	chosen[player][key] = name
+	player:SetAttribute("Ability" .. key, name)
+end
+
+-- Called by the AbilityTest screen, in Studio's test mode (FLAGS.ABILITY_TEST_MODE): puts `name` on Q or E.
+function AbilityService.pick(self, player: Player, key: any, name: any)
+	if not player:GetAttribute("AbilityTest") or (key ~= "Q" and key ~= "E") or type(name) ~= "string" then
+		return
+	end
+	if Tower.handlers[name] or abilities[name] then
+		self:setAbility(player, key, name)
+	end
+end
+
+local TEST_GADGETS = { Drone = true, C4 = true, Flash = true, Grenade = true, Smoke = true }
+
+-- Called by the AbilityTest screen: a gadget, in their hand at once.
+function AbilityService.testGadget(self, player: Player, item: any)
+	if not player:GetAttribute("AbilityTest") or type(item) ~= "string" or not TEST_GADGETS[item] or pilots[player] then
+		return
+	end
+	local _, humanoid = living(player)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not humanoid or not backpack then
+		return
+	end
+	local before = {}
+	for _, tool in backpack:GetChildren() do
+		before[tool] = true
+	end
+	self:giveGadget(player, item)
+	for _, tool in backpack:GetChildren() do
+		if not before[tool] and tool:IsA("Tool") then
+			humanoid:EquipTool(tool)
+			break
+		end
+	end
 end
 
 -- A new round: everything they made goes.
@@ -568,6 +674,7 @@ function AbilityService.reset(self)
 	for player in table.clone(pilots) do
 		pilots[player] = nil
 		player.ReplicationFocus = nil
+		player:SetAttribute("DroneJump", nil)
 		self.networker:fire(player, "pilot", nil, 0)
 	end
 	table.clear(charges)
@@ -592,7 +699,23 @@ function AbilityService.init(self)
 	folder = Instance.new("Folder")
 	folder.Name = "Abilities"
 	folder.Parent = workspace
-	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive })
+	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone })
+	-- pressing Play in Studio: every ability free, any of them on Q or E (the AbilityTest screen)
+	local function testing(player: Player)
+		if not FLAGS.testing() then
+			return
+		end
+		player:SetAttribute("AbilityTest", true)
+		self:setFree(player, true)
+		if not player:GetAttribute("AbilityQ") then -- something to start with
+			player:SetAttribute("AbilityQ", "Rift")
+			player:SetAttribute("AbilityE", "Shock")
+		end
+	end
+	Players.PlayerAdded:Connect(testing)
+	for _, player in Players:GetPlayers() do
+		task.spawn(testing, player)
+	end
 	Tower.init({
 		folder = function()
 			return folder
@@ -602,7 +725,9 @@ function AbilityService.init(self)
 		walls = walls,
 		networker = self.networker,
 		cooldown = function(player: Player, key: string, seconds: number)
-			player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + seconds)
+			if not free[player] then
+				player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + seconds)
+			end
 		end,
 		reveal = function(player: Player, seconds: number)
 			revealed[player] = os.clock() + seconds
@@ -619,6 +744,8 @@ function AbilityService.init(self)
 	Players.PlayerRemoving:Connect(function(player)
 		pilots[player] = nil
 		owned[player] = nil
+		free[player] = nil
+		chosen[player] = nil
 		Tower.forget(player)
 		revealed[player] = nil
 	end)

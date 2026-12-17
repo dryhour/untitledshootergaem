@@ -846,8 +846,8 @@ function EffectsController.init(_self)
 end
 
 function EffectsController.start(_self)
-	-- right after GunController (Camera + 1), so a shot fired this frame is drawn this frame
-	RunService:BindToRenderStep("EffectsController", Enum.RenderPriority.Camera.Value + 2, update)
+	-- right after GunController (Camera + 2), so a shot fired this frame is drawn this frame
+	RunService:BindToRenderStep("EffectsController", Enum.RenderPriority.Camera.Value + 3, update)
 	task.spawn(function()
 		ContentProvider:PreloadAsync({ FIREBALL_TEXTURE, SMOKE_TEXTURE, HOLE_TEXTURE, GLOW_TEXTURE })
 	end)

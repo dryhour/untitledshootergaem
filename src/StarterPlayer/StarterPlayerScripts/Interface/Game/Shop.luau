@@ -1,6 +1,8 @@
 -- The shop, during a match: B opens and closes it (the mouse is freed while it is open). Your agent's three guns,
 -- the first one free; attachments for each gun you have; your gadget, abilities and shields; and your team's
 -- credits and best guns. Click something to buy it, and right click it to sell it back, in the round it was bought.
+-- Right click a gun you don't have to ask your team for it; a teammate's request shows by their name, with a
+-- button to buy it for them. At the top: the least you will have next round, and what the last round paid.
 -- Only in the buy phase; MatchService decides everything.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,7 +23,7 @@ local player = Players.LocalPlayer
 local ShopScreen = { open = false }
 
 local gui: ScreenGui
-local credits: TextLabel, status: TextLabel
+local credits: TextLabel, status: TextLabel, nextRound: TextLabel, lastRound: TextLabel
 local team: Frame, goods: Frame
 
 local function clear(frame: Instance)
@@ -133,6 +135,29 @@ local function fillTeam()
 		if model then
 			UI.viewport(row, model, 180 / 26, { Position = UDim2.fromOffset(10, 40), Size = UDim2.new(1, -20, 0, 26) })
 		end
+		-- a gun they have asked for: anyone else can buy it for them
+		local wants = other:GetAttribute("Wants")
+		local asked = agent and type(wants) == "number" and agent.Guns[wants]
+		if asked then
+			row.Size = UDim2.new(1, 0, 0, 100)
+			UI.text(row, `WANTS {string.upper(asked.Gun)}`, 11, {
+				Position = UDim2.fromOffset(10, 72),
+				Size = UDim2.new(1, -82, 0, 20),
+				TextColor3 = UI.Ours,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+			if other ~= player then
+				local buy = UI.button(row, `BUY {UI.credits(asked.Price or 0)}`, 11, {
+					Position = UDim2.new(1, -72, 0, 70),
+					Size = UDim2.fromOffset(64, 24),
+					BackgroundColor3 = UI.GoodSoft,
+				})
+				UI.stroke(buy, UI.Good)
+				buy.Activated:Connect(function()
+					MatchController:send("gift", other.UserId)
+				end)
+			end
+		end
 	end
 end
 
@@ -163,14 +188,27 @@ local function fillGoods(state: any)
 		local owned = gun ~= false and gun ~= nil
 		local fresh = owned and gun.fresh == true -- bought this round, so it can be sold
 		local price = entry.Price or 0
-		local bottom = if fresh then sell(price) elseif owned then "OWNED" else UI.credits(price)
-		local color = if fresh then UI.Ours elseif owned then UI.Good elseif price > me.credits then UI.Theirs else UI.Text
+		local asked = not owned and me.request == index
+		local bottom = if fresh and gun.gift then "A GIFT  ·  R-CLICK RETURNS IT"
+			elseif fresh then sell(price)
+			elseif owned then "OWNED"
+			elseif asked then "ASKED FOR  ·  R-CLICK CANCELS"
+			else UI.credits(price)
+		local color = if fresh or asked then UI.Ours elseif owned then UI.Good elseif price > me.credits then UI.Theirs else UI.Text
 		local kind = if index == 1 then `{string.upper(entry.Kind)}  ·  FREE` else string.upper(entry.Kind)
 		local button = card(goods, { Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(GUN_WIDTH, 130) }, kind, entry.Gun, bottom, color, owned, Shop.modelOf(entry.Gun))
 		if not owned then
 			button.Activated:Connect(function()
 				trade(`gun:{index}`, false)
 			end)
+			if entry.Price then
+				button.MouseButton2Click:Connect(function() -- ask the team to buy it for us
+					if not asked and not canBuy(state) then
+						return trade(`gun:{index}`, false) -- says why not
+					end
+					MatchController:send("request", index)
+				end)
+			end
 		elseif fresh then
 			button.MouseButton2Click:Connect(function()
 				trade(`gun:{index}`, true)
@@ -257,6 +295,11 @@ local function refresh()
 		return
 	end
 	credits.Text = `CREDITS  {UI.credits(if state.me then state.me.credits else 0)}`
+	if state.me then
+		local least, fresh = MatchController:minNext(state)
+		nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
+		lastRound.Text = if state.me.receipt then `LAST ROUND:  {MatchController:receiptText(state.me.receipt)}` else ""
+	end
 	fillTeam()
 	fillGoods(state)
 end
@@ -291,10 +334,27 @@ local function build()
 		TextColor3 = UI.Ours,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	})
+	nextRound = UI.text(panel, "", 12, {
+		Position = UDim2.new(1, -330, 0, 44),
+		Size = UDim2.fromOffset(260, 16),
+		TextColor3 = UI.Muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+	lastRound = UI.text(panel, "", 11, {
+		Position = UDim2.new(0, 20, 1, -24),
+		Size = UDim2.new(1, -190, 0, 14),
+		TextColor3 = UI.Muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
 	local close = UI.button(panel, "X", 16, { Position = UDim2.new(1, -52, 0, 14), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = UI.Soft })
 	close.Activated:Connect(function()
 		ShopScreen:setOpen(false)
 	end)
+	UI.text(panel, "CLICK BUYS  ·  RIGHT CLICK SELLS BACK, OR ASKS YOUR TEAM FOR A GUN", 11, {
+		Position = UDim2.fromOffset(100, 42),
+		Size = UDim2.fromOffset(420, 14),
+		TextColor3 = UI.Muted,
+	})
 	UI.text(panel, "B TO CLOSE", 11, { Position = UDim2.new(1, -150, 1, -24), Size = UDim2.fromOffset(130, 14), TextColor3 = UI.Muted, TextXAlignment = Enum.TextXAlignment.Right })
 
 	team = Instance.new("Frame")

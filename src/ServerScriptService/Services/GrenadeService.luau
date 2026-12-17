@@ -128,7 +128,11 @@ local function exposed(blast: Vector3, character: Model): boolean
 end
 
 -- `scale` for something weaker than a grenade, `weapon` for what the kill feed calls it.
-function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale: number?, weapon: string?)
+-- `reach`: for a smaller blast (the drone's), how far it hurts instead of DamageRadius; the full-damage middle
+-- shrinks with it.
+function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale: number?, weapon: string?, reach: number?)
+	local outer = reach or Config.DamageRadius
+	local inner = if reach then reach * Config.FullRadius / Config.DamageRadius else Config.FullRadius
 	local characters = {}
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -150,10 +154,10 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 			continue
 		end
 		local distance = (root.Position - position).Magnitude
-		if distance >= Config.DamageRadius or not exposed(blast, character) then
+		if distance >= outer or not exposed(blast, character) then
 			continue
 		end
-		local share = math.clamp((Config.DamageRadius - distance) / (Config.DamageRadius - Config.FullRadius), 0, 1)
+		local share = math.clamp((outer - distance) / (outer - inner), 0, 1)
 		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)))
 		DamageService:hurt(humanoid, position)
 		local killed = humanoid.Health <= 0
@@ -293,6 +297,22 @@ function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scal
 		self.networker:fireAll("breakCover", id, position, thrower)
 	end
 	self.networker:fireAll("exploded", id, position, thrower)
+end
+
+-- Blows out the cover around `position` with no blast of its own, for abilities (Fire Crackers): everyone sees
+-- the hole, like a grenade's.
+function GrenadeService.breakAt(self, position: Vector3, thrower: Player)
+	local blocks = coverNear(position)
+	if #blocks == 0 then
+		return
+	end
+	thrown += 1
+	local id = thrown
+	for _, block in blocks do
+		CoverBreak.open(block, position)
+	end
+	table.insert(blasts, { id = id, position = position })
+	self.networker:fireAll("breakCover", id, position, thrower)
 end
 
 -- Whether a smoke cloud is between two points.

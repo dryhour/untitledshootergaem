@@ -33,12 +33,13 @@ local function eye(player: Player): (CFrame?, BasePart?)
 	return CFrame.lookAlong(head.Position, root.CFrame.LookVector), root
 end
 
-local function inView(eyes: { CFrame }, point: Vector3, params: RaycastParams): boolean
-	for _, from in eyes do
+-- `reaches`: for eyes that see less far than REACH (a drone), how far, by index.
+local function inView(eyes: { CFrame }, point: Vector3, params: RaycastParams, reaches: { [number]: number }?): boolean
+	for i, from in eyes do
 		local to = point - from.Position
 		local flat = Vector3.new(to.X, 0, to.Z)
 		local look = Vector3.new(from.LookVector.X, 0, from.LookVector.Z)
-		if to.Magnitude > REACH or (flat.Magnitude > 4 and look.Magnitude > 0.01 and flat.Unit:Dot(look.Unit) < HALF_VIEW) then
+		if to.Magnitude > (reaches and reaches[i] or REACH) or (flat.Magnitude > 4 and look.Magnitude > 0.01 and flat.Unit:Dot(look.Unit) < HALF_VIEW) then
 			continue
 		end
 		if CoverBreak.raycast(from.Position, to, params) then
@@ -63,7 +64,7 @@ local function tell(self: any)
 		end
 	end
 	for team, members in bySide do
-		local eyes = AbilityService:observers(team)
+		local eyes, reaches = AbilityService:observers(team)
 		local allies = {}
 		for _, player in members do
 			local from, root = eye(player)
@@ -79,7 +80,7 @@ local function tell(self: any)
 				local from, root = eye(player)
 				if from and root then
 					local scanned = AbilityService:isRevealed(player)
-					if scanned or inView(eyes, from.Position, params) or inView(eyes, root.Position, params) then
+					if scanned or inView(eyes, from.Position, params, reaches) or inView(eyes, root.Position, params, reaches) then
 						table.insert(enemies, { id = player.UserId, position = root.Position })
 						carrierSeen = carrierSeen or player == carrier
 					end
@@ -87,7 +88,7 @@ local function tell(self: any)
 			end
 		end
 		local shown: Vector3? = nil
-		if bomb and (team.Name == "Attackers" or carrierSeen or (not carrier and inView(eyes, bomb + Vector3.yAxis, params))) then
+		if bomb and (team.Name == "Attackers" or carrierSeen or (not carrier and inView(eyes, bomb + Vector3.yAxis, params, reaches))) then
 			shown = bomb
 		end
 		for _, player in members do

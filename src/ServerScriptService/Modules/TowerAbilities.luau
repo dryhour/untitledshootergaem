@@ -14,10 +14,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.AbilityConfig)
 local Aim = require(Shared.AbilityAim)
 local Lightning = require(Shared.Lightning)
+local CurrentMap = require(Shared.CurrentMap)
 
 local Services = script.Parent.Parent:WaitForChild("Services")
 local DamageService = require(Services.DamageService)
 local DeathService = require(Services.DeathService)
+local GrenadeService = require(Services.GrenadeService)
 local TeamService = require(Services.TeamService)
 
 local MAX_ORIGIN_DISTANCE = 8
@@ -81,8 +83,16 @@ local C = {
 	mudWet = Color3.fromHex("583A28"),
 	mudEdge = Color3.fromHex("976039"),
 	mudBubble = Color3.fromHex("EAB977"),
-	scanGuide = Color3.fromHex("FFD67A"),
-	scanWave = Color3.fromHex("FF9D27"),
+	quakeGround = Color3.fromHex("5E4A3A"),
+	quakeEdge = Color3.fromHex("8C7560"),
+	quakeCrack = Color3.fromHex("1C1410"),
+	quakeRock = Color3.fromHex("6E6258"),
+	quakeDust = Color3.fromHex("B8A58C"),
+	wallCore = Color3.fromHex("FFE9A8"),
+	wallFlame = Color3.fromHex("FF7A1A"),
+	wallEmber = Color3.fromHex("C2300F"),
+	scanGuide = Color3.fromHex("C9A27A"),
+	scanWave = Color3.fromHex("A9825A"),
 	scanOutline = Color3.fromHex("FF6045"),
 }
 
@@ -92,6 +102,8 @@ local handlers = Tower.handlers
 local kit: Kit
 local round = 0
 local rng = Random.new()
+type Drawing = { steer: Vector3, steering: boolean }
+local drawing: { [Player]: Drawing } = {} -- each one's Flame Wall flame, while it is still running out
 
 ---------------------------------------------------------------------
 -- Helpers
@@ -643,24 +655,28 @@ local function slow(player: Player)
 	shocked[player] = { ends = ends, fx = feet }
 end
 
-local function shock(player: Player, origin: Vector3, hit: RaycastResult)
+-- `points`: the throw (Aim.shockPath); `hit`: what it sticks to at the end of it.
+local function shock(player: Player, points: { Vector3 }, hit: RaycastResult)
 	local info = Config.Shock
 	local this = round
-	local target = hit.Position + hit.Normal * 0.15
-	-- the ball streaks over, trailing yellow sparks
-	local ball = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.8, CFrame = CFrame.new(origin), Color = C.shockCore })
+	-- the ball is thrown like a grenade, trailing yellow sparks
+	local ball = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.8, CFrame = CFrame.new(points[1]), Color = C.shockCore })
 	emitter(ball, C.shockArc, 60, { Speed = NumberRange.new(0.5, 2), Lifetime = NumberRange.new(0.15, 0.3) })
-	local seconds = math.max((target - origin).Magnitude / info.Speed, 0.05)
 	local began = os.clock()
-	while os.clock() - began < seconds and round == this do
-		ball.Position = origin:Lerp(target, (os.clock() - began) / seconds)
+	while round == this do
+		local along = (os.clock() - began) / Aim.SHOCK_STEP + 1
+		if along >= #points then
+			break
+		end
+		local i = math.floor(along)
+		ball.Position = points[i]:Lerp(points[i + 1], along - i)
 		task.wait()
 	end
 	ball:Destroy()
 	if round ~= this then
 		return
 	end
-	-- flattens into a disc on the wall, and stays with it if the wall moves
+	-- it sticks, flattened into a disc on what it touched (wall, floor or ceiling), and stays with it if that moves
 	local wall = hit.Instance
 	local discFrame = CFrame.lookAlong(hit.Position + hit.Normal * 0.1, hit.Normal) * CFrame.Angles(0, math.pi / 2, 0)
 	local offset = wall.CFrame:ToObjectSpace(discFrame)
@@ -737,12 +753,12 @@ handlers.Shock = function(phase: string, cast: Cast)
 	if not origin or not direction then
 		return
 	end
-	local hit = Aim.wall(origin, direction, Config.Shock.Reach)
+	local points, hit = Aim.shockPath(origin, direction)
 	if not hit then
 		return
 	end
 	cast.spend(Config.Shock.Cooldown)
-	task.spawn(shock, cast.player, origin + direction * 1.5, hit)
+	task.spawn(shock, cast.player, points, hit)
 end
 
 ---------------------------------------------------------------------
@@ -835,6 +851,12 @@ local function armorUp(player: Player, character: Model)
 	character:SetAttribute("FlameArmor", true)
 	character:SetAttribute("FlameArmorUntil", now() + Config.FlameArmor.Time)
 	plates(character, 0.25)
+	-- a roar of flame as it lights, heard around them
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		sound(root, "Explostion 2", 0.45, 0.7, 90)
+		sound(root, "GrenadeThrow", 1, 0.5, 90)
+	end
 	local this = round
 	task.delay(Config.FlameArmor.Time, function()
 		if tokens[player] == mine and round == this and character:GetAttribute("FlameArmor") then
@@ -860,7 +882,6 @@ handlers.FlameArmor = function(phase: string, cast: Cast)
 	end
 	lit[player] = character
 	cast.spend(nil)
-	sound(cast.root, "GrenadeThrow", 0.8, 0.6) -- a low whoosh
 	local torso = torsoOf(character)
 	if torso then
 		local wrap = emitter(torso, C.flame, 0, { Speed = NumberRange.new(3, 6), Size = NumberSequence.new(0.7, 0), Acceleration = Vector3.yAxis * 8 })
@@ -1262,29 +1283,38 @@ end
 ---------------------------------------------------------------------
 -- 06 Fire Crackers
 ---------------------------------------------------------------------
-local function streak(from: Vector3)
+local function streak(from: Vector3, reach: number?)
 	local angle = rng:NextNumber(0, math.pi * 2)
 	local way = Vector3.new(math.cos(angle), 0, math.sin(angle))
-	local to = from + way * rng:NextNumber(5, 9)
+	local to = from + way * rng:NextNumber(0.6, 1) * (reach or 9)
 	local spark = part({ Size = Vector3.new(0.12, 0.12, 1.2), CFrame = CFrame.lookAlong(from, way), Color = C.crackSpark })
 	tween(spark, 0.22, { CFrame = CFrame.lookAlong(to, way), Transparency = 1 }, Enum.EasingStyle.Linear)
 	Debris:AddItem(spark, 0.25)
 end
 
-local function crackers(player: Player, origin: Vector3, floor: RaycastResult)
+-- One marked spot: the warning ring goes down on the floor at once (for everyone, the size of the targeting
+-- circle), and the cluster drops in from above it, below any ceiling.
+local function crackers(player: Player, floor: RaycastResult)
 	local info = Config.Crackers
 	local this = round
 	local landing = floor.Position + Vector3.yAxis * 0.35
-	local path, seconds = Aim.arc(origin, landing)
-	local cluster = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, CFrame = CFrame.new(origin), Color = C.cluster })
+	local ringAnchor, ring = groundRing(floor.Position + Vector3.yAxis * 0.06, info.Radius, C.crackRing)
+	local above = workspace:Raycast(landing, Vector3.yAxis * info.Drop, Aim.params())
+	local height = if above then math.max(above.Distance - 1, 1) else info.Drop
+	local from = landing + Vector3.yAxis * height
+	local seconds = 0.25 + height / 70
+	local cluster = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, CFrame = CFrame.new(from), Color = C.cluster })
 	emitter(cluster, C.crackSpark, 30, { Speed = NumberRange.new(0.5, 2), Lifetime = NumberRange.new(0.15, 0.3), Size = NumberSequence.new(0.2, 0) })
 	local began = os.clock()
 	while os.clock() - began < seconds and round == this do
-		cluster.Position = path((os.clock() - began) / seconds)
+		local along = (os.clock() - began) / seconds
+		cluster.Position = from:Lerp(landing, along * along) -- falling, faster and faster
+		ring.Transparency = 0.1 + math.abs(math.sin(os.clock() * 10)) * 0.3
 		task.wait()
 	end
 	if round ~= this then
 		cluster:Destroy()
+		ringAnchor:Destroy()
 		return
 	end
 	-- it sticks, and moves with the platform
@@ -1300,19 +1330,49 @@ local function crackers(player: Player, origin: Vector3, floor: RaycastResult)
 		Material = Enum.Material.SmoothPlastic,
 		Transparency = 0.4,
 	})
-	local ringAnchor, ring = groundRing(floor.Position + Vector3.yAxis * 0.06, info.Radius, C.crackRing)
 	local hiss = emitter(cluster, Color3.fromRGB(120, 110, 110), 20, { Speed = NumberRange.new(1, 2), Lifetime = NumberRange.new(0.4, 0.8), Acceleration = Vector3.yAxis * 3, LightEmission = 0 })
+	-- it bursts apart: little crackers skitter out across the ring, each hissing, and the pops go off among them
+	local pieces: { { ball: BasePart, off: Vector3 } } = {}
+	for i = 1, info.Pieces do
+		local angle = (i / info.Pieces) * math.pi * 2 + rng:NextNumber(-0.3, 0.3)
+		local off = Vector3.new(math.cos(angle), 0, math.sin(angle)) * info.Radius * rng:NextNumber(0.25, 0.85)
+		local ball = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.4, CFrame = CFrame.new(landing), Color = C.cluster })
+		emitter(ball, C.crackSpark, 10, { Speed = NumberRange.new(0.5, 1.5), Lifetime = NumberRange.new(0.1, 0.25), Size = NumberSequence.new(0.12, 0) })
+		tween(ball, 0.3, { Position = landing + off - Vector3.yAxis * 0.15 })
+		table.insert(pieces, { ball = ball, off = off - Vector3.yAxis * 0.15 })
+	end
+	local spread = os.clock() + 0.3
 	local function place(): Vector3
 		if platform.Parent then
 			local at = (platform.CFrame * offset).Position
 			cluster.Position = at
 			scorch.CFrame = CFrame.new(at - Vector3.yAxis * 0.31) * CFrame.Angles(0, 0, math.pi / 2)
 			ringAnchor.CFrame = CFrame.new(at - Vector3.yAxis * 0.29)
+			if os.clock() > spread then
+				for _, piece in pieces do
+					piece.ball.Position = at + piece.off
+				end
+			end
 		end
 		return cluster.Position
 	end
+	-- one pop somewhere among them: a flash, sparks and a crack, there
+	local function popAt(spot: Vector3, big: boolean)
+		local flash = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.4, CFrame = CFrame.new(spot), Color = C.star })
+		tween(flash, 0.15, { Size = Vector3.one * (if big then 3.2 else 2), Transparency = 1, Color = C.crackRing })
+		Debris:AddItem(flash, 0.2)
+		for _ = 1, if big then 5 else 3 do
+			streak(spot, 4)
+		end
+		local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(spot), Transparency = 1 })
+		local puff = emitter(holder, Color3.fromRGB(150, 140, 140), 0, { Speed = NumberRange.new(1, 3), Lifetime = NumberRange.new(0.3, 0.5), LightEmission = 0, Size = NumberSequence.new(0.6, 1.4) })
+		puff:Emit(4)
+		Debris:AddItem(holder, 0.6)
+		sound(spot, "Pistol Fire", if big then 0.9 else 0.55, rng:NextNumber(1.3, 1.7) - (if big then 0.3 else 0))
+	end
 	local started = os.clock()
 	local pops = #info.Pops
+	local broke: Vector3? = nil -- where it last blew out the cover
 	for burst = 0, info.Bursts - 1 do
 		for pop = 1, pops do
 			local at = info.Warn + burst * ((pops - 1) * info.Gap + info.Pause) + (pop - 1) * info.Gap
@@ -1322,16 +1382,29 @@ local function crackers(player: Player, origin: Vector3, floor: RaycastResult)
 				task.wait()
 			end
 			if round ~= this then
+				for _, piece in pieces do
+					piece.ball:Destroy()
+				end
 				return
 			end
 			local center = place()
 			local last = burst == info.Bursts - 1 and pop == pops
 			local amount = info.Pops[pop]
-			-- gold sparks skitter across the floor; the third pop of a burst hits harder
-			for _ = 1, if pop == pops then 7 else 4 do
-				streak(center)
+			if pop == 1 and (not broke or (center - broke).Magnitude > 2) then
+				broke = center
+				GrenadeService:breakAt(center, player) -- like a grenade: the cover round it bursts
 			end
-			sound(center, "Pistol Fire", if pop == pops then 0.9 else 0.55, if pop == pops then 1.1 else 1.5)
+			-- pops go off across the ring among the pieces; the last of a burst hits harder, with a few at once
+			for n = 1, if pop == pops then 3 else 1 do
+				local piece = pieces[rng:NextInteger(1, #pieces)]
+				local spot = if piece then piece.ball.Position else center
+				popAt(spot + Vector3.yAxis * 0.2, n == 1 and pop == pops)
+				if piece then
+					local rest = piece.ball.Position
+					piece.ball.Position = rest + Vector3.yAxis * 0.6 -- it jumps with the bang
+					tween(piece.ball, 0.15, { Position = rest })
+				end
+			end
 			-- each enemy in the ring right now takes one hit; walls and floors keep them safe
 			for _, target in bodies() do
 				if not isFoe(player, target) then
@@ -1351,6 +1424,10 @@ local function crackers(player: Player, origin: Vector3, floor: RaycastResult)
 				hiss.Rate = 0
 				local smoke = emitter(scorch, Color3.fromRGB(150, 140, 140), 0, { Speed = NumberRange.new(1, 3), Lifetime = NumberRange.new(0.3, 0.6), LightEmission = 0, Size = NumberSequence.new(1.2, 2) })
 				smoke:Emit(20)
+				for _, piece in pieces do
+					popAt(piece.ball.Position + Vector3.yAxis * 0.2, false) -- they all go off at the end
+					piece.ball:Destroy()
+				end
 				ringAnchor:Destroy()
 				cluster.Transparency = 1
 				tween(scorch, 0.6, { Transparency = 1 })
@@ -1361,24 +1438,34 @@ local function crackers(player: Player, origin: Vector3, floor: RaycastResult)
 	end
 end
 
+-- "use" comes with the spots marked on the map (cast.b), in the order they were marked; one goes to each.
 handlers.Crackers = function(phase: string, cast: Cast)
-	if phase ~= "use" or not cast.ready() then
+	if phase ~= "use" or not cast.ready() or type(cast.b) ~= "table" then
 		return
 	end
-	local origin = cast.a
-	local target = cast.b
-	if typeof(origin) ~= "Vector3" or typeof(target) ~= "Vector3" or not ((origin - cast.head.Position).Magnitude < MAX_ORIGIN_DISTANCE) then
+	local info = Config.Crackers
+	local _, humanoid = living(cast.player)
+	local feet = Aim.feet(cast.root, humanoid)
+	local floors = {}
+	for i = 1, math.min(#cast.b, info.Marks) do
+		local spot = cast.b[i]
+		if typeof(spot) ~= "Vector3" or spot.X ~= spot.X or spot.Y ~= spot.Y or spot.Z ~= spot.Z then
+			continue
+		end
+		-- the same checks the map made, a little looser for the trip here
+		local floor = Aim.floorAt(spot)
+		if floor and Aim.mapCheck(feet, floor.Position, 4) and Aim.clearAbove(floor.Position) then
+			table.insert(floors, floor)
+		end
+	end
+	if #floors == 0 then
 		return
 	end
-	if (target - origin).Magnitude > Config.Crackers.Reach + 2 then
-		return
+	cast.spend(info.Cooldown)
+	sound(cast.head.Position, "GrenadeBounce", 0.6, 0.7) -- sent off
+	for i, floor in floors do
+		task.delay((i - 1) * info.Launch, crackers, cast.player, floor)
 	end
-	local floor = Aim.floorAt(target)
-	if not floor then
-		return
-	end
-	cast.spend(Config.Crackers.Cooldown)
-	task.spawn(crackers, cast.player, origin, floor)
 end
 
 ---------------------------------------------------------------------
@@ -1413,19 +1500,9 @@ local function blow(player: Player, cam: Cam?)
 	kit.networker:fire(player, "dropcam", nil, nil, nil)
 	local info = Config.Dropcam
 	local center = cam.body.Position
-	cam.eye.Color = Color3.new(1, 1, 1)
-	-- a violet shockwave
-	local wave = part({ Shape = Enum.PartType.Ball, Size = Vector3.one, CFrame = CFrame.new(center), Color = C.wave, Transparency = 0.2 })
-	tween(wave, 0.3, { Size = Vector3.one * info.Radius * 2, Transparency = 1 })
-	Debris:AddItem(wave, 0.35)
-	shockwave(center, C.wave, info.Radius, 0.35)
-	sound(center, "Explosion", 0.8, 1.2)
-	for _, target in bodies() do
-		if isFoe(player, target) and (target.root.Position - center).Magnitude <= info.Radius and clear(center, target.root.Position) then
-			hurt(target, info.Damage, center, player, "DROPCAM")
-		end
-	end
 	cam.body:Destroy()
+	-- a grenade's blast: everyone sees and feels it, the cover round it is blown out, and close up it kills
+	GrenadeService:explodeAt(center, player, info.Damage, "DROPCAM")
 	kit.cooldown(player, cam.key, info.Cooldown)
 end
 
@@ -1485,6 +1562,7 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 		beeped = false,
 	}
 	cams[player] = cam
+	body:SetAttribute("DropcamOwner", player.UserId) -- its owner finds it by this if the remote's reference to it hasn't streamed in yet
 	sound(body, "Equip Secondary", 0.7, 1.4) -- the lens clicks open
 	setMode(player, cam)
 end
@@ -1614,9 +1692,16 @@ end
 
 -- AbilityService: the way its owner looks, as a yaw; the drone turns to drive that way.
 function Tower.drive(player: Player, yaw: number)
+	if math.abs(yaw) >= 1e4 then
+		return
+	end
 	local cam = cams[player]
-	if cam and math.abs(yaw) < 1e4 then
+	if cam then
 		cam.target = yaw
+	end
+	local draw = drawing[player] -- a flame wall being steered
+	if draw then
+		draw.steer = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
 	end
 end
 
@@ -1629,9 +1714,9 @@ local ORB_COLORS = {
 	WaterWall = C.waterLine,
 	Crackers = C.crackRing,
 	Dropcam = C.eye,
-	Mud = C.mudEdge,
+	Mud = C.quakeEdge,
 	Scan = C.scanWave,
-	FlameWall = Color3.fromRGB(255, 120, 30),
+	FlameWall = C.wallFlame,
 }
 local holding: { [Player]: BasePart } = {}
 local holdSince: { [Player]: number } = {}
@@ -1670,94 +1755,102 @@ function Tower.hold(player: Player, name: string?)
 end
 
 ---------------------------------------------------------------------
--- 08 Mud Puddle
+-- 08 Mud Puddle: an earthquake
 ---------------------------------------------------------------------
+-- A thrown stone lands and the ground in Radius splits and shakes: cracks run out from the middle, rubble
+-- jumps with every tremor and dust rises from the cracks. Enemies standing in it are slowed, their steps
+-- crunch, and their screens shake (the client reads QuakeUntil on their root).
+type Rubble = { piece: BasePart, rest: CFrame }
 type Puddle = {
 	owner: Player,
 	floor: BasePart,
 	offset: CFrame,
 	center: Vector3,
 	ends: number,
-	pad: BasePart,
-	rim: BasePart,
-	marks: { BasePart }, -- footprints and cracks: they move with it and go with it
+	pad: BasePart, -- the churned ground
+	rim: BasePart, -- its broken edge
+	marks: { BasePart }, -- cracks: they move with it and go with it
+	rubble: { Rubble },
 	inside: { [Model]: { at: Vector3 } },
 	nextCheck: number,
+	nextTremor: number,
+	nextRumble: number,
 	cracked: boolean,
 	round: number,
 }
 local puddles: { Puddle } = {}
-local squelched: { [Model]: number } = {} -- last squelch under each enemy, across every puddle, so overlaps don't double up
-
-local function mudBall(frame: CFrame): Part
-	local ball = ellipsoid(frame, Vector3.new(0.8, 0.8, 1.3), C.mudWet, 0)
-	ball.Material = Enum.Material.SmoothPlastic
-	return ball
-end
+local squelched: { [Model]: number } = {} -- last crunch under each enemy, across every quake, so overlaps don't double up
 
 local function flat(at: Vector3, size: Vector3, color: Color3, look: Vector3?): Part
 	return part({
 		Size = size,
 		CFrame = if look then CFrame.lookAlong(at, look) else CFrame.new(at),
 		Color = color,
-		Material = Enum.Material.Mud,
+		Material = Enum.Material.Slate,
 	})
 end
 
-local function footprint(puddle: Puddle, feet: Vector3, way: Vector3)
-	if #puddle.marks > 60 then
-		return
-	end
-	local look = Aim.flat(way) or Vector3.zAxis
-	local side = look:Cross(Vector3.yAxis) * (if #puddle.marks % 2 == 0 then 0.3 else -0.3)
-	local mark = flat(Vector3.new(feet.X, puddle.center.Y + 0.1, feet.Z) + side, Vector3.new(0.45, 0.04, 0.85), Color3.fromRGB(46, 29, 19), look)
-	table.insert(puddle.marks, mark)
-end
-
--- Bubbles swell by the latest print and burst with the squelch.
-local function bubbles(at: Vector3)
-	for _ = 1, 3 do
-		local spot = Vector3.new(at.X + rng:NextNumber(-0.6, 0.6), at.Y + 0.12, at.Z + rng:NextNumber(-0.6, 0.6))
-		local bubble = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.1, CFrame = CFrame.new(spot), Color = C.mudBubble, Material = Enum.Material.Glass, Transparency = 0.25 })
-		tween(bubble, 0.35, { Size = Vector3.one * rng:NextNumber(0.3, 0.5) })
-		task.delay(0.4, function()
-			bubble:Destroy()
-		end)
-	end
-end
-
-local function mudSpray(at: Vector3, count: number, speed: number)
+-- A puff of dust, with grit flying out of it.
+local function dustPuff(at: Vector3, count: number, speed: number)
 	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-	local spray = emitter(holder, C.mudEdge, 0, {
+	local puff = emitter(holder, C.quakeDust, 0, {
+		LightEmission = 0,
+		Speed = NumberRange.new(speed * 0.4, speed),
+		SpreadAngle = Vector2.new(80, 80),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.yAxis * -1,
+		Drag = 2,
+		Lifetime = NumberRange.new(0.6, 1.2),
+		Size = NumberSequence.new(0.7, 2),
+		Transparency = NumberSequence.new(0.35, 1),
+	})
+	puff:Emit(count)
+	local grit = emitter(holder, C.quakeRock, 0, {
 		LightEmission = 0,
 		Speed = NumberRange.new(speed, speed * 1.8),
-		SpreadAngle = Vector2.new(70, 70),
+		SpreadAngle = Vector2.new(60, 60),
 		EmissionDirection = Enum.NormalId.Top,
-		Acceleration = Vector3.yAxis * -40,
-		Size = NumberSequence.new(0.25, 0.05),
-		Transparency = NumberSequence.new(0, 0.3),
+		Acceleration = Vector3.yAxis * -45,
+		Size = NumberSequence.new(0.2, 0.1),
+		Transparency = NumberSequence.new(0),
 	})
-	spray:Emit(count)
-	Debris:AddItem(holder, 1.2)
+	grit:Emit(math.ceil(count / 2))
+	Debris:AddItem(holder, 1.6)
 end
 
-local function mud(player: Player, origin: Vector3, direction: Vector3)
+-- A jagged crack from `from`, out along `out` (flat), `length` long, in kinked pieces that narrow.
+local function crack(puddle: Puddle, from: Vector3, out: Vector3, length: number, width: number)
+	local at = from
+	local left = length
+	while left > 0.3 do
+		local piece = math.min(left, rng:NextNumber(1.2, 2.4))
+		local way = CFrame.Angles(0, rng:NextNumber(-0.45, 0.45), 0):VectorToWorldSpace(out)
+		local to = at + way * piece
+		local mid = (at + to) / 2
+		table.insert(puddle.marks, flat(Vector3.new(mid.X, puddle.center.Y + 0.08, mid.Z), Vector3.new(width, 0.05, piece + 0.15), C.quakeCrack, way))
+		at = to
+		width = math.max(width * 0.85, 0.12)
+		left -= piece
+	end
+end
+
+local function quake(player: Player, origin: Vector3, direction: Vector3)
 	local info = Config.Mud
 	local this = round
 	local points, floor = Aim.mudPath(origin, direction)
 	if not floor then
 		return
 	end
-	-- the ball stretches along its arc, shedding drops
-	local ball = mudBall(CFrame.new(points[1]))
-	emitter(ball, C.mudEdge, 20, {
+	-- a tumbling stone, trailing dust
+	local stone = part({ Size = Vector3.new(0.9, 0.7, 1.1), CFrame = CFrame.new(points[1]), Color = C.quakeRock, Material = Enum.Material.Slate })
+	emitter(stone, C.quakeDust, 18, {
 		LightEmission = 0,
-		Speed = NumberRange.new(0.5, 1.5),
-		Acceleration = Vector3.yAxis * -30,
-		Size = NumberSequence.new(0.16, 0),
-		Lifetime = NumberRange.new(0.3, 0.5),
+		Speed = NumberRange.new(0.3, 1),
+		Lifetime = NumberRange.new(0.3, 0.6),
+		Size = NumberSequence.new(0.5, 1),
+		Transparency = NumberSequence.new(0.4, 1),
 	})
-	sound(ball, "GrenadeThrow", 0.6, 0.8)
+	sound(stone, "GrenadeThrow", 0.6, 0.7)
 	local began = os.clock()
 	while round == this do
 		local along = (os.clock() - began) / Aim.MUD_STEP
@@ -1765,17 +1858,15 @@ local function mud(player: Player, origin: Vector3, direction: Vector3)
 		if index >= #points then
 			break
 		end
-		local a, b = points[index], points[index + 1]
-		local way = b - a
-		local at = a:Lerp(b, along - (index - 1))
-		ball.CFrame = if way.Magnitude > 1e-3 then CFrame.lookAlong(at, way) else CFrame.new(at)
+		local at = points[index]:Lerp(points[index + 1], along - (index - 1))
+		stone.CFrame = CFrame.new(at) * CFrame.Angles(os.clock() * 9, os.clock() * 6, 0)
 		task.wait()
 	end
-	ball:Destroy()
+	stone:Destroy()
 	if round ~= this then
 		return
 	end
-	-- a low splat and a ring of mud spreading out over the floor
+	-- a heavy thud: the ground heaves, splits and throws up dust
 	local center = floor.Position
 	local surface = floor.Instance :: BasePart
 	local sideways = CFrame.Angles(0, 0, math.pi / 2)
@@ -1783,22 +1874,23 @@ local function mud(player: Player, origin: Vector3, direction: Vector3)
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(0.06, 2.6, 2.6),
 		CFrame = CFrame.new(center + Vector3.yAxis * 0.04) * sideways,
-		Color = C.mudEdge,
-		Material = Enum.Material.Mud,
+		Color = C.quakeEdge,
+		Material = Enum.Material.Slate,
 	})
 	local pad = part({
 		Shape = Enum.PartType.Cylinder,
 		Size = Vector3.new(0.08, 2, 2),
 		CFrame = CFrame.new(center + Vector3.yAxis * 0.06) * sideways,
-		Color = C.mudWet,
-		Material = Enum.Material.Mud,
+		Color = C.quakeGround,
+		Material = Enum.Material.Ground,
 	})
-	tween(rim, 0.3, { Size = Vector3.new(0.06, info.Radius * 2 + 0.8, info.Radius * 2 + 0.8) })
-	tween(pad, 0.3, { Size = Vector3.new(0.08, info.Radius * 2 - 0.6, info.Radius * 2 - 0.6) })
-	shockwave(center + Vector3.yAxis * 0.1, C.mudEdge, info.Radius, 0.3)
-	mudSpray(center + Vector3.yAxis * 0.3, 30, 8)
-	sound(center, "GoreExplode", 0.8, 0.6)
-	table.insert(puddles, {
+	tween(rim, 0.25, { Size = Vector3.new(0.06, info.Radius * 2 + 0.8, info.Radius * 2 + 0.8) })
+	tween(pad, 0.25, { Size = Vector3.new(0.08, info.Radius * 2 - 0.6, info.Radius * 2 - 0.6) })
+	shockwave(center + Vector3.yAxis * 0.15, C.quakeDust, info.Radius + 2, 0.35)
+	dustPuff(center + Vector3.yAxis * 0.3, 40, 10)
+	sound(center, "RockBreak", 1, 0.55, 90)
+	sound(center, "Explosion", 0.35, 0.45, 90)
+	local puddle: Puddle = {
 		owner = player,
 		floor = surface,
 		offset = surface.CFrame:ToObjectSpace(CFrame.new(center)),
@@ -1807,11 +1899,55 @@ local function mud(player: Player, origin: Vector3, direction: Vector3)
 		pad = pad,
 		rim = rim,
 		marks = {},
+		rubble = {},
 		inside = {},
 		nextCheck = 0,
+		nextTremor = os.clock() + info.Tremor,
+		nextRumble = 0,
 		cracked = false,
 		round = this,
-	})
+	}
+	-- cracks running out from the middle, and shorter ones in from the broken edge
+	local spokes = 7
+	for i = 1, spokes do
+		local angle = (i / spokes) * math.pi * 2 + rng:NextNumber(-0.25, 0.25)
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		crack(puddle, center, out, info.Radius * rng:NextNumber(0.75, 0.95), 0.45)
+		local edgeAngle = angle + math.pi / spokes
+		local edgeOut = Vector3.new(math.cos(edgeAngle), 0, math.sin(edgeAngle))
+		crack(puddle, center + edgeOut * info.Radius * 0.95, -edgeOut, info.Radius * rng:NextNumber(0.25, 0.4), 0.3)
+	end
+	-- loose rubble that jumps with each tremor
+	for _ = 1, 12 do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local distance = math.sqrt(rng:NextNumber(0.02, 1)) * (info.Radius - 1)
+		local size = Vector3.new(rng:NextNumber(0.4, 0.9), rng:NextNumber(0.3, 0.6), rng:NextNumber(0.4, 0.9))
+		local rest = CFrame.new(center + Vector3.new(math.cos(angle), 0, math.sin(angle)) * distance + Vector3.yAxis * (0.08 + size.Y / 2))
+			* CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.3, 0.3))
+		local piece = part({ Size = size, CFrame = rest, Color = C.quakeRock, Material = Enum.Material.Slate })
+		table.insert(puddle.rubble, { piece = piece, rest = rest })
+	end
+	table.insert(puddles, puddle)
+end
+
+-- A tremor: the rubble hops, dust spurts from the cracks, and the ground rumbles.
+local function tremor(puddle: Puddle)
+	for _, stone in puddle.rubble do
+		local hop = rng:NextNumber(0.25, 0.6)
+		local up = stone.rest * CFrame.new(0, hop, 0) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), 0, rng:NextNumber(-0.4, 0.4))
+		TweenService:Create(stone.piece, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { CFrame = up }):Play()
+	end
+	for _ = 1, 2 do
+		local mark = puddle.marks[rng:NextInteger(1, math.max(#puddle.marks, 1))]
+		if mark then
+			dustPuff(mark.Position + Vector3.yAxis * 0.2, 6, 3)
+		end
+	end
+	local clock = os.clock()
+	if clock >= puddle.nextRumble then
+		puddle.nextRumble = clock + 0.9
+		sound(puddle.center, "RockHit", 0.5, 0.45, Config.Mud.Hearing)
+	end
 end
 
 local function dryMud(puddle: Puddle)
@@ -1819,24 +1955,15 @@ local function dryMud(puddle: Puddle)
 	if index then
 		table.remove(puddles, index)
 	end
-	-- the surface flakes away
-	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(puddle.center + Vector3.yAxis * 0.2), Transparency = 1 })
-	local flakes = emitter(holder, Color3.fromHex("B98A5E"), 0, {
-		LightEmission = 0,
-		Speed = NumberRange.new(1, 3),
-		SpreadAngle = Vector2.new(80, 80),
-		EmissionDirection = Enum.NormalId.Top,
-		Acceleration = Vector3.yAxis * -12,
-		Size = NumberSequence.new(0.3, 0.1),
-	})
-	flakes.Shape = Enum.ParticleEmitterShape.Disc
-	flakes.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-	holder.Size = Vector3.new(Config.Mud.Radius * 2, 0.2, Config.Mud.Radius * 2)
-	flakes:Emit(60)
-	Debris:AddItem(holder, 1.5)
-	for _, piece in { puddle.pad, puddle.rim, table.unpack(puddle.marks) } do
-		tween(piece, 0.4, { Transparency = 1 })
-		Debris:AddItem(piece, 0.45)
+	-- it settles in one last cloud of dust
+	dustPuff(puddle.center + Vector3.yAxis * 0.3, 30, 4)
+	local pieces = { puddle.pad, puddle.rim, table.unpack(puddle.marks) }
+	for _, stone in puddle.rubble do
+		table.insert(pieces, stone.piece)
+	end
+	for _, piece in pieces do
+		tween(piece, 0.5, { Transparency = 1 })
+		Debris:AddItem(piece, 0.55)
 	end
 end
 
@@ -1856,20 +1983,23 @@ local function updatePuddle(puddle: Puddle)
 			for _, piece in { puddle.pad, puddle.rim, table.unpack(puddle.marks) } do
 				piece.CFrame += moved
 			end
+			for _, stone in puddle.rubble do
+				stone.rest += moved
+				stone.piece.CFrame += moved
+			end
 		end
 	end
-	-- the last second: the edges crack and lighten (it still works all the way out)
+	if clock >= puddle.nextTremor and not puddle.cracked then
+		puddle.nextTremor = clock + info.Tremor
+		tremor(puddle)
+	end
+	-- the last second: the shaking stops and the cracks fade (it still works all the way out)
 	if not puddle.cracked and puddle.ends - clock <= 1 then
 		puddle.cracked = true
-		tween(puddle.rim, 1, { Color = Color3.fromHex("C9A27A") })
-		tween(puddle.pad, 1, { Color = Color3.fromHex("7A5940") })
-		for i = 1, 10 do
-			local angle = (i / 10) * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
-			local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
-			local at = puddle.center + out * (info.Radius - 1.2) + Vector3.yAxis * 0.1
-			local crack = flat(at, Vector3.new(0.12, 0.03, rng:NextNumber(1.2, 2.4)), Color3.fromRGB(40, 26, 18), out)
-			table.insert(puddle.marks, crack)
+		for _, mark in puddle.marks do
+			tween(mark, 1, { Color = C.quakeEdge })
 		end
+		tween(puddle.pad, 1, { Color = C.quakeEdge })
 	end
 	if clock < puddle.nextCheck then
 		return
@@ -1884,45 +2014,40 @@ local function updatePuddle(puddle: Puddle)
 		local feet = Aim.feet(root, target.humanoid)
 		local off = feet - puddle.center
 		local velocity = root.AssemblyLinearVelocity
-		-- touching: on its floor, inside it, and not in the air
+		-- standing in it: on its floor, inside it, and not in the air
 		if Vector3.new(off.X, 0, off.Z).Magnitude > info.Radius or math.abs(off.Y) > 1.3 or math.abs(velocity.Y) > 3 then
 			continue
 		end
 		local character = target.character
 		seen[character] = true
 		if target.player then
-			-- slowed once, however many puddles they stand in
+			-- slowed once, however many quakes they stand in, and their screen shakes
 			local ends = (root:GetAttribute("SlowUntil") or 0) :: number
 			local scale = if ends > now() then math.min((root:GetAttribute("SlowScale") or 1) :: number, info.Slow) else info.Slow
 			root:SetAttribute("SlowScale", scale)
 			root:SetAttribute("SlowUntil", math.max(ends, now() + 0.15))
+			root:SetAttribute("QuakeUntil", now() + 0.2)
 		end
 		local state = puddle.inside[character]
 		if not state then
-			-- a fresh step in: the sharp splash
+			-- a fresh step in: a loud crunch and a burst of dust
 			puddle.inside[character] = { at = feet }
 			squelched[character] = clock
-			sound(root, "GoreExplode", 0.7, 1.3, info.Hearing)
-			mudSpray(feet + Vector3.yAxis * 0.2, 12, 5)
-			footprint(puddle, feet, velocity)
+			sound(root, "RockHit", 0.8, 1.1, info.Hearing)
+			dustPuff(feet + Vector3.yAxis * 0.2, 10, 4)
 			continue
 		end
-		if (feet - state.at).Magnitude > 1.6 then
-			state.at = feet
-			footprint(puddle, feet, velocity)
-		end
 		if clock - (squelched[character] or 0) >= info.Squelch then
-			-- the soft squelch, standing still or not; running adds a louder splat
+			-- the ground crunches under them, standing still or not; running is louder
 			squelched[character] = clock
-			sound(root, "GoreExplode", 0.3, 0.75, info.Hearing)
-			bubbles(Vector3.new(state.at.X, puddle.center.Y, state.at.Z))
-			if Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 8 then
-				sound(root, "Sand", 1, 0.6, info.Hearing)
-				mudSpray(feet + Vector3.yAxis * 0.2, 6, 4)
+			local running = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 8
+			sound(root, if running then "Stone" else "RockHit", if running then 1 else 0.35, if running then 0.7 else 1.3, info.Hearing)
+			if running then
+				dustPuff(feet + Vector3.yAxis * 0.2, 5, 3)
 			end
 		end
 	end
-	-- out of it: stepping back in is a fresh splash
+	-- out of it: stepping back in is a fresh crunch
 	for character in puddle.inside do
 		if not seen[character] then
 			puddle.inside[character] = nil
@@ -1943,7 +2068,7 @@ handlers.Mud = function(phase: string, cast: Cast)
 		return -- nowhere to land: the client keeps it in hand
 	end
 	cast.spend(Config.Mud.Cooldown)
-	task.spawn(mud, cast.player, origin, direction)
+	task.spawn(quake, cast.player, origin, direction)
 end
 
 ---------------------------------------------------------------------
@@ -1982,39 +2107,82 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 	local right = forward:Cross(Vector3.yAxis).Unit
 	local floorY = Aim.feet(root, humanoid).Y
 	local start = Vector3.new(root.Position.X, root.Position.Y + 0.5, root.Position.Z) -- chest height
-	-- a striped marker down the lane and a warning hum, for everyone: time to stop moving
+	-- the warning, for everyone: a fault line splits down the middle of the lane between two dusty edges,
+	-- and the ground grumbles. Time to stop moving.
 	local marks = {}
-	for along = 2, range, 4 do
-		local at = Vector3.new(start.X, floorY + 0.06, start.Z) + forward * along
-		table.insert(marks, part({ Size = Vector3.new(info.Width, 0.05, 1.2), CFrame = CFrame.lookAlong(at, forward), Color = C.scanWave, Transparency = 0.6 }))
+	local side = 1
+	for along = 1.5, range, 3 do
+		side = -side
+		local from = Vector3.new(start.X, floorY + 0.06, start.Z) + forward * (along - 1.5) + right * side * 0.5
+		local to = Vector3.new(start.X, floorY + 0.06, start.Z) + forward * (along + 1.5) - right * side * 0.5
+		local way = to - from
+		table.insert(marks, part({ Size = Vector3.new(0.35, 0.05, way.Magnitude + 0.1), CFrame = CFrame.lookAlong((from + to) / 2, way), Color = C.quakeCrack, Material = Enum.Material.Slate }))
 	end
-	for _, side in { -1, 1 } do
-		local at = Vector3.new(start.X, floorY + 0.07, start.Z) + forward * (range / 2) + right * side * info.Width / 2
-		table.insert(marks, part({ Size = Vector3.new(0.2, 0.05, range), CFrame = CFrame.lookAlong(at, forward), Color = C.scanGuide, Transparency = 0.3 }))
+	for _, edge in { -1, 1 } do
+		local at = Vector3.new(start.X, floorY + 0.07, start.Z) + forward * (range / 2) + right * edge * info.Width / 2
+		table.insert(marks, part({ Size = Vector3.new(0.3, 0.05, range), CFrame = CFrame.lookAlong(at, forward), Color = C.scanGuide, Material = Enum.Material.Slate, Transparency = 0.3 }))
 	end
-	sound(root, "BombTick", 0.8, 0.45) -- the hum
+	sound(root, "RockHit", 0.9, 0.4, 120) -- the grumble
 	task.wait(info.Warn)
 	local function clean()
 		for _, piece in marks do
-			tween(piece, 0.3, { Transparency = 1 })
-			Debris:AddItem(piece, 0.35)
+			tween(piece, 0.4, { Transparency = 1 })
+			Debris:AddItem(piece, 0.45)
 		end
 	end
 	if round ~= this then
 		clean()
 		return
 	end
-	-- one thin amber band sweeps the lane, through walls
-	local band = part({ Size = Vector3.new(info.Width, info.Height, 0.25), CFrame = CFrame.lookAlong(start, forward), Color = C.scanWave, Transparency = 0.45 })
-	light(band, C.scanWave, 14, 2)
-	sound(start, "Explosion", 0.3, 0.35) -- the bass pulse
+	-- the seismic wave: a ridge of heaving ground rolls down the lane, through walls, throwing up dust as
+	-- high as it reaches
+	local low = Vector3.new(start.X, floorY, start.Z)
+	local ridge = part({ Size = Vector3.new(info.Width, 1.4, 2.4), CFrame = CFrame.lookAlong(low, forward), Color = C.quakeGround, Material = Enum.Material.Slate })
+	local curtain = part({ Size = Vector3.new(info.Width, info.Height, 0.8), CFrame = CFrame.lookAlong(start, forward), Color = C.quakeDust, Material = Enum.Material.SmoothPlastic, Transparency = 0.8 })
+	local dust = emitter(curtain, C.quakeDust, 160, {
+		LightEmission = 0,
+		Speed = NumberRange.new(2, 6),
+		SpreadAngle = Vector2.new(40, 40),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.yAxis * -2,
+		Drag = 2,
+		Lifetime = NumberRange.new(0.6, 1.1),
+		Size = NumberSequence.new(1.4, 3),
+		Transparency = NumberSequence.new(0.45, 1),
+	})
+	dust.Shape = Enum.ParticleEmitterShape.Box
+	sound(start, "RockBreak", 1, 0.45, 160) -- the crack of it starting
+	sound(start, "Explosion", 0.4, 0.35, 160) -- and the deep thump
 	local checked: { [Model]: boolean } = {}
 	local began = os.clock()
 	local last = 0
+	local nextRubble = 0
+	local nextRumble = 0
 	while round == this do
 		local reach = math.min((os.clock() - began) * info.Speed, range)
-		band.CFrame = CFrame.lookAlong(start + forward * reach, forward)
-		-- each enemy is checked once, as the leading edge passes them
+		local clock = os.clock()
+		-- it heaves up and down as it goes
+		local heave = math.sin(clock * 30) * 0.25
+		ridge.CFrame = CFrame.lookAlong(low + forward * reach + Vector3.yAxis * (0.3 + heave), forward) * CFrame.Angles(math.sin(clock * 23) * 0.08, 0, 0)
+		curtain.CFrame = CFrame.lookAlong(start + forward * reach, forward)
+		-- rocks jump out of the ground behind it
+		if reach >= nextRubble then
+			nextRubble = reach + 5
+			for _ = 1, 3 do
+				local at = low + forward * (reach - 1) + right * rng:NextNumber(-info.Width / 2, info.Width / 2)
+				local rock = part({ Size = Vector3.new(rng:NextNumber(0.4, 0.9), rng:NextNumber(0.3, 0.6), rng:NextNumber(0.4, 0.9)), CFrame = CFrame.new(at), Color = C.quakeRock, Material = Enum.Material.Slate })
+				TweenService:Create(rock, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), {
+					CFrame = CFrame.new(at + Vector3.yAxis * rng:NextNumber(1, 2.2)) * CFrame.Angles(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), 0),
+				}):Play()
+				tween(rock, 0.9, { Transparency = 1 })
+				Debris:AddItem(rock, 0.95)
+			end
+		end
+		if clock >= nextRumble then
+			nextRumble = clock + 0.4
+			sound(start + forward * reach, "RockHit", 0.6, 0.45, 100)
+		end
+		-- each enemy is checked once, as the leading edge passes them; it shakes them either way
 		for _, target in bodies() do
 			if checked[target.character] or not isFoe(player, target) then
 				continue
@@ -2025,6 +2193,9 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 				continue
 			end
 			checked[target.character] = true
+			if target.player then
+				target.root:SetAttribute("QuakeUntil", now() + 0.35)
+			end
 			if moving(target) then
 				reveal(player, target)
 			end
@@ -2035,8 +2206,11 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 		end
 		task.wait()
 	end
-	tween(band, 0.2, { Transparency = 1 })
-	Debris:AddItem(band, 0.25)
+	dust.Enabled = false
+	tween(ridge, 0.3, { Transparency = 1, Size = Vector3.new(info.Width, 0.1, 2.4) })
+	tween(curtain, 0.6, { Transparency = 1 })
+	Debris:AddItem(ridge, 0.35)
+	Debris:AddItem(curtain, 1.2)
 	clean()
 end
 
@@ -2055,6 +2229,273 @@ handlers.Scan = function(phase: string, cast: Cast)
 	held = math.clamp(held, 0, os.clock() - (holdSince[cast.player] or os.clock()) + 0.2)
 	cast.spend(Config.Scan.Cooldown)
 	task.spawn(scan, cast.player, root, humanoid, level, Aim.scanRange(held))
+end
+
+---------------------------------------------------------------------
+-- 10 Flame Wall
+---------------------------------------------------------------------
+-- The left button sends a flame running out along the floor, through walls too. While the button is held it
+-- turns toward where its caster looks (Tower.drive); let go and it runs on straight, to Length along its
+-- path. Then the wall rises from the near end to the far end and burns: it hurts enemies in it, heals its
+-- caster once a cast, and blocks sight (kit.walls) from both sides. Anyone can still walk and shoot through.
+type Section = { from: Vector3, to: Vector3, frame: CFrame, length: number, core: Part, glow: Part, starts: number, lit: boolean }
+
+-- Floors and ramps only, so the flame runs through walls and cover.
+local function floorParams(): RaycastParams
+	local map = CurrentMap.get()
+	local list = {}
+	for _, name in { "Floor", "Ramps" } do
+		local folder = map and map:FindFirstChild(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = list
+	return params
+end
+
+-- The nearest point of the burning sections to `at`, across the floor: how far, the floor height there and
+-- the point itself. A body at a bend is only counted once.
+local function nearestFlame(sections: { Section }, at: Vector3): (number, number?, Vector3?)
+	local best, height, point = math.huge, nil, nil
+	local p = Vector3.new(at.X, 0, at.Z)
+	for _, section in sections do
+		if not section.lit then
+			continue
+		end
+		local a = Vector3.new(section.from.X, 0, section.from.Z)
+		local ab = Vector3.new(section.to.X, 0, section.to.Z) - a
+		local t = if ab:Dot(ab) > 1e-6 then math.clamp((p - a):Dot(ab) / ab:Dot(ab), 0, 1) else 0
+		local distance = (p - (a + ab * t)).Magnitude
+		if distance < best then
+			best = distance
+			height = section.from.Y + (section.to.Y - section.from.Y) * t
+			point = section.from:Lerp(section.to, t)
+		end
+	end
+	return best, height, point
+end
+
+local function healOverTime(player: Player, amount: number, seconds: number)
+	local _, _, root = living(player)
+	if root then
+		healNumber(root, amount)
+	end
+	local steps = math.max(math.round(seconds / 0.25), 1)
+	for _ = 1, steps do
+		local _, humanoid = living(player)
+		if not humanoid then
+			return
+		end
+		humanoid.Health = math.min(humanoid.Health + amount / steps, humanoid.MaxHealth)
+		task.wait(0.25)
+	end
+end
+
+-- Sheets of fire rise over one section, from the floor up.
+local function rise(section: Section)
+	local info = Config.FlameWall
+	section.lit = true
+	local up = section.frame + Vector3.yAxis * (info.Height / 2)
+	tween(section.core, 0.25, { Size = Vector3.new(info.Thickness * 0.45, info.Height, section.length + 0.3), CFrame = up })
+	tween(section.glow, 0.25, { Size = Vector3.new(info.Thickness, info.Height + 0.6, section.length + 0.6), CFrame = up + Vector3.yAxis * 0.3 })
+	for _, effect in section.glow:GetChildren() do
+		if effect:IsA("ParticleEmitter") then
+			effect.Enabled = true
+		end
+	end
+	table.insert(kit.walls, section.glow) -- it hides what is behind it from now on
+end
+
+local function flameWall(player: Player, start: Vector3, heading: Vector3)
+	local info = Config.FlameWall
+	local this = round
+	local draw: Drawing = { steer = heading, steering = true }
+	drawing[player] = draw
+	local params = floorParams()
+
+	-- a bright ember races out along the floor, leaving a burning line
+	local ember = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, CFrame = CFrame.new(start + Vector3.yAxis * 0.6), Color = C.wallCore })
+	light(ember, C.wallFlame, 14, 3)
+	emitter(ember, C.wallFlame, 60, {
+		Speed = NumberRange.new(1, 3),
+		Lifetime = NumberRange.new(0.2, 0.5),
+		Acceleration = Vector3.yAxis * 10,
+		Size = NumberSequence.new(0.8, 0),
+	})
+	sound(ember, "GrenadeThrow", 0.9, 0.7)
+	local points = { start }
+	local lines = {}
+	local position = start
+	local travelled = 0
+	local function saveTo(to: Vector3)
+		local from = points[#points]
+		local way = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		if way.Magnitude > 0.05 then
+			table.insert(lines, part({
+				Size = Vector3.new(0.6, 0.06, way.Magnitude + 0.1),
+				CFrame = CFrame.lookAlong((from + to) / 2 + Vector3.yAxis * 0.06, way),
+				Color = C.wallFlame,
+				Transparency = 0.15,
+			}))
+		end
+		table.insert(points, to)
+	end
+	while travelled < info.Length and round == this do
+		local dt = task.wait()
+		if draw.steering then
+			local want = draw.steer
+			local angle = math.atan2(heading:Cross(want).Y, heading:Dot(want))
+			heading = CFrame.Angles(0, math.clamp(angle, -info.Turn * dt, info.Turn * dt), 0):VectorToWorldSpace(heading)
+		end
+		local step = math.min(info.Speed * dt, info.Length - travelled)
+		local ahead = position + heading * step
+		local floor = workspace:Raycast(Vector3.new(ahead.X, position.Y + 5, ahead.Z), Vector3.yAxis * -12, params)
+		position = Vector3.new(ahead.X, if floor then floor.Position.Y else position.Y, ahead.Z)
+		travelled += step
+		ember.CFrame = CFrame.new(position + Vector3.yAxis * 0.6)
+		if (position - points[#points]).Magnitude >= info.Piece then
+			saveTo(position)
+		end
+	end
+	if (position - points[#points]).Magnitude > 0.3 then
+		saveTo(position)
+	end
+	drawing[player] = nil
+	tween(ember, 0.2, { Size = Vector3.one * 2, Transparency = 1 })
+	Debris:AddItem(ember, 0.25)
+	if round ~= this then
+		for _, line in lines do
+			line:Destroy()
+		end
+		return
+	end
+
+	-- it ignites: fire rises from the near end to the far end
+	local lit = os.clock()
+	local sections: { Section } = {}
+	local along = 0
+	for i = 1, #points - 1 do
+		local from, to = points[i], points[i + 1]
+		local way = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		if way.Magnitude < 0.05 then
+			continue
+		end
+		local mid = (from + to) / 2
+		local frame = CFrame.lookAlong(Vector3.new(mid.X, math.min(from.Y, to.Y), mid.Z), way)
+		local core = part({ Size = Vector3.new(info.Thickness * 0.45, 0.1, way.Magnitude + 0.3), CFrame = frame, Color = C.wallCore, Transparency = 0.05 })
+		local glow = part({ Size = Vector3.new(info.Thickness, 0.1, way.Magnitude + 0.6), CFrame = frame, Color = C.wallFlame, Transparency = 0.45 })
+		local flames = emitter(glow, C.wallFlame, 10 * way.Magnitude, {
+			Speed = NumberRange.new(2, 5),
+			Lifetime = NumberRange.new(0.4, 0.8),
+			SpreadAngle = Vector2.new(15, 15),
+			EmissionDirection = Enum.NormalId.Top,
+			Acceleration = Vector3.yAxis * 8,
+			Size = NumberSequence.new(1.6, 0),
+			Transparency = NumberSequence.new(0.2, 1),
+		})
+		flames.Color = ColorSequence.new(C.wallCore, C.wallEmber)
+		flames.Enabled = false
+		local crest = emitter(glow, C.wallCore, 2 * way.Magnitude, { -- sparks breaking off the top
+			Speed = NumberRange.new(6, 12),
+			Lifetime = NumberRange.new(0.5, 1),
+			SpreadAngle = Vector2.new(30, 30),
+			EmissionDirection = Enum.NormalId.Top,
+			Acceleration = Vector3.yAxis * -6,
+			Size = NumberSequence.new(0.15, 0),
+		})
+		crest.Enabled = false
+		if i % 3 == 1 then
+			light(glow, C.wallFlame, 16, 2)
+		end
+		table.insert(sections, { from = from, to = to, frame = frame, length = way.Magnitude, core = core, glow = glow, starts = lit + along / info.Rise, lit = false })
+		along += way.Magnitude
+	end
+	local middle = points[math.max(math.ceil(#points / 2), 1)]
+	sound(middle, "Explostion 2", 0.6, 0.5, 140) -- the roar
+	local healed = false
+	local nextTick = 0
+	local nextRoar = os.clock() + 2
+	while round == this and os.clock() < lit + info.Time do
+		local clock = os.clock()
+		for _, section in sections do
+			if not section.lit and clock >= section.starts then
+				rise(section)
+			end
+		end
+		if clock >= nextRoar then
+			nextRoar = clock + 2
+			sound(middle, "GrenadeThrow", 0.5, 0.45, 100) -- it keeps roaring
+		end
+		if clock >= nextTick then
+			nextTick = clock + info.Every
+			for _, target in bodies() do
+				local distance, floorY, point = nearestFlame(sections, target.root.Position)
+				local y = target.root.Position.Y
+				if not floorY or not point or distance > info.Thickness / 2 + 1 or y < floorY - 1 or y > floorY + info.Height + 2 then
+					continue
+				end
+				if target.player == player then
+					if not healed then
+						healed = true -- once a cast, and it goes on after they step out
+						task.spawn(healOverTime, player, info.Heal, info.HealTime)
+					end
+				elseif isFoe(player, target) then
+					hurt(target, info.Damage * info.Every, point, player, "FLAME WALL")
+				end
+			end
+		end
+		task.wait()
+	end
+
+	-- it drops: damage and the hiding end together, and the roar fades to a hiss
+	for _, section in sections do
+		local index = table.find(kit.walls, section.glow)
+		if index then
+			table.remove(kit.walls, index)
+		end
+		section.lit = false
+		for _, effect in section.glow:GetChildren() do
+			if effect:IsA("ParticleEmitter") then
+				effect.Enabled = false
+			end
+		end
+		for _, piece in { section.core, section.glow } do
+			tween(piece, 0.6, { Size = Vector3.new(piece.Size.X, 0.1, piece.Size.Z), CFrame = section.frame, Transparency = 1 })
+			Debris:AddItem(piece, 0.65)
+		end
+	end
+	for _, line in lines do
+		tween(line, 0.6, { Transparency = 1, Color = C.wallEmber })
+		Debris:AddItem(line, 0.65)
+	end
+	if round == this then
+		sound(middle, "Sand", 0.8, 0.45, 100)
+	end
+end
+
+handlers.FlameWall = function(phase: string, cast: Cast)
+	local player = cast.player
+	if phase == "release" then
+		local draw = drawing[player]
+		if draw then
+			draw.steering = false -- on straight from here
+		end
+		return
+	end
+	if phase ~= "use" or drawing[player] or not cast.ready() then
+		return
+	end
+	local _, direction = aimed(cast)
+	local level = direction and Aim.flat(direction)
+	local _, humanoid, root = living(player)
+	if not level or not root then
+		return
+	end
+	cast.spend(Config.FlameWall.Cooldown) -- from the click
+	task.spawn(flameWall, player, Aim.feet(root, humanoid) + level * 1.5, level)
 end
 
 ---------------------------------------------------------------------
@@ -2104,6 +2545,7 @@ function Tower.reset()
 	table.clear(soothing)
 	table.clear(lit)
 	table.clear(squelched)
+	table.clear(drawing)
 	for player in table.clone(holding) do
 		Tower.hold(player, nil)
 	end
@@ -2130,6 +2572,7 @@ function Tower.forget(player: Player)
 	lit[player] = nil
 	tokens[player] = nil
 	traveling[player] = nil
+	drawing[player] = nil
 end
 
 function Tower.init(given: Kit)

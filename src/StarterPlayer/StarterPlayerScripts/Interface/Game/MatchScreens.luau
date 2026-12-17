@@ -1,5 +1,5 @@
--- The match's full-screen pieces, told what to show by MatchController: waiting for players, who won, and the
--- short message near the bottom.
+-- The match's full-screen pieces, told what to show by MatchController: waiting for players, who won, what
+-- the last round paid (the receipt), and the short message near the bottom.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -13,6 +13,8 @@ local lobby: Frame, lobbyCount: TextLabel
 local ending: Frame, endTitle: TextLabel, endScore: TextLabel
 local toast: TextLabel
 local toastId = 0
+local receipt: TextLabel
+local receiptId = 0
 
 local built = false
 local function build()
@@ -69,6 +71,25 @@ local function build()
 	})
 	UI.corner(toast, 6)
 	UI.stroke(toast)
+
+	receipt = UI.text(gui, "", 15, {
+		Name = "Receipt",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 96),
+		Size = UDim2.fromOffset(0, 34),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = UI.White,
+		TextColor3 = UI.Text,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Visible = false,
+	})
+	UI.corner(receipt, 6)
+	UI.stroke(receipt)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 16)
+	pad.PaddingRight = UDim.new(0, 16)
+	pad.Parent = receipt
 end
 
 -- The waiting screen; `players` nil hides it.
@@ -87,6 +108,28 @@ function MatchScreens.ending(title: string?, won: boolean?, score: string?)
 	endTitle.Text = title or ""
 	endTitle.TextColor3 = if won then UI.Ours else UI.Theirs
 	endScore.Text = score or ""
+end
+
+-- What the last round paid, at the top of the screen. With `seconds`, it is put up for that long; without, the
+-- text changes only if it is still up. `text` nil takes it down.
+function MatchScreens.receipt(text: string?, seconds: number?)
+	build()
+	if not text then
+		receiptId += 1
+		receipt.Visible = false
+		return
+	end
+	receipt.Text = text
+	if seconds then
+		receiptId += 1
+		local id = receiptId
+		receipt.Visible = true
+		task.delay(seconds, function()
+			if receiptId == id then
+				receipt.Visible = false
+			end
+		end)
+	end
 end
 
 -- A short message near the bottom of the screen.

@@ -1,13 +1,17 @@
--- Mouse sensitivity, set in Settings (client only). `hip` multiplies turning all the time; `aim` multiplies the
--- slower turning of aiming down sights, which each gun already has (GunConfig.AimSensitivity).
+-- Mouse sensitivity, set in Settings (client only, and saved by SettingsService). `hip` multiplies turning all
+-- the time; `aim` multiplies it again while aiming down sights, on top of the slower turning each gun already
+-- has there (GunConfig.AimSensitivity). `map` is how fast the cursor crosses a placement map (Fire Crackers).
 -- `scale` is what turning is multiplied by right now; SensitivityController applies it to the camera.
 local Sensitivity = {
-	MinHip = 0.1,
-	MaxHip = 3,
-	MinAim = 0.2,
-	MaxAim = 2,
+	MinHip = 0.05,
+	MaxHip = 5,
+	MinAim = 0.1,
+	MaxAim = 3,
+	MinMap = 0.5,
+	MaxMap = 10,
 	hip = 1,
 	aim = 1,
+	map = 4,
 	scale = 1,
 }
 

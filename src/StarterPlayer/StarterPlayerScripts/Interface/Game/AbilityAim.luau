@@ -1,9 +1,11 @@
 -- The player's side of the abilities (TowerAbilities and AbilityService on the server decide everything).
 -- Q or E takes an ability out like a gadget: the weapon goes away and an orb sits in the hand while its
 -- aiming preview shows. The left button uses it (Scan: hold to charge, let go to send it), the right button,
--- the same key again or taking out a weapon puts it away. Soothe and Flame Armor go off on the key.
+-- the same key again or taking out a weapon puts it away. Soothe and Flame Armor go off on the key. Fire
+-- Crackers opens a map instead: the left button marks spots on it, the right launches them.
 -- Also: the warp of a Voltage Rift, the Dropcam (E looks through it; then F drops it, G sets it off, the mouse
--- looks around and steers it), being scanned, and what the HUD says about each key.
+-- looks around and steers it), being scanned, steering a Flame Wall (hold the button and look), Flame
+-- Armor's flash and time left, the earthquake shaking our view, and what the HUD says about each key.
 -- While an ability is in use the player has the local attribute UsingAbility, and GunController won't fire.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("AbilityConfig"))
 local Aim = require(Shared:WaitForChild("AbilityAim"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
+local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
 
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local MouseController = require(Controllers:WaitForChild("MouseController"))
@@ -36,21 +39,30 @@ local NAMES = {
 	Breach = "BREACH",
 }
 local INSTANT = { Soothe = true, FlameArmor = true } -- go off on the key, no orb
-local OLD = { FlameWall = true, Breach = true } -- one use a charge; aimed only by where you look
+local OLD = { Breach = true } -- one use a charge; aimed only by where you look
 local ORB_COLORS = {
 	Rift = Color3.fromHex("00D9FF"),
 	Shock = Color3.fromHex("FFE23D"),
 	WaterWall = Color3.fromHex("33E6FF"),
 	Crackers = Color3.fromHex("FF7829"),
 	Dropcam = Color3.fromHex("36E4FF"),
-	Mud = Color3.fromHex("976039"),
-	Scan = Color3.fromHex("FF9D27"),
-	FlameWall = Color3.fromRGB(255, 120, 30),
+	Mud = Color3.fromHex("8C7560"),
+	Scan = Color3.fromHex("A9825A"),
+	FlameWall = Color3.fromHex("FF7A1A"),
 }
 local GOOD = Color3.fromHex("33E6FF")
 local BAD = Color3.fromRGB(255, 70, 70)
-local MUD = Color3.fromHex("976039")
-local SCAN_GUIDE = Color3.fromHex("FFD67A")
+local CRACK = Color3.fromHex("FF7829")
+local MAPPED = { Crackers = true } -- placed from a map seen from above, not aimed at the world
+local MAP_SPAN = Config.Crackers.Reach * 2.3 -- studs across the map, with us in the middle
+local MAP_FOV = 8 -- narrow and far away, so there is next to no perspective
+local MAP_CEILING = 7 -- on the map, what starts this far above the chosen floor is left out
+local MUD = Color3.fromHex("C9A27A") -- the earthquake's dust
+local WALL = Color3.fromHex("FF7A1A")
+local ARMOR = Color3.fromHex("FFAD21")
+local ARMOR_DEEP = Color3.fromHex("FF5A16")
+local QUAKE_ANGLE = 0.8 -- degrees the earthquake shakes our view by
+local SCAN_GUIDE = Color3.fromHex("C9A27A") -- the Scan's earthquake
 local SCAN_OUTLINE = Color3.fromHex("FF6045")
 local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- the orb, in camera space
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
@@ -90,6 +102,45 @@ local camHint: ScreenGui? = nil
 local lamps: { Frame } = {}
 local timer: TextLabel? = nil
 local viewContext: InputContext
+local camWant = false -- E pressed (or it dropped) before its part reached us: look through it once it does
+local nextFind = 0
+
+-- Fire Crackers' map
+type Mark = { position: Vector3, ok: boolean, why: string? }
+type Hover = { position: Vector3, ok: boolean, why: string?, over: number? }
+local mapGui: ScreenGui? = nil
+local mapPanel: Frame? = nil
+local mapCamera: Camera? = nil
+local mapParts: { { part: BasePart, bottom: number, transparency: number } } = {}
+local levels: { number } = {} -- the heights of the map's floors, lowest first
+local clippedAt: number? = nil
+local marks: { Mark } = {} -- in the order they were marked
+local markFrames: { Frame } = {}
+local floorRows: { TextLabel } = {}
+local rowLevel: { [TextLabel]: number } = {}
+local levelShift = 0 -- floors up (+) or down (-) from the one we are on
+local hover: Hover? = nil
+local mapNote = ""
+local mapNoteUntil = 0
+-- our own cursor on the map, in screen pixels: the mouse stays locked and moves this instead, so the
+-- targeting circle is always right on it, and it starts in the middle (on us)
+local mapCursor: Vector2? = nil
+local mapView: CFrame? = nil -- the way the view faced when the map opened; it stays so
+local mapIcon = true -- whether the mouse icon was showing before
+
+-- Flame Wall: the flame we are steering, while the button stays down
+type Steering = { key: string, ends: number }
+local steering: Steering? = nil
+local nextWallSteer = 0
+local heldHint: ScreenGui? = nil
+
+-- Flame Armor
+local armorGui: ScreenGui? = nil
+local armorSeen: number? = nil -- its FlameArmorUntil, while it is on
+
+-- the earthquake
+local quakeStrength = 0 -- 0 to 1
+local quakeShaken = Vector2.zero -- degrees it has the view turned by now
 
 -- being scanned
 local scannedGui: ScreenGui? = nil
@@ -110,8 +161,11 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
--- Bought (or paid for this round) and off cooldown.
+-- Bought (or paid for this round) and off cooldown, or free for testing (the freeabilities command).
 local function ready(key: string): boolean
+	if player:GetAttribute("FreeAbilities") then
+		return true
+	end
 	local paid = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true
 	return paid and now() >= ((player:GetAttribute("Cooldown" .. key) or 0) :: number)
 end
@@ -143,6 +197,16 @@ end
 
 function AbilityAim.connect(fire: (...any) -> ())
 	send = fire
+end
+
+-- For the AbilityTest screen: asks for the ability called `name` on Q or E.
+function AbilityAim.choose(key: string, name: string)
+	send("pick", key, name)
+end
+
+-- For the AbilityTest screen: asks for a gadget (Drone, C4...), straight into the hand.
+function AbilityAim.testGadget(item: string)
+	send("testGadget", item)
 end
 
 function AbilityAim.handles(name: string?): boolean
@@ -269,33 +333,30 @@ local function drawPreview(name: string)
 		end
 		target = if ok then { landing } else nil
 	elseif name == "Shock" then
-		local hit = Aim.wall(origin, direction, Config.Shock.Reach)
+		-- the throw, and where it sticks
+		local points, hit, why = Aim.shockPath(origin, direction)
+		for i = 3, #points, 2 do
+			ghost({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.2, CFrame = CFrame.new(points[i]), Color = if hit then Color3.fromHex("FFE23D") else BAD })
+		end
 		if hit then
 			disc(hit.Position, hit.Normal, 0.5, Color3.fromHex("FFE23D"))
-			local ground = Aim.below(hit.Position, 40)
+			local ground = Aim.below(hit.Position + hit.Normal * 0.2, 40)
 			if ground then
 				ring(ground.Position + Vector3.yAxis * 0.05, Config.Shock.Radius, Color3.fromHex("FFAA22"), 0.6)
 			end
 			target = { origin, direction }
-		else
-			local miss = workspace:Raycast(origin, direction * Config.Shock.Reach, Aim.params())
-			if miss then
-				disc(miss.Position, miss.Normal, 0.5, BAD)
-				label(miss.Position, "NOT A WALL")
-			end
+		elseif #points > 0 then
+			crossed(points[#points], why or "TOO FAR")
 		end
 	elseif name == "Crackers" then
-		local landing, floor = Aim.floorPick(origin, direction, Config.Crackers.Reach)
-		local ok = floor and Aim.floorAt(landing) ~= nil
-		local path = Aim.arc(origin, landing)
-		for i = 3, 18 do
-			ghost({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.22, CFrame = CFrame.new(path(i / 18)), Color = if ok then Color3.fromHex("FF7829") else BAD })
+		-- placed on the map; on the floor itself, for us only, where each mark and the cursor are
+		for _, mark in marks do
+			ring(mark.position + Vector3.yAxis * 0.05, Config.Crackers.Radius, if mark.ok then CRACK else BAD, 0.35)
 		end
-		ring(landing + Vector3.yAxis * 0.05, Config.Crackers.Radius, if ok then Color3.fromHex("FF7829") else BAD, 0.4)
-		if not ok then
-			label(landing, "NO FLOOR")
+		local spot = hover
+		if spot and spot.ok and not spot.over then
+			ring(spot.position + Vector3.yAxis * 0.05, Config.Crackers.Radius, CRACK, 0.7)
 		end
-		target = if ok then { origin, landing } else nil
 	elseif name == "WaterWall" then
 		local level = Aim.flat(direction)
 		if level then
@@ -360,6 +421,21 @@ local function drawPreview(name: string)
 			ghost({ Size = Vector3.new(Config.Scan.Width, 0.06, 0.15), CFrame = CFrame.lookAlong(base + level * range, level), Color = SCAN_GUIDE, Transparency = 0.4 })
 			target = { origin, direction }
 		end
+	elseif name == "FlameWall" then
+		-- an arrow along the floor, and faintly how far the flame runs if it goes straight
+		local level = Aim.flat(direction)
+		if level then
+			local ground = Aim.below(feet + Vector3.yAxis * 0.5, 4)
+			local base = (if ground then ground.Position else feet) + level * 1.5 + Vector3.yAxis * 0.06
+			local length = Config.FlameWall.Length
+			ghost({ Size = Vector3.new(0.25, 0.06, length), CFrame = CFrame.lookAlong(base + level * length / 2, level), Color = WALL, Transparency = 0.7 })
+			ghost({ Size = Vector3.new(0.4, 0.08, 6), CFrame = CFrame.lookAlong(base + level * 3, level), Color = WALL })
+			local tip = base + level * 6
+			for _, side in { -1, 1 } do
+				ghost({ Size = Vector3.new(0.4, 0.08, 2.2), CFrame = CFrame.lookAlong(tip, level) * CFrame.Angles(0, side * math.rad(35), 0) * CFrame.new(0, 0, 0.9), Color = WALL })
+			end
+			target = { origin, direction }
+		end
 	end
 end
 
@@ -370,6 +446,18 @@ local function putAway(restore: boolean)
 	local was = held
 	held = nil
 	clearPreview()
+	table.clear(marks)
+	levelShift = 0
+	hover = nil
+	mapNote = ""
+	if mapGui then
+		mapGui.Enabled = false
+	end
+	if mapCursor then
+		mapCursor = nil
+		mapView = nil
+		UserInputService.MouseIconEnabled = mapIcon
+	end
 	if orbView then
 		ViewmodelController:destroy(orbView)
 		orbView = nil
@@ -418,6 +506,502 @@ local function finish()
 	putAway(true)
 end
 
+---------------------------------------------------------------------
+-- Fire Crackers: placed from a map
+---------------------------------------------------------------------
+-- Taking it out opens a map seen from above, north up, following us: the big ring is where it can go, the
+-- small one under the cursor what it will hit. Left-click marks a spot (up to Marks; click a mark to take it
+-- away), right-click launches one to each, in order. The floor list picks which floor of a building the
+-- marks go on. The map shows only the map: never anyone on it.
+local function mapText(parent: Instance, name: string, size: UDim2, position: UDim2, textSize: number, color: Color3): TextLabel
+	local new = Instance.new("TextLabel")
+	new.Name = name
+	new.AnchorPoint = Vector2.new(0.5, 0)
+	new.Size = size
+	new.Position = position
+	new.BackgroundTransparency = 1
+	new.Font = Enum.Font.GothamBold
+	new.TextSize = textSize
+	new.TextColor3 = color
+	new.TextStrokeTransparency = 0.4
+	new.Text = ""
+	new.ZIndex = 6
+	new.Parent = parent
+	return new
+end
+
+local function circle(parent: Instance, color: Color3, thickness: number, fill: number): Frame
+	local new = Instance.new("Frame")
+	new.AnchorPoint = Vector2.new(0.5, 0.5)
+	new.BackgroundColor3 = color
+	new.BackgroundTransparency = fill
+	new.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = new
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.Parent = new
+	new.Parent = parent
+	return new
+end
+
+local function paint(frame: Frame, color: Color3)
+	frame.BackgroundColor3 = color
+	local stroke = frame:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = color
+	end
+end
+
+-- How far below its middle a part reaches, however it is turned.
+local function halfHeight(item: BasePart): number
+	local frame, size = item.CFrame, item.Size
+	return (math.abs(frame.RightVector.Y) * size.X + math.abs(frame.UpVector.Y) * size.Y + math.abs(frame.LookVector.Y) * size.Z) / 2
+end
+
+-- The map's floors: the tops of big flat parts, close heights taken as one.
+local function findLevels(model: Instance)
+	local tops = {}
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			local half = halfHeight(item)
+			table.insert(mapParts, { part = item, bottom = item.Position.Y - half, transparency = item.Transparency })
+			local area = item.Size.X * item.Size.Z
+			if math.abs(item.CFrame.UpVector.Y) > 0.95 and area >= 100 then
+				table.insert(tops, { y = item.Position.Y + half, area = area })
+			end
+		end
+	end
+	table.sort(tops, function(a, b)
+		return a.y < b.y
+	end)
+	local groups = {}
+	for _, top in tops do
+		local last = groups[#groups]
+		if last and top.y - last.high <= 4 then
+			last.area += top.area
+			last.high = top.y
+			if top.area > last.best then
+				last.best, last.y = top.area, top.y
+			end
+		else
+			table.insert(groups, { y = top.y, high = top.y, area = top.area, best = top.area })
+		end
+	end
+	table.clear(levels)
+	for _, group in groups do
+		if group.area >= 600 then
+			table.insert(levels, group.y)
+		end
+	end
+end
+
+local function buildMapView(model: Instance)
+	local panel = mapPanel
+	if not panel then
+		return
+	end
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Name = "View"
+	viewport.BackgroundTransparency = 1
+	viewport.Size = UDim2.fromScale(1, 1)
+	viewport.Ambient = Color3.fromRGB(200, 200, 200)
+	viewport.LightColor = Color3.fromRGB(120, 120, 120)
+	viewport.LightDirection = Vector3.new(-0.4, -1, -0.3)
+	viewport.ZIndex = 1
+	local copy = model:Clone()
+	copy.Parent = viewport
+	findLevels(copy)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = MAP_FOV
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
+	viewport.Parent = panel
+	mapCamera = camera
+end
+
+-- Leaves out of the picture what is above the chosen floor, so the floor shows.
+local function clipTo(level: number)
+	if clippedAt and math.abs(clippedAt - level) < 0.5 then
+		return
+	end
+	clippedAt = level
+	for _, entry in mapParts do
+		entry.part.Transparency = if entry.bottom > level + MAP_CEILING then 1 else entry.transparency
+	end
+end
+
+-- The floor the marks go on: the one we stand on, moved up or down by the floor list (only to floors in
+-- reach). Returns its height, its index in `levels` and ours.
+local function pickLevel(feet: Vector3): (number, number?, number?)
+	if #levels == 0 then
+		return feet.Y, nil, nil
+	end
+	local here = 1
+	for i, y in levels do
+		if y <= feet.Y + 2 then
+			here = i
+		end
+	end
+	local chosen = math.clamp(here + levelShift, 1, #levels)
+	while chosen ~= here and math.abs(levels[chosen] - feet.Y) > Config.Crackers.Climb do
+		chosen += if chosen > here then -1 else 1
+	end
+	levelShift = chosen - here
+	return levels[chosen], chosen, here
+end
+
+local function note(words: string)
+	mapNote = words
+	mapNoteUntil = os.clock() + 2
+end
+
+local function markFrame(i: number): Frame
+	local existing = markFrames[i]
+	if existing then
+		return existing
+	end
+	local new = circle(mapPanel :: Frame, CRACK, 2, 0.7)
+	new.ZIndex = 4
+	local number = mapText(new, "Number", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), 20, Color3.new(1, 1, 1))
+	number.Font = Enum.Font.GothamBlack
+	mapText(new, "Why", UDim2.fromOffset(170, 16), UDim2.new(0.5, 0, 1, 3), 13, BAD)
+	markFrames[i] = new
+	return new
+end
+
+local function buildMap()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PlacementMap"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 30
+	gui.Enabled = false
+	-- the world dims a little behind it
+	local dim = Instance.new("Frame")
+	dim.Size = UDim2.fromScale(1, 1)
+	dim.BackgroundColor3 = Color3.new(0, 0, 0)
+	dim.BackgroundTransparency = 0.55
+	dim.BorderSizePixel = 0
+	dim.Parent = gui
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromScale(0.62, 0.62)
+	panel.BackgroundColor3 = Color3.fromRGB(22, 25, 31)
+	panel.BackgroundTransparency = 0.1
+	panel.BorderSizePixel = 0
+	panel.ClipsDescendants = true
+	local square = Instance.new("UIAspectRatioConstraint")
+	square.AspectRatio = 1
+	square.DominantAxis = Enum.DominantAxis.Height
+	square.Parent = panel
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = panel
+	local edge = Instance.new("UIStroke")
+	edge.Color = CRACK
+	edge.Thickness = 2
+	edge.Transparency = 0.3
+	edge.Parent = panel
+	panel.Parent = gui
+	mapPanel = panel
+	-- where it can go
+	local range = circle(panel, CRACK, 2, 0.93)
+	range.Name = "Range"
+	range.Position = UDim2.fromScale(0.5, 0.5)
+	range.Size = UDim2.fromScale(2 * Config.Crackers.Reach / MAP_SPAN, 2 * Config.Crackers.Reach / MAP_SPAN)
+	range.ZIndex = 3
+	-- us, pointing the way we look
+	local you = mapText(panel, "You", UDim2.fromOffset(20, 20), UDim2.fromScale(0.5, 0.5), 18, Color3.new(1, 1, 1))
+	you.AnchorPoint = Vector2.new(0.5, 0.5)
+	you.Text = "▲"
+	-- what it will hit
+	local cursor = circle(panel, CRACK, 2, 0.75)
+	cursor.Name = "Cursor"
+	cursor.Size = UDim2.fromScale(2 * Config.Crackers.Radius / MAP_SPAN, 2 * Config.Crackers.Radius / MAP_SPAN)
+	cursor.ZIndex = 5
+	local cross = mapText(cursor, "Cross", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), 26, BAD)
+	cross.Text = "✕"
+	mapText(cursor, "Why", UDim2.fromOffset(170, 16), UDim2.new(0.5, 0, 1, 3), 13, BAD)
+	-- the cursor itself: a dot in the middle of the circle
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.BackgroundColor3 = Color3.new(1, 1, 1)
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 7
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(0.5, 0)
+	dotCorner.Parent = dot
+	local dotEdge = Instance.new("UIStroke")
+	dotEdge.Thickness = 1.5
+	dotEdge.Parent = dot
+	dot.Parent = cursor
+	-- the floor list, top right of the map
+	local floors = Instance.new("Frame")
+	floors.Name = "Floors"
+	floors.AnchorPoint = Vector2.new(1, 0)
+	floors.Position = UDim2.new(1, -8, 0, 8)
+	floors.Size = UDim2.fromOffset(130, 0)
+	floors.AutomaticSize = Enum.AutomaticSize.Y
+	floors.BackgroundColor3 = Color3.new(0, 0, 0)
+	floors.BackgroundTransparency = 0.45
+	floors.ZIndex = 6
+	local list = Instance.new("UIListLayout")
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = floors
+	floors.Parent = panel
+	-- above and below the map
+	local title = mapText(gui, "Title", UDim2.fromOffset(700, 26), UDim2.new(0.5, 0, 0.19, -36), 22, Color3.new(1, 1, 1))
+	title.Font = Enum.Font.GothamBlack
+	mapText(gui, "Keys", UDim2.fromOffset(900, 20), UDim2.new(0.5, 0, 0.81, 10), 15, Color3.new(1, 1, 1))
+	mapText(gui, "Note", UDim2.fromOffset(700, 20), UDim2.new(0.5, 0, 0.81, 36), 16, BAD)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	-- while the map is up the mouse moves our cursor, not the view: after Roblox's camera and the
+	-- sensitivity setting have turned it, it goes back to how it was
+	RunService:BindToRenderStep("PlacementMapView", Enum.RenderPriority.Camera.Value + 120, function()
+		local view = mapView
+		if view then
+			local camera = workspace.CurrentCamera
+			camera.CFrame = CFrame.new(camera.CFrame.Position) * view
+		end
+	end)
+	mapGui = gui
+	task.spawn(function()
+		local model = ReplicatedStorage:WaitForChild("MinimapMap", 120)
+		if model then
+			buildMapView(model)
+		end
+	end)
+end
+
+local function floorRow(i: number): TextLabel
+	local existing = floorRows[i]
+	if existing then
+		return existing
+	end
+	local row = Instance.new("TextLabel")
+	row.Size = UDim2.new(1, 0, 0, 24)
+	row.BackgroundColor3 = CRACK
+	row.BorderSizePixel = 0
+	row.Font = Enum.Font.GothamBold
+	row.TextSize = 14
+	row.TextColor3 = Color3.new(1, 1, 1)
+	row.ZIndex = 7
+	row.Parent = (mapPanel :: Frame):FindFirstChild("Floors")
+	floorRows[i] = row
+	return row
+end
+
+-- Every frame: the map follows us, and the cursor, marks and words keep up.
+local function updateMap()
+	local gui, panel = mapGui, mapPanel
+	local current = held
+	local open = current ~= nil and MAPPED[current.name] == true
+	if gui then
+		gui.Enabled = open
+	end
+	if not open or not gui or not panel or not current then
+		return
+	end
+	local _, humanoid, root = living()
+	if not root then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local corner, size = panel.AbsolutePosition, panel.AbsoluteSize
+	if not mapCursor then
+		-- just opened: the cursor starts in the middle, on us
+		mapCursor = corner + size / 2
+		mapView = camera.CFrame.Rotation
+		mapIcon = UserInputService.MouseIconEnabled
+	end
+	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	UserInputService.MouseIconEnabled = false
+	-- the map's own sensitivity (Settings): fast, so a small move crosses it
+	local moved = (mapCursor :: Vector2) + UserInputService:GetMouseDelta() * Sensitivity.map
+	mapCursor = Vector2.new(math.clamp(moved.X, corner.X, corner.X + size.X), math.clamp(moved.Y, corner.Y, corner.Y + size.Y))
+	local info = Config.Crackers
+	local feet = Aim.feet(root, humanoid)
+	local level, chosen, here = pickLevel(feet)
+	clipTo(level)
+	local center = Vector3.new(root.Position.X, level, root.Position.Z)
+	if mapCamera then
+		local height = MAP_SPAN / 2 / math.tan(math.rad(MAP_FOV / 2))
+		mapCamera.CFrame = CFrame.lookAt(center + Vector3.yAxis * height, center, -Vector3.zAxis)
+	end
+	local function onMap(position: Vector3): UDim2
+		return UDim2.fromScale(
+			math.clamp(0.5 + (position.X - center.X) / MAP_SPAN, 0.03, 0.97),
+			math.clamp(0.5 + (position.Z - center.Z) / MAP_SPAN, 0.03, 0.97)
+		)
+	end
+	local look = camera.CFrame.LookVector
+	local you = panel:FindFirstChild("You") :: TextLabel
+	you.Rotation = math.deg(math.atan2(look.X, -look.Z))
+
+	-- the marks: each stays on its spot as we move; out of reach they turn red
+	for i, mark in marks do
+		local ok, why = Aim.mapCheck(feet, mark.position)
+		mark.ok, mark.why = ok, why
+		local frame = markFrame(i)
+		frame.Visible = true
+		frame.Position = onMap(mark.position)
+		frame.Size = UDim2.fromScale(2 * info.Radius / MAP_SPAN, 2 * info.Radius / MAP_SPAN)
+		paint(frame, if ok then CRACK else BAD)
+		local updown = if mark.position.Y > level + 4 then "▲" elseif mark.position.Y < level - 4 then "▼" else ""
+		local number = frame:FindFirstChild("Number") :: TextLabel
+		number.Text = tostring(i) .. updown
+		local reason = frame:FindFirstChild("Why") :: TextLabel
+		reason.Text = why or ""
+	end
+	for i = #marks + 1, #markFrames do
+		markFrames[i].Visible = false
+	end
+
+	-- the cursor: where it would go, and whether it may
+	local mouse = mapCursor :: Vector2
+	local rel = (mouse - corner) / Vector2.new(math.max(size.X, 1), math.max(size.Y, 1))
+	local cursor = panel:FindFirstChild("Cursor") :: Frame
+	hover = nil
+	if rel.X >= 0 and rel.X <= 1 and rel.Y >= 0 and rel.Y <= 1 then
+		local x = center.X + (rel.X - 0.5) * MAP_SPAN
+		local z = center.Z + (rel.Y - 0.5) * MAP_SPAN
+		local over = nil
+		for i, mark in marks do
+			if Vector3.new(mark.position.X - x, 0, mark.position.Z - z).Magnitude < info.Radius * 0.6 then
+				over = i
+			end
+		end
+		local floor, why = Aim.mapFloor(x, z, level)
+		local spot = if floor then floor.Position else Vector3.new(x, level, z)
+		local ok = floor ~= nil
+		if ok then
+			ok, why = Aim.mapCheck(feet, spot)
+		end
+		if ok and #marks >= info.Marks then
+			ok, why = false, "ALL MARKED"
+		end
+		hover = { position = spot, ok = ok, why = why, over = over }
+		cursor.Visible = true
+		cursor.Position = UDim2.fromScale(rel.X, rel.Y)
+		paint(cursor, if over or ok then CRACK else BAD)
+		cursor.BackgroundTransparency = if over then 1 else 0.75
+		local cross = cursor:FindFirstChild("Cross") :: TextLabel
+		cross.Visible = not ok and not over
+		local words = cursor:FindFirstChild("Why") :: TextLabel
+		words.Text = if over then "CLICK TO REMOVE" elseif ok then "" else why or ""
+		words.TextColor3 = if over then Color3.new(1, 1, 1) else BAD
+	else
+		cursor.Visible = false
+	end
+
+	-- the floor list, highest first; only when there is more than one in reach
+	local shown = {}
+	if chosen and here then
+		for i = #levels, 1, -1 do
+			if math.abs(levels[i] - feet.Y) <= info.Climb or i == here then
+				table.insert(shown, i)
+			end
+		end
+	end
+	local floors = panel:FindFirstChild("Floors") :: Frame
+	floors.Visible = #shown > 1
+	table.clear(rowLevel)
+	for n, i in shown do
+		local row = floorRow(n)
+		row.Visible = #shown > 1
+		row.LayoutOrder = n
+		row.Text = `FLOOR {i}{if i == here then "  · YOU" else ""}`
+		row.BackgroundTransparency = if i == chosen then 0.15 else 1
+		rowLevel[row] = i
+	end
+	for n = #shown + 1, #floorRows do
+		floorRows[n].Visible = false
+	end
+
+	local valid = 0
+	for _, mark in marks do
+		if mark.ok then
+			valid += 1
+		end
+	end
+	local title = gui:FindFirstChild("Title") :: TextLabel
+	title.Text = `{NAMES[current.name]}   ·   {#marks} of {info.Marks} marked`
+	local keys = gui:FindFirstChild("Keys") :: TextLabel
+	keys.Text = `LEFT-CLICK  mark      click a mark to remove      RIGHT-CLICK  launch {valid}      {current.key}  cancel`
+		.. (if floors.Visible then "      click a FLOOR to change it" else "")
+	local noteLabel = gui:FindFirstChild("Note") :: TextLabel
+	noteLabel.Text = if os.clock() < mapNoteUntil then mapNote else ""
+end
+
+-- Left-click on the map: a floor in the list, a mark to take away, or a new mark.
+local function mapClick()
+	local panel = mapPanel
+	if not panel then
+		return
+	end
+	local mouse = mapCursor
+	if not mouse then
+		return
+	end
+	for row, i in rowLevel do
+		local at, size = row.AbsolutePosition, row.AbsoluteSize
+		if row.Visible and mouse.X >= at.X and mouse.X <= at.X + size.X and mouse.Y >= at.Y and mouse.Y <= at.Y + size.Y then
+			local _, humanoid, root = living()
+			if root then
+				local _, _, here = pickLevel(Aim.feet(root, humanoid))
+				levelShift = i - (here or i)
+			end
+			return
+		end
+	end
+	local spot = hover
+	if not spot then
+		return
+	end
+	if spot.over then
+		table.remove(marks, spot.over)
+		playSound("GrenadeBounce", 0.3, 1.6)
+		return
+	end
+	if not spot.ok then
+		note(spot.why or "CAN'T GO THERE")
+		return
+	end
+	table.insert(marks, { position = spot.position, ok = true })
+	playSound("GrenadeBounce", 0.4, 1.3)
+end
+
+-- Right-click: one to each mark, in the order they were marked.
+local function launchMarks()
+	local current = held
+	if not current then
+		return
+	end
+	if #marks == 0 then
+		note("MARK A SPOT FIRST")
+		return
+	end
+	local spots = {}
+	for _, mark in marks do
+		if not mark.ok then
+			note("MOVE BACK IN RANGE, OR CLICK THE RED MARK TO TAKE IT AWAY")
+			return
+		end
+		table.insert(spots, mark.position)
+	end
+	local origin = aimRay()
+	send("cast", current.key, "use", origin, spots)
+	finish()
+end
+
 local function usePressed()
 	local current = held
 	if not current or MouseController.free then
@@ -425,6 +1009,19 @@ local function usePressed()
 	end
 	if current.name == "Scan" then
 		current.charging = os.clock() -- let go to send it
+		return
+	end
+	if MAPPED[current.name] then
+		mapClick()
+		return
+	end
+	if current.name == "FlameWall" then
+		-- it goes on the press; while the button stays down the flame turns to where we look
+		local origin, direction = aimRay()
+		send("cast", current.key, "use", origin, direction)
+		steering = { key = current.key, ends = os.clock() + Config.FlameWall.Length / Config.FlameWall.Speed + 0.3 }
+		nextWallSteer = 0
+		finish()
 		return
 	end
 	if OLD[current.name] then
@@ -464,8 +1061,12 @@ function AbilityAim.press(key: string): boolean
 		return true
 	end
 	-- the key works what is already out
-	if name == "Dropcam" and cam then
-		setViewing(not viewing)
+	if name == "Dropcam" and player:GetAttribute("Dropcam") then
+		if cam then
+			setViewing(not viewing)
+		else
+			camWant = not camWant -- it hasn't reached us yet: we look through it when it does
+		end
 		return true
 	end
 	if name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
@@ -591,6 +1192,85 @@ local function text(parent: Instance, size: UDim2, position: UDim2, font: Enum.F
 	return new
 end
 
+-- A row of keys and what they do ([F] DROP  [G] DETONATE), along the bottom of the screen.
+local function chipRow(parent: Instance, position: UDim2): Frame
+	local row = Instance.new("Frame")
+	row.Name = "Chips"
+	row.AnchorPoint = Vector2.new(0.5, 1)
+	row.Position = position
+	row.Size = UDim2.fromOffset(0, 32)
+	row.AutomaticSize = Enum.AutomaticSize.X
+	row.BackgroundTransparency = 1
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Padding = UDim.new(0, 22)
+	list.Parent = row
+	row.Parent = parent
+	return row
+end
+
+-- Shows these keys in the row, each { key, what it does }; only rebuilt when they change.
+local function setChips(row: Frame, chips: { { string } })
+	local shown = ""
+	for _, chip in chips do
+		shown ..= chip[1] .. "=" .. chip[2] .. ";"
+	end
+	if row:GetAttribute("Shown") == shown then
+		return
+	end
+	row:SetAttribute("Shown", shown)
+	for _, child in row:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	for i, chip in chips do
+		local item = Instance.new("Frame")
+		item.LayoutOrder = i
+		item.BackgroundTransparency = 1
+		item.Size = UDim2.fromOffset(0, 32)
+		item.AutomaticSize = Enum.AutomaticSize.X
+		local list = Instance.new("UIListLayout")
+		list.FillDirection = Enum.FillDirection.Horizontal
+		list.VerticalAlignment = Enum.VerticalAlignment.Center
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Padding = UDim.new(0, 8)
+		list.Parent = item
+		local key = Instance.new("TextLabel")
+		key.LayoutOrder = 1
+		key.Size = UDim2.fromOffset(30, 30)
+		key.AutomaticSize = Enum.AutomaticSize.X
+		key.BackgroundColor3 = Color3.new(1, 1, 1)
+		key.TextColor3 = Color3.fromRGB(15, 20, 30)
+		key.Font = Enum.Font.GothamBlack
+		key.TextSize = 16
+		key.Text = chip[1]
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.PaddingRight = UDim.new(0, 8)
+		pad.Parent = key
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0, 6)
+		round.Parent = key
+		key.Parent = item
+		local words = Instance.new("TextLabel")
+		words.LayoutOrder = 2
+		words.Size = UDim2.fromOffset(0, 30)
+		words.AutomaticSize = Enum.AutomaticSize.X
+		words.BackgroundTransparency = 1
+		words.Font = Enum.Font.GothamBold
+		words.TextSize = 17
+		words.TextColor3 = Color3.new(1, 1, 1)
+		words.TextStrokeTransparency = 0.4
+		words.Text = chip[2]
+		words.Parent = item
+		item.Parent = row
+	end
+end
+
 local function buildOverlay()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "DropcamFeed"
@@ -623,19 +1303,33 @@ local function buildOverlay()
 		table.insert(lamps, lamp)
 	end
 	-- the controls, along the bottom
-	local hint = text(gui, UDim2.fromOffset(700, 24), UDim2.new(0.5, -350, 1, -84), Enum.Font.GothamBold, 18, Color3.new(1, 1, 1), Enum.TextXAlignment.Center)
-	hint.Name = "Hint"
+	chipRow(gui, UDim2.new(0.5, 0, 1, -64))
 	gui.Parent = player:WaitForChild("PlayerGui")
 	overlay = gui
-	-- while one is out and we aren't looking through it
+	-- while one is out and we aren't looking through it: how to use it
 	local small = Instance.new("ScreenGui")
 	small.Name = "DropcamHint"
 	small.Enabled = false
 	small.ResetOnSpawn = false
-	local words = text(small, UDim2.fromOffset(400, 22), UDim2.new(0.5, -200, 1, -150), Enum.Font.GothamBold, 16, Color3.fromHex("36E4FF"), Enum.TextXAlignment.Center)
-	words.Name = "Words"
+	small.DisplayOrder = 20
+	chipRow(small, UDim2.new(0.5, 0, 1, -150))
 	small.Parent = player:WaitForChild("PlayerGui")
 	camHint = small
+end
+
+-- Our Dropcam, by the tag the server puts on it: the remote's reference to it is nil when it fires before
+-- the part has streamed in to us.
+local function findCam(): BasePart?
+	local folder = workspace:FindFirstChild("Abilities")
+	if not folder then
+		return nil
+	end
+	for _, child in folder:GetDescendants() do
+		if child:IsA("BasePart") and child:GetAttribute("DropcamOwner") == player.UserId then
+			return child
+		end
+	end
+	return nil
 end
 
 local function lookAt(cframe: CFrame): (number, number)
@@ -692,25 +1386,60 @@ end
 
 -- Called by AbilityService (through AbilityController): our Dropcam is `mode`, or gone with nil.
 function AbilityAim.dropcam(_self, part: BasePart?, mode: string?, ends: number?)
-	cam, camMode, camEnds = part, mode, ends
-	if not part then
+	camMode, camEnds = mode, ends
+	if not mode then
+		cam = nil
+		camWant = false
 		setViewing(false)
-	elseif mode == "falling" or mode == "driving" then
-		setViewing(true) -- dropped: the view goes with it
+		return
+	end
+	cam = part or (if cam and cam.Parent then cam else findCam())
+	if mode == "falling" or mode == "driving" then
+		-- dropped: the view goes with it
+		if cam then
+			setViewing(true)
+		else
+			camWant = true
+		end
 	end
 end
 
 local function updateFeed()
+	local state = player:GetAttribute("Dropcam") :: string?
+	if state then
+		camMode = state
+		if (not cam or not cam.Parent) and os.clock() >= nextFind then
+			nextFind = os.clock() + 0.2
+			cam = findCam()
+		end
+		if cam and cam.Parent and camWant and not viewing then
+			camWant = false
+			setViewing(true)
+		end
+	else
+		camWant = false
+	end
 	local part = cam
 	if camHint then
-		camHint.Enabled = part ~= nil and not viewing
-		local words = camHint:FindFirstChild("Words") :: TextLabel
-		words.Text = `{camKey() or "E"}  LOOK THROUGH DROPCAM`
+		local show = state ~= nil and not viewing
+		camHint.Enabled = show
+		if show then
+			local key = camKey() or "E"
+			local left = if camEnds then camEnds - now() else nil
+			local words = if camWant
+				then "CONNECTING..."
+				elseif state == "mounted" then "VIEW DROPCAM"
+				else string.format("VIEW DROPCAM  %ds", math.max(math.ceil(left or 0), 0))
+			setChips(camHint:FindFirstChild("Chips") :: Frame, { { key, words } })
+		end
 	end
 	if not viewing or not part then
 		return
 	end
 	if not part.Parent then
+		-- streamed out, or gone: look away, and back again if it turns up
+		cam = nil
+		camWant = state ~= nil
 		setViewing(false)
 		return
 	end
@@ -724,7 +1453,7 @@ local function updateFeed()
 	-- look around with the mouse, as normal
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		local mouse = UserInputService:GetMouseDelta()
+		local mouse = UserInputService:GetMouseDelta() * Sensitivity.hip -- the player's own sensitivity
 		lookYaw -= mouse.X * LOOK_SPEED
 		lookPitch = math.clamp(lookPitch - mouse.Y * LOOK_SPEED, -1.35, 1.35)
 	end
@@ -744,13 +1473,13 @@ local function updateFeed()
 	end
 	if overlay then
 		local title = overlay:FindFirstChild("Title") :: TextLabel
-		local hint = overlay:FindFirstChild("Hint") :: TextLabel
 		local key = camKey() or "E"
 		local left = if camEnds then camEnds - now() else nil
-		title.Text = if camMode == "mounted" then "DROPCAM  ·  WALL" else "DROPCAM  ·  DRONE"
-		hint.Text = if camMode == "mounted"
-			then `MOUSE  look      F  drop      G  detonate      {key}  leave`
-			else `MOUSE  steer      G  detonate      {key}  leave`
+		title.Text = "DROPCAM"
+		setChips(
+			overlay:FindFirstChild("Chips") :: Frame,
+			if camMode == "mounted" then { { "F", "DROP" }, { "G", "DETONATE" }, { key, "EXIT" } } else { { "G", "DETONATE" }, { key, "EXIT" } }
+		)
 		if timer then
 			timer.Text = if left then string.format("%.1f", math.max(left, 0)) else ""
 		end
@@ -818,6 +1547,231 @@ local function buildScanned()
 end
 
 ---------------------------------------------------------------------
+-- Flame Wall: steering it while the button is down
+---------------------------------------------------------------------
+local function buildHeldHint()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "AbilityHint"
+	gui.Enabled = false
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 20
+	local words = text(gui, UDim2.fromOffset(600, 24), UDim2.new(0.5, -300, 1, -150), Enum.Font.GothamBold, 18, WALL, Enum.TextXAlignment.Center)
+	words.Name = "Words"
+	gui.Parent = player:WaitForChild("PlayerGui")
+	heldHint = gui
+end
+
+local function updateSteering()
+	local wall = steering
+	if wall then
+		local down = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2)
+		if not down or os.clock() >= wall.ends or not living() then
+			steering = nil
+			send("cast", wall.key, "release") -- on straight from here
+		elseif os.clock() >= nextWallSteer then
+			nextWallSteer = os.clock() + STEER_EVERY
+			local look = workspace.CurrentCamera.CFrame.LookVector
+			send("drive", math.atan2(-look.X, -look.Z))
+		end
+	end
+	if heldHint then
+		local holding = held ~= nil and held.name == "FlameWall"
+		heldHint.Enabled = holding or steering ~= nil
+		local words = heldHint:FindFirstChild("Words") :: TextLabel
+		words.Text = if steering
+			then "STEERING  ·  look to turn it  ·  let go and it runs straight"
+			else "CLICK · Straight      HOLD · Steer      RIGHT-CLICK · Cancel"
+	end
+end
+
+---------------------------------------------------------------------
+-- Flame Armor: it lights, how long is left, and it goes
+---------------------------------------------------------------------
+local function buildArmor()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "FlameArmor"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 25
+	-- the indicator: what it is, seconds left and a bar that runs down
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.Position = UDim2.new(0.5, 0, 1, -100)
+	panel.Size = UDim2.fromOffset(250, 46)
+	panel.BackgroundColor3 = Color3.fromRGB(34, 14, 6)
+	panel.BackgroundTransparency = 0.25
+	panel.Visible = false
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0, 6)
+	round.Parent = panel
+	local edge = Instance.new("UIStroke")
+	edge.Name = "Edge"
+	edge.Color = ARMOR
+	edge.Thickness = 2
+	edge.Parent = panel
+	local title = text(panel, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 4), Enum.Font.GothamBlack, 15, ARMOR, Enum.TextXAlignment.Left)
+	title.Name = "Title"
+	title.Text = "FLAME ARMOR  ·  ACTIVE"
+	local left = text(panel, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 4), Enum.Font.GothamBold, 15, Color3.new(1, 1, 1), Enum.TextXAlignment.Right)
+	left.Name = "Left"
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Position = UDim2.fromOffset(10, 29)
+	track.Size = UDim2.new(1, -20, 0, 9)
+	track.BackgroundColor3 = Color3.fromRGB(70, 30, 15)
+	track.BorderSizePixel = 0
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.new(1, 1, 1)
+	fill.BorderSizePixel = 0
+	local hot = Instance.new("UIGradient")
+	hot.Color = ColorSequence.new(ARMOR_DEEP, ARMOR)
+	hot.Parent = fill
+	fill.Parent = track
+	track.Parent = panel
+	panel.Parent = gui
+	-- the screen's edges, for the flash
+	for _, side in {
+		{ UDim2.new(1, 0, 0.25, 0), UDim2.fromScale(0, 0), 90 },
+		{ UDim2.new(1, 0, 0.25, 0), UDim2.fromScale(0, 0.75), -90 },
+		{ UDim2.new(0.2, 0, 1, 0), UDim2.fromScale(0, 0), 0 },
+		{ UDim2.new(0.2, 0, 1, 0), UDim2.fromScale(0.8, 0), 180 },
+	} do
+		local glow = Instance.new("Frame")
+		glow.Size = side[1]
+		glow.Position = side[2]
+		glow.BorderSizePixel = 0
+		glow.BackgroundColor3 = ARMOR
+		glow.BackgroundTransparency = 1
+		local fade = Instance.new("UIGradient")
+		fade.Rotation = side[3]
+		fade.Transparency = NumberSequence.new(0, 1)
+		fade.Parent = glow
+		glow.Parent = gui
+		glow:SetAttribute("Edge", true)
+	end
+	gui.Parent = player:WaitForChild("PlayerGui")
+	armorGui = gui
+end
+
+-- The screen's edges burn up and fade, big words, embers.
+local function armorFlash(color: Color3, words: string, size: number, embers: number)
+	local gui = armorGui
+	if not gui then
+		return
+	end
+	for _, glow in gui:GetChildren() do
+		if glow:IsA("Frame") and glow:GetAttribute("Edge") then
+			glow.BackgroundColor3 = color
+			glow.BackgroundTransparency = 1
+			local up = TweenService:Create(glow, TweenInfo.new(0.1), { BackgroundTransparency = 0.05 })
+			up:Play()
+			up.Completed:Once(function()
+				TweenService:Create(glow, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+			end)
+		end
+	end
+	local label = text(gui, UDim2.fromOffset(600, 50), UDim2.new(0.5, -300, 0.5, 70), Enum.Font.GothamBlack, size, color, Enum.TextXAlignment.Center)
+	label.Text = words
+	label.TextStrokeColor3 = Color3.fromRGB(60, 15, 0)
+	label.TextStrokeTransparency = 0.2
+	local scale = Instance.new("UIScale")
+	scale.Scale = 1.7
+	scale.Parent = label
+	TweenService:Create(scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	task.delay(0.7, function()
+		TweenService:Create(label, TweenInfo.new(0.5), { TextTransparency = 1, TextStrokeTransparency = 1, Position = UDim2.new(0.5, -300, 0.5, 30) }):Play()
+		task.delay(0.55, label.Destroy, label)
+	end)
+	for _ = 1, embers do
+		local ember = Instance.new("Frame")
+		local size = math.random(5, 11)
+		ember.Size = UDim2.fromOffset(size, size)
+		ember.AnchorPoint = Vector2.new(0.5, 0.5)
+		local x = math.random()
+		ember.Position = UDim2.new(x, 0, 1, 10)
+		ember.BorderSizePixel = 0
+		ember.BackgroundColor3 = ARMOR:Lerp(ARMOR_DEEP, math.random())
+		local roundEmber = Instance.new("UICorner")
+		roundEmber.CornerRadius = UDim.new(1, 0)
+		roundEmber.Parent = ember
+		ember.Parent = gui
+		local seconds = 0.8 + math.random() * 0.7
+		TweenService:Create(ember, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(x + (math.random() - 0.5) * 0.15, 0, 0.4 + math.random() * 0.35, 0),
+			BackgroundTransparency = 1,
+		}):Play()
+		task.delay(seconds, ember.Destroy, ember)
+	end
+	-- a warm flash over the world
+	local camera = workspace.CurrentCamera
+	local tint = Instance.new("ColorCorrectionEffect")
+	tint.TintColor = Color3.fromRGB(255, 205, 160)
+	tint.Brightness = 0.12
+	tint.Parent = camera
+	local back = TweenService:Create(tint, TweenInfo.new(0.7), { TintColor = Color3.new(1, 1, 1), Brightness = 0 })
+	back:Play()
+	back.Completed:Once(function()
+		tint:Destroy()
+	end)
+end
+
+local function updateArmor()
+	local gui = armorGui
+	if not gui then
+		return
+	end
+	local panel = gui:FindFirstChild("Panel") :: Frame
+	local character = living()
+	local untilTime = character and character:GetAttribute("FlameArmorUntil")
+	if character and character:GetAttribute("FlameArmor") and type(untilTime) == "number" then
+		if not armorSeen or untilTime > armorSeen + 0.5 then
+			armorFlash(ARMOR, "FLAME ARMOR", 42, 22) -- lit, or lit again from an orb
+		end
+		armorSeen = untilTime
+		local left = math.max(untilTime - now(), 0)
+		panel.Visible = true
+		local seconds = panel:FindFirstChild("Left") :: TextLabel
+		seconds.Text = string.format("%.1fs", left)
+		local fill = (panel:FindFirstChild("Track") :: Frame):FindFirstChild("Fill") :: Frame
+		fill.Size = UDim2.fromScale(math.clamp(left / Config.FlameArmor.Time, 0, 1), 1)
+		-- the last two seconds it flickers
+		local edge = panel:FindFirstChild("Edge") :: UIStroke
+		edge.Transparency = if left < 2 and math.floor(os.clock() * 8) % 2 == 0 then 0.8 else 0
+		return
+	end
+	if armorSeen and character then
+		-- gone: broken by a hit if there was time left, or burnt out
+		if armorSeen - now() > 0.3 then
+			armorFlash(ARMOR_DEEP, "ARMOR BROKEN", 30, 10)
+		end
+	end
+	armorSeen = nil
+	panel.Visible = false
+end
+
+---------------------------------------------------------------------
+-- The earthquake: our view shakes while we stand in one
+---------------------------------------------------------------------
+local function updateQuake(dt: number)
+	local _, _, root = living()
+	local shaking = root ~= nil and not viewing and ((root:GetAttribute("QuakeUntil") or 0) :: number) > now()
+	quakeStrength = math.clamp(quakeStrength + (if shaking then dt * 6 else -dt * 4), 0, 1)
+	local strength = quakeStrength * QUAKE_ANGLE
+	local t = os.clock() * 22
+	local turn = Vector2.new(math.noise(t, 3.5), math.noise(3.5, t)) * 2 * strength
+	local delta = turn - quakeShaken
+	quakeShaken = turn
+	-- the camera keeps the turns we give it, so only the change since last frame is applied
+	if not viewing and (strength > 0 or delta.Magnitude > 1e-5) then
+		workspace.CurrentCamera.CFrame *= CFrame.Angles(math.rad(delta.X), math.rad(delta.Y), 0)
+	end
+end
+
+---------------------------------------------------------------------
 -- The HUD's words for a key
 ---------------------------------------------------------------------
 function AbilityAim.label(key: string): string?
@@ -837,6 +1791,8 @@ function AbilityAim.label(key: string): string?
 		textNow ..= string.format(" WATER %.1fs", player:GetAttribute("WaterLeft") :: number)
 	elseif name == "Dropcam" and player:GetAttribute("Dropcam") then
 		textNow ..= " " .. string.upper(player:GetAttribute("Dropcam") :: string)
+	elseif player:GetAttribute("FreeAbilities") then
+		textNow ..= " FREE"
 	elseif not paid then
 		textNow ..= " x0"
 	elseif wait > 0 then
@@ -894,6 +1850,9 @@ end
 function AbilityAim.start(_self)
 	buildOverlay()
 	buildScanned()
+	buildHeldHint()
+	buildArmor()
+	buildMap()
 
 	-- with an ability in hand: the left button uses it, the right puts it away. Above the guns, and they
 	-- don't get these buttons while it is out.
@@ -906,7 +1865,9 @@ function AbilityAim.start(_self)
 	use.Pressed:Connect(usePressed)
 	use.Released:Connect(useReleased)
 	action(useContext, "PutAway", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 }).Pressed:Connect(function()
-		if held and not MouseController.free then
+		if held and MAPPED[held.name] then
+			launchMarks() -- on the map the right button launches; the key again puts it away
+		elseif held and not MouseController.free then
 			cancel(true)
 		end
 	end)
@@ -940,9 +1901,17 @@ function AbilityAim.start(_self)
 	end)
 	viewContext.Parent = script
 
+	-- a different ability put on the key in hand (the agent and ability commands): this one goes away
+	player.AttributeChanged:Connect(function(attribute)
+		if held and attribute == "Ability" .. held.key and player:GetAttribute(attribute) ~= held.name then
+			cancel(true)
+		end
+	end)
 	player.CharacterAdded:Connect(function(character)
 		putAway(false)
 		waitRelease = false
+		steering = nil
+		armorSeen = nil
 		viewPrevious = nil
 		setViewing(false)
 		watch(character)
@@ -951,7 +1920,8 @@ function AbilityAim.start(_self)
 		task.spawn(watch, player.Character)
 	end
 
-	RunService:BindToRenderStep("AbilityAim", Enum.RenderPriority.Camera.Value + 45, function()
+	RunService:BindToRenderStep("AbilityAim", Enum.RenderPriority.Camera.Value + 45, function(dt: number)
+		updateMap()
 		local current = held
 		if current then
 			if not living() then
@@ -987,6 +1957,9 @@ function AbilityAim.start(_self)
 			end
 		end
 		updateFeed()
+		updateSteering()
+		updateArmor()
+		updateQuake(dt)
 	end)
 end
 

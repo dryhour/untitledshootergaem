@@ -1,6 +1,8 @@
 -- The player's side of abilities and gadgets (AbilityService decides everything): Q and E, the left button
--- with a gadget in hand, flying a drone (WASD, space and left control, the mouse to look) and being flashed.
+-- with a gadget in hand, piloting a drone (WASD walks it any way, space jumps every few seconds, the mouse
+-- looks, the left button sets it off; it only sees so far) and being flashed.
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,6 +10,9 @@ local UserInputService = game:GetService("UserInputService")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local GrenadeFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeFlight"))
+local DroneWalk = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DroneWalk"))
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityConfig"))
+local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
@@ -18,7 +23,8 @@ local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
 local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
 local STEER_EVERY = 0.05
-local LOOK_SPEED = 0.004 -- radians per pixel of mouse movement, flying
+local LOOK_SPEED = 0.004 -- radians per pixel of mouse movement, piloting
+local EYE = 0.5 -- the view, above the drone's middle
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -28,14 +34,17 @@ local AbilityController = { networker = nil :: any }
 local viewmodel: any = nil -- the gadget in our own hand
 local heldTool: Tool? = nil
 
-local craft: BasePart? = nil -- being flown
+local craft: BasePart? = nil -- being piloted
+local piloting = false -- told to pilot one, even while its part hasn't streamed in yet
 local yaw, pitch = 0, 0
-local rose = 0 -- -1 to 1, from space and left control
 local moving = Vector2.zero
 local nextSteer = 0
 local endsAt = 0
-local eye = Vector3.zero -- where the view is: moved here at once, so flying answers the keys; the server catches up
-local flySpeed = 30
+local walkSpeed = 20
+local walk: DroneWalk.State? = nil -- our own copy of the walk, a little ahead of the server's: the view follows it
+local nextJump = 0
+local saved: { fogStart: number, fogEnd: number, fogColor: Color3, atmospheres: { Atmosphere } }? = nil
+local droneGui: ScreenGui? = nil
 
 local function living(): (Model?, BasePart?, BasePart?)
 	local character = player.Character
@@ -97,21 +106,119 @@ local function watch(character: Model)
 	end)
 end
 
+-- The drone sees only Vision studs: fog closes in (the sky's haze is put aside meanwhile, as it hides fog).
+local function shortSight(on: boolean)
+	if on and not saved then
+		local atmospheres = {}
+		for _, child in Lighting:GetChildren() do
+			if child:IsA("Atmosphere") then
+				table.insert(atmospheres, child)
+				child.Parent = nil
+			end
+		end
+		saved = { fogStart = Lighting.FogStart, fogEnd = Lighting.FogEnd, fogColor = Lighting.FogColor, atmospheres = atmospheres }
+		local vision = Config.Drone.Vision
+		Lighting.FogStart = vision * 0.35
+		Lighting.FogEnd = vision
+		Lighting.FogColor = Color3.fromRGB(14, 26, 20)
+	elseif not on and saved then
+		Lighting.FogStart = saved.fogStart
+		Lighting.FogEnd = saved.fogEnd
+		Lighting.FogColor = saved.fogColor
+		for _, atmosphere in saved.atmospheres do
+			atmosphere.Parent = Lighting
+		end
+		saved = nil
+	end
+	if droneGui then
+		droneGui.Enabled = on
+	end
+end
+
+-- A green tint and a frame round the screen, and the time and jump along the bottom.
+local function buildDroneGui()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DroneFeed"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 40
+	gui.Enabled = false
+	local tint = Instance.new("Frame")
+	tint.Size = UDim2.fromScale(1, 1)
+	tint.BackgroundColor3 = Color3.fromRGB(40, 255, 140)
+	tint.BackgroundTransparency = 0.93
+	tint.BorderSizePixel = 0
+	tint.Parent = gui
+	local border = Instance.new("Frame")
+	border.Size = UDim2.new(1, -16, 1, -16)
+	border.Position = UDim2.fromOffset(8, 8)
+	border.BackgroundTransparency = 1
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(60, 220, 140)
+	stroke.Thickness = 4
+	stroke.Parent = border
+	border.Parent = gui
+	local function line(name: string, y: number, size: number, font: Enum.Font)
+		local label = Instance.new("TextLabel")
+		label.Name = name
+		label.Size = UDim2.fromOffset(700, size + 6)
+		label.Position = UDim2.new(0.5, -350, 1, y)
+		label.BackgroundTransparency = 1
+		label.Font = font
+		label.TextSize = size
+		label.TextColor3 = Color3.new(1, 1, 1)
+		label.TextStrokeTransparency = 0.5
+		label.Parent = gui
+	end
+	line("Title", -110, 22, Enum.Font.GothamBlack)
+	line("Keys", -78, 17, Enum.Font.GothamBold)
+	gui.Parent = player:WaitForChild("PlayerGui")
+	droneGui = gui
+end
+
 local function stopFlying()
-	if not craft then
+	local was = piloting or craft ~= nil
+	piloting = false
+	walk = nil
+	shortSight(false)
+	if not was then
 		return
 	end
+	if craft then
+		camera.CameraType = Enum.CameraType.Custom
+	end
 	craft = nil
-	camera.CameraType = Enum.CameraType.Custom
 	local _, _, root = living()
 	if root then
 		root:SetAttribute("Busy", nil)
 	end
 end
 
--- Called by AbilityService: fly this for `seconds`, or with nil stop.
+-- Our drone, by the tag the server puts on it.
+local function findDrone(): BasePart?
+	local folder = workspace:FindFirstChild("Abilities")
+	if not folder then
+		return nil
+	end
+	for _, child in folder:GetChildren() do
+		if child:IsA("BasePart") and child:GetAttribute("DroneOwner") == player.UserId then
+			return child
+		end
+	end
+	return nil
+end
+
+local function takeControl(part: BasePart)
+	craft = part
+	walk = DroneWalk.new(part.Position)
+	local look = part.CFrame.LookVector
+	yaw, pitch = math.atan2(-look.X, -look.Z), 0
+	camera.CameraType = Enum.CameraType.Scriptable
+end
+
+-- Called by AbilityService: pilot this for `seconds`, or with nil stop.
 function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed: number?)
-	if not part then
+	if not part and seconds <= 0 then
 		stopFlying()
 		return
 	end
@@ -122,13 +229,26 @@ function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed:
 	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
 	humanoid:UnequipTools()
 	root:SetAttribute("Busy", true)
-	craft = part
+	piloting = true
 	endsAt = os.clock() + seconds
-	flySpeed = speed or 30
-	eye = part.Position + Vector3.yAxis * 0.6
-	local x, y = part.CFrame:ToEulerAnglesYXZ()
-	pitch, yaw = x, y
-	camera.CameraType = Enum.CameraType.Scriptable
+	walkSpeed = speed or Config.Drone.Speed
+	nextJump = 0
+	shortSight(true)
+	part = part or findDrone()
+	if part then
+		takeControl(part)
+	end
+end
+
+local function jump()
+	local state = walk
+	if not craft or not state or os.clock() < nextJump then
+		return
+	end
+	if DroneWalk.jump(state, Config.Drone.Jump) then
+		nextJump = os.clock() + Config.Drone.JumpEvery
+		AbilityController.networker:fire("jump")
+	end
 end
 
 -- Called by AbilityService.
@@ -174,44 +294,72 @@ local function status(): string
 end
 
 local function update(dt: number)
-	InventoryHud.status(if craft then `FLYING  {math.max(math.ceil(endsAt - os.clock()), 0)}s` else status())
+	local left = math.max(endsAt - os.clock(), 0)
+	InventoryHud.status(if piloting then `DRONE  {math.ceil(left)}s` else status())
 	if viewmodel then
 		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD)
 	end
+	if piloting and not craft then
+		-- it hasn't streamed in yet
+		local found = findDrone()
+		if found then
+			takeControl(found)
+		elseif os.clock() > endsAt or not living() then
+			stopFlying()
+		end
+		return
+	end
 	local part = craft
-	if not part then
+	local state = walk
+	if not part or not state then
 		return
 	end
 	if not part.Parent or not living() then
 		stopFlying()
 		return
 	end
-	local mouse = if MouseController.free then Vector2.zero else UserInputService:GetMouseDelta()
+	-- the mouse turns the view, and the drone with it: it has to stay locked to the middle for that, as
+	-- nothing else locks it while the camera is ours
+	local mouse = Vector2.zero
+	if not MouseController.free then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		mouse = UserInputService:GetMouseDelta() * Sensitivity.hip -- the player's own sensitivity
+	end
 	yaw -= mouse.X * LOOK_SPEED
 	pitch = math.clamp(pitch - mouse.Y * LOOK_SPEED, -1.3, 1.3)
 	part.LocalTransparencyModifier = 1 -- we're inside it, so it would fill the view
+	for _, piece in part:GetChildren() do
+		if piece:IsA("BasePart") then
+			piece.LocalTransparencyModifier = 1
+		end
+	end
 	local facing = CFrame.fromOrientation(pitch, yaw, 0)
-	-- every direction at once: along the view for W and S, across it for A and D, up and down for space and control
-	local move = facing.LookVector * moving.Y + facing.RightVector * moving.X + Vector3.yAxis * rose
+	-- along the floor, any way: W and S along where we look, A and D across it
+	local level = CFrame.fromOrientation(0, yaw, 0)
+	local move = level.LookVector * moving.Y + level.RightVector * moving.X
 	if move.Magnitude > 1 then
 		move = move.Unit
 	end
-	local step = move * flySpeed * dt
-	if step.Magnitude > 1e-4 then
-		local hit = workspace:Spherecast(eye, 0.8, step, GrenadeFlight.params())
-		eye += if hit then step.Unit * math.max(hit.Distance - 0.05, 0) else step
-	end
-	-- the real craft is where the server has it; stay close to it
-	local real = part.Position + Vector3.yAxis * 0.6
-	if (real - eye).Magnitude > 4 then
-		eye = real
+	DroneWalk.step(state, move, walkSpeed, Config.Drone.Gravity, dt, GrenadeFlight.params())
+	-- the real drone is where the server has it; stay close to it
+	local real = part.Position
+	if (real - state.position).Magnitude > 4 then
+		state.position = real
+		state.fall = 0
 	else
-		eye = eye:Lerp(real, math.min(dt * 2, 1))
+		state.position = state.position:Lerp(real, math.min(dt * 1.5, 1))
 	end
-	camera.CFrame = facing + eye
+	camera.CFrame = facing + state.position + Vector3.yAxis * EYE
 	if os.clock() >= nextSteer then
 		nextSteer = os.clock() + STEER_EVERY
 		AbilityController.networker:fire("steer", move, facing.LookVector)
+	end
+	if droneGui then
+		local jumpIn = nextJump - os.clock()
+		local title = droneGui:FindFirstChild("Title") :: TextLabel
+		local keys = droneGui:FindFirstChild("Keys") :: TextLabel
+		title.Text = string.format("DRONE  ·  %.1f", left)
+		keys.Text = `WASD  walk      MOUSE  look      SPACE  jump {if jumpIn > 0 then string.format("(%.1fs)", jumpIn) else "(ready)"}      CLICK  explode`
 	end
 end
 
@@ -251,6 +399,10 @@ function AbilityController.start(_self)
 		end)
 	end
 	action(context, "Gadget", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()
+		if piloting then
+			AbilityController.networker:fire("blowDrone") -- the same button that sent it out sets it off
+			return
+		end
 		local from, direction = aim()
 		if heldTool and from and not MouseController.free then
 			AbilityController.networker:fire("gadget", from, direction)
@@ -268,19 +420,9 @@ function AbilityController.start(_self)
 	fly.StateChanged:Connect(function(value: Vector2)
 		moving = value
 	end)
-	local up = action(context, "Rise", { Enum.KeyCode.Space })
-	local down = action(context, "Sink", { Enum.KeyCode.LeftControl })
-	for input, amount in { [up] = 1, [down] = -1 } do
-		input.Pressed:Connect(function()
-			rose = amount
-		end)
-		input.Released:Connect(function()
-			if rose == amount then
-				rose = 0
-			end
-		end)
-	end
+	action(context, "DroneJump", { Enum.KeyCode.Space, Enum.KeyCode.ButtonA }).Pressed:Connect(jump)
 	context.Parent = script
+	buildDroneGui()
 
 	player.CharacterAdded:Connect(function(character)
 		stopFlying()

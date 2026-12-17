@@ -4,9 +4,15 @@
 --   playing: rounds until a team has won MatchConfig.RoundsToWin, with sides swapped at half time and overtime
 --   ended: who won, for a few seconds, then the lobby again
 -- It also keeps everyone's credits and what they have bought, and sells them more (the shop, B on the client).
--- Whoever is alive when a round ends keeps what they have; the dead start again from their free gun.
+-- The economy is VALORANT's, scaled to our prices (MatchConfig.Credits): a round won or lost pays everyone on
+-- the team, a loss more for each one in a row, with less for a survivor who could have saved it; kills and the
+-- plant pay too. Each player gets a receipt for what the round paid them.
+-- Whoever is alive when a round ends keeps what they have; the dead start again from their free gun, but keep
+-- the ability charges (and gadget) they hadn't used.
+-- A player can ask for one of their guns (right click in the shop); a teammate can buy it for them.
 -- The two teams are squads 1 and 2; which one is attacking changes, and player.Team follows it.
--- What everyone can see is in player attributes: Squad, Agent, Locked, Credits and Guns (names, with commas).
+-- What everyone can see is in player attributes: Squad, Agent, Locked, Credits, Guns (names, with commas) and
+-- Wants (the place in their agent's Guns of the one they have asked for).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,7 +48,8 @@ local WINNER = {
 type Phase = "lobby" | "select" | "playing" | "ended"
 -- One of their guns: the attachment on it in each slot (slot → Shop key), and what of it was bought this round
 -- (the gun itself, its attachments by key), which can still be sold back for what it cost.
-type Gun = { fitted: { [string]: string }, fresh: boolean, parts: { [string]: boolean } }
+-- `payer`: the teammate who bought it for them, on request (so selling it back pays them back).
+type Gun = { fitted: { [string]: string }, fresh: boolean, parts: { [string]: boolean }, payer: Player? }
 type Member = {
 	squad: number,
 	hover: string?, -- the agent they are looking at, before locking in
@@ -59,6 +66,10 @@ type Member = {
 	armor: string?, -- the shield they have on (a Shop.Armor key), with `shield` points left of it
 	shield: number?,
 	armorFresh: boolean?,
+	request: number?, -- the gun they have asked a teammate for, by place in their agent's Guns
+	earned: { kill: number, plant: number }, -- this round, for the receipt
+	gadgetKept: boolean?, -- they died with their gadget unused, so they keep it
+	receipt: any?, -- what the last round paid them (see roundEnded)
 }
 
 local phase: Phase = "lobby"
@@ -88,6 +99,13 @@ local function startOver(member: Member)
 	member.ability, member.abilityFresh = false, false
 	member.expensive, member.expensiveFresh = false, false
 	member.armor, member.shield, member.armorFresh = nil, nil, false
+	member.request = nil
+end
+
+local function newMember(squad: number, credits: number): Member
+	local member: Member = { squad = squad, credits = credits, guns = {}, extra = {}, earned = { kill = 0, plant = 0 } }
+	startOver(member)
+	return member
 end
 
 local function gunsOf(member: Member): { any }
@@ -150,7 +168,7 @@ end
 local function publish(player: Player)
 	local member = members[player]
 	if not member then
-		for _, name in { "Squad", "Agent", "Locked", "Credits", "Guns" } do
+		for _, name in { "Squad", "Agent", "Locked", "Credits", "Guns", "Wants" } do
 			player:SetAttribute(name, nil)
 		end
 		return
@@ -166,6 +184,7 @@ local function publish(player: Player)
 	player:SetAttribute("Locked", member.agent ~= nil)
 	player:SetAttribute("Credits", member.credits)
 	player:SetAttribute("Guns", table.concat(names, ","))
+	player:SetAttribute("Wants", member.request)
 end
 
 -- What one player's screen needs; their own things only for themselves.
@@ -176,7 +195,9 @@ local function snapshot(player: Player): { [string]: any }
 		local guns = {}
 		for index in gunsOf(member) do
 			local gun = member.guns[index]
-			guns[index] = if gun then { fitted = gun.fitted, fresh = gun.fresh, parts = gun.parts } else false
+			guns[index] = if gun
+				then { fitted = gun.fitted, fresh = gun.fresh, parts = gun.parts, gift = gun.payer ~= nil and gun.payer ~= player }
+				else false
 		end
 		mine = {
 			squad = member.squad,
@@ -191,6 +212,9 @@ local function snapshot(player: Player): { [string]: any }
 			expensiveFresh = member.expensiveFresh == true,
 			armor = member.armor,
 			armorFresh = member.armorFresh == true,
+			request = member.request,
+			streak = losses[member.squad], -- the team's losses in a row
+			receipt = member.receipt,
 		}
 	end
 	return {
@@ -282,13 +306,7 @@ local function join(player: Player)
 	if members[player] or phase == "lobby" then
 		return
 	end
-	local member: Member = {
-		squad = squadOfTeam(player),
-		credits = if isOvertime() then Config.Credits.Overtime else Config.Credits.Start,
-		guns = {},
-		extra = {},
-	}
-	startOver(member)
+	local member = newMember(squadOfTeam(player), if isOvertime() then Config.Credits.Overtime else Config.Credits.Start)
 	members[player] = member
 	fielded[member.squad] = true
 	if phase ~= "select" then
@@ -401,15 +419,18 @@ local function gadgetTool(player: Player): (Tool?, string?)
 	return nil, nil
 end
 
--- Everyone keeps the guns they bought into the next round. Whoever is alive at the end keeps whatever else
--- they still have; the dead lose what was in their hands (a picked up gun, gadgets, abilities, armor).
+-- Whoever is alive at the end keeps whatever they still have. The dead lose their guns (back to the free one)
+-- and armor, but keep the ability charges and the gadget they didn't use.
 local function keepOrLose()
 	for player, member in members do
 		if not player:GetAttribute("Alive") then
+			member.guns = { newGun(false) }
 			table.clear(member.extra)
-			member.gadget, member.gadgetFresh = nil, false
-			member.ability, member.abilityFresh = false, false
-			member.expensive, member.expensiveFresh = false, false
+			member.gadget = if member.gadgetKept then member.gadget else nil
+			member.gadgetFresh = false
+			member.ability = member.ability == true and ((player:GetAttribute("ChargesQ") or 0) :: number) > 0
+			member.expensive = member.expensive == true and ((player:GetAttribute("ChargesE") or 0) :: number) > 0
+			member.abilityFresh, member.expensiveFresh = false, false
 			member.armor, member.shield, member.armorFresh = nil, nil, false
 			continue
 		end
@@ -462,6 +483,73 @@ local function inventoryChanged(player: Player)
 	MatchService:tellAll()
 end
 
+-- Why they can't buy now, or nil if they can.
+local function cantBuy(player: Player, selling: boolean?): string?
+	if roundOver or workspace:GetServerTimeNow() >= buyEnds then
+		return if selling then "YOU CAN ONLY SELL DURING THE BUY PHASE" else "YOU CAN ONLY BUY DURING THE BUY PHASE"
+	end
+	if not player:GetAttribute("Alive") then
+		return "YOU CAN'T BUY WHILE DEAD"
+	end
+	return nil
+end
+
+-- Gives back `amount` for something bought this round: to whoever paid for it (a teammate, for a gun bought
+-- on request), or to its owner if that was them or the teammate has left. All of it, even over the most.
+local function payBack(payer: Player?, owner: Player, amount: number)
+	local member = (payer and members[payer]) or members[owner]
+	if member then
+		member.credits += amount
+	end
+end
+
+-- Their guns (not the free one) that a new gun in `slot` would replace, and what those are worth now: `back`,
+-- to them, for what they bought this round (with its attachments), and `owed` to teammates who bought one for
+-- them this round.
+local function inSlot(player: Player, member: Member, slot: string): ({ number }, number, { { any } })
+	local replaced, back, owed = {}, 0, {}
+	for other, otherEntry in gunsOf(member) do
+		local owned = other > 1 and member.guns[other]
+		if owned and GunConfig[otherEntry.Gun].Slot == slot then
+			table.insert(replaced, other)
+			if owned.fresh then
+				if owned.payer and owned.payer ~= player then
+					table.insert(owed, { owned.payer, otherEntry.Price })
+				else
+					back += otherEntry.Price
+				end
+				for key in owned.parts do
+					back += Shop.attachment(key).Price
+				end
+			end
+		end
+	end
+	return replaced, back, owed
+end
+
+-- Puts gun `index` of their agent's in their hands, in place of `replaced` (from inSlot); `payer` bought it for them.
+local function putGun(player: Player, member: Member, index: number, replaced: { number }, owed: { { any } }, payer: Player?)
+	for _, debt in owed do
+		payBack(debt[1], player, debt[2])
+	end
+	local entry = gunsOf(member)[index]
+	local slot = GunConfig[entry.Gun].Slot
+	for _, other in replaced do
+		member.guns[other] = nil
+	end
+	member.extra[slot] = nil
+	local gun = newGun(true)
+	gun.payer = payer
+	member.guns[index] = gun
+	if member.request == index then
+		member.request = nil
+	end
+	local tool = LoadoutService:give(player, entry.Gun)
+	if tool then
+		fit(tool, entry.Gun, gun)
+	end
+end
+
 -- Buys `item` for them, or with `selling` sells it back. `item` is "gun:2" (the second of their agent's guns),
 -- "attachment:2:Holo" (an attachment for it, by Shop key), "gadget", "ability", "expensive" or "armor:light".
 -- A main weapon takes the place of another, as a sidearm does. Only what was bought this round can be sold,
@@ -475,11 +563,9 @@ local function trade(self, player: Player, item: any, selling: boolean)
 	local function refuse(text: string)
 		self.networker:fire(player, "refused", text)
 	end
-	if roundOver or workspace:GetServerTimeNow() >= buyEnds then
-		return refuse(if selling then "YOU CAN ONLY SELL DURING THE BUY PHASE" else "YOU CAN ONLY BUY DURING THE BUY PHASE")
-	end
-	if not player:GetAttribute("Alive") then
-		return refuse("YOU CAN'T BUY WHILE DEAD")
+	local why = cantBuy(player, selling)
+	if why then
+		return refuse(why)
 	end
 	local OLD = "YOU CAN ONLY SELL WHAT YOU BOUGHT THIS ROUND"
 	local agent = Agents.All[member.agent]
@@ -509,7 +595,7 @@ local function trade(self, player: Player, item: any, selling: boolean)
 			if not gun.fresh then
 				return refuse(OLD)
 			end
-			refund(entry.Price)
+			payBack(gun.payer, player, entry.Price) -- to the teammate who bought it, if one did
 			for key in gun.parts do -- bought with it
 				refund(Shop.attachment(key).Price)
 			end
@@ -523,33 +609,11 @@ local function trade(self, player: Player, item: any, selling: boolean)
 				return refuse("YOU ALREADY HAVE IT")
 			end
 			-- it takes the place of the one in its slot, which is sold back if it was bought this round
-			local slot = GunConfig[entry.Gun].Slot
-			local replaced, back = {}, 0
-			for other, otherEntry in agent.Guns do
-				local owned = other > 1 and member.guns[other]
-				if owned and GunConfig[otherEntry.Gun].Slot == slot then
-					table.insert(replaced, other)
-					if owned.fresh then
-						back += otherEntry.Price
-						for key in owned.parts do
-							back += Shop.attachment(key).Price
-						end
-					end
-				end
-			end
+			local replaced, back, owed = inSlot(player, member, GunConfig[entry.Gun].Slot)
 			if not pay(entry.Price, back) then
 				return
 			end
-			for _, other in replaced do
-				member.guns[other] = nil
-			end
-			member.extra[slot] = nil
-			gun = newGun(true)
-			member.guns[index :: number] = gun
-			local tool = LoadoutService:give(player, entry.Gun)
-			if tool then
-				fit(tool, entry.Gun, gun)
-			end
+			putGun(player, member, index :: number, replaced, owed, nil)
 		end
 	elseif kind == "attachment" and entry and typeof(b) == "string" then
 		local offer = Shop.attachment(b)
@@ -682,6 +746,65 @@ function MatchService.sell(self, player: Player, item: any)
 	trade(self, player, item, true)
 end
 
+-- Called by the Shop screen: right clicking a gun they don't have asks their team to buy it for them (gun
+-- `index` of their agent's). Asking again takes it back.
+function MatchService.request(self, player: Player, index: any)
+	local member = members[player]
+	if phase ~= "playing" or not member or not member.agent or type(index) ~= "number" then
+		return
+	end
+	local entry = gunsOf(member)[index]
+	if not entry or not entry.Price then
+		return
+	end
+	if member.request == index then
+		member.request = nil
+	elseif member.guns[index] then
+		return self.networker:fire(player, "refused", "YOU ALREADY HAVE IT")
+	else
+		local why = cantBuy(player)
+		if why then
+			return self.networker:fire(player, "refused", why)
+		end
+		member.request = index
+	end
+	self:tellAll()
+end
+
+-- Called by the Shop screen: buying the gun a teammate (by UserId) has asked for. They get it; we pay.
+function MatchService.gift(self, player: Player, userId: any)
+	local buyer = members[player]
+	local other = type(userId) == "number" and Players:GetPlayerByUserId(userId)
+	local member = other and members[other]
+	if phase ~= "playing" or not buyer or not other or other == player or not member or member.squad ~= buyer.squad then
+		return
+	end
+	local function refuse(text: string)
+		self.networker:fire(player, "refused", text)
+	end
+	local index = member.request
+	local entry = index and gunsOf(member)[index]
+	if not index or not entry or member.guns[index] then
+		return refuse("THEY DON'T NEED IT ANY MORE")
+	end
+	local why = cantBuy(player)
+	if why then
+		return refuse(why)
+	end
+	if not other:GetAttribute("Alive") then
+		return refuse("THEY CAN'T TAKE IT NOW")
+	end
+	if buyer.credits < entry.Price then
+		return refuse("NOT ENOUGH CREDITS")
+	end
+	buyer.credits -= entry.Price
+	local replaced, back, owed = inSlot(other, member, GunConfig[entry.Gun].Slot)
+	member.credits += back -- what they had bought for that slot this round goes back to them
+	putGun(other, member, index, replaced, owed, player)
+	self.networker:fire(other, "refused", `{string.upper(player.DisplayName)} BOUGHT YOU THE {string.upper(entry.Gun)}`)
+	self:tellAll()
+end
+
 ---------------------------------------------------------------------
 -- Playing
 
@@ -696,6 +819,9 @@ local function roundStarted(buy: number, ends: number)
 			table.clear(gun.parts)
 		end
 		member.gadgetFresh, member.abilityFresh, member.expensiveFresh, member.armorFresh = false, false, false, false
+		member.request = nil
+		member.gadgetKept = nil
+		member.earned = { kill = 0, plant = 0 }
 	end
 	MatchService:tellAll()
 	task.spawn(function() -- the bomb going down pays every attacker
@@ -704,7 +830,9 @@ local function roundStarted(buy: number, ends: number)
 				planted = true
 				for _, member in members do
 					if member.squad == attacking then
+						local had = member.credits
 						addCredits(member, Config.Credits.Plant)
+						member.earned.plant += member.credits - had
 					end
 				end
 				MatchService:tellAll()
@@ -727,12 +855,34 @@ local function roundEnded(how: string)
 	scores[won] += 1
 	lastWinner = won
 	table.insert(history, { squad = won, side = side, how = how })
-	for _, member in members do
+	local pay = Config.Credits
+	for player, member in members do
+		-- a survivor who could have saved the round gets less than a loss pays
+		local mySide = sideName(member.squad)
+		local alive = player:GetAttribute("Alive") == true
+		local saved = (mySide == "Attackers" and how == "timeUp" and not planted) or (mySide == "Defenders" and how == "exploded")
+		local result, amount
 		if member.squad == won then
-			addCredits(member, Config.Credits.Win)
+			result, amount = "WIN", pay.Win
+		elseif alive and saved then
+			result, amount = "SURVIVED", pay.Survivor
 		else
-			addCredits(member, math.min(Config.Credits.Loss + Config.Credits.LossBonus * losses[member.squad], Config.Credits.MaxLoss))
+			result, amount = "LOSS", pay.Loss[math.min(losses[member.squad] + 1, #pay.Loss)]
 		end
+		local kept = math.max(member.credits - member.earned.kill - member.earned.plant, 0)
+		local before = member.credits
+		addCredits(member, amount)
+		-- what they see: "SAVED 0 · LOSS +800 · PLANT +125 · NEXT ROUND 925"
+		member.receipt = {
+			id = #history,
+			saved = kept,
+			result = result,
+			amount = amount,
+			plant = member.earned.plant,
+			kills = member.earned.kill,
+			next = member.credits,
+			capped = before + amount > pay.Max,
+		}
 	end
 	losses[won] = 0
 	losses[3 - won] += 1
@@ -742,8 +892,16 @@ end
 
 local function onKilled(victim: Player?, killer: Player?)
 	local a, b = victim and members[victim], killer and members[killer]
-	if phase == "playing" and a and b and a.squad ~= b.squad then
+	if phase ~= "playing" then
+		return
+	end
+	if a and victim then
+		a.gadgetKept = gadgetTool(victim) ~= nil -- an unused gadget is kept for next round
+	end
+	if a and b and a.squad ~= b.squad then
+		local had = b.credits
 		addCredits(b, Config.Credits.Kill)
+		b.earned.kill += b.credits - had
 		MatchService:tellAll()
 	end
 end
@@ -779,9 +937,7 @@ function MatchService.play(self)
 	winner = 0
 	table.clear(members)
 	for _, player in Players:GetPlayers() do
-		local member: Member = { squad = squadOfTeam(player), credits = Config.Credits.Start, guns = {}, extra = {} }
-		startOver(member)
-		members[player] = member
+		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
 	end
 	fielded = { false, false }
 	for _, member in members do
@@ -817,6 +973,9 @@ function MatchService.play(self)
 		if isOvertime() then
 			for _, member in members do
 				member.credits = Config.Credits.Overtime
+				if member.receipt then
+					member.receipt.next, member.receipt.reset = member.credits, "OVERTIME"
+				end
 			end
 		end
 		self:tellAll()
@@ -838,6 +997,9 @@ function MatchService.play(self)
 				for _, member in members do -- a fresh start for the second half
 					member.credits = Config.Credits.Start
 					startOver(member)
+					if member.receipt then
+						member.receipt.next, member.receipt.reset = member.credits, "SIDE SWITCH"
+					end
 				end
 			elseif isOvertime() then
 				swapSides()
@@ -873,7 +1035,7 @@ function MatchService.init(self)
 	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
 		return
 	end
-	self.networker = Networker.server.new("MatchService", self, { self.ready, self.start, self.hover, self.lock, self.buy, self.sell })
+	self.networker = Networker.server.new("MatchService", self, { self.ready, self.start, self.hover, self.lock, self.buy, self.sell, self.request, self.gift })
 	LoadoutService.kit = equip
 	RoundService.onStart = roundStarted
 	RoundService.onEnd = roundEnded

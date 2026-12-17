@@ -585,7 +585,8 @@ function GunController.start(_self)
 	reloadAction.Pressed:Connect(requestReload)
 	MouseController:onChanged(refreshInput)
 
-	RunService:BindToRenderStep("GunController", Enum.RenderPriority.Camera.Value + 1, onRenderStep)
+	-- after SensitivityController (Camera + 1), so recoil isn't made bigger or smaller by the sensitivity
+	RunService:BindToRenderStep("GunController", Enum.RenderPriority.Camera.Value + 2, onRenderStep)
 
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then

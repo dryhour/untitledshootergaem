@@ -15,15 +15,17 @@ return {
 	EndTime = 10, -- showing who won, before going back to the lobby
 
 	Credits = {
-		-- The whole economy: kills and the plant pay, nothing else does (prices are set to this, in Agents and Shop)
-		Start = 800, -- at the start of the match and of the second half
-		Max = 3000,
-		Kill = 200,
-		Plant = 300, -- for every attacker, when the bomb goes down
-		Win = 0,
-		Loss = 0, -- losing pays nothing
-		LossBonus = 0, -- more for each round in a row the team has lost before
-		MaxLoss = 0,
-		Overtime = 2000, -- everyone has exactly this at the start of each overtime round
+		-- VALORANT's economy, scaled to our prices: their amounts × about 0.42, as their full buy (rifle, heavy
+		-- armor and 400 of abilities: 4,300) is about 1,800 here (a 900 rifle, the 500 shield, 400 of abilities).
+		Start = 350, -- at the start of the match and of the second half: the free gun, a 25 shield and an ability
+		Max = 3800, -- the most anyone can have
+		Kill = 75, -- for each enemy killed
+		Plant = 125, -- for every attacker when the bomb goes down, even if they lose the round
+		Win = 1250, -- for everyone on the team that wins
+		Loss = { 800, 1000, 1200 }, -- the team's first, second, and third (and more) loss in a row; a win resets it
+		-- instead of the loss pay: an attacker alive when time runs out with no plant, or a defender alive when
+		-- the bomb goes off (they could have saved the round, and keep their guns)
+		Survivor = 425,
+		Overtime = 2100, -- everyone has exactly this at the start of each overtime round
 	},
 }

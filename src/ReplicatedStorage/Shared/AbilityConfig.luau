@@ -6,23 +6,36 @@ return {
 	-- Voltage Rift: Range from the feet to the landing, Rise = most it can go up or down (one tower level).
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
 	Rift = { Range = 80, Rise = 16, Cooldown = 25, TravelMin = 0.2, TravelMax = 0.8, Open = 5, Recover = 0.1, Fov = 100 },
-	-- Shock sticks to a wall Reach away at most, charges, then pulses; everyone in Radius is slowed to
-	-- Slow of their speed until SlowTime after the last hit (the thrower too). No damage.
-	Shock = { Reach = 60, Speed = 140, Radius = 12, Charge = 0.5, Pulses = 2, Every = 1, Slow = 0.65, SlowTime = 1.25, Cooldown = 18 },
+	-- Shock is thrown like a grenade (Throw studs a second where you look, Lift up, falling at Gravity, for at
+	-- most Flight seconds) and sticks to the first thing it touches: wall, floor or ceiling. There it charges,
+	-- then pulses; everyone in Radius is slowed to Slow of their speed until SlowTime after the last hit (the
+	-- thrower too). No damage.
+	Shock = { Throw = 80, Lift = 6, Gravity = 60, Flight = 2.5, Radius = 12, Charge = 0.5, Pulses = 2, Every = 1, Slow = 0.65, SlowTime = 1.25, Cooldown = 18 },
 	Breach = { Reach = 45, Delay = 0.9, Damage = 0.4 }, -- Damage: share of a grenade's
 	-- Fragger 2
 	Flash = { Fuse = 1.3, Reach = 90, Facing = 2.5, Away = 0.5 }, -- seconds blind, looking at it or not
-	FlameWall = { Length = 44, Height = 10, Time = 8, Damage = 5, Every = 0.25 },
+	-- Flame Wall: the left button sends a flame out along the floor (through walls too) at Speed, turning at most
+	-- Turn radians a second toward where its caster looks while the button is held, for Length studs of path,
+	-- saved every Piece studs. Then the wall rises from the near end at Rise studs a second, Height tall and
+	-- Thickness thick, and burns Time seconds from the first flame: enemies in it lose Damage a second (checked
+	-- Every seconds); its caster, touching it, heals Heal over HealTime once a cast. Teammates aren't hurt.
+	-- The cooldown starts on the click.
+	FlameWall = { Length = 60, Speed = 60, Turn = 4, Piece = 3, Height = 14, Thickness = 2, Rise = 90, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22 },
 	FlameArmor = { Time = 12, OrbHeight = 3, OrbSize = 2.5, OrbTime = 3 }, -- blocks one hit; each kill leaves an orb to shoot for it back
 	-- Scanner 1
-	Drone = { Time = 8, Speed = 34, Health = 40 },
-	-- Mud Puddle: thrown at most Range, Radius across, lasts Time from landing; enemies touching it move at
-	-- Slow of their speed and squelch every Squelch seconds, heard Hearing studs away. Throw: Speed, Lift, Gravity.
-	Mud = { Range = 60, Radius = 12, Time = 6, Slow = 0.6, Squelch = 0.6, Hearing = 40, Cooldown = 18, Speed = 62, Lift = 6, Gravity = 70 },
+	-- Drone: walks along the floor for Time seconds at Speed (WASD, any way), jumps at Jump studs a second
+	-- (falling at Gravity) once every JumpEvery seconds, and sees only Vision studs (fog for its pilot, and the
+	-- minimap). Health: how much shooting breaks it. When its time is up, or its pilot clicks, it goes off: at
+	-- most Blast damage, none past BlastReach, and the cover round it blown out.
+	Drone = { Time = 8, Speed = 20, Health = 40, Jump = 30, JumpEvery = 5, Gravity = 100, Vision = 45, Blast = 25, BlastReach = 14 },
+	-- Mud Puddle (an earthquake): a stone thrown at most Range; the ground in Radius splits and shakes for Time
+	-- from landing, a tremor every Tremor seconds; enemies standing in it move at Slow of their speed and their
+	-- steps crunch every Squelch seconds, heard Hearing studs away. Throw: Speed, Lift, Gravity.
+	Mud = { Range = 100, Radius = 12, Time = 6, Slow = 0.6, Squelch = 0.6, Tremor = 0.45, Hearing = 40, Cooldown = 18, Speed = 82, Lift = 6, Gravity = 70 },
 	-- Scan: a lane MinRange long on a tap, MaxRange after Charge seconds held; Width and Height around chest
 	-- height. The wave leaves Warn seconds after release at Speed; an enemy moving faster than Moving (or in the
 	-- air) as it passes is outlined for Reveal seconds.
-	Scan = { MinRange = 25, MaxRange = 90, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
+	Scan = { MinRange = 50, MaxRange = 180, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
 	-- Smokes 1
 	-- Supply = seconds it can stand raised; Life = seconds from the cast, lowered or not; Toggle = least time
 	-- between lowering and raising. The cooldown starts once it is gone.
@@ -31,9 +44,28 @@ return {
 	Soothe = { Radius = 14, Pulses = 10, Every = 0.5, Heal = 0.1, Cooldown = 25 },
 	-- Anchor 1
 	C4 = { Damage = 1 },
+	-- Placed on a map, like a called-in strike: up to Marks spots at once, each at most Reach studs away (flat)
+	-- and Climb studs above or below; each drops in from at most Drop studs up, Launch seconds after the last.
 	-- Bursts of #Pops pops, Gap apart, Pause between bursts; each pop hurts enemies in Radius by its amount.
-	Crackers = { Reach = 60, Radius = 10, Warn = 0.5, Bursts = 3, Pops = { 15, 15, 20 }, Gap = 0.2, Pause = 0.6, Cooldown = 18 },
+	-- The first pop blows out the cover around it, like a grenade. On landing it scatters into Pieces
+	-- crackers across the ring, and the pops go off among them.
+	Crackers = {
+		Reach = 60,
+		Climb = 40,
+		Marks = 2,
+		Drop = 25,
+		Launch = 0.35,
+		Radius = 10,
+		Warn = 0.5,
+		Bursts = 12,
+		Pieces = 9,
+		Pops = { 15, 15, 20 },
+		Gap = 0.2,
+		Pause = 0.6,
+		Cooldown = 18,
+	},
 	-- Dropcam: mounted Reach away at most; Fuse = seconds from its first landing; on the ground it drives on at
-	-- Speed, turning (at most Turn radians a second) to where its owner looks.
-	Dropcam = { Reach = 35, Fuse = 6, Radius = 10, Damage = 60, Speed = 14, Turn = 8, Cooldown = 25 },
+	-- Speed, turning (at most Turn radians a second) to where its owner looks. It goes off as a grenade's blast
+	-- times Damage: cover breaks, and close up it kills.
+	Dropcam = { Reach = 35, Fuse = 6, Damage = 1, Speed = 14, Turn = 8, Cooldown = 25 },
 }
