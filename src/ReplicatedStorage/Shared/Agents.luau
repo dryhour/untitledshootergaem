@@ -20,8 +20,8 @@ return {
 				{ Gun = "U-100 MK II", Kind = "LMG", Price = 1000 },
 			},
 			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
-			Ability = { Name = "Shock", Item = "Shock", Price = 100 }, -- Q
-			Expensive = { Name = "Breach", Item = "Breach", Price = 300 }, -- E
+			Ability = { Name = "Voltage Rift", Item = "Rift", Price = 150 }, -- Q
+			Expensive = { Name = "Shock", Item = "Shock", Price = 200 }, -- E
 		},
 		Fragger2 = {
 			Name = "Fragger 2",
@@ -81,7 +81,7 @@ return {
 			},
 			Gadget = { Name = "C4", Item = "C4", Price = 200 },
 			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 100 }, -- Q
-			Expensive = { Name = "Camera Drone", Item = "Camera", Price = 300 }, -- E
+			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
 	} :: { [string]: any },
 }

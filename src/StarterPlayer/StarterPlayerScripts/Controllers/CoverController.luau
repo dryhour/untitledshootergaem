@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
+local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 
 local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leaves
@@ -21,7 +22,7 @@ type Blast = { id: number, position: Vector3, silent: boolean? }
 type Loose = { piece: BasePart, out: Vector3, volume: number }
 
 local rng = Random.new()
-local map = workspace:WaitForChild("Map")
+local map = CurrentMap.wait()
 local cover = map:WaitForChild("Cover")
 local standing = Instance.new("Folder") -- what our cuts left standing, inside Cover so it counts as cover
 standing.Name = "Standing"
@@ -38,6 +39,7 @@ local jobs: { () -> () } = {}
 local working = false
 local ready = false -- whether we have heard of the blasts from before we joined
 local shrinking: { { piece: BasePart, size: Vector3, cframe: CFrame, middle: Vector3, age: number } } = {}
+local listeners: { (BasePart?, { BasePart }?) -> () } = {}
 
 local CoverController = {}
 
@@ -329,6 +331,24 @@ local function shrinkChunks(dt: number)
 	end
 end
 
+-- Tells the listeners what is left of each block these cuts broke, or with no cuts that every block is whole.
+local function report(cuts: { Cut }?)
+	local blocks = {}
+	for _, made in cuts or {} do
+		if shown[made.block] then -- cut, not given up on
+			blocks[made.block] = true
+		end
+	end
+	for _, listener in listeners do
+		if not cuts then
+			task.spawn(listener, nil, nil)
+		end
+		for block in blocks do
+			task.spawn(listener, block, table.clone(left[block] or {}))
+		end
+	end
+end
+
 ---------------------------------------------------------------------
 -- Blasts
 ---------------------------------------------------------------------
@@ -357,6 +377,7 @@ local function doBlast(blast: Blast, show: boolean)
 	for _, made in cuts do
 		swap(made, blast, loose)
 	end
+	report(cuts)
 	if show and not blast.silent then
 		task.delay(Config.BreakLead, WorldSound.play, "RockBreak", blast.position, Config.RockPitch, SoundConfig.CoverBreak.Near, SoundConfig.CoverBreak.Far)
 	end
@@ -433,6 +454,7 @@ local function streamedIn(block: Instance)
 			for _, made in cuts do
 				swap(made, blast, loose)
 			end
+			report(cuts)
 			scatter(loose, blast.position, false)
 		end
 	end)
@@ -472,7 +494,14 @@ function CoverController.reset(_self)
 		table.clear(blasts)
 		standing:ClearAllChildren()
 		CoverBreak.reset()
+		report(nil)
 	end)
+end
+
+-- Calls `listener(block, left)` when a block of cover has been broken, with what is left standing of it
+-- (perhaps nothing), and `listener(nil)` when every block is whole again. For the Minimap.
+function CoverController.onChanged(_self, listener: (BasePart?, { BasePart }?) -> ())
+	table.insert(listeners, listener)
 end
 
 function CoverController.init(_self)

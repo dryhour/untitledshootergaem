@@ -1,12 +1,15 @@
--- The gun HUD: crosshair and ammo counter.
+-- The gun HUD: crosshair, hitmarker and ammo counter.
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 local camera = workspace.CurrentCamera
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 70)
+local HEAD = Color3.fromRGB(255, 215, 80)
 
 local gui, ammoLabel, statusLabel, scope
 local crossLines = {}
+local markerLines = {} -- the hitmarker: a small X around the middle
 local ring, ringStrokes, ringDot -- the shotguns' round crosshair
 local round = false -- whether the gun in hand uses it
 
@@ -119,6 +122,17 @@ function GunHud.init(_self)
 		{ bar(crosshair, 8, 2, WHITE), Vector2.new(1, 0) },
 	}
 
+	-- Hitmarker: an X around the middle that flashes on each hit (GunHud.hit).
+	local marker = centered("Hitmarker")
+	for _, angle in { 45, 135, 225, 315 } do
+		local line = bar(marker, 2, 7, WHITE)
+		line.Position = UDim2.fromOffset(math.sin(math.rad(angle)) * 9, -math.cos(math.rad(angle)) * 9)
+		line.Rotation = angle
+		line.BackgroundTransparency = 1
+		line.UIStroke.Transparency = 1
+		table.insert(markerLines, line)
+	end
+
 	-- Shotguns get a circle instead, as wide as the pellets spread, with a dot in the middle.
 	ring = centered("Ring")
 	ring.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -161,6 +175,20 @@ end
 function GunHud.hide(_self)
 	gui.Enabled = false
 	scope.Visible = false
+end
+
+-- A shot of ours hit someone: white for the body, gold for the head, red for a kill.
+function GunHud.hit(_self, isHead: boolean, killed: boolean)
+	local color = if killed then RED elseif isHead then HEAD else WHITE
+	local fade = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.08)
+	for _, line in markerLines do
+		line.BackgroundColor3 = color
+		line.Size = UDim2.fromOffset(2, if isHead or killed then 9 else 7)
+		line.BackgroundTransparency = 0
+		line.UIStroke.Transparency = 0.5
+		TweenService:Create(line, fade, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(line.UIStroke, fade, { Transparency = 1 }):Play()
+	end
 end
 
 function GunHud.scope(_self, visible: boolean)

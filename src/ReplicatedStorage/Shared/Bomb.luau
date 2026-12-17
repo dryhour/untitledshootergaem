@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
+local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 
 local GROUND_REACH = 4.5 -- studs under the middle of the body; further and they are in the air
@@ -33,7 +34,7 @@ end
 -- Standing at `position` (the root part's), where would the bomb be planted?
 -- Nil off the sites and in the air. Sites are the parts in Map.Floor with names ending in "Site".
 function Bomb.plantSpot(position: Vector3): Vector3?
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	local floor = map and map:FindFirstChild("Floor")
 	for _, site in if floor then floor:GetChildren() else {} do
 		if site:IsA("BasePart") and site.Name:match("Site$") then

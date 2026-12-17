@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bomb = require(Shared.Bomb)
 local Config = require(Shared.BombConfig)
+local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -121,7 +122,7 @@ end
 function BombService.drop(self)
 	local ground = Bomb.ground(position, 500)
 	if not ground then -- fell out of the map: back to where attackers start
-		local map = workspace:FindFirstChild("Map")
+		local map = CurrentMap.get()
 		local spawn = map and map:FindFirstChild("AttackerSpawn", true) :: BasePart?
 		ground = if spawn then spawn.Position else position
 	end

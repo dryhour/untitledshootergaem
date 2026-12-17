@@ -400,6 +400,9 @@ local function onRenderStep(dt)
 	end
 
 	-- automatic fire, independent of frame rate
+	if player:GetAttribute("UsingAbility") then
+		firing, burstLeft = false, 0
+	end
 	while (firing or burstLeft > 0) and not gun.reloading and now >= nextShot do
 		if gun.ammo <= 0 then
 			burstLeft = 0
@@ -538,6 +541,7 @@ end
 
 -- Called by GunService.
 function GunController.hitConfirm(_self, isHead: boolean, killed: boolean, position: Vector3)
+	GunHud:hit(isHead, killed)
 	if isHead then
 		GunSounds.playHeadshot(position)
 	end
@@ -556,7 +560,8 @@ end
 
 function GunController.start(_self)
 	fireAction.Pressed:Connect(function()
-		if not gun or MouseController.free then
+		-- not while an ability is out or in use (Interface/Game/AbilityAim)
+		if not gun or MouseController.free or player:GetAttribute("UsingAbility") then
 			return
 		end
 		if gun.reloading and gun.cfg.ShellTime and gun.ammo > 0 then

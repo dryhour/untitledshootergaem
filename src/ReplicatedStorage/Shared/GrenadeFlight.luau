@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeConfig"))
 local CoverBreak = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CoverBreak"))
+local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 
 local RADIUS = 0.5
 local SKIN = 0.02 -- kept off surfaces, or the next cast would start inside them
@@ -17,7 +18,7 @@ export type State = { position: Vector3, velocity: Vector3, resting: boolean }
 -- What a grenade bounces off: the map and the ground, not people.
 function GrenadeFlight.params(): RaycastParams
 	local solid: { Instance } = { workspace.Terrain }
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	for _, name in { "Floor", "Walls", "Cover", "Ramps", "TeamWalls" } do
 		local folder = map and map:FindFirstChild(name)
 		if folder then

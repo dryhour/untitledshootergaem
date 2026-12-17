@@ -1,5 +1,6 @@
 -- The map in the top left, seen from above, with a dot for everyone our side can see and a square for the
--- bomb (MinimapService decides what that is). The picture is the server's copy of the map, in a viewport.
+-- bomb (MinimapService decides what that is). The picture is the server's copy of the map, in a viewport;
+-- cover that has been blown up shows as what is left of it on this client (CoverController).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -18,6 +19,11 @@ local pool: { Frame } = {}
 local middle = Vector3.zero
 local span = 1 -- studs across the picture
 local heard = 0
+local covers: { [string]: { BasePart } } = {} -- the picture's cover blocks, by where they are
+local hidden: { [BasePart]: number } = {} -- picture blocks hidden for being broken, and how they looked
+local remains: { [string]: { Instance } } = {} -- what is drawn instead of each
+local broken: Model? = nil -- where those go
+local early: { { any } } = {} -- breaks from before the picture was drawn
 
 -- Where on the map picture a spot in the world is. North (-Z) is at the top.
 local function place(position: Vector3): UDim2
@@ -75,6 +81,55 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?)
 	end
 end
 
+local function keyOf(part: BasePart): string
+	local p, s = part.Position, part.Size
+	return string.format("%.1f %.1f %.1f %.1f %.1f %.1f", p.X, p.Y, p.Z, s.X, s.Y, s.Z)
+end
+
+-- Called by MinimapController for CoverController: `block` was broken and `standing` is what is left of it,
+-- or with nil every block is whole again.
+function Minimap.cover(block: BasePart?, standing: { BasePart }?)
+	local into = broken
+	if not into then
+		table.insert(early, { block, standing })
+		return
+	end
+	if not block then
+		into:ClearAllChildren()
+		table.clear(remains)
+		for clone, transparency in hidden do
+			clone.Transparency = transparency
+		end
+		table.clear(hidden)
+		return
+	end
+	local key = keyOf(block)
+	local clones = covers[key]
+	if not clones then
+		return
+	end
+	for _, clone in clones do
+		if hidden[clone] == nil then
+			hidden[clone] = clone.Transparency
+		end
+		clone.Transparency = 1
+	end
+	for _, old in remains[key] or {} do
+		old:Destroy()
+	end
+	local drawn = {}
+	for _, piece in standing or {} do
+		if piece.Parent then
+			local copy = piece:Clone()
+			copy:ClearAllChildren()
+			copy.Anchored = true
+			copy.Parent = into
+			table.insert(drawn, copy)
+		end
+	end
+	remains[key] = drawn
+end
+
 local function draw(model: Model)
 	local viewport = Instance.new("ViewportFrame")
 	viewport.BackgroundTransparency = 1
@@ -82,7 +137,23 @@ local function draw(model: Model)
 	viewport.Ambient = Color3.fromRGB(190, 190, 190)
 	viewport.LightColor = Color3.fromRGB(120, 120, 120)
 	viewport.LightDirection = Vector3.new(-0.4, -1, -0.3)
-	model:Clone().Parent = viewport
+	local copy = model:Clone()
+	copy.Parent = viewport
+	for _, item in copy:GetDescendants() do
+		if item:IsA("BasePart") and item:GetAttribute("Folder") == "Cover" then
+			local key = keyOf(item)
+			covers[key] = covers[key] or {}
+			table.insert(covers[key], item)
+		end
+	end
+	local made = Instance.new("Model")
+	made.Name = "Broken"
+	made.Parent = viewport
+	broken = made
+	for _, change in early do
+		Minimap.cover(change[1], change[2])
+	end
+	table.clear(early)
 	local cframe, size = model:GetBoundingBox()
 	middle = cframe.Position
 	span = math.max(size.X, size.Z) * 1.04

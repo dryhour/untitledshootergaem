@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.GrenadeConfig)
 local CharacterCollider = require(Shared.CharacterCollider)
 local CoverBreak = require(Shared.CoverBreak)
+local CurrentMap = require(Shared.CurrentMap)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -85,7 +86,7 @@ function GrenadeService.giveOne(_self, player: Player, smoke: boolean, flash: bo
 end
 
 local function mapFolders(names: { string }): { Instance }
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	local found = {}
 	for _, name in names do
 		local folder = map and map:FindFirstChild(name)

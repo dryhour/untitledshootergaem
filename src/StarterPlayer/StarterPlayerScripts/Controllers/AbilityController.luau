@@ -12,6 +12,7 @@ local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
+local TowerAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("AbilityAim"))
 
 local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- a gadget in hand, in camera space
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
@@ -135,11 +136,31 @@ function AbilityController.flashed(_self, seconds: number)
 	InventoryHud.flash(seconds)
 end
 
+-- Called by AbilityService for the tower abilities (Interface/Game/AbilityAim does them).
+function AbilityController.warp(_self, ...)
+	TowerAim:warp(...)
+end
+
+function AbilityController.dropcam(_self, ...)
+	TowerAim:dropcam(...)
+end
+
+function AbilityController.scanned(_self, ...)
+	TowerAim:scanned(...)
+end
+
+function AbilityController.scannedMe(_self, ...)
+	TowerAim:scannedMe(...)
+end
+
 local function status(): string
 	local parts = {}
 	for _, key in { "Q", "E" } do
 		local name = player:GetAttribute("Ability" .. key) :: string?
-		if name then
+		local tower = TowerAim.label(key)
+		if tower then
+			table.insert(parts, tower)
+		elseif name then
 			local spaced = string.gsub(name, "(%l)(%u)", "%1 %2")
 			table.insert(parts, `{key} {string.upper(spaced)} x{player:GetAttribute("Charges" .. key) or 0}`)
 		end
@@ -209,17 +230,26 @@ end
 
 function AbilityController.init(self)
 	self.networker = Networker.client.new("AbilityService", self)
+	TowerAim.connect(function(...)
+		self.networker:fire(...)
+	end)
 end
 
 function AbilityController.start(_self)
 	local context = Instance.new("InputContext")
 	context.Name = "AbilityContext"
-	action(context, "Cheap", { Enum.KeyCode.Q }).Pressed:Connect(function()
-		use("Q")
-	end)
-	action(context, "Expensive", { Enum.KeyCode.E }).Pressed:Connect(function()
-		use("E")
-	end)
+	-- Q and E take the ability out, like a gadget (Interface/Game/AbilityAim does the rest)
+	for key, code in { Q = Enum.KeyCode.Q, E = Enum.KeyCode.E } do
+		local input = action(context, if key == "Q" then "Cheap" else "Expensive", { code })
+		input.Pressed:Connect(function()
+			if not MouseController.free and not TowerAim.press(key) then
+				use(key)
+			end
+		end)
+		input.Released:Connect(function()
+			TowerAim.release(key)
+		end)
+	end
 	action(context, "Gadget", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()
 		local from, direction = aim()
 		if heldTool and from and not MouseController.free then

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.RoundConfig)
+local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -28,7 +29,7 @@ local RoundService = {}
 
 -- Puts up or takes away every part in Map.TeamWalls. Down, bullets go through them too.
 local function setWalls(up: boolean)
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	local walls = map and map:FindFirstChild("TeamWalls")
 	for _, part in if walls then walls:GetDescendants() else {} do
 		if part:IsA("BasePart") then

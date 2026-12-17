@@ -6,7 +6,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local KillFeedService = {}
 
-local listeners: { (Player?, Player?) -> () } = {}
+local listeners: { (Player?, Player?, Model) -> () } = {}
 
 export type Kill = { killer: Player, weapon: string, head: boolean? }
 
@@ -23,12 +23,12 @@ function KillFeedService.report(self, character: Model, kill: Kill?)
 		head = kill ~= nil and kill.head == true,
 	})
 	for _, listener in listeners do
-		task.spawn(listener, victim, killer)
+		task.spawn(listener, victim, killer, character)
 	end
 end
 
--- Calls `listener(victim, killer)` for every death. The victim is nil for a dummy, the killer when nobody did it.
-function KillFeedService.onKilled(_self, listener: (Player?, Player?) -> ())
+-- Calls `listener(victim, killer, body)` for every death. The victim is nil for a dummy, the killer when nobody did it.
+function KillFeedService.onKilled(_self, listener: (Player?, Player?, Model) -> ())
 	table.insert(listeners, listener)
 end
 

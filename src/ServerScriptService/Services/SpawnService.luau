@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
+local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared").CurrentMap)
 
 local TRIES = 40
 local AWAY = 40 -- studs from other players, given up on for the last half of the tries
@@ -26,7 +27,7 @@ local function crowded(position: Vector3, player: Player): boolean
 end
 
 local function findSpot(player: Player): Vector3?
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	local floor = map and map:FindFirstChild("Floor")
 	local spawn = map and map:FindFirstChildWhichIsA("SpawnLocation", true)
 	if not floor or not spawn then
@@ -81,7 +82,7 @@ local function teamSpot(player: Player): CFrame?
 	while not player.Team and os.clock() < deadline do
 		task.wait() -- TeamService may not have got to them yet
 	end
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	local spawns = map and map:FindFirstChild("Spawns")
 	if not spawns or not player.Team then
 		return nil

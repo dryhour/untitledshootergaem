@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CoverBreak = require(Shared.CoverBreak)
+local CurrentMap = require(Shared.CurrentMap)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -99,7 +100,7 @@ function MinimapService.init(self)
 	-- a copy of the map that is always there, whatever has streamed in
 	local copy = Instance.new("Model")
 	copy.Name = "MinimapMap"
-	local map = workspace:FindFirstChild("Map")
+	local map = CurrentMap.get()
 	for _, name in MAP_FOLDERS do
 		local folder = map and map:FindFirstChild(name)
 		for _, item in if folder then folder:GetDescendants() else {} do

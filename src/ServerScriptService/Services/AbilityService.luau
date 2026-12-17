@@ -1,6 +1,8 @@
 -- The agents' abilities (Q and E) and gadgets (slot 4), except the grenade and smoke, which are
 -- GrenadeService's. Everything happens here; what it makes are parts in Workspace.Abilities, so everyone
 -- sees them. AbilityController asks, flies drones and shows the flash. Tuning is in Shared/AbilityConfig.
+-- The tower abilities (Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
+-- Puddle, Scan) are in Modules/TowerAbilities: bought once a round, then used again and again after a cooldown.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +19,7 @@ local DeathService = require(script.Parent.DeathService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local KillFeedService = require(script.Parent.KillFeedService)
 local TeamService = require(script.Parent.TeamService)
+local Tower = require(script.Parent.Parent.Modules.TowerAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -28,10 +31,9 @@ local folder: Folder
 local round = 0 -- anything still running from an earlier one stops
 local devices: { [BasePart]: Device } = {}
 local pilots: { [Player]: Pilot } = {}
-local cameras: { [Player]: BasePart } = {}
 local charges: { [Tool]: BasePart } = {} -- C4 that has been thrown, waiting to be set off
 local walls: { BasePart } = {}
-local armor: { [Player]: number } = {} -- os.clock() when their flame armor runs out
+local owned: { [Player]: { [string]: boolean } } = {} -- tower abilities paid for this round, by key
 local revealed: { [Player]: number } = {} -- os.clock() until when the other team sees them
 
 local AbilityService = {}
@@ -306,43 +308,9 @@ function AbilityService.blocksSight(_self, from: Vector3, to: Vector3): boolean
 	return false
 end
 
----------------------------------------------------------------------
--- Flame armor
----------------------------------------------------------------------
-local function shieldUp(player: Player)
-	local character = player.Character
-	if not character then
-		return
-	end
-	local info = Config.FlameArmor
-	character:SetAttribute("Shield", math.max(info.Shield, (character:GetAttribute("Shield") or 0) :: number))
-	local ends = os.clock() + info.Time
-	armor[player] = ends
-	local this = round
-	task.delay(info.Time, function()
-		if armor[player] == ends and round == this and player.Character == character then
-			armor[player] = nil
-			character:SetAttribute("Shield", 0)
-		end
-	end)
-end
-
-local function onKilled(victim: Player?, killer: Player?)
-	if not killer or not victim or (armor[killer] or 0) < os.clock() then
-		return
-	end
-	local character = victim.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-	local orb = device(killer, CFrame.new(root.Position), Vector3.one * 1.6, Color3.fromRGB(255, 160, 40), 1, function()
-		shieldUp(killer)
-	end)
-	orb.Material = Enum.Material.Neon
-	devices[orb].mine = true
-	devices[orb].sees = false
-	task.delay(Config.FlameArmor.Time, orb.Destroy, orb)
+-- Every death: a kill can leave a Flame Armor orb (TowerAbilities).
+local function onKilled(victim: Player?, killer: Player?, character: Model?)
+	Tower.killed(victim, killer, character)
 end
 
 ---------------------------------------------------------------------
@@ -353,26 +321,6 @@ local abilities: { [string]: (Cast) -> boolean } = {}
 
 local function throw(cast: Cast, color: Color3, sticky: boolean, fuse: number?, done: (BasePart, Vector3) -> ())
 	lob(cast.origin, cast.direction, cast.root.AssemblyLinearVelocity, color, sticky, fuse, done)
-end
-
-function abilities.Shock(cast: Cast)
-	local info = Config.Shock
-	throw(cast, Color3.fromRGB(110, 200, 255), true, nil, function(ball, position)
-		task.wait(info.Arm)
-		pulse(info.Pulses, info.Every, function()
-			burst(position, ball.Color, info.Radius)
-			sound(ball, "RockHit")
-			for _, enemy in enemies(cast.player) do
-				local _, _, root = living(enemy)
-				if root and (root.Position - position).Magnitude < info.Radius and sees(position + Vector3.yAxis, root.Position) then
-					slow(enemy, info.Slow, info.Every + 0.2)
-					hurt(enemy, info.Damage, position, cast.player, "SHOCK")
-				end
-			end
-		end)
-		ball:Destroy()
-	end)
-	return true
 end
 
 function abilities.Breach(cast: Cast)
@@ -398,143 +346,6 @@ function abilities.FlameWall(cast: Cast)
 	wall(cast.player, cast.root, cast.direction, info, Color3.fromRGB(255, 120, 30), 0.3, function(enemy)
 		hurt(enemy, info.Damage, cast.root.Position, cast.player, "FLAME WALL")
 	end)
-	return true
-end
-
-function abilities.FlameArmor(cast: Cast)
-	shieldUp(cast.player)
-	return true
-end
-
-function abilities.Mud(cast: Cast)
-	local info = Config.Mud
-	throw(cast, Color3.fromRGB(120, 85, 45), false, nil, function(ball, position)
-		ball:Destroy()
-		local puddle = part({
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.3, info.Radius * 2, info.Radius * 2),
-			CFrame = CFrame.new(position - Vector3.yAxis * 0.35) * CFrame.Angles(0, 0, math.pi / 2),
-			Color = Color3.fromRGB(105, 75, 40),
-			Material = Enum.Material.Mud,
-		})
-		local stuck: { [Player]: boolean } = {}
-		pulse(math.floor(info.Time / 0.2), 0.2, function()
-			for _, enemy in enemies(cast.player) do
-				local _, _, root = living(enemy)
-				local off = if root then root.Position - position else nil
-				local within = off ~= nil and Vector3.new(off.X, 0, off.Z).Magnitude < info.Radius and math.abs(off.Y) < 6
-				if within then
-					slow(enemy, info.Slow, 0.4)
-					if not stuck[enemy] then
-						sound(puddle, "GoreExplode", 0.6) -- the squelch gives them away
-					end
-				end
-				stuck[enemy] = within or nil
-			end
-		end)
-		puddle:Destroy()
-	end)
-	return true
-end
-
-function abilities.Scan(cast: Cast)
-	local info = Config.Scan
-	throw(cast, Color3.fromRGB(90, 230, 140), true, nil, function(ball, position)
-		pulse(info.Pulses, info.Every, function()
-			burst(position, ball.Color, 6)
-			sound(ball, "BombTick")
-			for _, enemy in enemies(cast.player) do
-				local _, _, root = living(enemy)
-				if root and (root.Position - position).Magnitude < info.Radius and root.AssemblyLinearVelocity.Magnitude > info.Moving then
-					revealed[enemy] = os.clock() + info.Every
-				end
-			end
-		end)
-		ball:Destroy()
-	end)
-	return true
-end
-
-function abilities.WaterWall(cast: Cast)
-	wall(cast.player, cast.root, cast.direction, Config.WaterWall, Color3.fromRGB(50, 130, 255), 0.15)
-	return true
-end
-
--- Heals the teammate they are looking at, fully. The shield is left as it is.
-function abilities.Soothe(cast: Cast)
-	local best: Humanoid? = nil
-	local bestDot = math.cos(math.rad(12))
-	for _, other in Players:GetPlayers() do
-		if other ~= cast.player and TeamService:areTeammates(cast.player, other) then
-			local _, humanoid, root = living(other)
-			if humanoid and root then
-				local to = root.Position - cast.origin
-				local dot = to.Unit:Dot(cast.direction)
-				if to.Magnitude < Config.Soothe.Reach and dot > bestDot and sees(cast.origin, root.Position) then
-					best, bestDot = humanoid, dot
-				end
-			end
-		end
-	end
-	if not best or best.Health >= best.MaxHealth then
-		return false
-	end
-	best.Health = best.MaxHealth
-	burst((best.Parent :: Model):GetPivot().Position, Color3.fromRGB(90, 200, 255), 3.5)
-	return true
-end
-
-function abilities.Crackers(cast: Cast)
-	local info = Config.Crackers
-	throw(cast, Color3.fromRGB(255, 80, 60), false, nil, function(ball, position)
-		task.wait(info.Arm)
-		pulse(info.Pops, info.Every, function()
-			local at = position + Vector3.new(rng:NextNumber(-1, 1), 0.2, rng:NextNumber(-1, 1)) * info.Spread
-			burst(at, Color3.fromRGB(255, 180, 60), 2.5)
-			sound(ball, "Pistol Fire")
-			GrenadeService:damage(at, cast.player, info.Damage, "FIRE CRACKERS")
-		end)
-		ball:Destroy()
-	end)
-	return true
-end
-
-function abilities.Camera(cast: Cast)
-	local info = Config.Camera
-	local hit = CoverBreak.raycast(cast.origin, cast.direction * info.Reach, GrenadeFlight.params())
-	if not hit or math.abs(hit.Normal.Y) > 0.5 then
-		return false -- it goes on a wall
-	end
-	local player = cast.player
-	local camera: BasePart
-	camera = device(player, CFrame.lookAlong(hit.Position + hit.Normal * 0.9, hit.Normal), Vector3.new(1, 1, 1.2), Color3.fromRGB(70, 140, 230), info.Health, function()
-		cameras[player] = nil
-		GrenadeService:explodeAt(camera.Position, player, info.Damage, "CAMERA DRONE")
-	end)
-	cameras[player] = camera
-	return true
-end
-
--- E again: the camera comes off the wall as a drone, and once more blows it up.
-local function cameraAgain(self: any, player: Player): boolean
-	local camera = cameras[player]
-	if not camera or not camera.Parent then
-		return false
-	end
-	local info = Config.Camera
-	local function detonate()
-		if cameras[player] ~= camera then
-			return
-		end
-		cameras[player] = nil
-		GrenadeService:explodeAt(camera.Position, player, info.Damage, "CAMERA DRONE")
-		camera:Destroy()
-	end
-	if pilots[player] then
-		stopPilot(self, player) -- which detonates it
-	elseif living(player) then
-		fly(self, player, camera, info.Speed, info.Time, detonate)
-	end
 	return true
 end
 
@@ -646,8 +457,8 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 		return
 	end
 	local name = player:GetAttribute("Ability" .. key) :: string?
-	if name == "Camera" and cameraAgain(self, player) then
-		return
+	if name and Tower.handlers[name] then
+		return -- those come through cast()
 	end
 	local from = aim(self, player, origin, direction)
 	local ability = if name then abilities[name] else nil
@@ -657,6 +468,81 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 	end
 	if ability(from) then
 		player:SetAttribute("Charges" .. key, left - 1)
+	end
+end
+
+-- A tower ability may be used when it was bought (a charge left, or paid for already this round), its
+-- cooldown is over and the round isn't in its buy phase.
+local function ready(player: Player, key: string): boolean
+	if GrenadeService:isLocked() or pilots[player] then
+		return false
+	end
+	local paid = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or (owned[player] and owned[player][key]) == true
+	return paid and workspace:GetServerTimeNow() >= ((player:GetAttribute("Cooldown" .. key) or 0) :: number)
+end
+
+-- The first use in a round takes the charge; after that it only waits out its cooldown.
+local function spend(player: Player, key: string, cooldown: number?)
+	owned[player] = owned[player] or {}
+	if not owned[player][key] then
+		owned[player][key] = true
+		player:SetAttribute("Owned" .. key, true)
+		player:SetAttribute("Charges" .. key, math.max(((player:GetAttribute("Charges" .. key) or 0) :: number) - 1, 0))
+	end
+	if cooldown then
+		player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + cooldown)
+	end
+end
+
+local PHASES = { equip = true, cancel = true, use = true, toggle = true, drop = true, blow = true }
+
+-- Called by AbilityController for every ability: Q or E taking it out ("equip", an orb in hand), the left
+-- button using it ("use", with what they aimed at), putting it away ("cancel"), and for one already out
+-- "toggle" (Water Wall), "drop" and "blow" (Dropcam). See TowerAbilities.
+function AbilityService.cast(self, player: Player, key: any, phase: any, a: any, b: any, c: any)
+	if (key ~= "Q" and key ~= "E") or type(phase) ~= "string" or not PHASES[phase] then
+		return
+	end
+	local name = player:GetAttribute("Ability" .. key) :: string?
+	local _, _, root, head = living(player)
+	if not name or not root or not head then
+		return
+	end
+	if phase == "equip" then
+		if not ready(player, key) then
+			return
+		end
+		Tower.hold(player, name)
+	end
+	local handler = Tower.handlers[name]
+	if handler then
+		handler(phase, {
+			player = player,
+			key = key,
+			root = root,
+			head = head,
+			a = a,
+			b = b,
+			c = c,
+			ready = function()
+				return ready(player, key)
+			end,
+			spend = function(cooldown: number?)
+				spend(player, key, cooldown)
+			end,
+		})
+	elseif phase == "use" then
+		AbilityService.use(self, player, key, a, b) -- the older ones, one use a charge
+	end
+	if phase == "use" or phase == "cancel" then
+		Tower.hold(player, nil)
+	end
+end
+
+-- Called by AbilityController while driving a Dropcam: the yaw they are looking along.
+function AbilityService.drive(_self, player: Player, yaw: any)
+	if type(yaw) == "number" and yaw == yaw then
+		Tower.drive(player, yaw)
 	end
 end
 
@@ -684,10 +570,19 @@ function AbilityService.reset(self)
 		player.ReplicationFocus = nil
 		self.networker:fire(player, "pilot", nil, 0)
 	end
-	table.clear(cameras)
 	table.clear(charges)
 	table.clear(walls)
-	table.clear(armor)
+	for player in owned do
+		for _, key in { "Q", "E" } do
+			player:SetAttribute("Owned" .. key, nil)
+		end
+	end
+	table.clear(owned)
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute("CooldownQ", nil)
+		player:SetAttribute("CooldownE", nil)
+	end
+	Tower.reset()
 	table.clear(revealed)
 	folder:ClearAllChildren()
 	table.clear(devices)
@@ -697,17 +592,34 @@ function AbilityService.init(self)
 	folder = Instance.new("Folder")
 	folder.Name = "Abilities"
 	folder.Parent = workspace
-	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer })
+	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive })
+	Tower.init({
+		folder = function()
+			return folder
+		end,
+		device = device,
+		devices = devices,
+		walls = walls,
+		networker = self.networker,
+		cooldown = function(player: Player, key: string, seconds: number)
+			player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + seconds)
+		end,
+		reveal = function(player: Player, seconds: number)
+			revealed[player] = os.clock() + seconds
+		end,
+	})
 	GrenadeService.flashed = function(position, thrower)
 		flash(self, thrower, position)
 	end
 	KillFeedService:onKilled(onKilled)
 	RunService.Heartbeat:Connect(function(dt)
 		update(self, dt)
+		Tower.update(dt)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		pilots[player] = nil
-		armor[player] = nil
+		owned[player] = nil
+		Tower.forget(player)
 		revealed[player] = nil
 	end)
 end
