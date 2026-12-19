@@ -2,6 +2,12 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Hud = require(script.Parent.Hud)
+local HudSway = require(script.Parent.HudSway)
+local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
+
 local camera = workspace.CurrentCamera
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 70)
@@ -9,11 +15,36 @@ local HEAD = Color3.fromRGB(255, 215, 80)
 
 local gui, ammoLabel, statusLabel, scope
 local crossLines = {}
+local crossDot: Frame? -- the dot in the middle, when they want one
 local markerLines = {} -- the hitmarker: a small X around the middle
 local ring, ringStrokes, ringDot -- the shotguns' round crosshair
 local round = false -- whether the gun in hand uses it
 
 local GunHud = {}
+
+-- The loadout sways and clips what is inside it, so the ammo text (the design may have it in the loadout's frames)
+-- moves out to the HUD itself, where it was on the screen, so the sway can't push it outside a frame and cut it off.
+local function freeOfFrames(ammo: TextLabel)
+	local top = Hud.gui()
+	local part: GuiObject = ammo
+	local parent = part.Parent
+	if parent and parent:IsA("GuiObject") and parent.Name == part.Name .. "Wrap" then
+		part = parent
+	end
+	if part.Parent == top then
+		return
+	end
+	local room = top.AbsoluteSize
+	if room.X <= 0 or room.Y <= 0 then
+		return -- not laid out yet: it stays where it is rather than land at the corner
+	end
+	local size = part.AbsoluteSize
+	local at = part.AbsolutePosition + size * part.AnchorPoint - top.AbsolutePosition
+	part.Parent = top
+	part.Position = UDim2.fromScale(at.X / room.X, at.Y / room.Y) -- by scale, so it keeps its place on any screen
+	part.Size = UDim2.fromOffset(size.X, size.Y)
+end
+
 
 local function bar(parent, width, height, color)
 	local f = Instance.new("Frame")
@@ -122,6 +153,10 @@ function GunHud.init(_self)
 		{ bar(crosshair, 8, 2, WHITE), Vector2.new(1, 0) },
 	}
 
+	local middle = bar(crosshair, 3, 3, WHITE)
+	middle.Visible = false
+	crossDot = middle
+
 	-- Hitmarker: an X around the middle that flashes on each hit (GunHud.hit).
 	local marker = centered("Hitmarker")
 	for _, angle in { 45, 135, 225, 315 } do
@@ -157,13 +192,18 @@ function GunHud.init(_self)
 	ringDot = bar(ring, 3, 3, WHITE)
 	ringDot.Position = UDim2.fromScale(0.5, 0.5)
 
-	ammoLabel = label("Ammo", 44, -40)
-	statusLabel = label("Status", 18, -96)
+	-- the ammo and the gun's name are MainHud's, or plain ones when the design has none
+	ammoLabel = Hud.find("AmmoCounter") :: TextLabel? or Hud.gui():FindFirstChild("AmmoCounter", true) :: TextLabel? or label("Ammo", 44, -40)
+	freeOfFrames(ammoLabel)
+	statusLabel = Hud.find("GunStatus") :: TextLabel? or label("Status", 18, -96)
+	ammoLabel.Visible, statusLabel.Visible = false, false
+	HudSway.add(ammoLabel, 0.8)
 end
 
 -- `circle` picks the round crosshair.
 function GunHud.show(_self, title: string, circle: boolean?)
 	gui.Enabled = true
+	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
 	ring.Visible = round
 	for _, entry in crossLines do
@@ -172,20 +212,57 @@ function GunHud.show(_self, title: string, circle: boolean?)
 	statusLabel.Text = title
 end
 
+-- Only the hitmarker, for the kill cam (hide() puts it away again).
+function GunHud.replay(_self, on: boolean)
+	if not gui then
+		return -- not built yet: nothing to show
+	end
+	gui.Enabled = on
+	ammoLabel.Visible, statusLabel.Visible = false, false
+	scope.Visible = false
+	ring.Visible = false
+	for _, entry in crossLines do
+		entry[1].Visible = false
+	end
+	if crossDot then
+		crossDot.Visible = false
+	end
+end
+
 function GunHud.hide(_self)
+	if not gui then
+		return
+	end
 	gui.Enabled = false
+	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 end
 
 -- A shot of ours hit someone: white for the body, gold for the head, red for a kill.
 function GunHud.hit(_self, isHead: boolean, killed: boolean)
+	if not gui then
+		return
+	end
 	local color = if killed then RED elseif isHead then HEAD else WHITE
-	local fade = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.08)
+	local big = isHead or killed
+	local snap = TweenInfo.new(0.09, Enum.EasingStyle.Back, Enum.EasingDirection.Out) -- the lines slam in from outside
+	local fade = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, if big then 0.18 else 0.08)
+	local linger = TweenInfo.new(if big then 0.4 else 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	for _, line in markerLines do
+		local angle = math.rad(line.Rotation)
+		local function at(radius: number): UDim2
+			return UDim2.fromOffset(math.sin(angle) * radius, -math.cos(angle) * radius)
+		end
 		line.BackgroundColor3 = color
-		line.Size = UDim2.fromOffset(2, if isHead or killed then 9 else 7)
+		line.Size = UDim2.fromOffset(2, if big then 10 else 7)
+		line.Position = at(if big then 26 else 20)
 		line.BackgroundTransparency = 0
 		line.UIStroke.Transparency = 0.5
+		TweenService:Create(line, snap, { Position = at(9) }):Play()
+		-- then it drifts out a little as it fades
+		task.delay(0.09, function()
+			TweenService:Create(line, linger, { Position = at(if big then 14 else 11) }):Play()
+		end)
 		TweenService:Create(line, fade, { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(line.UIStroke, fade, { Transparency = 1 }):Play()
 	end
@@ -206,11 +283,28 @@ function GunHud.update(_self, spread: number, aimAlpha: number, ammo: number, re
 		ringDot.BackgroundTransparency = aimAlpha
 		ringDot.UIStroke.Transparency = 0.5 + 0.5 * aimAlpha
 	end
-	local gap = 4 + radius
+	-- the crosshair as they set it (Settings)
+	local look = CrosshairSettings
+	local length, thickness = look.length, look.thickness
+	local gap = 4 + radius + look.gap
+	local clear = 1 - (1 - aimAlpha) * look.opacity
+	local color = look.COLORS[look.color][2]
 	for _, entry in crossLines do
-		entry[1].Position = UDim2.fromOffset(entry[2].X * (gap + 4), entry[2].Y * (gap + 4))
-		entry[1].BackgroundTransparency = aimAlpha
-		entry[1].UIStroke.Transparency = 0.5 + 0.5 * aimAlpha
+		local line = entry[1]
+		local across = entry[2].X ~= 0
+		line.Size = if across then UDim2.fromOffset(length, thickness) else UDim2.fromOffset(thickness, length)
+		line.Position = UDim2.fromOffset(entry[2].X * (gap + length / 2), entry[2].Y * (gap + length / 2))
+		line.BackgroundColor3 = color
+		line.BackgroundTransparency = clear
+		line.UIStroke.Transparency = 0.5 + 0.5 * clear
+	end
+	local middle = crossDot
+	if middle then
+		middle.Visible = look.dot and not round
+		middle.Size = UDim2.fromOffset(thickness + 1, thickness + 1)
+		middle.BackgroundColor3 = color
+		middle.BackgroundTransparency = clear
+		middle.UIStroke.Transparency = 0.5 + 0.5 * clear
 	end
 	ammoLabel.Text = `{ammo} / {reserve}`
 	ammoLabel.TextColor3 = lowAmmo and Color3.fromRGB(255, 90, 80) or WHITE

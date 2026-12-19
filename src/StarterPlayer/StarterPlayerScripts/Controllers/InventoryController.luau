@@ -18,8 +18,11 @@ local BombController = require(script.Parent.BombController)
 local MatchController = require(script.Parent.MatchController)
 local MouseController = require(script.Parent.MouseController)
 
+local SpectateController = require(script.Parent.SpectateController)
+
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
 
+local LAST_SLOT = 7
 local REACH = 8 -- a little under the server's, so what is offered can be taken
 
 local player = Players.LocalPlayer
@@ -46,46 +49,15 @@ local function usable(): boolean
 	return state ~= nil and state.phase == "playing"
 end
 
-local LAST_SLOT = 7
-local GADGET_ORDER = { "Bomb", "Grenade", "SmokeGrenade" } -- then the rest by name
-
-local function gadgetRank(tool: Instance): number
-	for rank, tag in GADGET_ORDER do
-		if CollectionService:HasTag(tool, tag) then
-			return rank
-		end
-	end
-	return #GADGET_ORDER + 1
-end
-
--- Their tools in each slot: guns in 1 and 2, then the bomb and gadgets one to a slot from 4.
+-- Their tools in each slot: guns in 1 and 2, then the bomb and gadgets one to a slot from 4 (Items.layout).
 local function slots(): { { Tool } }
-	local list: { { Tool } } = {}
-	for slot = 1, LAST_SLOT do
-		list[slot] = {}
-	end
-	local gadgets: { Tool } = {}
+	local tools: { Instance } = {}
 	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
 		for _, tool in if place then place:GetChildren() else {} do
-			local slot = tool:IsA("Tool") and Items.slotOf(tool)
-			if slot == 4 then
-				table.insert(gadgets, tool :: Tool)
-			elseif slot then
-				table.insert(list[slot], tool :: Tool)
-			end
+			table.insert(tools, tool)
 		end
 	end
-	table.sort(gadgets, function(a, b)
-		local first, second = gadgetRank(a), gadgetRank(b)
-		if first ~= second then
-			return first < second
-		end
-		return a.Name < b.Name
-	end)
-	for index, tool in gadgets do
-		table.insert(list[math.min(3 + index, LAST_SLOT)], tool)
-	end
-	return list
+	return Items.layout(tools)
 end
 
 local function held(): Tool?
@@ -97,6 +69,10 @@ end
 function InventoryController.select(_self, slot: number)
 	local _, humanoid = living()
 	if not humanoid or not usable() then
+		return
+	end
+	if slot == 3 then
+		humanoid:UnequipTools() -- nothing in hand: quicker on foot
 		return
 	end
 	local tools = slots()[slot]
@@ -152,7 +128,24 @@ local function nearest(): Model?
 	return best
 end
 
+-- The loadout of whoever we are watching: the server keeps what each one carries in attributes (InventoryService).
+local function watchedSlots(who: Instance): { { name: string, active: boolean } }
+	local names = string.split((who:GetAttribute("LoadoutView") or "") :: string, "|")
+	local active = (who:GetAttribute("LoadoutActive") or 0) :: number
+	local shown = {}
+	for slot = 1, LAST_SLOT do
+		shown[slot] = { name = names[slot] or "", active = slot == active }
+	end
+	return shown
+end
+
 local function update()
+	local watching = SpectateController:watching()
+	if watching then
+		offered = nil
+		InventoryHud.set(watchedSlots(watching), nil)
+		return
+	end
 	local character, humanoid = living()
 	local on = usable()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -213,7 +206,8 @@ function InventoryController.start(self)
 	end
 	action(context, "Drop", { Enum.KeyCode.G }, function()
 		if usable() and held() then
-			self.networker:fire("drop")
+			local camera = workspace.CurrentCamera
+			self.networker:fire("drop", if camera then camera.CFrame.LookVector else nil)
 		end
 	end)
 	action(context, "PickUp", { Enum.KeyCode.F }, function()

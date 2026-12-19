@@ -105,19 +105,6 @@ function MatchController.changed(self, state: any)
 	else
 		MatchScreens.ending(nil)
 	end
-	-- what the round that just ended paid us, for a few seconds (kept up to date, as a side switch changes it)
-	local receipt = state.me and state.me.receipt
-	if receipt and state.phase == "playing" then
-		if receipt.id ~= shownReceipt then
-			shownReceipt = receipt.id
-			MatchScreens.receipt(self:receiptText(receipt), RECEIPT_TIME)
-		else
-			MatchScreens.receipt(self:receiptText(receipt), nil)
-		end
-	elseif state.phase ~= "playing" then
-		shownReceipt = 0
-		MatchScreens.receipt(nil, nil)
-	end
 	for _, listener in listeners do
 		task.spawn(listener, state)
 	end

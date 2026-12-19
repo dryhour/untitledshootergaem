@@ -1,7 +1,6 @@
 -- Plays footsteps from every character near us, to suit what it walks on, and its jumps and landings,
 -- in place of Roblox's own sounds. Each client works them out from how the characters move, so nothing is sent.
 local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -10,7 +9,9 @@ local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("FootstepConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+local MovementSimulation = require(Shared:WaitForChild("MovementSimulation"))
 local Volume = require(Shared:WaitForChild("Volume"))
+local Bots = require(Shared:WaitForChild("Bots"))
 
 local FULL_SPEED = MovementConfig.RunSpeed * 2 / 3 -- what running gets to against friction; loudest from here on
 
@@ -19,7 +20,7 @@ local travelled: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 -- Whether each character is off the ground, how fast it has fallen since, and how fast it went up last frame
 type Air = { off: boolean, fall: number, rise: number }
 local airs: { [Model]: Air } = setmetatable({}, { __mode = "k" }) :: any
-local JUMP_SPEED = math.sqrt(2 * workspace.Gravity * MovementConfig.JumpHeight)
+local JUMP_SPEED = MovementSimulation.jumpSpeed()
 local DEFAULT_SOUNDS = { "Running", "Jumping", "Landing" } -- Roblox's own, on the root part
 local warned: { [string]: boolean } = {}
 
@@ -117,11 +118,10 @@ end
 
 local function update(dt: number)
 	local ear = workspace.CurrentCamera.CFrame.Position
-	for _, player in Players:GetPlayers() do
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if not character or not root or not humanoid then
+	for _, character in Bots.allCharacters() do -- bots' steps too
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not root or not humanoid then
 			continue
 		end
 		-- Roblox's script starts and stops its sounds but leaves their volume alone

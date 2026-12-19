@@ -18,7 +18,7 @@ local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leav
 local SMALLEST_REST = 2 -- cubic studs; less than this left standing goes flying too
 
 type Cut = { piece: BasePart, block: BasePart, sites: { any }, results: { any } }
-type Blast = { id: number, position: Vector3, silent: boolean? }
+type Blast = { id: number, position: Vector3, silent: boolean?, radius: number? }
 type Loose = { piece: BasePart, out: Vector3, volume: number }
 
 local rng = Random.new()
@@ -65,11 +65,11 @@ end
 ---------------------------------------------------------------------
 -- Cutting
 ---------------------------------------------------------------------
-local function piecesNear(position: Vector3): { BasePart }
+local function piecesNear(position: Vector3, radius: number?): { BasePart }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { cover }
-	return workspace:GetPartBoundsInRadius(position, Config.BreakRadius, params) -- hidden blocks don't show up
+	return workspace:GetPartBoundsInRadius(position, radius or Config.BreakRadius, params) -- hidden blocks don't show up
 end
 
 -- Cuts a piece without changing it yet.
@@ -84,7 +84,7 @@ local function cut(piece: BasePart, blast: Blast): Cut?
 			originals[block] = source
 		end
 	end
-	local sites = CoverBreak.sites(source, blast.position, blast.id)
+	local sites = CoverBreak.sites(source, blast.position, blast.id, blast.radius)
 	if not sites then
 		return nil
 	end
@@ -235,7 +235,9 @@ local function fling(piece: BasePart, position: Vector3, out: Vector3)
 	piece.CollisionGroup = "Debris" -- not with people or bullets
 	piece.CanCollide = false -- until it is clear of the hole, or it wedges in what is left of the block
 	piece.CanQuery = false
-	piece.CanTouch = false -- follow() turns it back on for the few that make a sound
+	piece.CanTouch = false -- follow() turns it back on for every chunk, to settle it when it lands
+	-- stone: heavy, grippy and hardly bouncy, so it thuds and skids rather than skipping like a ball
+	piece.CustomPhysicalProperties = PhysicalProperties.new(2.4, 0.8, 0.12, 1, 1)
 	piece.CastShadow = false
 	piece.Parent = workspace
 
@@ -243,8 +245,12 @@ local function fling(piece: BasePart, position: Vector3, out: Vector3)
 	spread -= out * spread:Dot(out) -- only sideways from the way out
 	spread = if spread.Magnitude > 1e-3 then spread.Unit else Vector3.zero
 	local direction = (out + spread * 0.7 + Vector3.yAxis * 0.8 + rng:NextUnitVector() * 0.25).Unit
-	piece.AssemblyLinearVelocity = direction * Config.PieceSpeed * rng:NextNumber(0.7, 1.3)
-	piece.AssemblyAngularVelocity = rng:NextUnitVector() * rng:NextNumber(6, 16)
+	-- small chunks are thrown further and spin faster; big slabs lumber out and barely turn
+	local size = piece.Size
+	local bulk = math.clamp((size.X * size.Y * size.Z) ^ (1 / 3) / Config.PieceSize, 0.15, 1.5)
+	local lightness = 1.35 - math.min(bulk, 1) * 0.6 -- 1.35 for the tiniest, 0.75 for the biggest
+	piece.AssemblyLinearVelocity = direction * Config.PieceSpeed * rng:NextNumber(0.6, 1.1) * lightness
+	piece.AssemblyAngularVelocity = rng:NextUnitVector() * rng:NextNumber(3, 14) * (1.6 - math.min(bulk, 1) * 1.1)
 
 	task.delay(CLEAR_TIME, function()
 		piece.CanCollide = true
@@ -268,17 +274,21 @@ end
 local function follow(pieces: { BasePart }, silent: boolean?)
 	local launched = os.clock()
 	for i, piece in pieces do
-		if silent or i > Config.HitSounds then -- the biggest come first
-			break
-		end
 		piece.CanTouch = true
+		local sounds = not silent and i <= Config.HitSounds -- the biggest come first
 		local landing: RBXScriptConnection
 		landing = piece.Touched:Connect(function(other)
 			if os.clock() - launched < CLEAR_TIME or not isGround(other) then
 				return
 			end
 			landing:Disconnect()
-			WorldSound.play("RockHit", piece.AssemblyCenterOfMass, Config.RockPitch, SoundConfig.CoverHit.Near, SoundConfig.CoverHit.Far)
+			-- the first hit takes the energy out of it: it skids and rolls to a stop instead of sliding on
+			local velocity = piece.AssemblyLinearVelocity
+			piece.AssemblyLinearVelocity = Vector3.new(velocity.X * 0.55, velocity.Y, velocity.Z * 0.55)
+			piece.AssemblyAngularVelocity *= 0.45
+			if sounds then
+				WorldSound.play("RockHit", piece.AssemblyCenterOfMass, Config.RockPitch, SoundConfig.CoverHit.Near, SoundConfig.CoverHit.Far)
+			end
 		end)
 	end
 
@@ -359,7 +369,7 @@ local function doBlast(blast: Blast, show: boolean)
 	while ahead and not ahead.done do
 		task.wait()
 	end
-	local pieces = piecesNear(blast.position)
+	local pieces = piecesNear(blast.position, blast.radius)
 	local cuts
 	if ahead and #ahead.cuts > 0 and ahead.position == blast.position and fits(ahead.cuts, pieces) then
 		cuts = ahead.cuts
@@ -407,10 +417,10 @@ function CoverController.prepare(_self, id: number, position: Vector3)
 end
 
 -- The cover near `position` has been blown out.
-function CoverController.blast(_self, id: number, position: Vector3, silent: boolean?)
+function CoverController.blast(_self, id: number, position: Vector3, silent: boolean?, radius: number?)
 	if ready then -- or it is in the list that is on its way
 		queue(function()
-			doBlast({ id = id, position = position, silent = silent }, true)
+			doBlast({ id = id, position = position, silent = silent, radius = radius }, true)
 		end)
 	end
 end
@@ -436,7 +446,7 @@ local function streamedIn(block: Instance)
 	queue(function()
 		for _, blast in table.clone(blasts) do
 			local done = applied[block]
-			if (done and done[blast.id]) or not CoverBreak.touches(block, blast.position) then
+			if (done and done[blast.id]) or not CoverBreak.touches(block, blast.position, blast.radius) then
 				continue
 			end
 			if not block:IsDescendantOf(cover) then
@@ -444,7 +454,7 @@ local function streamedIn(block: Instance)
 			end
 			local pieces = {}
 			for _, piece in (left[block] or { block }) :: { BasePart } do
-				if CoverBreak.touches(piece, blast.position) then
+				if CoverBreak.touches(piece, blast.position, blast.radius) then
 					table.insert(pieces, piece)
 				end
 			end
@@ -502,6 +512,12 @@ end
 -- (perhaps nothing), and `listener(nil)` when every block is whole again. For the Minimap.
 function CoverController.onChanged(_self, listener: (BasePart?, { BasePart }?) -> ())
 	table.insert(listeners, listener)
+end
+
+-- The parts you can see of one of the server's blocks: itself while whole, or what our cuts left standing of it
+-- (the block itself is hidden from then on).
+function CoverController.visibleParts(_self, block: BasePart): { BasePart }
+	return if shown[block] then left[block] or {} else { block }
 end
 
 function CoverController.init(_self)

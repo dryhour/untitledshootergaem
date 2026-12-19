@@ -1,4 +1,4 @@
--- Cmdr (F2 in game): commands for admins, to change FLAGS while the game runs. Admins are whoever is
+-- Cmdr ([ in game): commands for admins, to change FLAGS while the game runs. Admins are whoever is
 -- testing in Studio, the game's creator, and the user ids in ADMINS (add yours if a group owns the game).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

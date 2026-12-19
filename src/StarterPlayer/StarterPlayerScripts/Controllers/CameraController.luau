@@ -1,6 +1,11 @@
 -- Field of view, the Valorant way: 103 degrees across on any 16:9 or wider window.
 -- Roblox's FieldOfView is the vertical angle, so it is worked out from the window's shape.
+local Players = game:GetService("Players")
+
 local camera = workspace.CurrentCamera
+local EYE_OFFSET = Vector3.new(0, 1.5, 0) -- from the middle of the root part
+local EYE_FORWARD = 0.3 -- studs in front of that, the way we face
+local FIRST_PERSON = 4 -- Roblox's camera is this close to the root part or nearer
 
 local HORIZONTAL_FOV = 103
 local DESIGN_ASPECT = 16 / 9
@@ -29,6 +34,28 @@ end
 -- so it is framed the same on every screen.
 function CameraController.viewmodelFov(_self): number
 	return current
+end
+
+-- Called by SensitivityController after it has turned the view, so that goes first. Puts the camera at the root part plus EYE_OFFSET, whatever height Roblox worked out. Only our own eyes: not a death camera, spectating, a drone or a Dropcam.
+function CameraController.place(_self)
+	local character = Players.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root or humanoid.Health <= 0 or camera.CameraType ~= Enum.CameraType.Custom then
+		return
+	end
+	local at = camera.CFrame
+	if camera.CameraSubject ~= humanoid or (at.Position - root.Position).Magnitude > FIRST_PERSON then
+		return
+	end
+	local flat = at.LookVector * Vector3.new(1, 0, 1)
+	flat = if flat.Magnitude > 1e-3 then flat.Unit else Vector3.zero
+	-- the body faces where the camera does, on every frame, whatever Roblox's own turning would have done
+	humanoid.AutoRotate = false
+	if flat.Magnitude > 1e-3 then
+		root.CFrame = CFrame.lookAlong(root.Position, flat)
+	end
+	camera.CFrame = at.Rotation + root.Position + EYE_OFFSET + flat * EYE_FORWARD
 end
 
 function CameraController.start(self)

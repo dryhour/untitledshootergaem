@@ -13,6 +13,7 @@ local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
+local Bots = require(Shared:WaitForChild("Bots"))
 
 local MAX_TILT = math.rad(70)
 local TILT_SPEED = 18 -- how quickly the body catches up with the angle the player last sent
@@ -20,6 +21,8 @@ local SHELL_TIME = 0.2 -- the left hand going to and from loading shells
 local RAISE_TIME = 0.15 -- arms going to and from the gun
 local MAX_AHEAD = 1.2 -- studs the right hand goes out at most to make room for a stock
 local ARM_LENGTH = 2 -- studs; hold positions below are for arms this long
+local AIM_TIME = 0.2 -- bringing the gun up to the eye to aim down its sights, and back
+local AIM_SHIFT = Vector3.new(-0.5, 0.35, 0.1) -- how the gun moves then, in studs for ARM_LENGTH arms: X is a share of the hand's own X
 local JOINTS = { "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist" }
 
 -- Crouching, for a body with legs LEG_LENGTH long. Standing still, one foot goes ahead and the other
@@ -37,6 +40,7 @@ local CharacterPose = {}
 
 CharacterPose.Attribute = "LookPitch" -- on each character, set by PoseService: radians, up is positive
 CharacterPose.CrouchAttribute = "Crouched" -- likewise
+CharacterPose.BombCrouchAttribute = "BombCrouch" -- set by BombService while they plant or defuse: crouched over it
 
 -- Either kind of joint (Motor6D or AnimationConstraint), with where it sits on both its parts.
 type Joint = { instance: any, c0: CFrame, c1: CFrame, base: CFrame, set: CFrame? }
@@ -44,6 +48,7 @@ type Joint = { instance: any, c0: CFrame, c1: CFrame, base: CFrame, set: CFrame?
 type Hold = {
 	cfg: any,
 	joints: { [string]: CFrame }, -- the arm joints that hold it
+	aimJoints: { [string]: CFrame }?, -- and with the gun up at the eye, aiming down its sights
 	gun: CFrame,
 	right: CFrame,
 	left: CFrame, -- slid back to where the arm can reach
@@ -62,6 +67,7 @@ type Rig = {
 	gripL: Vector3,
 	pitch: number,
 	raised: number, -- 0 arms as animated, 1 on the gun
+	aimAlpha: number, -- 0 gun at the hip, 1 up at the eye, aiming
 	tool: Tool?,
 	hold: Hold?,
 	reloading: boolean,
@@ -133,6 +139,7 @@ local function buildRig(character: Model): Rig?
 		gripL = (gripL :: Attachment).Position,
 		pitch = 0,
 		raised = 0,
+		aimAlpha = 0,
 		reloading = false,
 		shellAlpha = 0,
 		stance = 0,
@@ -220,7 +227,24 @@ local function holdGun(rig: Rig, tool: Tool): (Hold?, number)
 		shells = if cfg.ShellTime then ReloadPose.shells(grip, right.CFrame) else nil,
 	}
 	result.joints = armJoints(rig, result, gun, grip)
+	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
+	result.aimJoints = armJoints(rig, result, CFrame.new(shift) * gun, grip)
 	return result, stance
+end
+
+-- The arm joints holding the gun, with it brought up to the eye as far as the player is aiming.
+local function steady(rig: Rig, hold: Hold): { [string]: CFrame }
+	local up = hold.aimJoints
+	local alpha = rig.aimAlpha
+	if not up or alpha <= 0 then
+		return hold.joints
+	end
+	alpha = alpha * alpha * (3 - 2 * alpha)
+	local blended: { [string]: CFrame } = {}
+	for name, joint in hold.joints do
+		blended[name] = joint:Lerp(up[name], alpha)
+	end
+	return blended
 end
 
 -- The arm joints right now: on the gun, or part of the way through a reload. Everyone times it from
@@ -252,7 +276,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 		end
 	end
 	if not left then
-		return hold.joints
+		return steady(rig, hold)
 	end
 	-- the gun turns about the right hand
 	local turn = CFrame.identity:Lerp(cfg.ReloadTilt.Rotation, tilt)
@@ -284,6 +308,7 @@ local function currentDrop(character: Model, rig: Rig, dt: number): number
 		return known
 	end
 	local crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true
+		or character:GetAttribute(CharacterPose.BombCrouchAttribute) == true
 	if not crouched and rig.drop <= 0 then
 		return 0
 	end
@@ -365,6 +390,9 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 		end
 	end
 	local holding = rig.tool ~= nil and rig.tool:GetAttribute("GunType") ~= nil
+	-- aiming down sights (GunService.aim sets it from the client)
+	local aiming = holding and character:GetAttribute("Aiming") == true
+	rig.aimAlpha = math.clamp(rig.aimAlpha + (if aiming then dt else -dt) / AIM_TIME, 0, 1)
 	rig.raised = math.clamp(rig.raised + (if holding then dt else -dt) / RAISE_TIME, 0, 1)
 	local raised = rig.raised
 
@@ -400,9 +428,8 @@ end
 function CharacterPose.start(localPitch: (() -> number)?)
 	-- after the animations have posed the joints, before they are applied
 	RunService.PreSimulation:Connect(function(dt)
-		for _, player in Players:GetPlayers() do
-			local character = player.Character
-			if not character or not character:IsDescendantOf(workspace) then
+		for _, character in Bots.allCharacters() do -- bots are posed like players
+			if not character:IsDescendantOf(workspace) then
 				continue
 			end
 			local rig = rigs[character]
@@ -415,7 +442,7 @@ function CharacterPose.start(localPitch: (() -> number)?)
 			if not rig or rig.humanoid.Health <= 0 or Ragdoll.isRagdolled(character) then
 				continue
 			end
-			if localPitch and player == Players.LocalPlayer then
+			if localPitch and Players.LocalPlayer and character == Players.LocalPlayer.Character then
 				rig.pitch = localPitch()
 			else
 				local target = (character:GetAttribute(CharacterPose.Attribute) or 0) :: number

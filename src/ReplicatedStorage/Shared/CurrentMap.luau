@@ -1,5 +1,5 @@
 -- The map being played: the one in workspace.CurrentMap. As the server starts (Server.server), whatever is
--- in there for testing is taken out and a copy of a random map from ReplicatedStorage.Maps goes in.
+-- in there for testing is taken out and a copy of a random map from ReplicatedStorage.Assets.Maps goes in.
 -- A map is a folder with Floor (parts named ...Site are bomb sites), Walls, Cover, Ramps, Spawns and TeamWalls.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -24,10 +24,11 @@ end
 
 -- Server only, once, before the services start: picks the map.
 function CurrentMap.load(): Instance?
-	local maps = ReplicatedStorage:FindFirstChild("Maps")
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local maps = assets and assets:FindFirstChild("Maps")
 	local choices = if maps then maps:GetChildren() else {}
 	if #choices == 0 then
-		warn("No maps in ReplicatedStorage.Maps: keeping what is in workspace.CurrentMap")
+		warn("No maps in ReplicatedStorage.Assets.Maps: keeping what is in workspace.CurrentMap")
 		return CurrentMap.get()
 	end
 	local holder = workspace:FindFirstChild("CurrentMap")
@@ -37,7 +38,38 @@ function CurrentMap.load(): Instance?
 		holder.Parent = workspace
 	end
 	holder:ClearAllChildren()
-	local map = choices[Random.new():NextInteger(1, #choices)]:Clone()
+	local chosen: Instance? = nil
+	local flags = require(script.Parent.FLAGS) :: any
+	local wanted = flags.MAP :: string
+	if type(wanted) == "string" and wanted ~= "" then
+		for _, choice in choices do
+			if choice.Name:lower() == wanted:lower() then
+				chosen = choice
+			end
+		end
+		if not chosen then
+			warn(`No map called {wanted} in Assets.Maps: picking one at random`)
+		end
+	end
+	if not chosen then
+		-- the maps this mode is played on (MapPools), or any when it names none
+		local mode = tostring(flags.MODE)
+		local named = (require(script.Parent.MapPools) :: any)[mode] or {}
+		local pool = {}
+		for _, choice in choices do
+			local modes = choice:GetAttribute("Modes")
+			local tagged = type(modes) == "string" and table.find(string.split((modes:gsub("%s", "")), ","), mode) ~= nil
+			if tagged or table.find(named, choice.Name) then
+				table.insert(pool, choice)
+			end
+		end
+		if #pool > 0 then
+			choices = pool
+		elseif #named > 0 then
+			warn(`No map for the {mode} mode in Assets.Maps (MapPools): picking any`)
+		end
+	end
+	local map = (chosen or choices[Random.new():NextInteger(1, #choices)]):Clone()
 	map.Parent = holder
 	return map
 end

@@ -1,5 +1,5 @@
 -- Switches for features of the game. These are the defaults; an admin can change one while the game
--- runs (the "flag" command in Cmdr, F2). The change is kept as an attribute on this module, so clients
+-- runs (the "flag" command in Cmdr, [). The change is kept as an attribute on this module, so clients
 -- see it too. TEAMS_ENABLED, MATCHES_ENABLED and ABILITY_TEST_MODE are only read as the server starts.
 local RunService = game:GetService("RunService")
 
@@ -12,6 +12,18 @@ local DEFAULTS = {
 	ABILITY_TEST_MODE = false, -- in Studio only (pressing Play): no teams or matches, so you spawn straight onto the
 	-- map with random guns and respawn when you die; every ability is free, a list on the left puts any of them on
 	-- Q or E, and dummies stand and walk around the map. Off, Studio plays the real game.
+	GUNS_DROP = true, -- the dead drop their gun for others to pick up; off in practice
+	SPAWN_SHIELD = 0, -- shield everyone spawns with each life, outside matches (a 1v1 gives 25)
+	HEAL_ON_KILL = false, -- a kill gives the killer their health back (a 1v1 does)
+	GUN_GAME = false, -- one gun at a time, a new one with every kill, a kill with the last wins: the menu's gun game 1v1
+	SPAWN_APART = false, -- random spawns keep away from living players, as far as the map allows (a 1v1 does)
+	KILL_CAM = false, -- after dying, a replay of how: set by the menu's 1v1 button (Server.server)
+	GUN_THROWING = true, -- you can drop the gun in hand with G (thrown the way you look); off in practice
+	MODE = "match", -- which game mode this is, for the maps it can be played on (MapPools): match, practice, duel or gungame
+	MAP = "", -- the name of the map to play (in Assets.Maps), or empty for a random one
+	AI_ENABLED = true, -- with TEAMS_ENABLED: bots fill every slot people haven't taken (five a side), for the
+	-- whole match: they buy, carry and plant the bomb, hold angles, defuse and use their abilities (BotService)
+	AI_DIFFICULTY = 3, -- how good the bots are: 1 easy, 2 normal, 3 hard (read when the bots are made)
 }
 
 local TEST_OFF = { TEAMS_ENABLED = true, MATCHES_ENABLED = true } -- what test mode turns off

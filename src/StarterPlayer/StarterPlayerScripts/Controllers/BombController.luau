@@ -19,6 +19,7 @@ local GrenadeController = require(script.Parent.GrenadeController)
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
+local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BuyTimer"))
 local BombHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BombHud"))
 
 local player = Players.LocalPlayer
@@ -177,21 +178,36 @@ function BombController.changed(_self, now: Snapshot)
 		endsAt = os.clock() + now.ends - workspace:GetServerTimeNow()
 		nextTick = 0
 	elseif now.phase == "over" and before then -- not for whoever has just joined
+		local winner = "Attackers" -- who won the round; the line says it from our side
+		local reason = "BOMB EXPLODED"
 		if now.result == "defused" then
-			notify("BOMB DEFUSED  ·  DEFENDERS WIN", BLUE)
+			winner, reason = "Defenders", "BOMB DEFUSED"
 		elseif now.result == "attackersDead" then
-			notify("ATTACKERS ELIMINATED  ·  DEFENDERS WIN", BLUE)
+			winner, reason = "Defenders", "ATTACKERS ELIMINATED"
 		elseif now.result == "defendersDead" then
-			notify("DEFENDERS ELIMINATED  ·  ATTACKERS WIN", RED)
+			reason = "DEFENDERS ELIMINATED"
 		elseif now.result == "timeUp" then
-			notify("TIME UP  ·  DEFENDERS WIN", BLUE)
-		elseif now.result == "restart" then
+			winner, reason = "Defenders", "TIME UP"
+		end
+		if now.result == "restart" then
 			notify("BOTH TEAMS ARE HERE  ·  NEW ROUND STARTING", WHITE)
 		else
-			notify("BOMB EXPLODED  ·  ATTACKERS WIN", RED)
-			GrenadeController:bombExploded(now.position)
+			local won = isOn(winner)
+			if player.Team == nil then
+				BuyTimer.result(`{winner:upper()} WIN  ·  {reason}`, WHITE, NOTICE_TIME)
+			else
+				BuyTimer.result(`{if won then "ROUND WON" else "ROUND LOST"}  ·  {reason}`, if won then BLUE else RED, NOTICE_TIME)
+			end
+			if now.result ~= "defused" and now.result ~= "attackersDead" and now.result ~= "defendersDead" and now.result ~= "timeUp" then
+				GrenadeController:bombExploded(now.position)
+			end
 		end
 	end
+end
+
+-- Where the bomb is while it is planted, for SpectateController.
+function BombController.plantedAt(_self): Vector3?
+	return if bomb and bomb.phase == "planted" then bomb.position else nil
 end
 
 -- Called by BombService: the carrier has started planting it.
@@ -201,7 +217,7 @@ end
 
 -- Called by BombService: a defender has started on it.
 function BombController.defusing(_self, position: Vector3)
-	WorldSound.play("BombDefuse", position, 0, SoundConfig.BombDefuse.Near, SoundConfig.BombDefuse.Far)
+	WorldSound.play("BombDefuse", position, 0, SoundConfig.BombDefuse.Near, SoundConfig.BombDefuse.Far, SoundConfig.BombDefuse.Volume)
 end
 
 ---------------------------------------------------------------------
@@ -264,14 +280,10 @@ local function update(dt: number)
 		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * lowered * moved)
 	end
 
-	-- at the top: what just happened, or how long is left
+	-- the bomb's time left goes in the clock at the top (TopBar); the banner is for what just happened
 	local planted = now ~= nil and now.phase == "planted"
-	if planted and now then
-		local left = if time < endsAt then math.ceil(endsAt - time) else 0
-		BombHud.banner(`BOMB PLANTED  ·  {left // 60}:{string.format("%02d", left % 60)}`, if left <= 10 then RED else WHITE)
-	else
-		BombHud.banner(if time < noticeUntil then notice else nil, noticeColor)
-	end
+	BombHud.left = if planted then math.max(endsAt - time, 0) else nil
+	BombHud.banner(if time < noticeUntil then notice else nil, noticeColor)
 
 	-- in the middle: what holding the button does, and how far along it is
 	local current = using

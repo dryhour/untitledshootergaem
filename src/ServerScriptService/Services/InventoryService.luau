@@ -8,12 +8,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Attachments = require(Shared.Attachments)
 local Items = require(Shared.Items)
+local FLAGS = require(Shared.FLAGS)
 local Ragdoll = require(Shared.Utils.Ragdoll)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local BombService = require(script.Parent.BombService)
 local DeathService = require(script.Parent.DeathService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local REACH = 9 -- studs from the body to what it picks up
 local LIFETIME = 60 -- seconds, without rounds to clear them away
@@ -78,7 +80,7 @@ local function makePickup(tool: Tool, fallback: CFrame, velocity: Vector3)
 	end
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("Label", if kind == "Gun" then tool:GetAttribute("GunType") else tool.Name)
-	for _, name in { "GunType", "Ammo", "Reserve", "Kind" } do
+	for _, name in { "GunType", "Ammo", "Reserve", "Kind", "Origin" } do
 		if tool:GetAttribute(name) ~= nil then
 			model:SetAttribute(if name == "Kind" then "Gadget" else name, tool:GetAttribute(name))
 		end
@@ -92,8 +94,22 @@ local function makePickup(tool: Tool, fallback: CFrame, velocity: Vector3)
 	end
 	tool:Destroy()
 	model.Parent = folder
+	-- it lands with a thud: no bounce, and it stops quickly instead of sliding on
+	main.CustomPhysicalProperties = PhysicalProperties.new(1.5, 1, 0, 100, 100)
 	main.AssemblyLinearVelocity = velocity
 	main:SetNetworkOwner(nil)
+	local landed = false
+	local touch: RBXScriptConnection
+	touch = main.Touched:Connect(function(other)
+		if landed or other:IsDescendantOf(model) or other.CollisionGroup == Ragdoll.CollisionGroup then
+			return
+		end
+		landed = true
+		touch:Disconnect()
+		local now = main.AssemblyLinearVelocity
+		main.AssemblyLinearVelocity = Vector3.new(now.X * 0.3, math.min(now.Y, 0), now.Z * 0.3)
+		main.AssemblyAngularVelocity *= 0.2
+	end)
 	if not Players.CharacterAutoLoads then
 		return -- rounds clear them
 	end
@@ -105,8 +121,15 @@ local function inHand(tool: Tool, root: BasePart): CFrame
 	return if main and tool.Parent ~= nil and tool.Parent:IsA("Model") then main.CFrame else root.CFrame * CFrame.new(0, 0, -2)
 end
 
-local function drop(tool: Tool, root: BasePart, forward: number)
+local THROW_SPEED = 40 -- studs/second a dropped gun leaves the hand at
+
+local function drop(tool: Tool, root: BasePart, forward: number, velocity: Vector3?)
 	local cframe = inHand(tool, root)
+	-- which squad it first belonged to; a gun taken from the other team isn't kept for the next round
+	local dropper = Roster.fromCharacter(root.Parent :: any)
+	if dropper and tool:GetAttribute("Origin") == nil then
+		tool:SetAttribute("Origin", dropper:GetAttribute("Squad"))
+	end
 	if not (tool.Parent and tool.Parent:IsA("Model")) then
 		tool.Parent = folder -- into the world (not the character, which would equip it)
 		cframe = root.CFrame * CFrame.new(0, 0.5, -2)
@@ -116,11 +139,23 @@ local function drop(tool: Tool, root: BasePart, forward: number)
 			end
 		end
 	end
-	makePickup(tool, cframe, root.CFrame.LookVector * forward + Vector3.new(0, forward * 0.4, 0) + root.AssemblyLinearVelocity)
+	makePickup(tool, cframe, velocity or (root.CFrame.LookVector * forward + Vector3.new(0, forward * 0.4, 0) + root.AssemblyLinearVelocity))
+end
+
+-- Puts a gun of theirs on the ground in front of them (a kept gun that a bought one replaces).
+function InventoryService.dropTool(_self, player: Player, tool: Tool)
+	local _, _, root = living(player)
+	if root and tool.Parent then
+		drop(tool, root, 6)
+		changed(player)
+	end
 end
 
 -- Called by InventoryController (G).
-function InventoryService.drop(_self, player: Player)
+function InventoryService.drop(_self, player: Player, look: any)
+	if not FLAGS.GUN_THROWING then
+		return
+	end
 	local character, _, root = living(player)
 	local tool = character and character:FindFirstChildOfClass("Tool")
 	if not character or not root or not tool then
@@ -130,7 +165,9 @@ function InventoryService.drop(_self, player: Player)
 		BombService:dropBy(player)
 		return
 	end
-	drop(tool, root, 18)
+	-- thrown the way the camera faces, in an arc
+	local aim = if typeof(look) == "Vector3" and look.Magnitude > 0.1 then look.Unit else root.CFrame.LookVector
+	drop(tool, root, 18, (aim + Vector3.yAxis * 0.3).Unit * THROW_SPEED + root.AssemblyLinearVelocity)
 	changed(player)
 end
 
@@ -173,6 +210,7 @@ function InventoryService.pickup(_self, player: Player, model: any)
 		if tool then
 			tool:SetAttribute("Ammo", model:GetAttribute("Ammo"))
 			tool:SetAttribute("Reserve", model:GetAttribute("Reserve"))
+			tool:SetAttribute("Origin", model:GetAttribute("Origin"))
 			for _, name in Attachments.Slots do
 				tool:SetAttribute(Attachments.attribute(name), model:GetAttribute(Attachments.attribute(name)))
 			end
@@ -201,19 +239,66 @@ function InventoryService.pickup(_self, player: Player, model: any)
 	changed(player)
 end
 
+-- For BotService: what is lying on the ground to pick up, and from how near.
+function InventoryService.onGround(_self): ({ Instance }, number)
+	return folder:GetChildren(), REACH
+end
+
 -- Takes away everything on the ground.
 function InventoryService.clear(_self)
 	folder:ClearAllChildren()
 end
 
+-- What each of them carries, as attributes anyone can read (LoadoutView: the name in each of the 7 slots, joined
+-- by "|"; LoadoutActive: the slot in hand, or 0), so someone watching them can see their loadout.
+local function publishLoadouts()
+	for _, who in Roster.all() do
+		local character = who.Character
+		local tools: { Instance } = {}
+		for _, place in { character, who:FindFirstChildOfClass("Backpack") } :: { any } do
+			for _, tool in if place then place:GetChildren() else {} do
+				table.insert(tools, tool)
+			end
+		end
+		local held = character and character:FindFirstChildOfClass("Tool")
+		local names, active = {}, 0
+		for slot, list in Items.layout(tools) do
+			local parts = {}
+			for _, tool in list do
+				table.insert(parts, tool:GetAttribute("GunType") or tool.Name)
+				if tool == held then
+					active = slot
+				end
+			end
+			names[slot] = table.concat(parts, " + ")
+		end
+		local view = table.concat(names, "|")
+		if who:GetAttribute("LoadoutView") ~= view then
+			who:SetAttribute("LoadoutView", view)
+		end
+		if who:GetAttribute("LoadoutActive") ~= active then
+			who:SetAttribute("LoadoutActive", active)
+		end
+	end
+end
+
 function InventoryService.init(self)
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			publishLoadouts()
+		end
+	end)
 	folder = Instance.new("Folder")
 	folder.Name = "Pickups"
 	folder.Parent = workspace
 	self.networker = Networker.server.new("InventoryService", self, { self.drop, self.pickup })
 	-- the dying drop the gun in hand, or else their best one
 	DeathService.onDie = function(character: Model)
-		local player = Players:GetPlayerFromCharacter(character)
+		if not FLAGS.GUNS_DROP then
+			return
+		end
+		local player = Roster.fromCharacter(character)
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if not player or not root then
 			return

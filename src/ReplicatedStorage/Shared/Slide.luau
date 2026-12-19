@@ -1,4 +1,4 @@
--- Pistol slides: the parts called "Slide" in a gun's model (GunBuilder gives them a Weld called SlideWeld
+-- Pistol slides, and the bolts of the other guns: the parts called "Slide" or "Bolt" in a gun's model (GunBuilder gives them a Weld called SlideWeld
 -- instead of a fixed one). A spring drives each: firing kicks it back, and it springs forward again; a gun
 -- that has run dry holds it back until it is loaded again. Client only.
 local RunService = game:GetService("RunService")
@@ -13,13 +13,20 @@ local Slide = {}
 Slide.__index = Slide
 
 -- Make one for each gun that is drawn.
-function Slide.new(): any
-	return setmetatable({ spring = Springs.new(0, SPEED, DAMPING) }, Slide)
+-- `delay`: seconds from the shot to the part going back, for guns whose bolt is worked by hand (SlideDelay).
+function Slide.new(delay: number?): any
+	return setmetatable({ spring = Springs.new(0, SPEED, DAMPING), delay = delay or 0 }, Slide)
 end
 
 -- A shot has just been fired.
 function Slide.fire(self: any)
-	self.spring:kick(KICK)
+	if self.delay > 0 then
+		task.delay(self.delay, function()
+			self.spring:kick(KICK)
+		end)
+	else
+		self.spring:kick(KICK)
+	end
 end
 
 -- How far back the slide is, 0 (shut) to 1 (all the way back). `locked` holds it back.
@@ -52,9 +59,10 @@ function Slide.kick(tool: Instance?)
 	if #welds == 0 then
 		return
 	end
-	local slide = Slide.new()
+	local slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?)
 	Slide.fire(slide)
 	running[tool] = { slide = slide }
+	local startedAt = os.clock()
 	task.spawn(function()
 		while tool.Parent do
 			local dt = RunService.Heartbeat:Wait()
@@ -64,7 +72,7 @@ function Slide.kick(tool: Instance?)
 				local back = weld:GetAttribute("Back") :: Vector3
 				weld.C0 = rests[weld] + back * ((weld:GetAttribute("Travel") :: number) * amount)
 			end
-			if amount == 0 and not locked and math.abs(slide.spring.velocity) < 0.01 then
+			if amount == 0 and not locked and math.abs(slide.spring.velocity) < 0.01 and os.clock() - startedAt > slide.delay then
 				break
 			end
 		end

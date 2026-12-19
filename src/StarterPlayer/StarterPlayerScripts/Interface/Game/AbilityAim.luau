@@ -1,4 +1,4 @@
--- The player's side of the abilities (TowerAbilities and AbilityService on the server decide everything).
+-- The player's side of the abilities (AgentAbilities and AbilityService on the server decide everything).
 -- Q or E takes an ability out like a gadget: the weapon goes away and an orb sits in the hand while its
 -- aiming preview shows. The left button uses it (Scan: hold to charge, let go to send it), the right button,
 -- the same key again or taking out a weapon puts it away. Soothe and Flame Armor go off on the key. Fire
@@ -18,6 +18,8 @@ local Config = require(Shared:WaitForChild("AbilityConfig"))
 local Aim = require(Shared:WaitForChild("AbilityAim"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
+local SightWalls = require(Shared:WaitForChild("SightWalls"))
+local NoiseOverlay = require(script.Parent.NoiseOverlay)
 
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local MouseController = require(Controllers:WaitForChild("MouseController"))
@@ -67,7 +69,6 @@ local SCAN_OUTLINE = Color3.fromHex("FF6045")
 local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- the orb, in camera space
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
 local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
-local LOOK_SPEED = 0.004 -- radians per pixel of mouse movement, in the Dropcam
 local STEER_EVERY = 0.05
 
 local AbilityAim = {}
@@ -288,6 +289,8 @@ local function crossed(at: Vector3, why: string)
 	label(at, why)
 end
 
+local riftAt, riftSpot = 0, nil :: Vector3? -- the Rift's pick, and when it was last worked out
+
 -- Rebuilds the preview for this frame; sets `target` when using it now would work.
 local function drawPreview(name: string)
 	clearPreview()
@@ -303,24 +306,19 @@ local function drawPreview(name: string)
 	local feet = Aim.feet(root, humanoid)
 
 	if name == "Rift" then
-		local spot = Aim.riftPick(origin, direction)
-		local ok, why, landing = Aim.riftCheck(feet, spot)
-		if ok and landing then
-			local params = Aim.params()
-			local seen = workspace:Raycast(head.Position, landing + Vector3.yAxis * 2.5 - head.Position, params) == nil
-				or workspace:Raycast(head.Position, landing + Vector3.yAxis * 4.5 - head.Position, params) == nil
-			if not seen then
-				ok, why = false, "NOT IN SIGHT"
-			end
+		-- the furthest one that works where they look (no need to aim at the ground); nothing is shown for a
+		-- spot that wouldn't work. Worked out a few times a second, it is a lot of checks.
+		if os.clock() >= riftAt then
+			riftAt = os.clock() + 0.05
+			riftSpot = Aim.riftBest(origin, direction, feet, head.Position)
 		end
+		local landing = riftSpot
+		local ok = landing ~= nil
 		ring(feet + Vector3.yAxis * 0.05, Config.Rift.Range, GOOD, 0.75) -- how far it reaches
-		local at = landing or spot
+		local at = landing
 		if at then
-			disc(at, Vector3.yAxis, 1.4, if ok then GOOD else BAD)
-			ghost({ Size = Vector3.new(0.12, 5, 0.12), CFrame = CFrame.new(at + Vector3.yAxis * 2.5), Color = if ok then GOOD else BAD, Transparency = 0.6 })
-			if not ok and why then
-				label(at, why)
-			end
+			disc(at, Vector3.yAxis, 1.4, GOOD)
+			ghost({ Size = Vector3.new(0.12, 5, 0.12), CFrame = CFrame.new(at + Vector3.yAxis * 2.5), Color = GOOD, Transparency = 0.6 })
 			-- little arcs jump from the hand toward the marker
 			local hand = (player.Character :: Model):FindFirstChild("RightHand") :: BasePart?
 			if hand and os.clock() >= nextArc then
@@ -1287,6 +1285,7 @@ local function buildOverlay()
 	stroke.Thickness = 4
 	stroke.Parent = border
 	border.Parent = gui
+	NoiseOverlay.add(gui)
 	local title = text(gui, UDim2.fromOffset(300, 26), UDim2.fromOffset(24, 20), Enum.Font.GothamBold, 20, Color3.fromHex("36E4FF"), Enum.TextXAlignment.Left)
 	title.Name = "Title"
 	timer = text(gui, UDim2.fromOffset(200, 26), UDim2.new(1, -224, 0, 20), Enum.Font.GothamBold, 20, Color3.fromHex("B18AFF"), Enum.TextXAlignment.Right)
@@ -1453,9 +1452,9 @@ local function updateFeed()
 	-- look around with the mouse, as normal
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		local mouse = UserInputService:GetMouseDelta() * Sensitivity.hip -- the player's own sensitivity
-		lookYaw -= mouse.X * LOOK_SPEED
-		lookPitch = math.clamp(lookPitch - mouse.Y * LOOK_SPEED, -1.35, 1.35)
+		local mouse = UserInputService:GetMouseDelta() * Sensitivity.hip * Sensitivity.PerPixel -- turns like normal
+		lookYaw -= mouse.X
+		lookPitch = math.clamp(lookPitch - mouse.Y, -1.35, 1.35)
 	end
 	if camMode == "mounted" then
 		-- it can't see through the wall behind it
@@ -1514,6 +1513,14 @@ function AbilityAim.scanned(_self, character: Model?, seconds: number)
 	outline.OutlineColor = SCAN_OUTLINE
 	outline.OutlineTransparency = 0
 	outline.Parent = character
+	-- not through an ability wall
+	local watch = RunService.PreRender:Connect(function()
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		outline.Enabled = not (root and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position))
+	end)
+	outline.Destroying:Once(function()
+		watch:Disconnect()
+	end)
 	-- a double ping
 	playSound("BombTick", 0.7, 2.2)
 	task.delay(0.12, playSound, "BombTick", 0.7, 2.6)

@@ -87,6 +87,11 @@ end
 
 -- Our own jump instead of the humanoid's: a press is remembered for a moment, so hitting it just before
 -- landing hops again straight away.
+-- How fast a jump leaves the floor: what it takes to reach JumpHeight against the gravity that holds us.
+function Simulation.jumpSpeed(): number
+	return math.sqrt(2 * (workspace.Gravity + Config.ExtraGravity) * Config.JumpHeight)
+end
+
 local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean)
 	local down = jumpHeld(player) and not root:GetAttribute("Busy")
 	if down and not root:GetAttribute("JumpHeld") then
@@ -122,7 +127,7 @@ local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, gr
 	root:SetAttribute("JumpStateUntil", time() + 0.1)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 	humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-	root.AssemblyLinearVelocity = Vector3.new(velocity.X, math.sqrt(2 * workspace.Gravity * Config.JumpHeight), velocity.Z)
+	root.AssemblyLinearVelocity = Vector3.new(velocity.X, Simulation.jumpSpeed(), velocity.Z)
 end
 
 -- Is there room above our head to stand back up?
@@ -158,6 +163,9 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	local slowed = crouching
 	local sneaking = held(player, "Walk")
 	local speed = if crouching then Config.CrouchSpeed elseif sneaking then Config.WalkSpeed else Config.RunSpeed
+	if not crouching and not sneaking and not (player.Character :: Model):FindFirstChildOfClass("Tool") then
+		speed = Config.EmptyHandsSpeed -- nothing in hand: quicker
+	end
 
 	if held(player, "Aim") then
 		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
@@ -217,11 +225,12 @@ function Simulation.step(player: Player, dt: number)
 	local velocity: Vector3 = root:GetAttribute("Velocity") or Vector3.zero
 	local pushing = wish.Magnitude >= 0.05
 
-	-- In the air your momentum turns with the camera, strafing included.
+	-- In the air, any direction key pushes you that way (W, A, S, D and the diagonals alike); turning the camera
+	-- toward it is what builds speed, as in Source. AirFollow can also turn momentum with the camera on its own.
 	local turned = yaw - ((root:GetAttribute("LastYaw") or yaw) :: number)
 	root:SetAttribute("LastYaw", yaw)
-	if inAir then
-		velocity = CFrame.Angles(0, turned, 0):VectorToWorldSpace(velocity)
+	if inAir and Config.AirFollow > 0 then
+		velocity = CFrame.Angles(0, turned * Config.AirFollow, 0):VectorToWorldSpace(velocity)
 	end
 	if not inAir then
 		velocity = applyFriction(velocity, dt)
@@ -235,13 +244,20 @@ function Simulation.step(player: Player, dt: number)
 			velocity = accelerate(velocity, wish.Unit, target, push * dt)
 		end
 	elseif pushing then
-		-- air strafing: push toward the held direction, up to AirCap that way
+		-- air strafing: push toward the held direction, whichever it is, up to AirCap that way
 		velocity = accelerate(velocity, wish.Unit, Config.AirCap, Config.AirAcceleration * dt)
 		if velocity.Magnitude > Config.MaxAirSpeed then
 			velocity = velocity.Unit * Config.MaxAirSpeed
 		end
 	end
 	root:SetAttribute("Velocity", velocity)
+
+	-- weight: pulled down harder than the world's gravity does, more still on the way down
+	if not grounded then
+		local rising = root.AssemblyLinearVelocity.Y
+		local pull = Config.ExtraGravity + (if rising < 0 then (Config.FallWeight - 1) * (workspace.Gravity + Config.ExtraGravity) else 0)
+		root.AssemblyLinearVelocity -= Vector3.yAxis * pull * dt
+	end
 
 	local speed = velocity.Magnitude
 	humanoid.WalkSpeed = speed

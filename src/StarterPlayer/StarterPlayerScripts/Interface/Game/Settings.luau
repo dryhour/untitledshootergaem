@@ -12,6 +12,9 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
+local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
+local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
+local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 
 local WHITE = Color3.new(1, 1, 1)
@@ -24,7 +27,7 @@ local networker: any = nil
 local saveId = 0
 local loaded = false -- the saved ones have come (or there were none): only then is anything saved
 
-local panel: Frame
+local panel: ScrollingFrame
 local button: TextButton
 
 type Slider = {
@@ -220,7 +223,12 @@ function Settings.init(_self)
 	corner(button, UDim.new(0, 6))
 	Button.animate(button)
 
-	panel = Instance.new("Frame")
+	panel = Instance.new("ScrollingFrame")
+	panel.BorderSizePixel = 0
+	panel.ScrollBarThickness = 5
+	panel.ScrollBarImageColor3 = DARK
+	panel.ScrollingDirection = Enum.ScrollingDirection.Y
+	panel.AutomaticCanvasSize = Enum.AutomaticSize.None
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(1, 0)
 	panel.Position = UDim2.new(1, -10, 0, 52)
@@ -288,7 +296,173 @@ function Settings.init(_self)
 		end,
 		show = exact,
 	})
-	panel.Size = UDim2.fromOffset(240, 40 + 52 * #sliders)
+	addSlider("Map zoom", 4, {
+		key = "mapzoom",
+		min = MinimapSettings.MinZoom,
+		max = MinimapSettings.MaxZoom,
+		read = function()
+			return MinimapSettings.zoom
+		end,
+		write = function(value)
+			MinimapSettings.zoom = value
+		end,
+		show = function(value)
+			return `{math.round(value)}`
+		end,
+	})
+	addSlider("Map view", 5, { -- fixed (the whole map, held still) or zoomed (follows you)
+		key = "mapmode",
+		min = 0,
+		max = 1,
+		read = function()
+			return if MinimapSettings.zoomed then 1 else 0
+		end,
+		write = function(value)
+			MinimapSettings.zoomed = value >= 0.5
+		end,
+		show = function(value)
+			return if value >= 0.5 then "ZOOMED" else "FIXED"
+		end,
+		parse = function(text)
+			local word = string.lower(text)
+			if string.find(word, "fix") then
+				return 0
+			elseif string.find(word, "zoom") or string.find(word, "follow") then
+				return 1
+			end
+			return tonumber(text)
+		end,
+	})
+	-- the crosshair editor
+	local function whole(value: number): string
+		return tostring(math.round(value))
+	end
+	addSlider("Crosshair length", 6, {
+		key = "xlength",
+		min = CrosshairSettings.MinLength,
+		max = CrosshairSettings.MaxLength,
+		read = function()
+			return CrosshairSettings.length
+		end,
+		write = function(value)
+			CrosshairSettings.length = math.round(value)
+		end,
+		show = whole,
+	})
+	addSlider("Crosshair thickness", 7, {
+		key = "xthick",
+		min = CrosshairSettings.MinThickness,
+		max = CrosshairSettings.MaxThickness,
+		read = function()
+			return CrosshairSettings.thickness
+		end,
+		write = function(value)
+			CrosshairSettings.thickness = math.round(value)
+		end,
+		show = whole,
+	})
+	addSlider("Crosshair gap", 8, {
+		key = "xgap",
+		min = CrosshairSettings.MinGap,
+		max = CrosshairSettings.MaxGap,
+		read = function()
+			return CrosshairSettings.gap
+		end,
+		write = function(value)
+			CrosshairSettings.gap = math.round(value)
+		end,
+		show = whole,
+	})
+	addSlider("Crosshair opacity", 9, {
+		key = "xalpha",
+		min = 0,
+		max = 1,
+		read = function()
+			return CrosshairSettings.opacity
+		end,
+		write = function(value)
+			CrosshairSettings.opacity = value
+		end,
+		show = function(value)
+			return `{math.round(value * 100)}%`
+		end,
+		parse = function(text)
+			local number = tonumber((string.gsub(text, "%%", "")))
+			return if number then number / 100 else nil
+		end,
+	})
+	addSlider("Crosshair color", 10, {
+		key = "xcolor",
+		min = 1,
+		max = #CrosshairSettings.COLORS,
+		read = function()
+			return CrosshairSettings.color
+		end,
+		write = function(value)
+			CrosshairSettings.color = math.round(value)
+		end,
+		show = function(value)
+			return CrosshairSettings.COLORS[math.round(value)][1]
+		end,
+		parse = function(text)
+			local word = string.upper(text)
+			for index, entry in CrosshairSettings.COLORS do
+				if entry[1] == word then
+					return index
+				end
+			end
+			return tonumber(text)
+		end,
+	})
+	addSlider("Crosshair dot", 11, {
+		key = "xdot",
+		min = 0,
+		max = 1,
+		read = function()
+			return if CrosshairSettings.dot then 1 else 0
+		end,
+		write = function(value)
+			CrosshairSettings.dot = value >= 0.5
+		end,
+		show = function(value)
+			return if value >= 0.5 then "ON" else "OFF"
+		end,
+		parse = function(text)
+			local word = string.lower(text)
+			if word == "on" then
+				return 1
+			elseif word == "off" then
+				return 0
+			end
+			return tonumber(text)
+		end,
+	})
+	addSlider("Vignette", 12, {
+		key = "vignette",
+		min = 0,
+		max = 1,
+		read = function()
+			return if VignetteSettings.enabled then 1 else 0
+		end,
+		write = function(value)
+			VignetteSettings.enabled = value >= 0.5
+		end,
+		show = function(value)
+			return if value >= 0.5 then "ON" else "OFF"
+		end,
+		parse = function(text)
+			local word = string.lower(text)
+			if word == "on" then
+				return 1
+			elseif word == "off" then
+				return 0
+			end
+			return tonumber(text)
+		end,
+	})
+	local content = 40 + 52 * #sliders
+	panel.CanvasSize = UDim2.fromOffset(0, content)
+	panel.Size = UDim2.new(0, 240, 0, math.min(content, workspace.CurrentCamera.ViewportSize.Y - 70)) -- scrolls when the screen is shorter
 
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end

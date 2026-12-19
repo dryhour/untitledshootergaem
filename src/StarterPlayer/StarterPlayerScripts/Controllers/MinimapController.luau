@@ -9,8 +9,8 @@ local CoverController = require(script.Parent.CoverController)
 local MinimapController = {}
 
 -- Called by MinimapService.
-function MinimapController.seen(_self, allies: { any }, enemies: { any }, bomb: Vector3?)
-	Minimap.set(allies, enemies, bomb)
+function MinimapController.seen(_self, allies: { any }, enemies: { any }, bomb: Vector3?, abilities: { any }?)
+	Minimap.set(allies, enemies, bomb, abilities or {})
 end
 
 function MinimapController.init(self)

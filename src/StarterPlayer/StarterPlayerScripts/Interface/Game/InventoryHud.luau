@@ -5,63 +5,108 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
+local Hud = require(script.Parent.Hud)
+local HudSway = require(script.Parent.HudSway)
 
 local SLOT_NAMES = { "MAIN", "SIDEARM", "-", "GADGET", "GADGET", "GADGET", "GADGET" }
+local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- of a slot dimming or lighting up
 local ALWAYS = 4 -- slots up to this one are shown even when empty
-local ROW = 40
-local STATUS_HEIGHT = 26
 
 local InventoryHud = {}
 
-local holder: Frame
-local rows: { { frame: Frame, label: TextLabel, stroke: UIStroke } } = {}
+local loadout: Frame
+local wantLoadout = false -- whether there is anything to show; it also waits for the agent to be picked
+local rows: { { frame: Frame, name: TextLabel, stroke: UIStroke?, thickness: number, texture: ImageLabel?, scale: UIScale, active: boolean?, shown: boolean? } } = {}
 local abilities: TextLabel
 local prompt: TextLabel
 local white: Frame
 
 local built = false
 
+-- The slots are MainHud.Loadout.SlotArea.SlotList.Slot1.. (the design has the first few; the rest are copies of
+-- the last), and the prompt and the ability line are MainHud's too (see Hud).
 local function build()
 	if built then
 		return
 	end
 	built = true
-	local gui = UI.gui("Inventory", 3, Players.LocalPlayer:WaitForChild("PlayerGui"))
-	holder = Instance.new("Frame")
-	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(1, 1)
-	holder.Position = UDim2.new(1, -24, 1, -150)
-	holder.Size = UDim2.fromOffset(230, #SLOT_NAMES * ROW + STATUS_HEIGHT)
-	holder.Visible = false
-	holder.Parent = gui
-	for slot, name in SLOT_NAMES do
-		local frame = UI.panel(holder, { Position = UDim2.fromOffset(0, (slot - 1) * ROW), Size = UDim2.fromOffset(230, 34) })
-		frame.BackgroundTransparency = 0.25
-		local stroke = UI.stroke(frame, UI.Line)
-		UI.text(frame, tostring(slot), 14, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0, 14, 1, 0), Font = Enum.Font.GothamBlack })
-		UI.text(frame, name, 10, { Position = UDim2.fromOffset(30, 3), Size = UDim2.fromOffset(190, 12), TextColor3 = UI.Muted })
-		local label = UI.text(frame, "", 13, {
-			Position = UDim2.fromOffset(30, 15),
-			Size = UDim2.fromOffset(192, 16),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		})
-		rows[slot] = { frame = frame, label = label, stroke = stroke }
+	local list = Hud.need("Loadout.SlotArea.SlotList")
+	loadout = Hud.need("Loadout") :: Frame
+	HudSway.add(loadout, 1)
+	local grid = list:FindFirstChildOfClass("UIGridLayout")
+	if grid then
+		grid.SortOrder = Enum.SortOrder.LayoutOrder
 	end
-	abilities = UI.text(holder, "", 13, {
-		Position = UDim2.new(0, 0, 1, -22),
-		Size = UDim2.fromOffset(230, 20),
-		TextColor3 = UI.White,
-		TextStrokeTransparency = 0.4,
-		TextXAlignment = Enum.TextXAlignment.Right,
-	})
-	prompt = UI.text(gui, "", 16, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.62, 0),
-		Size = UDim2.fromOffset(500, 22),
-		TextColor3 = UI.White,
-		TextStrokeTransparency = 0.4,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
+	local selector = (loadout:FindFirstChild("SlotArea") :: Instance):FindFirstChild("SlotSelector") :: GuiObject?
+	if selector then
+		selector.Visible = false -- the active slot is shown on the slot itself
+	end
+	local last: Frame? = nil
+	for slot, name in SLOT_NAMES do
+		local slotFrame = list:FindFirstChild(`Slot{slot}`) :: Frame?
+		if not slotFrame then
+			assert(last, "StarterGui.MainHud has no Slot1")
+			local copy = last:Clone()
+			copy.Name = `Slot{slot}`
+			copy.Parent = list
+			slotFrame = copy
+		end
+		local made = slotFrame :: Frame
+		last = made
+		made.LayoutOrder = slot
+		local key = Hud.child(made, "SlotKey") :: TextLabel?
+		if key then
+			key.Text = tostring(slot)
+		end
+		local kind = Hud.child(made, "SlotType") :: TextLabel?
+		if kind then
+			kind.Text = name
+		end
+		local nameRow = made:FindFirstChild("NameRow")
+		local label = nameRow and Hud.child(nameRow, "GunName")
+		local outline = made:FindFirstChildOfClass("UIStroke")
+		if outline then
+			outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- around the frame, not its text
+			-- its thickness stays as MainHud designed it
+		end
+		local pop = Instance.new("UIScale")
+		pop.Name = "Pop"
+		pop.Parent = made
+		rows[slot] = {
+			scale = pop,
+			frame = made,
+			name = label :: TextLabel,
+			stroke = outline,
+			thickness = if outline then outline.Thickness else 0,
+			texture = made:FindFirstChild("Texture") :: ImageLabel?,
+		}
+	end
+	loadout.Visible = false
+	Players.LocalPlayer:GetAttributeChangedSignal("Locked"):Connect(function()
+		loadout.Visible = wantLoadout and Hud.picked()
+	end)
+
+	abilities = Hud.find("AbilitiesStatus") :: TextLabel
+		or UI.text(Hud.gui(), "", 13, {
+			Name = "AbilitiesStatus",
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -24, 0.5, -4),
+			Size = UDim2.fromOffset(230, 20),
+			TextColor3 = UI.White,
+			TextStrokeTransparency = 0.4,
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+	prompt = Hud.find("PickupPrompt") :: TextLabel
+		or UI.text(Hud.gui(), "", 16, {
+			Name = "PickupPrompt",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0.62, 0),
+			Size = UDim2.fromOffset(500, 22),
+			TextColor3 = UI.White,
+			TextStrokeTransparency = 0.4,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+	prompt.Text = ""
 	local over = UI.gui("Flash", 50, Players.LocalPlayer:WaitForChild("PlayerGui"))
 	over.IgnoreGuiInset = true
 	white = Instance.new("Frame")
@@ -75,33 +120,44 @@ end
 -- What is in each slot, or nil to hide it all; and the pickup prompt.
 function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup: string?)
 	build()
-	holder.Visible = slots ~= nil
+	wantLoadout = slots ~= nil
+	loadout.Visible = wantLoadout and Hud.picked()
+	abilities.Visible = slots ~= nil
 	prompt.Text = pickup or ""
+	prompt.Visible = pickup ~= nil and pickup ~= ""
 	if not slots then
 		return
 	end
-	-- the rows that show stack up from the line of ability charges at the bottom
-	local shown = 0
-	for slot in slots do
-		if slot <= ALWAYS or slots[slot].name ~= "" then
-			shown += 1
-		end
-	end
-	local top = #SLOT_NAMES * ROW - shown * ROW
-	local index = 0
 	for slot, info in slots do
 		local row = rows[slot]
 		local visible = slot <= ALWAYS or info.name ~= ""
 		row.frame.Visible = visible
 		if not visible then
+			row.shown, row.active = false, false
 			continue
 		end
-		row.frame.Position = UDim2.fromOffset(0, top + index * ROW)
-		index += 1
-		row.label.Text = string.upper(info.name)
-		row.frame.BackgroundTransparency = if info.active then 0 else 0.45
-		row.stroke.Color = if info.active then UI.Ours else UI.Line
-		row.stroke.Thickness = if info.active then 2 else 1
+		local swell = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		if row.shown == false then
+			-- a slot that has just got something in it: from small
+			row.scale.Scale = 0.7
+			TweenService:Create(row.scale, swell, { Scale = 1 }):Play()
+		elseif info.active and row.active == false then
+			-- taken out: it swells and settles
+			row.scale.Scale = 1.12
+			TweenService:Create(row.scale, swell, { Scale = 1 }):Play()
+		end
+		row.shown, row.active = true, info.active
+		row.name.Text = string.upper(info.name)
+		local dim = if info.active then 0 else 0.5
+		if row.texture and row.texture.ImageTransparency ~= dim then
+			TweenService:Create(row.texture, FADE, { ImageTransparency = dim }):Play()
+		end
+		if row.stroke then
+			row.stroke.Thickness = row.thickness -- always the designed size: only how bright it is says which one is active
+			if row.stroke.Transparency ~= dim then
+				TweenService:Create(row.stroke, FADE, { Transparency = dim }):Play()
+			end
+		end
 	end
 end
 

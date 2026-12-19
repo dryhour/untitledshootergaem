@@ -2,7 +2,6 @@
 -- Smoke grenades too: those fly the same way, but have no fuse in the hand and only leave a cloud.
 -- Everyone sees and feels the blast through GrenadeController.
 local CollectionService = game:GetService("CollectionService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -17,6 +16,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local DamageService = require(script.Parent.DamageService)
 local DeathService = require(script.Parent.DeathService)
 local TeamService = require(script.Parent.TeamService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local COVER_WALLS = { "Floor", "Walls", "Cover", "Ramps" } -- folders of Workspace.Map that stop a blast
 local PREPARE_TIME = 1 -- clients start cutting cover this long before the bang
@@ -40,11 +40,11 @@ type Live = {
 local cooking: { [Player]: Live } = {} -- still in hand
 local thrown = 0
 local lockedUntil = 0 -- workspace:GetServerTimeNow() when throwables may be used
-local blasts: { { id: number, position: Vector3 } } = {} -- that broke cover, for whoever joins later
+local blasts: { { id: number, position: Vector3, radius: number? } } = {} -- that broke cover, for whoever joins later
 
 local smokes: { [number]: { position: Vector3, ends: number } } = {} -- clouds still up
 
-local GrenadeService = { flashed = nil :: ((Vector3, Player) -> ())? } -- flashed: set by AbilityService, which knows who is blinded
+local GrenadeService = { onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())? } -- flashed: set by AbilityService, which knows who is blinded
 
 local function build(smoke: boolean, flash: boolean?): Tool
 	local tool = Instance.new("Tool")
@@ -134,7 +134,7 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 	local outer = reach or Config.DamageRadius
 	local inner = if reach then reach * Config.FullRadius / Config.DamageRadius else Config.FullRadius
 	local characters = {}
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		if player.Character then
 			table.insert(characters, player.Character)
 		end
@@ -150,7 +150,7 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 		if not humanoid or not root or humanoid.Health <= 0 or character:FindFirstChildOfClass("ForceField") then
 			continue
 		end
-		if TeamService:areTeammates(thrower, Players:GetPlayerFromCharacter(character)) then
+		if TeamService:areTeammates(thrower, Roster.fromCharacter(character)) then
 			continue
 		end
 		local distance = (root.Position - position).Magnitude
@@ -158,7 +158,7 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 			continue
 		end
 		local share = math.clamp((outer - distance) / (outer - inner), 0, 1)
-		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)))
+		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)), thrower)
 		DamageService:hurt(humanoid, position)
 		local killed = humanoid.Health <= 0
 		if killed then
@@ -173,11 +173,11 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 	end
 end
 
-local function coverNear(position: Vector3): { BasePart }
+local function coverNear(position: Vector3, radius: number?): { BasePart }
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = mapFolders({ "Cover" })
-	return workspace:GetPartBoundsInRadius(position, Config.BreakRadius, params)
+	return workspace:GetPartBoundsInRadius(position, radius or Config.BreakRadius, params)
 end
 
 -- Where a grenade is: in the air, or with whoever is still holding it. Not the hand, which can be
@@ -250,6 +250,9 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 		end
 		flights[grenade.id] = nil
 		self.networker:fireAll("gone", grenade.id)
+		if GrenadeService.onBang then
+			GrenadeService.onBang(at, grenade.player)
+		end
 		if GrenadeService.flashed then
 			GrenadeService.flashed(at, grenade.player)
 		end
@@ -280,7 +283,11 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 
 	task.wait(math.max(bang - os.clock(), 0))
 	flights[grenade.id] = nil
+	self:blowAwaySmokes(position)
 	self.networker:fireAll("exploded", grenade.id, position, grenade.player)
+	if GrenadeService.onBang then
+		GrenadeService.onBang(position, grenade.player)
+	end
 end
 
 -- A blast right now, for abilities: hurts, blows out cover, and everyone sees it.
@@ -296,23 +303,74 @@ function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scal
 		table.insert(blasts, { id = id, position = position })
 		self.networker:fireAll("breakCover", id, position, thrower)
 	end
+	self:blowAwaySmokes(position)
 	self.networker:fireAll("exploded", id, position, thrower)
+	if GrenadeService.onBang then
+		GrenadeService.onBang(position, thrower)
+	end
 end
 
 -- Blows out the cover around `position` with no blast of its own, for abilities (Fire Crackers): everyone sees
 -- the hole, like a grenade's.
-function GrenadeService.breakAt(self, position: Vector3, thrower: Player)
-	local blocks = coverNear(position)
+function GrenadeService.breakAt(self, position: Vector3, thrower: Player, radius: number?)
+	local blocks = coverNear(position, radius)
 	if #blocks == 0 then
 		return
 	end
 	thrown += 1
 	local id = thrown
 	for _, block in blocks do
-		CoverBreak.open(block, position)
+		CoverBreak.open(block, position, radius)
 	end
-	table.insert(blasts, { id = id, position = position })
-	self.networker:fireAll("breakCover", id, position, thrower)
+	table.insert(blasts, { id = id, position = position, radius = radius })
+	self.networker:fireAll("breakCover", id, position, thrower, radius)
+end
+
+-- A bullet hit `part` at `position`. Cover that isn't wood or glass wears down and bursts like a grenade's
+-- blast once enough has hit it; anything else is untouched.
+local coverHealth: { [BasePart]: number } = {}
+function GrenadeService.shootCover(self, part: Instance, position: Vector3, damage: number, shooter: Player)
+	if not part:IsA("BasePart") then
+		return
+	end
+	local covers = mapFolders({ "Cover" })
+	local isCover = false
+	for _, folder in covers do
+		if part:IsDescendantOf(folder) then
+			isCover = true
+			break
+		end
+	end
+	if not isCover then
+		return
+	end
+	-- every shot at cover is heard, whatever it is made of (Assets.Sounds.Cover)
+	local sound = if part.Material == Enum.Material.Glass then "GlassHit"
+		elseif part.Material == Enum.Material.Wood or part.Material == Enum.Material.WoodPlanks then "WoodHit"
+		else "CoverHit"
+	self.networker:fireAll("coverShot", position, `Cover/{sound}`)
+	if table.find(Config.UnshootableMaterials, part.Material) then
+		return
+	end
+	local left = (coverHealth[part] or Config.CoverHealth) - damage
+	if left > 0 then
+		coverHealth[part] = left
+		self.networker:fireAll("coverHit", part, left / Config.CoverHealth)
+		return
+	end
+	coverHealth[part] = nil
+	self:breakAt(position, shooter, Config.ShotBreakRadius)
+end
+
+-- A blast at `position` blows away any smoke cloud it reaches.
+function GrenadeService.blowAwaySmokes(self, position: Vector3)
+	for id, smoke in smokes do
+		local middle = smoke.position + Vector3.yAxis * Config.SmokeRise
+		if (middle - position).Magnitude < Config.SmokeRadius + Config.SmokeBlowRadius then
+			smokes[id] = nil
+			self.networker:fireAll("smokeBlown", id)
+		end
+	end
 end
 
 -- Whether a smoke cloud is between two points.
@@ -331,6 +389,7 @@ end
 -- A new round: cover is whole again, and the smoke has gone.
 function GrenadeService.reset(self)
 	CoverBreak.reset()
+	table.clear(coverHealth)
 	table.clear(blasts)
 	table.clear(smokes)
 	table.clear(flights)

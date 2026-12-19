@@ -160,7 +160,7 @@ local function blast(position: Vector3, silent: boolean?, range: { Near: number,
 
 	if not silent then
 		local heard = range or SoundConfig.GrenadeExplosion
-		WorldSound.play("GrenadeExplosion", position, 0, heard.Near, heard.Far)
+		WorldSound.play("GrenadeExplosion", position, 0.08, heard.Near, heard.Far)
 	end
 end
 
@@ -244,6 +244,68 @@ function GrenadeController.smoked(_self, id: number, position: Vector3, seconds:
 	SmokeController:spawn(id, position, seconds)
 end
 
+-- Called by GrenadeService: a blast blew this smoke cloud away.
+function GrenadeController.smokeBlown(_self, id: number)
+	SmokeController:blow(id)
+end
+
+-- Called by GrenadeService: a shot hurt this breakable part without breaking it. It pulses in a
+-- white highlight, so you can see it can be broken.
+local flickers: { [BasePart]: { highlight: Highlight, ends: number } } = {}
+local FLICKER_TIME = 0.5 -- seconds it goes on after the last hit
+local FLICKER_RATE = 4 -- pulses a second
+
+local function flickerPart(part: BasePart)
+	local now = os.clock()
+	local flicker = flickers[part]
+	if not flicker or not flicker.highlight.Parent then
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "CoverFlicker"
+		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+		highlight.FillColor = Color3.new(1, 1, 1)
+		highlight.OutlineColor = Color3.new(1, 1, 1)
+		highlight.Adornee = part
+		highlight.Parent = part
+		flicker = { highlight = highlight, ends = now + FLICKER_TIME } -- (task.spawn below runs at once, so it must already be in the future)
+		flickers[part] = flicker
+		local highlightOf = flicker
+		task.spawn(function()
+			while os.clock() < highlightOf.ends and highlight.Parent do
+				-- brightest as it is hit, then swelling and dimming smoothly
+				local pulse = 0.5 + 0.5 * math.cos((os.clock() - now) * FLICKER_RATE * math.pi * 2)
+				local fade = math.clamp((highlightOf.ends - os.clock()) / FLICKER_TIME, 0, 1)
+				highlight.FillTransparency = 1 - 0.5 * pulse * fade
+				highlight.OutlineTransparency = 1 - 0.9 * pulse * fade
+				task.wait()
+			end
+			highlight:Destroy()
+			if flickers[part] == highlightOf then
+				flickers[part] = nil
+			end
+		end)
+	end
+	flicker.ends = now + FLICKER_TIME
+end
+
+local COVER_PITCH = 0.2 -- how far the pitch of a cover hit is off, either way
+
+-- A bullet hit cover: the sound of what it is made of.
+function GrenadeController.coverShot(_self, position: Vector3, sound: string)
+	if typeof(position) == "Vector3" and type(sound) == "string" and sound:sub(1, 6) == "Cover/" then
+		WorldSound.play(sound, position, COVER_PITCH, 20, 130)
+	end
+end
+
+-- Once some of it has been broken off, the block is hidden and other parts are drawn for it.
+function GrenadeController.coverHit(_self, part: BasePart?, _health: number)
+	if not part or not part:IsDescendantOf(workspace) then
+		return -- not streamed in here
+	end
+	for _, piece in CoverController:visibleParts(part) do
+		flickerPart(piece)
+	end
+end
+
 -- What a blast does to us: the shake, and up close the blur and ringing.
 local function feel(position: Vector3)
 	local distance = (camera.CFrame.Position - position).Magnitude
@@ -275,8 +337,8 @@ function GrenadeController.prepareBreak(_self, id: number, position: Vector3)
 end
 
 -- Called by GrenadeService: and now it does.
-function GrenadeController.breakCover(_self, id: number, position: Vector3, thrower: Player?)
-	CoverController:blast(id, position, RoundController:isMuted(thrower))
+function GrenadeController.breakCover(_self, id: number, position: Vector3, thrower: Player?, radius: number?)
+	CoverController:blast(id, position, RoundController:isMuted(thrower), radius)
 end
 
 -- Called by GrenadeService: what broke before we joined.

@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local SIDES = { -- in the order a tie is settled
 	{ name = "Attackers", color = BrickColor.new("Bright red") },
@@ -13,11 +14,28 @@ local SIDES = { -- in the order a tie is settled
 
 local TeamService = {}
 
+-- Everyone on a team, bots too (Team:GetPlayers() only knows players).
+local function onTeam(team: Team): { any }
+	local list = {}
+	for _, who in Roster.all() do
+		if who.Team == team then
+			table.insert(list, who)
+		end
+	end
+	return list
+end
+TeamService.members = function(_self, team: Team): { any }
+	return onTeam(team)
+end
+
 local function assign(player: Player)
+	if Roster.isBot(player) and player.Team then
+		return -- BotService put it where a slot was free
+	end
 	local smallest: Team? = nil
 	for _, side in SIDES do
 		local team = Teams:FindFirstChild(side.name) :: Team
-		if not smallest or #team:GetPlayers() < #smallest:GetPlayers() then
+		if not smallest or #onTeam(team) < #onTeam(smallest) then
 			smallest = team
 		end
 	end
@@ -28,13 +46,21 @@ end
 -- Evens the teams out between rounds, after people have left: moves random players to the smaller one.
 function TeamService.balance(_self)
 	local a, b = Teams:FindFirstChild(SIDES[1].name) :: Team, Teams:FindFirstChild(SIDES[2].name) :: Team
-	while math.abs(#a:GetPlayers() - #b:GetPlayers()) > 1 do
+	while math.abs(#onTeam(a) - #onTeam(b)) > 1 do
 		local bigger, smaller = a, b
-		if #b:GetPlayers() > #a:GetPlayers() then
+		if #onTeam(b) > #onTeam(a) then
 			bigger, smaller = b, a
 		end
-		local players = bigger:GetPlayers()
-		players[math.random(#players)].Team = smaller
+		-- a bot moves before a person does
+		local players = onTeam(bigger)
+		local moved = players[math.random(#players)]
+		for _, who in players do
+			if Roster.isBot(who) then
+				moved = who
+				break
+			end
+		end
+		moved.Team = smaller
 	end
 end
 
@@ -60,6 +86,7 @@ function TeamService.init(_self)
 		team.Parent = Teams
 	end
 	Players.PlayerAdded:Connect(assign)
+	Roster.onAdded(assign)
 	for _, player in Players:GetPlayers() do
 		assign(player)
 	end

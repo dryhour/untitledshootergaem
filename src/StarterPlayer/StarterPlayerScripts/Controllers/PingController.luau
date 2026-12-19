@@ -1,0 +1,92 @@
+-- Press Z to ping where the camera is looking. Your teammates see it too (PingService passes it on),
+-- and nobody else does. Without teams (1v1s, practice) there is nobody to ping for, so it is off. It plays Assets.Effects.Ping and a sound, and goes away after a few seconds.
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local Config = require(Shared:WaitForChild("PingConfig"))
+local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local MouseController = require(script.Parent.MouseController)
+local Minimap = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Minimap"))
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local count, last, lockedUntil = 0, 0, 0 -- the limit; PingService keeps the same one
+
+local PingController = { networker = nil :: any }
+
+local function show(position: Vector3)
+	local source = ReplicatedStorage.Assets.Effects:FindFirstChild(Config.Effect) :: Attachment?
+	if source then
+		local effect = source:Clone()
+		effect.Position = position + source.Position -- it is made to stand a little above the spot
+		effect.Parent = workspace.Terrain
+		Debris:AddItem(effect, Config.Duration)
+	end
+	Minimap.ping(position, Config.Duration)
+	WorldSound.play(Config.Sound, position, 0, Config.HearRange, Config.HearRange * 2)
+end
+
+-- Called by PingService: a teammate pinged.
+function PingController.pinged(_self, position: Vector3)
+	show(position)
+end
+
+local function ping()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 or MouseController.free then
+		return
+	end
+	local now = os.clock()
+	if now < lockedUntil then
+		return
+	end
+	local hit = Ballistics.cast(camera.CFrame.Position, camera.CFrame.LookVector, Config.Range, { character })
+	if not hit then
+		return -- looking at the sky
+	end
+
+	if now - last > Config.ResetAfter then
+		count = 0
+	end
+	count += 1
+	last = now
+	if count >= Config.MaxPings then
+		count = 0
+		lockedUntil = now + Config.Lockout
+	end
+
+	show(hit.Position)
+	PingController.networker:fire("ping", hit.Position)
+end
+
+function PingController.init(self)
+	self.networker = Networker.client.new("PingService", self)
+end
+
+function PingController.start(_self)
+	if not FLAGS.TEAMS_ENABLED then
+		return
+	end
+	local context = Instance.new("InputContext")
+	context.Name = "PingContext"
+	local action = Instance.new("InputAction")
+	action.Name = "Ping"
+	for _, key in Config.Keys do
+		local binding = Instance.new("InputBinding")
+		binding.Name = key.Name
+		binding.KeyCode = key
+		binding.Parent = action
+	end
+	action.Parent = context
+	action.Pressed:Connect(ping)
+	context.Parent = script
+end
+
+return PingController

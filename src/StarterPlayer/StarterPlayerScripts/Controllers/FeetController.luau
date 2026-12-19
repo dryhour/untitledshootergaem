@@ -1,0 +1,105 @@
+-- Look down in first person and you see your own feet. The real body stays hidden; what is drawn is a fake copy of
+-- the hips and legs that is moved onto the real ones every frame, so it walks, slides and jumps with the body.
+-- (The arms are the viewmodel's.)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local camera = workspace.CurrentCamera
+local player = Players.LocalPlayer
+
+local COPIED = {
+	"LowerTorso",
+	"LeftUpperLeg",
+	"LeftLowerLeg",
+	"LeftFoot",
+	"RightUpperLeg",
+	"RightLowerLeg",
+	"RightFoot",
+}
+local TURN = CFrame.identity -- each fake part turned on the spot: CFrame.Angles(0, math.pi, 0) is half way round
+local FIRST_PERSON = 4 -- studs: the camera is this close to the root part or nearer
+
+local FeetController = {}
+
+local folder: Folder
+local pairs_: { { real: BasePart, fake: BasePart, grounded: CFrame? } } = {}
+local shownFor: Model? = nil
+
+local function clear()
+	for _, pair in pairs_ do
+		pair.fake:Destroy()
+	end
+	pairs_ = {}
+	shownFor = nil
+end
+
+local function build(character: Model)
+	clear()
+	for _, name in COPIED do
+		local real = character:FindFirstChild(name)
+		if real and real:IsA("BasePart") then
+			local fake = real:Clone()
+			for _, child in fake:GetChildren() do
+				if not (child:IsA("SpecialMesh") or child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture")) then
+					child:Destroy() -- joints, attachments, scripts, sounds
+				end
+			end
+			fake.Name = name .. "Fake"
+			fake.Anchored = true
+			fake.CanCollide = false
+			fake.CanQuery = false
+			fake.CanTouch = false
+			fake.CastShadow = false
+			fake.Massless = true
+			fake.Transparency = 0
+			fake.Parent = folder
+			table.insert(pairs_, { real = real, fake = fake })
+		end
+	end
+	shownFor = character
+end
+
+local function update()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	-- our own eyes only: not a death camera, spectating or a drone
+	local ours = character ~= nil
+		and humanoid ~= nil
+		and root ~= nil
+		and humanoid.Health > 0
+		and camera.CameraSubject == humanoid
+		and (camera.CFrame.Position - root.Position).Magnitude <= FIRST_PERSON
+	if not ours then
+		if shownFor then
+			clear()
+		end
+		return
+	end
+	if shownFor ~= character then
+		build(character :: Model)
+	end
+	-- in the air the legs hold the pose they had on the ground: the jump and fall animations don't play on them
+	local airborne = humanoid.FloorMaterial == Enum.Material.Air
+	for _, pair in pairs_ do
+		if pair.real.Parent then
+			if airborne and pair.grounded then
+				pair.fake.CFrame = root.CFrame * pair.grounded * TURN
+			else
+				pair.grounded = root.CFrame:ToObjectSpace(pair.real.CFrame)
+				pair.fake.CFrame = pair.real.CFrame * TURN
+			end
+		end
+		pair.real.LocalTransparencyModifier = 1 -- the real ones stay hidden
+	end
+end
+
+function FeetController.start(_self)
+	folder = Instance.new("Folder")
+	folder.Name = "FirstPersonLegs"
+	folder.Parent = camera
+	-- after Roblox's own camera, and the body it has just moved
+	RunService:BindToRenderStep("FeetController", Enum.RenderPriority.Camera.Value + 3, update)
+end
+
+return FeetController

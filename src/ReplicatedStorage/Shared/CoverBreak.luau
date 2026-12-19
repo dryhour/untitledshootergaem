@@ -19,17 +19,17 @@ local function inBox(part: BasePart, point: Vector3, margin: number): boolean
 end
 
 -- Whether a blast reaches a part, by its bounding box.
-function CoverBreak.touches(part: BasePart, position: Vector3): boolean
+function CoverBreak.touches(part: BasePart, position: Vector3, radius: number?): boolean
 	local half = part.Size / 2
 	local at = part.CFrame:PointToObjectSpace(position)
-	return (at - at:Max(-half):Min(half)).Magnitude < Config.BreakRadius
+	return (at - at:Max(-half):Min(half)).Magnitude < (radius or Config.BreakRadius)
 end
 
 -- The sites to give GeometryService:FragmentAsync for a blast at `position`: an uneven grid around the
 -- blast that depends only on `position` and `seed`. If some of `part` is out of reach, the first
 -- entry is a list of sites, which makes one piece of it. Nil if there is nothing to cut.
-function CoverBreak.sites(part: BasePart, position: Vector3, seed: number): { any }?
-	local spacing, radius = Config.PieceSize, Config.BreakRadius
+function CoverBreak.sites(part: BasePart, position: Vector3, seed: number, blastRadius: number?): { any }?
+	local spacing, radius = Config.PieceSize, blastRadius or Config.BreakRadius
 	local reach = radius + spacing * 1.5
 	local n = math.ceil(reach / spacing)
 	local inside: { any } = {}
@@ -60,7 +60,7 @@ end
 ---------------------------------------------------------------------
 -- Holes: server only, so on a client these are plain casts
 ---------------------------------------------------------------------
-local holes: { [BasePart]: { Vector3 } } = {}
+local holes: { [BasePart]: { { center: Vector3, radius: number } } } = {}
 
 -- Forgets every hole, when cover is put back.
 function CoverBreak.reset()
@@ -68,7 +68,7 @@ function CoverBreak.reset()
 end
 
 -- Remembers that a blast at `position` went through `block`.
-function CoverBreak.open(block: BasePart, position: Vector3)
+function CoverBreak.open(block: BasePart, position: Vector3, radius: number?)
 	local list = holes[block]
 	if not list then
 		list = {}
@@ -77,14 +77,15 @@ function CoverBreak.open(block: BasePart, position: Vector3)
 			holes[block] = nil
 		end)
 	end
-	table.insert(list, position)
+	table.insert(list, { center = position, radius = radius or Config.BreakRadius })
 end
 
 -- The middle of the hole in this block that a point is in, if it is in one.
-local function holeAt(block: BasePart, point: Vector3): Vector3?
-	for _, center in (holes[block] or {}) :: { Vector3 } do
-		if (point - center).Magnitude < Config.BreakRadius then
-			return center
+local function holeAt(block: BasePart, point: Vector3): ({ center: Vector3, radius: number })?
+	local list: { { center: Vector3, radius: number } } = holes[block] or {}
+	for _, hole in list do
+		if (point - hole.center).Magnitude < hole.radius then
+			return hole
 		end
 	end
 	return nil
@@ -95,13 +96,14 @@ end
 local function leaveHole(block: BasePart, from: Vector3, unit: Vector3): (Vector3?, Vector3)
 	local point, normal = from, -unit
 	for _ = 1, 16 do
-		local center = holeAt(block, point)
-		if not center then
+		local hole = holeAt(block, point)
+		if not hole then
 			break
 		end
+		local center = hole.center
 		local to = point - center
 		local along = to:Dot(unit)
-		local out = -along + math.sqrt(math.max(along * along - to:Dot(to) + Config.BreakRadius ^ 2, 0))
+		local out = -along + math.sqrt(math.max(along * along - to:Dot(to) + hole.radius ^ 2, 0))
 		point += unit * (out + 0.01)
 		normal = (center - point).Unit
 	end

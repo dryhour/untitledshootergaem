@@ -13,6 +13,8 @@ local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+local Volume = require(Shared:WaitForChild("Volume"))
 local RoundController = require(script.Parent.RoundController)
 
 local camera = workspace.CurrentCamera
@@ -35,10 +37,17 @@ local WHIZZ_DISTANCE = 12 -- studs from your head that a miss can be heard going
 local TRACER_WIDTH = 0.0025 -- per stud from the camera, so the streak stays about 2 px wide at any range
 local GRAVITY = Vector3.new(0, -80, 0)
 local SHELL_LIFETIME = 2.5
+local CASING_SOUND = "BulletCase" -- in Assets.Sounds, when a casing hits the floor
+local CASING_MIN_SPEED = 4 -- studs/second into the floor; slower than that it is only rolling
 local MAG_LIFETIME = 4
 local HOLE_LIFETIME = 10
 local MAX_HOLES = 60
+local HOLE_RANGE = 200 -- holes further off than this aren't made
+local MAX_DECAL_HOLES = 6 -- decals are expensive: only this many at once, the oldest is removed for a new one
 local MAX_HOLES_PER_PART = 20 -- each decal is drawn over the whole face, so they add up on a big wall
+local FLESH_EFFECT = "ContactFlesh" -- in Assets.Effects: an Attachment of emitters (EmitCount, EmitDelay) and a sound
+local FLESH_NEAR, FLESH_FAR = 8, 70 -- studs its sound is heard from
+local MAX_FLESH = 24 -- at once; the oldest is taken over when there are more
 local IMPACT_POOL_SIZE = 24 -- a few shotgun blasts' worth
 local BRASS = Color3.fromRGB(196, 152, 72)
 local SHELL_SCALE = Vector3.new(0.72, 0.82, 0.82) -- the kit's casing is oversized for a .45
@@ -54,6 +63,8 @@ local SURFACES = {
 }
 
 local EffectsController = {}
+
+EffectsController.muted = false -- set while the kill cam plays: nothing new that happens is drawn
 
 local tracers = {}
 local loose = {} -- casings and magazines falling or lying on the floor
@@ -246,6 +257,14 @@ local function removeHole(index: number)
 	end
 end
 
+-- Whether a direction from the camera is on screen (a little margin for the corners).
+local function inView(direction: Vector3): boolean
+	local vertical = math.rad(camera.FieldOfView) / 2
+	local aspect = camera.ViewportSize.X / math.max(camera.ViewportSize.Y, 1)
+	local corner = math.atan(math.tan(vertical) * math.sqrt(1 + aspect * aspect)) + 0.15
+	return corner >= math.pi / 2 or direction:Dot(camera.CFrame.LookVector) >= math.cos(corner)
+end
+
 -- Up close a hole on a block is its decals, further off its discs; both follow the part if it moves.
 local function updateHole(hole: any)
 	local part = hole.on
@@ -257,16 +276,20 @@ local function updateHole(hole: any)
 	end
 	local offset = hole.discs[1].Position - camera.CFrame.Position
 	local distance = math.max(offset.Magnitude, 0.1)
-	local perStud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView / 2)) * distance)
-	local slant = math.abs(hole.discs[1].CFrame.RightVector:Dot(offset / distance)) -- narrower seen from the side
-	local near = hole.width * perStud * slant >= HOLE_MIN_PIXELS
-	if near ~= hole.near then
-		hole.near = near
+	-- only what is in front of the camera is drawn
+	local mode = 0 -- hidden
+	if inView(offset / distance) then
+		local perStud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView / 2)) * distance)
+		local slant = math.abs(hole.discs[1].CFrame.RightVector:Dot(offset / distance)) -- narrower seen from the side
+		mode = if hole.width and hole.width * perStud * slant >= HOLE_MIN_PIXELS then 1 else 2 -- decals up close, discs further
+	end
+	if mode ~= hole.mode then
+		hole.mode = mode
 		for _, decal in hole.decals do
-			decal.LocalTransparencyModifier = if near then 0 else 1
+			decal.LocalTransparencyModifier = if mode == 1 then 0 else 1
 		end
 		for _, piece in hole.discs do
-			piece.LocalTransparencyModifier = if near then 1 else 0
+			piece.LocalTransparencyModifier = if mode == 2 then 0 else 1
 		end
 	end
 end
@@ -275,6 +298,10 @@ end
 -- Blocks get decals with discs for a distance; anything else (terrain, meshes, round parts) just discs.
 local function addHole(result: RaycastResult, coreColor: Color3, coreSize: number, rimColor: Color3?, rimSize: number?)
 	local part = result.Instance
+	local away = result.Position - camera.CFrame.Position
+	if away.Magnitude > HOLE_RANGE or (away.Magnitude > 3 and not inView(away.Unit)) then
+		return -- not in front of us, so nobody would see it
+	end
 	local scale = rng:NextNumber(0.85, 1.15)
 	-- a cylinder's axis is its X: turn it to stick out of the surface
 	local base = facing(result.Position, result.Normal) * CFrame.Angles(0, 0, math.pi / 2)
@@ -285,7 +312,10 @@ local function addHole(result: RaycastResult, coreColor: Color3, coreSize: numbe
 	table.insert(discs, disc(base, coreColor, coreSize * scale, 0.011))
 
 	local pieces: { Instance } = table.clone(discs) :: any
-	local hole: any = { on = part, pieces = pieces }
+	local hole: any = { on = part, pieces = pieces, decals = {}, discs = discs, offsets = {}, cframe = part.CFrame }
+	for i, piece in discs do
+		hole.offsets[i] = part.CFrame:ToObjectSpace(piece.CFrame)
+	end
 	local face, at, faceSize = blockFace(result)
 	if face then
 		local decals: { Instance } = {}
@@ -294,14 +324,10 @@ local function addHole(result: RaycastResult, coreColor: Color3, coreSize: numbe
 		end
 		table.insert(decals, holeDecal(part, face, at, faceSize, coreColor, coreSize * scale))
 		table.move(decals, 1, #decals, #pieces + 1, pieces)
-		hole.decals, hole.discs, hole.offsets = decals, discs, {}
-		for i, piece in discs do
-			hole.offsets[i] = part.CFrame:ToObjectSpace(piece.CFrame)
-		end
-		hole.cframe = part.CFrame
+		hole.decals = decals
 		hole.width = coreSize * scale / HOLE_TEXTURE_FILL
-		updateHole(hole)
 	end
+	updateHole(hole)
 
 	-- forget the ones that have faded, then make room
 	local oldest, count = nil, 0
@@ -317,6 +343,18 @@ local function addHole(result: RaycastResult, coreColor: Color3, coreSize: numbe
 		removeHole(oldest)
 	elseif #holes >= MAX_HOLES then
 		removeHole(1)
+	end
+	if face then
+		local decalHoles, first = 0, nil
+		for i, other in holes do
+			if #other.decals > 0 then
+				decalHoles += 1
+				first = first or i
+			end
+		end
+		if first and decalHoles >= MAX_DECAL_HOLES then
+			removeHole(first)
+		end
 	end
 	table.insert(holes, hole)
 
@@ -375,6 +413,12 @@ local function stepLoose(item, dt: number)
 		-- bounce, losing most of the speed
 		position = hit.Position + hit.Normal * item.radius
 		local v = item.velocity
+		if item.sound and hit.Normal.Y > 0.6 then
+			local speed = -v:Dot(hit.Normal)
+			if speed > CASING_MIN_SPEED then
+				WorldSound.play(item.sound, hit.Position, 0.15, 8, 70, math.clamp(speed / 30, 0.25, 1))
+			end
+		end
 		item.velocity = (v - 2 * v:Dot(hit.Normal) * hit.Normal) * 0.3
 		item.spin *= 0.35
 		if hit.Normal.Y > 0.6 then
@@ -395,12 +439,12 @@ end
 local function update(dt: number)
 	for i = #holes, 1, -1 do
 		local hole = holes[i]
-		if hole.decals then
-			if not hole.on:IsDescendantOf(workspace) then
-				removeHole(i) -- the part is gone, and its holes with it
-			elseif hole.discs[1].Parent then
-				updateHole(hole)
-			end
+		if not hole.on:IsDescendantOf(workspace) or not hole.on.CanQuery then
+			removeHole(i) -- the part is gone (or a team wall has dropped), and its holes with it
+		elseif hole.discs[1].Parent then
+			updateHole(hole)
+		else
+			table.remove(holes, i) -- faded away
 		end
 	end
 
@@ -434,7 +478,14 @@ local function update(dt: number)
 	end
 
 	if #loose > 0 then
-		looseParams.FilterDescendantsInstances = { camera, Players.LocalPlayer.Character }
+		-- falling magazines and casings go through every character (and body), the reloader's too: not onto them
+		local passThrough: { Instance } = { camera }
+		for _, model in workspace:GetChildren() do
+			if model:IsA("Model") and (model.Name == "Body" or model:FindFirstChildOfClass("Humanoid")) then
+				table.insert(passThrough, model)
+			end
+		end
+		looseParams.FilterDescendantsInstances = passThrough
 		for i = #loose, 1, -1 do
 			local item = loose[i]
 			item.age += dt
@@ -455,6 +506,9 @@ end
 
 -- A streak that flies from `from` to `to` at bullet speed.
 function EffectsController.tracer(_self, from: Vector3, to: Vector3)
+	if EffectsController.muted then
+		return -- nothing new shows during the kill cam
+	end
 	local offset = to - from
 	local distance = offset.Magnitude
 	if distance < 1 then
@@ -644,16 +698,123 @@ function EffectsController.muzzleFlash(_self, fx, cfg)
 	hotMuzzles[fx] = true
 end
 
+-- Blood where a bullet hit a person: Assets.Effects.ContactFlesh, put on the part that was hit (so it moves
+-- with them) at the spot and facing out of the wound, where it emits once. The effects are made once and kept
+-- (fleshFree, with no parent) to be put on the next hit, rather than cloned and destroyed every time; one that
+-- has finished, or whose body is gone, comes back to the cache. False when there is no such effect, and the
+-- caller makes do.
+type Flesh = { effect: Attachment, emitters: { ParticleEmitter }, sounds: { { sound: Sound, speed: number } }, longest: number, token: number }
+local fleshFree: { Flesh } = {}
+local fleshBusy: { Flesh } = {} -- on someone now, oldest first
+
+local function newFlesh(source: Attachment): Flesh
+	local effect = source:Clone()
+	local flesh: Flesh = { effect = effect, emitters = {}, sounds = {}, longest = 0, token = 0 }
+	for _, item in effect:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			item.LockedToPart = true -- the particles stay with the body
+			item.Enabled = false
+			table.insert(flesh.emitters, item)
+			flesh.longest = math.max(flesh.longest, ((item:GetAttribute("EmitDelay") or 0) :: number) + item.Lifetime.Max)
+		elseif item:IsA("Sound") then
+			item.SoundGroup = Volume.group()
+			item.RollOffMode = Enum.RollOffMode.InverseTapered
+			item.RollOffMinDistance = FLESH_NEAR
+			item.RollOffMaxDistance = FLESH_FAR
+			item.Looped = false
+			table.insert(flesh.sounds, { sound = item, speed = item.PlaybackSpeed })
+			flesh.longest = math.max(flesh.longest, item.TimeLength)
+		end
+	end
+	return flesh
+end
+
+-- Takes it off whoever it was on and keeps it for later. A body that has been destroyed took the effect with
+-- it, which can't be put back: that one is simply let go.
+local function releaseFlesh(flesh: Flesh)
+	local index = table.find(fleshBusy, flesh)
+	if index then
+		table.remove(fleshBusy, index)
+	end
+	flesh.token += 1 -- any wait still running for the last use no longer applies
+	local ok = pcall(function()
+		for _, emitter in flesh.emitters do
+			emitter:Clear()
+		end
+		for _, item in flesh.sounds do
+			item.sound:Stop()
+		end
+		flesh.effect.Parent = nil
+	end)
+	if ok then
+		table.insert(fleshFree, flesh)
+	end
+end
+
+local function flesh(result: RaycastResult): boolean
+	local source = ReplicatedStorage.Assets.Effects:FindFirstChild(FLESH_EFFECT) :: Attachment?
+	local part = result.Instance
+	if not source or not source:IsA("Attachment") or not part:IsA("BasePart") then
+		return false
+	end
+	-- one from the cache, or a new one; with too many in use, the oldest is taken over
+	local use = table.remove(fleshFree)
+	if not use then
+		if #fleshBusy >= MAX_FLESH then
+			releaseFlesh(fleshBusy[1])
+			use = table.remove(fleshFree)
+		end
+		use = use or newFlesh(source)
+	end
+	local effect = use.effect
+	effect.CFrame = part.CFrame:ToObjectSpace(facing(result.Position, result.Normal))
+	effect.Parent = part -- on the body: it goes with it
+	table.insert(fleshBusy, use)
+	use.token += 1
+	local token = use.token
+
+	for _, emitter in use.emitters do
+		local delay = (emitter:GetAttribute("EmitDelay") or 0) :: number
+		task.delay(delay, function()
+			if use.token == token and emitter.Parent then
+				emitter:Emit((emitter:GetAttribute("EmitCount") or 10) :: number)
+			end
+		end)
+	end
+	for _, item in use.sounds do
+		item.sound.PlaybackSpeed = item.speed * (1 + rng:NextNumber(-0.1, 0.1))
+		item.sound.TimePosition = 0
+		item.sound:Play()
+	end
+	task.delay(use.longest + 1, function()
+		if use.token == token then
+			releaseFlesh(use)
+		end
+	end)
+	return true
+end
+
+-- Blood on `part` where a bullet did damage to a person (GunService says where).
+function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3)
+	if EffectsController.muted then
+		return
+	end
+	flesh({ Instance = part, Position = position, Normal = normal } :: any)
+end
+
 -- What a bullet does to the surface it hit: metal sparks, stone chips, wood splinters,
 -- dirt sprays, glass shards; dust, and a hole. Characters only get a puff.
 function EffectsController.impact(_self, result: RaycastResult)
+	if EffectsController.muted then
+		return -- no sparks or bullet holes
+	end
 	local color = surfaceColor(result)
 	nextImpact = nextImpact % #impactPool + 1
 	local fx = impactPool[nextImpact]
 	fx.attachment.WorldCFrame = facing(result.Position, result.Normal)
 	fx.dust.Color = ColorSequence.new(color:Lerp(WHITE, 0.25))
 	if Ballistics.humanoidFromPart(result.Instance) then
-		fx.dust:Emit(3)
+		fx.dust:Emit(3) -- a puff only: blood comes from wound(), where the bullet did damage
 		return
 	end
 
@@ -712,7 +873,8 @@ local function looseCopy(template: BasePart): BasePart
 	return part
 end
 
-local function throw(part: BasePart, cframe: CFrame, velocity: Vector3, spin: number, lifetime: number)
+-- `sound` is the one that plays when it hits the floor.
+local function throw(part: BasePart, cframe: CFrame, velocity: Vector3, spin: number, lifetime: number, sound: string?)
 	local size = part.Size
 	table.insert(loose, {
 		part = part,
@@ -723,18 +885,22 @@ local function throw(part: BasePart, cframe: CFrame, velocity: Vector3, spin: nu
 		age = 0,
 		lifetime = lifetime,
 		resting = false,
+		sound = sound,
 	})
 end
 
 -- Throws a brass casing out of the ejection port. `template` is the casing inside the gun.
 -- Shotgun shells pass their `color` and come out fatter.
 function EffectsController.ejectShell(_self, template: BasePart, from: CFrame, velocity: Vector3, color: Color3?)
+	if EffectsController.muted then
+		return
+	end
 	local part = looseCopy(template)
 	part.Size = template.Size * SHELL_SCALE * (if color then Vector3.new(1.3, 1.7, 1.7) else Vector3.one)
 	part.Color = color or BRASS
 	part.Transparency = 0
 	part.Material = if color then Enum.Material.SmoothPlastic else Enum.Material.Metal
-	throw(part, from, velocity, 25, SHELL_LIFETIME)
+	throw(part, from, velocity, 25, SHELL_LIFETIME, CASING_SOUND)
 end
 
 -- Lets go of a magazine: a copy of `template` drops from where it is.
@@ -794,6 +960,9 @@ local SHOT_NEAR, SHOT_FAR = SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far
 -- Each of `shots` is one bullet: where it ended, then the position and normal of every surface it
 -- went into or came out of.
 function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
+	if EffectsController.muted then
+		return
+	end
 	local body = tool and tool:FindFirstChild("gun")
 	local muzzle = body and body:FindFirstChild("Muzzle")
 	if not muzzle then

@@ -2,12 +2,12 @@
 -- die, and plants it on a site, where it explodes unless a defender defuses it. RoundService gives out
 -- a new one each round. BombController shows it and asks to plant and defuse; everything is decided here.
 local CollectionService = game:GetService("CollectionService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bomb = require(Shared.Bomb)
+local CharacterPose = require(Shared.CharacterPose)
 local Config = require(Shared.BombConfig)
 local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
@@ -16,6 +16,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local DeathService = require(script.Parent.DeathService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local TICK = 0.05
 
@@ -55,7 +56,7 @@ local function snapshot(): { [string]: any }
 		position = position,
 		result = result,
 		ends = workspace:GetServerTimeNow() + at - os.clock(), -- a clock clients share
-		carrierId = carrier and carrier.UserId,
+		carrierId = if carrier and not Roster.isBot(carrier) then carrier.UserId else nil,
 		carrier = carrier and carrier.DisplayName,
 	}
 end
@@ -107,10 +108,13 @@ end
 
 function BombService.giveToSomeone(self)
 	local choices = {}
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		local backpack = player:FindFirstChildOfClass("Backpack")
-		-- once they have their guns, so it comes last on the hotbar
-		if TeamService:isOn(player, "Attackers") and living(player) and backpack and #backpack:GetChildren() > 0 then
+		local character = player.Character
+		-- once they have their guns, so it comes last on the hotbar. The one in hand has left the backpack, so
+		-- someone with a single gun (the second half starts everyone with one) has nothing in it.
+		local armed = (backpack ~= nil and #backpack:GetChildren() > 0) or (character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil)
+		if TeamService:isOn(player, "Attackers") and living(player) and backpack and armed then
 			table.insert(choices, player)
 		end
 	end
@@ -156,6 +160,12 @@ function BombService.where(_self): (Vector3?, Player?)
 	return nil
 end
 
+-- For BotService: the phase, where it is (or its carrier), who carries it, the os.clock() it goes off at once
+-- planted, and who is holding the button and what for.
+function BombService.status(_self): (string, Vector3, any, number, any, string?)
+	return phase, position, carrier, at, use and use.player, use and use.kind
+end
+
 -- Ends the round. RoundService calls it too, when it ends without the bomb.
 function BombService.finish(self, how: Result)
 	self:enter("over")
@@ -195,7 +205,7 @@ end
 function BombService.explode(self)
 	self:finish("exploded")
 	local characters = CollectionService:GetTagged("Dummy")
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		if player.Character then
 			table.insert(characters, player.Character)
 		end
@@ -289,9 +299,28 @@ end
 
 ---------------------------------------------------------------------
 
+-- Whoever is planting or defusing crouches over it (the pose reads this attribute, see CharacterPose).
+local crouchedOver: Player? = nil
+local function syncCrouch()
+	local who = if use then use.player else nil
+	local character = if who then who.Character else nil
+	if who == crouchedOver and (not who or (character and character:GetAttribute(CharacterPose.BombCrouchAttribute))) then
+		return
+	end
+	local old = crouchedOver
+	if old and old.Character then
+		old.Character:SetAttribute(CharacterPose.BombCrouchAttribute, nil)
+	end
+	crouchedOver = who
+	if character then
+		character:SetAttribute(CharacterPose.BombCrouchAttribute, true)
+	end
+end
+
 function BombService.update(self)
 	local now = os.clock()
 	self:updateUse(now) -- before the explosion, so a defuse just in time counts
+	syncCrouch()
 	if phase == "none" then
 		if now >= at then
 			self:giveToSomeone()
@@ -305,7 +334,7 @@ function BombService.update(self)
 			self:drop()
 		end
 	elseif phase == "dropped" then
-		for _, player in Players:GetPlayers() do
+		for _, player in Roster.all() do
 			local root = TeamService:isOn(player, "Attackers") and living(player)
 			if root and (root.Position - position).Magnitude < Config.PickupRange and os.clock() >= (dropped[player] or 0) then
 				self:give(player)

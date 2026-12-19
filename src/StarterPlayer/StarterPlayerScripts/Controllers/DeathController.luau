@@ -13,6 +13,14 @@ local DeathCameraController = require(script.Parent.DeathCameraController)
 
 local DeathController = {}
 
+local LAUNCH_SHARE = 0.25 -- how much of the speed a body had, and of the hit that killed it, it keeps
+local MAX_CARRIED = 11 -- studs/second at most from the speed it had
+local MAX_KNOCK = 9 -- and from the hit
+
+local function limited(velocity: Vector3, most: number): Vector3
+	return if velocity.Magnitude > most then velocity.Unit * most else velocity
+end
+
 local function copyBody(character: Model): Model?
 	local archivable = character.Archivable
 	character.Archivable = true -- players' characters can't be copied otherwise
@@ -32,6 +40,8 @@ local function copyBody(character: Model): Model?
 			item.Anchored = false
 			item.CanCollide = false -- Ragdoll turns it on for the limbs
 			item.LocalTransparencyModifier = 0
+		elseif item:IsA("Highlight") and item.Name == "EnemyOutline" then
+			item:Destroy() -- not the body's
 		elseif item:IsA("Tool") or item:IsA("Sound") or item:IsA("LuaSourceContainer") or item:IsA("Animator") then
 			item:Destroy()
 		end
@@ -94,9 +104,10 @@ function DeathController.died(
 	Ragdoll.start(body)
 	body.Parent = workspace
 	Ragdoll.makeSolid(body)
-	Ragdoll.push(body, nil, velocity, 1)
+	-- a body isn't thrown far: what it was doing and what hit it count for less, up to a limit
+	Ragdoll.push(body, nil, limited(velocity * LAUNCH_SHARE, MAX_CARRIED), 1)
 	if knock then
-		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, knock)
+		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, limited(knock * LAUNCH_SHARE, MAX_KNOCK))
 	end
 	local voice = body:FindFirstChild("Head") or body.PrimaryPart
 	if voice and voice:IsA("BasePart") then
@@ -119,8 +130,10 @@ function DeathController.died(
 	if character == Players.LocalPlayer.Character then
 		DeathCameraController:watch(body)
 	end
-	character.AncestryChanged:Connect(function()
+	local watching
+	watching = character.AncestryChanged:Connect(function()
 		if not character:IsDescendantOf(workspace) then
+			watching:Disconnect()
 			body:Destroy() -- respawned
 		end
 	end)

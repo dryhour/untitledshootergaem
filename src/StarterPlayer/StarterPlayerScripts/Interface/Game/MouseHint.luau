@@ -1,6 +1,8 @@
 -- Shown while the mouse is unlocked (MouseController): the hint, and the button that lets the cursor move.
 local Players = game:GetService("Players")
 
+local Hud = require(script.Parent.Hud)
+
 local MouseHint = {}
 
 local modal: TextButton, hint: TextLabel
@@ -27,6 +29,13 @@ local function build()
 	modal.Size = UDim2.fromOffset(1, 1)
 	modal.Parent = gui
 
+	-- MainHud's (see Hud), or a plain one when the design has none
+	local designed = Hud.find("MouseHint")
+	if designed and designed:IsA("TextLabel") then
+		hint = designed
+		hint.Visible = false
+		return
+	end
 	hint = Instance.new("TextLabel")
 	hint.Name = "Hint"
 	hint.Visible = false

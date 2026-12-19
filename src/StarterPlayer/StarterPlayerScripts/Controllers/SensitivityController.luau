@@ -3,6 +3,8 @@
 -- looked at again just after it (Camera + 1): what it turned in between was the mouse (or a gamepad stick),
 -- and that turn is made `scale` times as big. Recoil and shaking come later (GunController at Camera + 2 and
 -- on), so they are left as they are.
+-- Roblox's own camera sensitivity setting (Settings > Camera) is taken back out, so only ours counts: Roblox's
+-- camera turns by its setting times the mouse, and this makes that our scale times the mouse instead.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,8 +12,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local MouseController = require(script.Parent.MouseController)
+local CameraController = require(script.Parent.CameraController)
 
 local MAX_PITCH = math.rad(80)
+local gameSettings = UserSettings():GetService("UserGameSettings")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -40,10 +44,10 @@ function SensitivityController.start(_self)
 	RunService:BindToRenderStep("SensitivityBefore", Enum.RenderPriority.Camera.Value - 1, function()
 		before = if ours() then camera.CFrame else nil
 	end)
-	RunService:BindToRenderStep("SensitivityController", Enum.RenderPriority.Camera.Value + 1, function()
+	local function turn()
 		local start = before
 		before = nil
-		local scale = Sensitivity.scale
+		local scale = Sensitivity.scale / math.max(gameSettings.MouseSensitivity, 0.01)
 		if not start or math.abs(scale - 1) < 1e-3 or not ours() then
 			return
 		end
@@ -57,6 +61,10 @@ function SensitivityController.start(_self)
 		end
 		local pitch = math.clamp(pitch0 + tilted * scale, -MAX_PITCH, MAX_PITCH)
 		camera.CFrame = CFrame.new(now.Position) * CFrame.fromOrientation(pitch, yaw0 + turned * scale, 0)
+	end
+	RunService:BindToRenderStep("SensitivityController", Enum.RenderPriority.Camera.Value + 1, function()
+		turn()
+		CameraController:place() -- last, so the view is only turned for what is drawn
 	end)
 end
 

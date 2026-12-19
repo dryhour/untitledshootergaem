@@ -70,13 +70,35 @@ function SmokeController.spawn(_self, id: number, position: Vector3, seconds: nu
 	WorldSound.play("SmokePop", position, Config.BouncePitch, SoundConfig.SmokePop.Near, SoundConfig.SmokePop.Far)
 
 	task.delay(math.max(seconds - Config.SmokeFadeTime, 0), function()
+		if clouds[id] ~= ball then
+			return -- already blown away
+		end
 		emitter.Enabled = false
 		TweenService:Create(ball, TweenInfo.new(Config.SmokeFadeTime), { Transparency = 1 }):Play()
 		task.wait(Config.SmokeFadeTime)
-		clouds[id] = nil
+		if clouds[id] == ball then
+			clouds[id] = nil
+		end
 		task.wait(3) -- the last puffs
 		ball:Destroy()
 	end)
+end
+
+-- A blast blew this cloud away: it stops blocking sight at once and thins out fast.
+function SmokeController.blow(_self, id: number)
+	local ball = clouds[id]
+	if not ball then
+		return
+	end
+	clouds[id] = nil
+	local emitter = ball:FindFirstChildOfClass("ParticleEmitter")
+	if emitter then
+		emitter.Enabled = false
+		emitter.Speed = NumberRange.new(14, 22) -- the puffs fly apart
+		emitter:Emit(30)
+	end
+	TweenService:Create(ball, TweenInfo.new(Config.SmokeBlowAway), { Transparency = 1 }):Play()
+	task.delay(3, ball.Destroy, ball)
 end
 
 local function update()
@@ -89,6 +111,20 @@ local function update()
 end
 
 -- A new round: the air is clear.
+-- Whether a cloud stands between `from` and `to` (the line passes through a ball of smoke).
+function SmokeController.blocks(_self, from: Vector3, to: Vector3): boolean
+	local line = to - from
+	local length2 = line:Dot(line)
+	for _, ball in clouds do
+		local t = if length2 > 0 then math.clamp((ball.Position - from):Dot(line) / length2, 0, 1) else 0
+		local radius = ball.Size.X / 2
+		if (from + line * t - ball.Position).Magnitude < radius then
+			return true
+		end
+	end
+	return false
+end
+
 function SmokeController.clear(_self)
 	for _, ball in clouds do
 		ball:Destroy()

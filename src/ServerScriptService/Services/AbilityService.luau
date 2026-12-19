@@ -1,8 +1,8 @@
 -- The agents' abilities (Q and E) and gadgets (slot 4), except the grenade and smoke, which are
 -- GrenadeService's. Everything happens here; what it makes are parts in Workspace.Abilities, so everyone
 -- sees them. AbilityController asks, flies drones and shows the flash. Tuning is in Shared/AbilityConfig.
--- The tower abilities (Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
--- Puddle, Scan) are in Modules/TowerAbilities: bought once a round, then used again and again after a cooldown.
+-- The agent abilities (Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
+-- Puddle, Scan) are in Modules/AgentAbilities: bought once a round, then used again and again after a cooldown.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,7 +21,8 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local GrenadeService = require(script.Parent.GrenadeService)
 local KillFeedService = require(script.Parent.KillFeedService)
 local TeamService = require(script.Parent.TeamService)
-local Tower = require(script.Parent.Parent.Modules.TowerAbilities)
+local Roster = require(script.Parent.Parent.Modules.Roster)
+local AgentAbilities = require(script.Parent.Parent.Modules.AgentAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -43,8 +44,9 @@ local round = 0 -- anything still running from an earlier one stops
 local devices: { [BasePart]: Device } = {}
 local pilots: { [Player]: Pilot } = {}
 local charges: { [Tool]: BasePart } = {} -- C4 that has been thrown, waiting to be set off
+local chargeOwners: { [Tool]: Player } = {} -- whose each of them is
 local walls: { BasePart } = {}
-local owned: { [Player]: { [string]: boolean } } = {} -- tower abilities paid for this round, by key
+local owned: { [Player]: { [string]: boolean } } = {} -- agent abilities paid for this round, by key
 local revealed: { [Player]: number } = {} -- os.clock() until when the other team sees them
 
 local AbilityService = {}
@@ -161,6 +163,21 @@ end
 
 -- Called by GunService for everything a bullet hits.
 function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Player)
+	-- a C4 that is shot goes off where it lies, and the one who threw it gets the kill
+	for tool, charge in charges do
+		if charge == hit and charge.Parent then
+			local owner = chargeOwners[tool] or shooter
+			if TeamService:areTeammates(shooter, owner) and shooter ~= owner then
+				return -- not a teammate's
+			end
+			charges[tool] = nil
+			chargeOwners[tool] = nil
+			GrenadeService:explodeAt(charge.Position, owner, Config.C4.Damage, "C4")
+			charge:Destroy()
+			tool:Destroy()
+			return
+		end
+	end
 	local found = devices[hit :: BasePart]
 	if not found then
 		return
@@ -248,6 +265,7 @@ local function fly(self: any, player: Player, craft: BasePart, facing: Vector3, 
 		end,
 	}
 	craft:SetAttribute("DroneOwner", player.UserId)
+	craft:SetAttribute("MapMark", "Drone")
 	player.ReplicationFocus = craft
 	self.networker:fire(player, "pilot", craft, seconds, info.Speed)
 end
@@ -255,6 +273,23 @@ end
 local function flat(vector: Vector3): Vector3?
 	local level = Vector3.new(vector.X, 0, vector.Z)
 	return if level.Magnitude > 1e-3 then level.Unit else nil
+end
+
+-- For BotService: the drone someone is driving, if they are.
+function AbilityService.droneOf(_self, player: Player): BasePart?
+	local pilot = pilots[player]
+	return pilot and pilot.part
+end
+
+-- For BotService: someone's C4 lying ready to set off, and the tool it goes off with.
+function AbilityService.chargeOf(_self, player: Player): (BasePart?, Tool?)
+	for tool, owner in chargeOwners do
+		local charge = charges[tool]
+		if owner == player and charge and charge.Parent then
+			return charge, tool
+		end
+	end
+	return nil, nil
 end
 
 -- Called by AbilityController while piloting: which way to walk, and which way the view faces.
@@ -320,9 +355,9 @@ function AbilityService.blocksSight(_self, from: Vector3, to: Vector3): boolean
 	return false
 end
 
--- Every death: a kill can leave a Flame Armor orb (TowerAbilities).
+-- Every death: a kill can leave a Flame Armor orb (AgentAbilities).
 local function onKilled(victim: Player?, killer: Player?, character: Model?)
-	Tower.killed(victim, killer, character)
+	AgentAbilities.killed(victim, killer, character)
 end
 
 ---------------------------------------------------------------------
@@ -390,10 +425,42 @@ function AbilityService.giveGadget(_self, player: Player, item: string)
 	tool.Parent = backpack
 end
 
+-- Assets.Effects.Blinded, on the head of whoever is blinded for as long as they are.
+local function blind(head: BasePart, seconds: number)
+	local effects = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("Effects")
+	local source = effects and effects:FindFirstChild("Blinded")
+	if not source then
+		return
+	end
+	local old = head:FindFirstChild("Blinded")
+	if old then
+		old:Destroy()
+	end
+	local copy = source:Clone()
+	copy.Name = "Blinded"
+	local longest = 0
+	for _, item in copy:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			item.Enabled = true
+			longest = math.max(longest, item.Lifetime.Max)
+		end
+	end
+	copy.Parent = head
+	task.delay(seconds, function()
+		for _, item in copy:GetDescendants() do
+			if item:IsA("ParticleEmitter") then
+				item.Enabled = false
+			end
+		end
+		task.delay(longest, copy.Destroy, copy)
+	end)
+end
+
 local function flash(self: any, thrower: Player, position: Vector3)
 	local info = Config.Flash
 	burst(position, Color3.new(1, 1, 1), 4)
-	for _, player in Players:GetPlayers() do
+	self.networker:fireAll("fx", "sound", position, "Flashbang", 1, 1, 260)
+	for _, player in Roster.all() do
 		local _, _, root, head = living(player)
 		if not root or not head or TeamService:areTeammates(thrower, player) then
 			continue
@@ -402,8 +469,14 @@ local function flash(self: any, thrower: Player, position: Vector3)
 		if to.Magnitude > info.Reach or not sees(head.Position, position) then
 			continue
 		end
-		local facing = root.CFrame.LookVector:Dot(to.Unit) > 0.3
-		self.networker:fire(player, "flashed", if facing then info.Facing else info.Away)
+		-- only if it is in front of them: looking away, it doesn't blind at all
+		if root.CFrame.LookVector:Dot(to.Unit) > info.FacingDot then
+			if Roster.isBot(player) then
+				player:SetAttribute("BlindUntil", os.clock() + info.Facing) -- BotService: it can't see a thing
+			end
+			self.networker:fire(player, "flashed", info.Facing)
+			blind(head, info.Facing)
+		end
 	end
 end
 
@@ -464,6 +537,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 		local placed = charges[tool :: Tool]
 		if placed and placed.Parent then
 			charges[tool :: Tool] = nil
+			chargeOwners[tool :: Tool] = nil
 			GrenadeService:explodeAt(placed.Position, player, Config.C4.Damage, "C4")
 			placed:Destroy()
 			tool:Destroy()
@@ -473,12 +547,13 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 				ball.Shape = Enum.PartType.Block
 				ball.Material = Enum.Material.Metal
 				charges[tool :: Tool] = ball
+				chargeOwners[tool :: Tool] = player
 			end)
 		end
 	end
 end
 
--- For testing (the agent, ability and freeabilities commands, F2): whose abilities are free, and the
+-- For testing (the agent, ability and freeabilities commands, [): whose abilities are free, and the
 -- abilities put on their keys, kept there when a match hands out its agent's.
 local free: { [Player]: boolean } = {}
 local chosen: { [Player]: { [string]: string } } = {}
@@ -489,7 +564,7 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 		return
 	end
 	local name = player:GetAttribute("Ability" .. key) :: string?
-	if name and Tower.handlers[name] then
+	if name and AgentAbilities.handlers[name] then
 		return -- those come through cast()
 	end
 	local from = aim(self, player, origin, direction)
@@ -503,13 +578,16 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 	end
 end
 
--- A tower ability may be used when it was bought (a charge left, or paid for already this round), its
+-- An agent ability may be used when it was bought (a charge left, or paid for already this round), its
 -- cooldown is over and the round isn't in its buy phase. Free ones only wait for a Dropcam to be let go.
 local function ready(player: Player, key: string): boolean
 	if free[player] then
 		return not pilots[player]
 	end
-	if GrenadeService:isLocked() or pilots[player] then
+	-- the buy phase locks every ability but the Dropcam's mounting: it can be put up and looked through
+	-- (dropping and blowing it are held back in AgentAbilities)
+	local locked = GrenadeService:isLocked() and player:GetAttribute("Ability" .. key) ~= "Dropcam"
+	if locked or pilots[player] then
 		return false
 	end
 	local paid = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or (owned[player] and owned[player][key]) == true
@@ -536,7 +614,7 @@ local PHASES = { equip = true, cancel = true, use = true, toggle = true, drop = 
 
 -- Called by AbilityController for every ability: Q or E taking it out ("equip", an orb in hand), the left
 -- button using it ("use", with what they aimed at), putting it away ("cancel"), and for one already out
--- "toggle" (Water Wall), "drop" and "blow" (Dropcam), and "release" (letting go of a Flame Wall). See TowerAbilities.
+-- "toggle" (Water Wall), "drop" and "blow" (Dropcam), and "release" (letting go of a Flame Wall). See AgentAbilities.
 function AbilityService.cast(self, player: Player, key: any, phase: any, a: any, b: any, c: any)
 	if (key ~= "Q" and key ~= "E") or type(phase) ~= "string" or not PHASES[phase] then
 		return
@@ -550,9 +628,9 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 		if not ready(player, key) then
 			return
 		end
-		Tower.hold(player, name)
+		AgentAbilities.hold(player, name)
 	end
-	local handler = Tower.handlers[name]
+	local handler = AgentAbilities.handlers[name]
 	if handler then
 		handler(phase, {
 			player = player,
@@ -573,14 +651,14 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 		AbilityService.use(self, player, key, a, b) -- the older ones, one use a charge
 	end
 	if phase == "use" or phase == "cancel" then
-		Tower.hold(player, nil)
+		AgentAbilities.hold(player, nil)
 	end
 end
 
 -- Called by AbilityController while driving a Dropcam or steering a Flame Wall: the yaw they are looking along.
 function AbilityService.drive(_self, player: Player, yaw: any)
 	if type(yaw) == "number" and yaw == yaw then
-		Tower.drive(player, yaw)
+		AgentAbilities.drive(player, yaw)
 	end
 end
 
@@ -597,6 +675,24 @@ function AbilityService.observers(_self, team: Team?): ({ CFrame }, { [number]: 
 		end
 	end
 	return list, reach
+end
+
+-- For MinimapService: the drones, cameras and charges that are out, as { kind, position, team, owner }.
+function AbilityService.markers(_self): { { kind: string, position: Vector3, team: Team?, owner: any } }
+	local list = {}
+	for part, found in devices do
+		local kind = part:GetAttribute("MapMark")
+		if kind and part.Parent then
+			table.insert(list, { kind = kind, position = part.Position, team = found.owner.Team, owner = found.owner })
+		end
+	end
+	for tool, placed in charges do
+		local owner = chargeOwners[tool]
+		if owner and placed.Parent then
+			table.insert(list, { kind = "C4", position = placed.Position, team = owner.Team, owner = owner })
+		end
+	end
+	return list
 end
 
 -- Whether a scan has them showing to the other side right now.
@@ -628,7 +724,7 @@ function AbilityService.setAbility(_self, player: Player, key: string, name: str
 			end
 		end)
 	end
-	Tower.hold(player, nil)
+	AgentAbilities.hold(player, nil)
 	chosen[player][key] = name
 	player:SetAttribute("Ability" .. key, name)
 end
@@ -638,7 +734,7 @@ function AbilityService.pick(self, player: Player, key: any, name: any)
 	if not player:GetAttribute("AbilityTest") or (key ~= "Q" and key ~= "E") or type(name) ~= "string" then
 		return
 	end
-	if Tower.handlers[name] or abilities[name] then
+	if AgentAbilities.handlers[name] or abilities[name] then
 		self:setAbility(player, key, name)
 	end
 end
@@ -685,11 +781,11 @@ function AbilityService.reset(self)
 		end
 	end
 	table.clear(owned)
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		player:SetAttribute("CooldownQ", nil)
 		player:SetAttribute("CooldownE", nil)
 	end
-	Tower.reset()
+	AgentAbilities.reset()
 	table.clear(revealed)
 	folder:ClearAllChildren()
 	table.clear(devices)
@@ -716,7 +812,7 @@ function AbilityService.init(self)
 	for _, player in Players:GetPlayers() do
 		task.spawn(testing, player)
 	end
-	Tower.init({
+	AgentAbilities.init({
 		folder = function()
 			return folder
 		end,
@@ -739,14 +835,14 @@ function AbilityService.init(self)
 	KillFeedService:onKilled(onKilled)
 	RunService.Heartbeat:Connect(function(dt)
 		update(self, dt)
-		Tower.update(dt)
+		AgentAbilities.update(dt)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		pilots[player] = nil
 		owned[player] = nil
 		free[player] = nil
 		chosen[player] = nil
-		Tower.forget(player)
+		AgentAbilities.forget(player)
 		revealed[player] = nil
 	end)
 end

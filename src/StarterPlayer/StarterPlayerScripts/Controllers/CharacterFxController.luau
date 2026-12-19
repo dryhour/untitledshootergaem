@@ -6,13 +6,26 @@ local RunService = game:GetService("RunService")
 
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local RoundController = require(script.Parent.RoundController)
+local SmokeController = require(script.Parent.SmokeController)
+local KillCamController = require(script.Parent.KillCamController)
+local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
+local SightWalls = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SightWalls"))
+local Teams = game:GetService("Teams")
 
 local player = Players.LocalPlayer
 
 local CharacterFxController = {}
 
 local tags: { [Player]: BillboardGui } = {}
-local hidden: { [Player]: Model } = {} -- the other team, while they can't be seen
+-- Everything of the other team that we have hidden, while they can't be seen: exactly what has to be put back
+-- (not "their character", which may be another one by then, or streamed out and in again).
+local hidden: { [Player]: { [Instance]: true } } = {}
+
+-- A faint red outline on the other team, only where we can see them (not through walls). A scan has its own,
+-- stronger one through walls (AbilityAim.scanned: "ScanOutline"); the two sit side by side on the character.
+local OUTLINE_NAME = "EnemyOutline"
+local OUTLINE_COLOR = Color3.fromRGB(255, 50, 50)
+local outlines: { [Player]: Highlight } = {}
 
 local function setJumpAnimation(character: Model)
 	local assets = ReplicatedStorage:WaitForChild("Assets", 10)
@@ -59,30 +72,94 @@ local function tagFor(other: Player): BillboardGui
 	return new
 end
 
-local function show(character: Model, visible: boolean)
-	local amount = if visible then 0 else 1
+local function hideAway(other: Player, character: Model)
+	local mine = hidden[other]
+	if not mine then
+		mine = {}
+		hidden[other] = mine
+	end
 	for _, item in character:GetDescendants() do
 		if item:IsA("BasePart") or item:IsA("Decal") then
-			item.LocalTransparencyModifier = amount
+			mine[item] = true
+			if item.LocalTransparencyModifier ~= 1 then
+				item.LocalTransparencyModifier = 1
+			end
 		end
 	end
 end
 
-local function update()
-	for _, other in Players:GetPlayers() do
-		if other == player then
-			continue
+local function bringBack(other: Player)
+	local mine = hidden[other]
+	if mine then
+		for item in mine do
+			if item.Parent then
+				(item :: any).LocalTransparencyModifier = 0
+			end
 		end
-		local character = other.Character
-		if character and RoundController:isMuted(other) then
-			show(character, false) -- every frame, as more of them streams in
-			hidden[other] = character
-		elseif hidden[other] then
-			show(hidden[other], true)
-			hidden[other] = nil
+		hidden[other] = nil
+	end
+end
+
+local function setOutline(other: Player, character: Model?, shown: boolean)
+	local current = outlines[other]
+	if not shown or not character then
+		if current then
+			current:Destroy()
+			outlines[other] = nil
+		end
+		return
+	end
+	if current and current.Parent == character then
+		return
+	end
+	if current then
+		current:Destroy()
+	end
+	local new = Instance.new("Highlight")
+	new.Name = OUTLINE_NAME
+	new.DepthMode = Enum.HighlightDepthMode.Occluded
+	new.FillColor = OUTLINE_COLOR
+	new.FillTransparency = 0.9
+	new.OutlineColor = OUTLINE_COLOR
+	new.OutlineTransparency = 0.55
+	new.Parent = character
+	outlines[other] = new
+end
+
+-- A bot stands in here as a table with what is read of a player (see botKey).
+local function updateOne(other: any, character: Model?)
+	do
+		if RoundController:isMuted(other) then
+			if character then
+				hideAway(other, character) -- every frame, as more of them streams in
+			end
+		else
+			if hidden[other] then
+				bringBack(other)
+			end
+			-- Whatever else is still see-through on someone we can see (say a side swap moved the buy phase's
+			-- hiding to a body we no longer track) is put right, so nobody stays invisible.
+			-- Not the one we are spectating: we look out of their eyes, so their arms and gun stay hidden
+			-- (SpectateController), which the camera being on their head tells us.
+			local head = character and character:FindFirstChild("Head")
+			if character and not KillCamController.active and not (head and workspace.CurrentCamera.CameraSubject == head) then
+				for _, item in character:GetDescendants() do
+					if (item:IsA("BasePart") or item:IsA("Decal")) and (item :: any).LocalTransparencyModifier == 1 then
+						(item :: any).LocalTransparencyModifier = 0
+					end
+				end
+			end
 		end
 
 		local teammate = player.Team ~= nil and other.Team == player.Team
+		local living = character and character:FindFirstChildOfClass("Humanoid") :: Humanoid?
+		-- not while they are hidden (the buy phase): an outline would give them away
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		-- not through smoke either: the outline would show where they are
+		local smoked = root ~= nil and SmokeController:blocks(workspace.CurrentCamera.CFrame.Position, root.Position)
+		-- nor through an ability wall
+		local walled = root ~= nil and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position)
+		setOutline(other, character, living ~= nil and living.Health > 0 and not teammate and not smoked and not walled and not RoundController:isMuted(other))
 		local head = character and character:FindFirstChild("Head")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if teammate and head and humanoid and humanoid.Health > 0 then
@@ -91,6 +168,51 @@ local function update()
 			tag.Enabled = true
 		elseif tags[other] then
 			tags[other].Enabled = false
+		end
+	end
+end
+
+-- The same table for a bot every frame (the tables here are keyed by it), kept up with its team.
+local botKeys: { [Instance]: any } = setmetatable({}, { __mode = "k" }) :: any
+local function botKey(folder: Instance): any
+	local key = botKeys[folder]
+	if not key then
+		key = { UserId = folder:GetAttribute("UserId") or 0, DisplayName = folder.Name }
+		botKeys[folder] = key
+	end
+	local team = folder:GetAttribute("Team")
+	key.Team = if type(team) == "string" then Teams:FindFirstChild(team) else nil
+	return key
+end
+
+local function update()
+	local live: { [any]: true } = {}
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			live[other] = true
+			updateOne(other, other.Character)
+		end
+	end
+	for _, folder in Bots.folders() do
+		local key = botKey(folder)
+		live[key] = true
+		updateOne(key, Bots.characterOf(folder))
+	end
+	-- a bot that has gone (replaced, or the match is over) leaves no name tag behind
+	for key, tag in tags do
+		if not live[key] then
+			tag:Destroy()
+			tags[key] = nil
+		end
+	end
+	for key in outlines do
+		if not live[key] then
+			setOutline(key, nil, false)
+		end
+	end
+	for key in hidden do
+		if not live[key] then
+			hidden[key] = nil
 		end
 	end
 end
@@ -106,6 +228,7 @@ function CharacterFxController.start(_self)
 			tags[other] = nil
 		end
 		hidden[other] = nil
+		setOutline(other, nil, false)
 	end)
 	-- after the camera and everything else that sets how see-through things are
 	RunService:BindToRenderStep("CharacterFxController", Enum.RenderPriority.Last.Value, update)

@@ -19,6 +19,7 @@ local WHIZZ_VOLUME = 4 -- times its own Volume: it has to be heard over the shot
 local SCREAM = "DeathScream"
 local EXPLODED = "GoreExplode" -- instead of the scream, for someone blown up
 local DEATH_PITCH = 0.1
+local SCREAM_CHANCE = 0.35 -- of a death having a scream (being blown up always does)
 
 local rng = Random.new()
 
@@ -87,6 +88,16 @@ function GunSounds.playPain()
 	end
 end
 
+-- Client: the trigger was pulled with nothing in the magazine. Only we hear it.
+function GunSounds.playDry()
+	local sound = copy("NoAmmo")
+	if sound then
+		sound.Parent = game:GetService("SoundService")
+		sound:Play()
+		Debris:AddItem(sound, 3)
+	end
+end
+
 -- Client: a dropped gun hits the floor.
 function GunSounds.playDrop(part: BasePart)
 	local sound = copy(DROP)
@@ -122,6 +133,9 @@ end
 
 -- Client: somebody has died, heard from `part` of their body.
 function GunSounds.playDeath(part: BasePart, exploded: boolean)
+	if not exploded and rng:NextNumber() > SCREAM_CHANCE then
+		return
+	end
 	local sound = copy(if exploded then EXPLODED else SCREAM)
 	if sound then
 		sound.PlaybackSpeed *= 1 + rng:NextNumber(-DEATH_PITCH, DEATH_PITCH)

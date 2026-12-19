@@ -1,0 +1,178 @@
+-- The throwaway looks and sounds of abilities (sparks, dust, rings, bolts, sounds), made on each player's own
+-- screen: the server only says what and where (AbilityService "fx"), so none of it costs the server a thing or
+-- has to be replicated. What the abilities leave standing (walls, water, portals, flames) stays on the server.
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Lightning = require(script.Parent.Lightning)
+
+local AbilityFx = {}
+
+local rng = Random.new()
+local folder: Folder? = nil
+
+local function home(): Folder
+	local current = folder
+	if not current or not current.Parent then
+		current = Instance.new("Folder")
+		current.Name = "AbilityFx"
+		current.Parent = workspace
+		folder = current
+	end
+	return current :: Folder
+end
+
+local function part(props: { [string]: any }): Part
+	local new = Instance.new("Part")
+	new.Anchored = true
+	new.CanCollide = false
+	new.CanQuery = false
+	new.CanTouch = false
+	new.CastShadow = false
+	new.Material = Enum.Material.Neon
+	for key, value in props do
+		(new :: any)[key] = value
+	end
+	new.Parent = home()
+	return new
+end
+
+local function tween(instance: Instance, seconds: number, goal: { [string]: any }, style: Enum.EasingStyle?)
+	TweenService:Create(instance, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal):Play()
+end
+
+local function emitter(parent: Instance, color: Color3, props: { [string]: any }?): ParticleEmitter
+	local new = Instance.new("ParticleEmitter")
+	new.Color = ColorSequence.new(color)
+	new.LightEmission = 1
+	new.Rate = 0
+	new.Lifetime = NumberRange.new(0.2, 0.45)
+	new.Speed = NumberRange.new(4, 9)
+	new.SpreadAngle = Vector2.new(180, 180)
+	new.Size = NumberSequence.new(0.3, 0)
+	new.Transparency = NumberSequence.new(0, 1)
+	for key, value in props or {} do
+		(new :: any)[key] = value
+	end
+	new.Parent = parent
+	return new
+end
+
+-- Sparks flying out from a point once.
+function AbilityFx.sparks(at: Vector3, color: Color3, count: number, speed: number?)
+	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
+	emitter(holder, color, { Speed = NumberRange.new(speed or 8, (speed or 8) * 2), Drag = 3 }):Emit(count)
+	Debris:AddItem(holder, 1.2)
+end
+
+-- One of the sounds in Assets.Sounds, from a point or a part.
+function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, pitch: number?, range: number?)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local sounds = assets and assets:FindFirstChild("Sounds")
+	local source = sounds and sounds:FindFirstChild(name, true)
+	if not source or not source:IsA("Sound") then
+		return
+	end
+	local holder: BasePart
+	if typeof(at) == "Vector3" then
+		holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
+		Debris:AddItem(holder, 4)
+	else
+		holder = at
+	end
+	local copy = source:Clone()
+	copy.Volume *= volume or 1
+	copy.PlaybackSpeed = pitch or 1
+	copy.RollOffMaxDistance = range or 140
+	copy.Parent = holder
+	copy:Play()
+	Debris:AddItem(copy, 4)
+end
+
+-- A ring of light that spreads over the ground and fades.
+function AbilityFx.shockwave(at: Vector3, color: Color3, radius: number, seconds: number)
+	local ring = part({
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.12, 1, 1),
+		CFrame = CFrame.new(at) * CFrame.Angles(0, 0, math.pi / 2),
+		Color = color,
+		Transparency = 0.15,
+	})
+	tween(ring, seconds, { Size = Vector3.new(0.12, radius * 2, radius * 2), Transparency = 1 })
+	Debris:AddItem(ring, seconds + 0.05)
+end
+
+-- A bolt out of the sky onto a point.
+function AbilityFx.strike(at: Vector3, color: Color3, core: Color3)
+	local top = at + Vector3.new(rng:NextNumber(-4, 4), 34, rng:NextNumber(-4, 4))
+	Lightning.bolt(home(), top, at, { color = color, core = core, width = 0.22, life = 0.12, branches = 3 })
+	local flash = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at + Vector3.yAxis * 2), Transparency = 1 })
+	local lamp = Instance.new("PointLight")
+	lamp.Color, lamp.Range, lamp.Brightness = color, 24, 6
+	lamp.Parent = flash
+	Debris:AddItem(flash, 0.15)
+end
+
+-- A puff of dust, with grit flying out of it.
+function AbilityFx.dustPuff(at: Vector3, count: number, speed: number, dust: Color3, grit: Color3)
+	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
+	emitter(holder, dust, {
+		LightEmission = 0,
+		Speed = NumberRange.new(speed * 0.4, speed),
+		SpreadAngle = Vector2.new(80, 80),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.yAxis * -1,
+		Drag = 2,
+		Lifetime = NumberRange.new(0.6, 1.2),
+		Size = NumberSequence.new(0.7, 2),
+		Transparency = NumberSequence.new(0.35, 1),
+	}):Emit(count)
+	emitter(holder, grit, {
+		LightEmission = 0,
+		Speed = NumberRange.new(speed, speed * 1.8),
+		SpreadAngle = Vector2.new(60, 60),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.yAxis * -45,
+		Size = NumberSequence.new(0.2, 0.1),
+		Transparency = NumberSequence.new(0),
+	}):Emit(math.ceil(count / 2))
+	Debris:AddItem(holder, 1.6)
+end
+
+-- A streak of light shooting out along the ground from a point.
+function AbilityFx.streak(from: Vector3, reach: number?, color: Color3)
+	local angle = rng:NextNumber(0, math.pi * 2)
+	local way = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	local to = from + way * rng:NextNumber(0.6, 1) * (reach or 9)
+	local spark = part({ Size = Vector3.new(0.12, 0.12, 1.2), CFrame = CFrame.lookAlong(from, way), Color = color })
+	tween(spark, 0.22, { CFrame = CFrame.lookAlong(to, way), Transparency = 1 }, Enum.EasingStyle.Linear)
+	Debris:AddItem(spark, 0.25)
+end
+
+-- A "+12" floating up off a body.
+function AbilityFx.healNumber(root: BasePart?, amount: number, color: Color3)
+	if not root then
+		return
+	end
+	local board = Instance.new("BillboardGui")
+	board.Size = UDim2.fromOffset(80, 30)
+	board.StudsOffset = Vector3.new(rng:NextNumber(-1, 1), 2.5, 0)
+	board.AlwaysOnTop = true
+	board.LightInfluence = 0
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "+" .. math.round(amount)
+	label.TextColor3 = color
+	label.TextStrokeTransparency = 0.4
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Parent = board
+	board.Parent = root
+	tween(board, 0.8, { StudsOffset = board.StudsOffset + Vector3.yAxis * 1.5 })
+	tween(label, 0.8, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	Debris:AddItem(board, 0.85)
+end
+
+return AbilityFx

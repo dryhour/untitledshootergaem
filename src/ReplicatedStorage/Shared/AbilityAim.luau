@@ -91,6 +91,41 @@ function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?): (boolean, string?,
 	return true, nil, landing
 end
 
+-- The furthest landing that works along where they look: no need to aim at the ground, looking straight ahead
+-- gives the furthest one in that direction, and looking lower or at a wall gives one nearer (it never goes past
+-- what they look at). Nil when nothing along the way works. `head` is where they see from, for the line of sight.
+function AbilityAim.riftBest(origin: Vector3, direction: Vector3, feet: Vector3, head: Vector3): Vector3?
+	local way = flat(direction)
+	if not way then
+		return nil
+	end
+	local params = GrenadeFlight.params()
+	local reach = Config.Rift.Range
+	local hit = workspace:Raycast(origin, direction.Unit * reach, params)
+	if hit then
+		reach = math.min(reach, Vector3.new(hit.Position.X - feet.X, 0, hit.Position.Z - feet.Z).Magnitude + 1.5)
+	end
+	local rise = Config.Rift.Rise
+	local distance = reach
+	while distance >= 3 do
+		local column = feet + way * distance
+		-- the floor in that column, from a little above the highest it may be
+		local down = workspace:Raycast(column + Vector3.yAxis * (rise + 1), Vector3.yAxis * -(rise * 2 + 4), params)
+		if down and down.Normal.Y > FLOOR then
+			local ok, _, landing = AbilityAim.riftCheck(feet, down.Position)
+			if ok and landing then
+				local blocked = workspace:Raycast(head, landing + Vector3.yAxis * 2.5 - head, params) ~= nil
+					and workspace:Raycast(head, landing + Vector3.yAxis * 4.5 - head, params) ~= nil
+				if not blocked then
+					return landing
+				end
+			end
+		end
+		distance -= 2
+	end
+	return nil
+end
+
 -- How long the trip to a landing this far away takes.
 function AbilityAim.riftTravel(distance: number): number
 	local info = Config.Rift

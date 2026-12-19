@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
+local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
+local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local STORE = "PlayerSettings"
@@ -15,6 +17,15 @@ local LIMITS = {
 	hip = { Sensitivity.MinHip, Sensitivity.MaxHip },
 	aim = { Sensitivity.MinAim, Sensitivity.MaxAim },
 	map = { Sensitivity.MinMap, Sensitivity.MaxMap },
+	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
+	mapmode = { 0, 1 }, -- 1 zoomed, 0 fixed
+	xlength = { CrosshairSettings.MinLength, CrosshairSettings.MaxLength },
+	xthick = { CrosshairSettings.MinThickness, CrosshairSettings.MaxThickness },
+	xgap = { CrosshairSettings.MinGap, CrosshairSettings.MaxGap },
+	xalpha = { 0, 1 },
+	xdot = { 0, 1 },
+	vignette = { 0, 1 }, -- 1 on
+	xcolor = { 1, #CrosshairSettings.COLORS },
 }
 
 local SettingsService = {}

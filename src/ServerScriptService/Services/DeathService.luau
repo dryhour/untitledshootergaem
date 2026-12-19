@@ -7,6 +7,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local Ragdoll = require(ReplicatedStorage:WaitForChild("Shared").Utils.Ragdoll)
 
 local KillFeedService = require(script.Parent.KillFeedService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local DeathService = {
 	onDie = nil :: ((Model) -> ())?, -- InventoryService
@@ -28,7 +29,7 @@ function DeathService.die(self, character: Model, part: BasePart?, knock: Vector
 	if self.onDie then
 		self.onDie(character) -- InventoryService: their gun falls to the ground
 	end
-	local player = Players:GetPlayerFromCharacter(character)
+	local player = Roster.fromCharacter(character)
 	local backpack = player and player:FindFirstChildOfClass("Backpack")
 	if backpack then
 		backpack:ClearAllChildren() -- nothing left to take out; what is in hand stays, to be dropped
@@ -67,6 +68,7 @@ function DeathService.init(self)
 		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
+	Roster.onAdded(onPlayer)
 	for _, player in Players:GetPlayers() do
 		onPlayer(player)
 	end

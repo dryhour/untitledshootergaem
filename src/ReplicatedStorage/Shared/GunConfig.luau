@@ -76,7 +76,9 @@ local Base: { [string]: any } = {
 		HorizontalFreq = 0.55,
 		HorizontalRandom = 0.12,
 		HipMultiplier = 1.25,
-		AimMultiplier = 1,
+		AimMultiplier = 0.6, -- on the sights or in a scope
+		EasyShots = 3, -- the first this many shots of a spray kick only EasyMultiplier of the usual
+		EasyMultiplier = 0.35,
 		RecoverDelay = 0.14, -- after the last shot, before the camera comes back
 		RecoverSpeed = 7,
 		ResetTime = 0.35, -- pause that restarts the pattern
@@ -125,6 +127,7 @@ local Base: { [string]: any } = {
 
 local Categories: { [string]: any } = {
 	["Pistols"] = {
+		Loudness = 0.8, -- heavier guns carry further
 		Slot = "Sidearm",
 		Sounds = { Fire = "Pistol Fire", Reload = "Pistol Reload" },
 		Penetration = 2,
@@ -143,6 +146,7 @@ local Categories: { [string]: any } = {
 		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
 	},
 	["Assault Rifles"] = {
+		Loudness = 1.3, -- heavier guns carry further
 		Sounds = { Fire = "AR Fire" },
 		FireInterval = 0.092,
 		Penetration = 4,
@@ -152,6 +156,7 @@ local Categories: { [string]: any } = {
 		AimFov = 45,
 	},
 	["Battle Rifles"] = {
+		Loudness = 1.5, -- heavier guns carry further
 		Sounds = { Fire = "DMR Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
 		FireInterval = 0.12,
 		Penetration = 5,
@@ -161,6 +166,7 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 1.3, VerticalMin = 0.8 },
 	},
 	["Snipers"] = {
+		Loudness = 2.2, -- heavier guns carry further
 		Sounds = { Fire = "Bolt Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
 		ModelScale = 0.6,
 		FireInterval = 1.3,
@@ -184,13 +190,15 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 3, VerticalMin = 3 },
 	},
 	["SMGs"] = {
+		Loudness = 1.0, -- heavier guns carry further
 		FireInterval = 0.075,
 		Damage = { Head = 100, Body = 26, Legs = 9 },
 		AimFov = 52,
 		AimWalkSpeed = 13,
 	},
 	["Light Machine Guns"] = {
-		Sounds = { Fire = "AR Fire" },
+		Loudness = 1.7, -- heavier guns carry further
+		Sounds = { Fire = "LMGFire" },
 		FireInterval = 0.095,
 		Penetration = 6,
 		MagSize = 100,
@@ -203,6 +211,7 @@ local Categories: { [string]: any } = {
 		AimWalkSpeed = 7,
 	},
 	["Lever Rifles"] = {
+		Loudness = 1.4, -- heavier guns carry further
 		Sounds = { Fire = "Bolt Fire & QuickReload", Reload = "Pistol Revolver Reload" },
 		FireInterval = 0.7,
 		Penetration = 5,
@@ -215,6 +224,7 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 2, VerticalMin = 2 },
 	},
 	["Shotguns"] = {
+		Loudness = 1.5, -- heavier guns carry further
 		Sounds = { Fire = "Pump Shotty Fire", Shell = "Pump Shotty Reload" },
 		FireInterval = 0.4,
 		MagSize = 7,
@@ -241,6 +251,9 @@ local Categories: { [string]: any } = {
 
 -- Changes for a single gun, by model name, e.g. ["Uzi"] = { FireInterval = 0.06 }
 local Overrides: { [string]: any } = {
+	["AWPer"] = {
+		Sounds = { Fire = "Awp Fire" },
+	},
 	-- the heavy pistol: hits hard, kicks hard, slow
 	["AceShot .45"] = {
 		Damage = { Head = 160, Body = 55, Legs = 47 },

@@ -21,6 +21,7 @@ local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local CameraController = require(script.Parent.CameraController)
 local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
+local Vignette = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Vignette"))
 local EffectsController = require(script.Parent.EffectsController)
 local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
@@ -61,6 +62,7 @@ local gun = nil
 local character, humanoid, rootPart = nil, nil, nil
 
 local firing, aiming = false, false
+local sentAim = false -- what the server was last told (so spectators see it)
 local nextShot, lastShotTime, shotIndex = 0, 0, 0
 local burstLeft = 0 -- rounds still to come of a burst
 local aimAlpha = 0
@@ -112,6 +114,10 @@ local function unequip(swapping: boolean?)
 	firing, aiming = false, false
 	burstLeft = 0
 	aimAlpha = 0
+	if sentAim then
+		sentAim = false
+		GunController.networker:fire("aim", false)
+	end
 	viewApplied = Vector2.zero
 	if not swapping then
 		refreshInput()
@@ -182,7 +188,7 @@ function equip(tool, swapping)
 		viewmodel = viewmodel,
 		muzzleFx = EffectsController:muzzle(viewmodel.muzzleFx),
 		springs = newSprings(cfg),
-		slide = Slide.new(),
+		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 		motion = ViewmodelMotion.new(cfg.Springs),
 		sounds = sounds,
 		fireSpeed = if fireSounds[1] then fireSounds[1].PlaybackSpeed else 1,
@@ -273,6 +279,16 @@ local function currentSpread()
 	return spread
 end
 
+local lastDry = 0
+-- The trigger on an empty gun: a click, at most a few times a second.
+local function dryFire()
+	local now = os.clock()
+	if now - lastDry > 0.25 then
+		lastDry = now
+		GunSounds.playDry()
+	end
+end
+
 local function requestReload()
 	if not gun or gun.reloading then
 		return
@@ -360,6 +376,10 @@ local function fireShot(now)
 	local vertical = math.max(r.VerticalMin, r.Vertical - (shotIndex - 1) * r.VerticalDecay)
 	local horizontal = math.sin(shotIndex * r.HorizontalFreq) * r.Horizontal + rng:NextNumber(-r.HorizontalRandom, r.HorizontalRandom)
 	local multiplier = r.HipMultiplier + (r.AimMultiplier - r.HipMultiplier) * aimAlpha
+	-- the start of a spray is nearly still; not for slow guns, where every shot is the first of a new "spray"
+	if shotIndex <= r.EasyShots and cfg.FireInterval < r.ResetTime then
+		multiplier *= r.EasyMultiplier
+	end
 	gun.springs.view.target += Vector2.new(horizontal, vertical) * multiplier
 
 	-- the gun bucks in the hands and the view jolts a little; both settle by themselves
@@ -368,7 +388,9 @@ local function fireShot(now)
 	local off = 1 - 0.9 * aimAlpha
 	local springs = gun.springs
 	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3) * off, rng:NextNumber(0.2, 0.6) * off, rng:NextNumber(3, 4) * loose))
-	springs.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)) * off)
+	-- the muzzle tips up, a little even on the sights (where the rest of it stays still)
+	local tipUp = rng:NextNumber(105, 130) * (1 - 0.6 * aimAlpha)
+	springs.rot:kick(Vector3.new(tipUp, rng:NextNumber(-20, 20) * off, rng:NextNumber(-45, 45) * off))
 	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
@@ -406,6 +428,7 @@ local function onRenderStep(dt)
 	while (firing or burstLeft > 0) and not gun.reloading and now >= nextShot do
 		if gun.ammo <= 0 then
 			burstLeft = 0
+			dryFire()
 			requestReload()
 			break
 		end
@@ -421,6 +444,9 @@ local function onRenderStep(dt)
 				wait = cfg.BurstInterval
 			end
 		end
+		if aiming then
+			wait *= 1.1 -- aiming down the sights fires 10% slower
+		end
 		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + wait -- no catching up after a long freeze
 	end
 
@@ -435,6 +461,10 @@ local function onRenderStep(dt)
 
 	-- aim down sights
 	local wantAim = aiming and not gun.reloading
+	if wantAim ~= sentAim then
+		sentAim = wantAim
+		GunController.networker:fire("aim", wantAim)
+	end
 	aimAlpha = approach(aimAlpha, wantAim and 1 or 0, dt, cfg.AimTime)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
 	Sensitivity.scale = Sensitivity.mouse(cfg.AimSensitivity, aimAlpha)
@@ -539,12 +569,24 @@ local function onCharacter(newCharacter)
 	end
 end
 
+-- Called by GunService, on every client: a bullet hurt someone there.
+function GunController.wound(_self, part: any, position: any, normal: any)
+	if typeof(part) == "Instance" and part:IsA("BasePart") and typeof(position) == "Vector3" and typeof(normal) == "Vector3" then
+		EffectsController:wound(part, position, normal)
+	end
+end
+
 -- Called by GunService.
 function GunController.hitConfirm(_self, isHead: boolean, killed: boolean, position: Vector3)
 	GunHud:hit(isHead, killed)
 	if isHead then
 		GunSounds.playHeadshot(position)
 	end
+end
+
+-- Called by GunService: our headshot killed someone, seen or not (hitConfirm is only for the ones we could see).
+function GunController.headshotKill(_self)
+	Vignette:flash()
 end
 
 -- Called by GunService.
@@ -570,6 +612,7 @@ function GunController.start(_self)
 		firing = true
 		nextShot = math.max(nextShot, os.clock())
 		if gun.ammo <= 0 then
+			dryFire()
 			requestReload()
 		end
 	end)

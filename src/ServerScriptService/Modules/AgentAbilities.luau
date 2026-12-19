@@ -1,4 +1,4 @@
--- The tower abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
+-- The agent abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
 -- Puddle and Scan. AbilityService hands each of them a phase: "equip" when Q or E takes it out (an orb in
 -- hand), "use" when the left button uses it (with what the player aimed at), "cancel" when it is put away,
 -- and for the ones already out: "toggle" (Water Wall), "drop" and "blow" (Dropcam).
@@ -21,6 +21,7 @@ local DamageService = require(Services.DamageService)
 local DeathService = require(Services.DeathService)
 local GrenadeService = require(Services.GrenadeService)
 local TeamService = require(Services.TeamService)
+local Roster = require(script.Parent.Roster)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -96,8 +97,8 @@ local C = {
 	scanOutline = Color3.fromHex("FF6045"),
 }
 
-local Tower = { handlers = {} :: { [string]: (string, Cast) -> () } }
-local handlers = Tower.handlers
+local AgentAbilities = { handlers = {} :: { [string]: (string, Cast) -> () } }
+local handlers = AgentAbilities.handlers
 
 local kit: Kit
 local round = 0
@@ -169,36 +170,17 @@ local function light(parent: Instance, color: Color3, range: number, brightness:
 	return new
 end
 
--- Sparks flying out from a point once.
-local function sparks(at: Vector3, color: Color3, count: number, speed: number?)
-	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-	local spray = emitter(holder, color, 0, { Speed = NumberRange.new(speed or 8, (speed or 8) * 2), Drag = 3 })
-	spray:Emit(count)
-	Debris:AddItem(holder, 1.2)
+-- The throwaway looks and sounds are made on each player's screen (Shared/AbilityFx): one message says what and where.
+local function fx(name: string, ...)
+	kit.networker:fireAll("fx", name, ...)
 end
 
--- One of the sounds in Assets.Sounds, from a point.
+local function sparks(at: Vector3, color: Color3, count: number, speed: number?)
+	fx("sparks", at, color, count, speed)
+end
+
 local function sound(at: Vector3 | BasePart, name: string, volume: number?, pitch: number?, range: number?)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if not source or not source:IsA("Sound") then
-		return
-	end
-	local holder: BasePart
-	if typeof(at) == "Vector3" then
-		holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-		Debris:AddItem(holder, 4)
-	else
-		holder = at
-	end
-	local copy = source:Clone()
-	copy.Volume *= volume or 1
-	copy.PlaybackSpeed = pitch or 1
-	copy.RollOffMaxDistance = range or 140
-	copy.Parent = holder
-	copy:Play()
-	Debris:AddItem(copy, 4)
+	fx("sound", at, name, volume, pitch, range)
 end
 
 -- A flat ring lying on the ground, which moves with its anchor.
@@ -216,23 +198,14 @@ local function groundRing(at: Vector3, radius: number, color: Color3, thickness:
 	return anchor, ring
 end
 
--- A ring of light that spreads over the ground and fades.
 local function shockwave(at: Vector3, color: Color3, radius: number, seconds: number)
-	local ring = part({
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.12, 1, 1),
-		CFrame = CFrame.new(at) * CFrame.Angles(0, 0, math.pi / 2),
-		Color = color,
-		Transparency = 0.15,
-	})
-	tween(ring, seconds, { Size = Vector3.new(0.12, radius * 2, radius * 2), Transparency = 1 })
-	Debris:AddItem(ring, seconds + 0.05)
+	fx("shockwave", at, color, radius, seconds)
 end
 
 -- Everyone (and every dummy) who is alive.
 local function bodies(): { Target }
 	local list = {}
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		local character, humanoid, root = living(player)
 		if character and humanoid and root then
 			table.insert(list, { character = character, humanoid = humanoid, root = root, player = player })
@@ -261,7 +234,7 @@ local function hurt(target: Target, amount: number, from: Vector3, killer: Playe
 	if target.humanoid.Health <= 0 then
 		return
 	end
-	DamageService:damage(target.humanoid, amount)
+	DamageService:damage(target.humanoid, amount, killer)
 	DamageService:hurt(target.humanoid, from)
 	if target.humanoid.Health <= 0 then
 		DeathService:die(target.character, target.root, Vector3.yAxis * 10, nil, { killer = killer, weapon = weapon })
@@ -356,11 +329,7 @@ end
 
 -- A bolt out of the sky onto a point.
 local function strike(at: Vector3)
-	local top = at + Vector3.new(rng:NextNumber(-4, 4), 34, rng:NextNumber(-4, 4))
-	Lightning.bolt(kit.folder(), top, at, { color = C.riftPrimary, core = C.riftCore, width = 0.22, life = 0.12, branches = 3 })
-	local flash = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at + Vector3.yAxis * 2), Transparency = 1 })
-	light(flash, C.riftPrimary, 24, 6)
-	Debris:AddItem(flash, 0.15)
+	fx("strike", at, C.riftPrimary, C.riftCore)
 end
 
 local function ellipsoid(frame: CFrame, size: Vector3, color: Color3, transparency: number): Part
@@ -616,7 +585,7 @@ local function follow(portal: Portal)
 	if not portal.exit or not portal.closes or os.clock() >= portal.closes then
 		return
 	end
-	for _, other in Players:GetPlayers() do
+	for _, other in Roster.all() do -- bots go through rifts too
 		if other == portal.caster or traveling[other] then
 			continue
 		end
@@ -947,7 +916,7 @@ local function orb(killer: Player, at: Vector3)
 end
 
 -- AbilityService: every death. Each kill makes its own orb, even with the armor already gone.
-function Tower.killed(_victim: Player?, killer: Player?, character: Model?)
+function AgentAbilities.killed(_victim: Player?, killer: Player?, character: Model?)
 	if not killer or not character or lit[killer] ~= killer.Character then
 		return
 	end
@@ -1004,6 +973,7 @@ local function dryUp(player: Player, water: Water)
 		if index then
 			table.remove(kit.walls, index)
 		end
+		CollectionService:RemoveTag(column.body, "SightWall")
 		-- the crest breaks into foam and the rest falls in a sheet to mist
 		sparks(column.foam.Position, C.foam, 3, 3)
 		setHeight(column, 0, 0.5)
@@ -1056,6 +1026,7 @@ local function waterWall(player: Player, key: string, feet: Vector3, direction: 
 		}
 		table.insert(water.columns, column)
 		table.insert(kit.walls, column.body)
+		CollectionService:AddTag(column.body, "SightWall") -- clients draw no outlines through it (Shared/SightWalls)
 	end
 	-- 0.00–0.35 the stream races out to the end
 	task.spawn(function()
@@ -1124,7 +1095,7 @@ local function updateWater(player: Player, water: Water, dt: number)
 	end
 	water.nextCheck = os.clock() + 0.1
 	-- a burst of spray where someone walks through
-	for _, other in Players:GetPlayers() do
+	for _, other in Roster.all() do
 		local _, _, root = living(other)
 		if not root then
 			water.sides[other] = nil
@@ -1148,24 +1119,7 @@ end
 local soothing: { [Player]: boolean } = {}
 
 local function healNumber(root: BasePart, amount: number)
-	local board = Instance.new("BillboardGui")
-	board.Size = UDim2.fromOffset(80, 30)
-	board.StudsOffset = Vector3.new(rng:NextNumber(-1, 1), 2.5, 0)
-	board.AlwaysOnTop = true
-	board.LightInfluence = 0
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = "+" .. math.round(amount)
-	label.TextColor3 = C.sootheRing
-	label.TextStrokeTransparency = 0.4
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.Parent = board
-	board.Parent = root
-	tween(board, 0.8, { StudsOffset = board.StudsOffset + Vector3.yAxis * 1.5 })
-	tween(label, 0.8, { TextTransparency = 1, TextStrokeTransparency = 1 })
-	Debris:AddItem(board, 0.85)
+	fx("healNumber", root, amount, C.sootheRing)
 end
 
 local function soothe(player: Player)
@@ -1284,12 +1238,7 @@ end
 -- 06 Fire Crackers
 ---------------------------------------------------------------------
 local function streak(from: Vector3, reach: number?)
-	local angle = rng:NextNumber(0, math.pi * 2)
-	local way = Vector3.new(math.cos(angle), 0, math.sin(angle))
-	local to = from + way * rng:NextNumber(0.6, 1) * (reach or 9)
-	local spark = part({ Size = Vector3.new(0.12, 0.12, 1.2), CFrame = CFrame.lookAlong(from, way), Color = C.crackSpark })
-	tween(spark, 0.22, { CFrame = CFrame.lookAlong(to, way), Transparency = 1 }, Enum.EasingStyle.Linear)
-	Debris:AddItem(spark, 0.25)
+	fx("streak", from, reach, C.crackSpark)
 end
 
 -- One marked spot: the warning ring goes down on the floor at once (for everyone, the size of the targeting
@@ -1491,6 +1440,15 @@ local function setMode(player: Player, cam: Cam)
 	kit.networker:fire(player, "dropcam", cam.body, cam.mode, if cam.ends then now() + (cam.ends - os.clock()) else nil)
 end
 
+-- For BotService: where someone's Dropcam is and what it is doing ("mounted", "falling"...), if they have one.
+function AgentAbilities.camOf(player: Player): (Vector3?, string?)
+	local cam = cams[player]
+	if not cam or not cam.body.Parent then
+		return nil, nil
+	end
+	return cam.body.Position, cam.mode
+end
+
 local function blow(player: Player, cam: Cam?)
 	if not cam or cams[player] ~= cam then
 		return -- one blast, whatever set it off
@@ -1512,6 +1470,7 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 	local body = kit.device(player, frame, Vector3.new(0.9, 0.8, 0.7), Color3.fromRGB(38, 42, 56), 1, function()
 		blow(player, cam) -- one shot, mounted, falling or rolling
 	end)
+	body:SetAttribute("MapMark", "Dropcam") -- the minimap shows it (MinimapService)
 	local function attach(props: { [string]: any }): Part
 		props.Anchored = false
 		props.Massless = true
@@ -1663,6 +1622,9 @@ end
 handlers.Dropcam = function(phase: string, cast: Cast)
 	local player = cast.player
 	local cam = cams[player]
+	if (phase == "drop" or phase == "blow") and GrenadeService:isLocked() then
+		return -- in the buy phase it can be put up and watched through, not dropped or set off
+	end
 	if phase == "drop" then
 		if cam and cam.mode == "mounted" then
 			-- off the wall: gravity takes it straight down
@@ -1691,7 +1653,7 @@ handlers.Dropcam = function(phase: string, cast: Cast)
 end
 
 -- AbilityService: the way its owner looks, as a yaw; the drone turns to drive that way.
-function Tower.drive(player: Player, yaw: number)
+function AgentAbilities.drive(player: Player, yaw: number)
 	if math.abs(yaw) >= 1e4 then
 		return
 	end
@@ -1722,7 +1684,7 @@ local holding: { [Player]: BasePart } = {}
 local holdSince: { [Player]: number } = {}
 
 -- Puts an orb for ability `name` in their right hand, or with nil takes it away.
-function Tower.hold(player: Player, name: string?)
+function AgentAbilities.hold(player: Player, name: string?)
 	local old = holding[player]
 	holding[player] = nil
 	holdSince[player] = nil
@@ -1792,30 +1754,7 @@ end
 
 -- A puff of dust, with grit flying out of it.
 local function dustPuff(at: Vector3, count: number, speed: number)
-	local holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-	local puff = emitter(holder, C.quakeDust, 0, {
-		LightEmission = 0,
-		Speed = NumberRange.new(speed * 0.4, speed),
-		SpreadAngle = Vector2.new(80, 80),
-		EmissionDirection = Enum.NormalId.Top,
-		Acceleration = Vector3.yAxis * -1,
-		Drag = 2,
-		Lifetime = NumberRange.new(0.6, 1.2),
-		Size = NumberSequence.new(0.7, 2),
-		Transparency = NumberSequence.new(0.35, 1),
-	})
-	puff:Emit(count)
-	local grit = emitter(holder, C.quakeRock, 0, {
-		LightEmission = 0,
-		Speed = NumberRange.new(speed, speed * 1.8),
-		SpreadAngle = Vector2.new(60, 60),
-		EmissionDirection = Enum.NormalId.Top,
-		Acceleration = Vector3.yAxis * -45,
-		Size = NumberSequence.new(0.2, 0.1),
-		Transparency = NumberSequence.new(0),
-	})
-	grit:Emit(math.ceil(count / 2))
-	Debris:AddItem(holder, 1.6)
+	fx("dustPuff", at, count, speed, C.quakeDust, C.quakeRock)
 end
 
 -- A jagged crack from `from`, out along `out` (flat), `length` long, in kinked pieces that narrow.
@@ -2235,7 +2174,7 @@ end
 -- 10 Flame Wall
 ---------------------------------------------------------------------
 -- The left button sends a flame running out along the floor, through walls too. While the button is held it
--- turns toward where its caster looks (Tower.drive); let go and it runs on straight, to Length along its
+-- turns toward where its caster looks (AgentAbilities.drive); let go and it runs on straight, to Length along its
 -- path. Then the wall rises from the near end to the far end and burns: it hurts enemies in it, heals its
 -- caster once a cast, and blocks sight (kit.walls) from both sides. Anyone can still walk and shoot through.
 type Section = { from: Vector3, to: Vector3, frame: CFrame, length: number, core: Part, glow: Part, starts: number, lit: boolean }
@@ -2307,6 +2246,7 @@ local function rise(section: Section)
 		end
 	end
 	table.insert(kit.walls, section.glow) -- it hides what is behind it from now on
+	CollectionService:AddTag(section.glow, "SightWall")
 end
 
 local function flameWall(player: Player, start: Vector3, heading: Vector3)
@@ -2456,6 +2396,7 @@ local function flameWall(player: Player, start: Vector3, heading: Vector3)
 		if index then
 			table.remove(kit.walls, index)
 		end
+		CollectionService:RemoveTag(section.glow, "SightWall")
 		section.lit = false
 		for _, effect in section.glow:GetChildren() do
 			if effect:IsA("ParticleEmitter") then
@@ -2501,7 +2442,7 @@ end
 ---------------------------------------------------------------------
 -- Every frame, and a new round
 ---------------------------------------------------------------------
-function Tower.update(dt: number)
+function AgentAbilities.update(dt: number)
 	for _, portal in table.clone(portals) do
 		updatePortal(portal, dt)
 		follow(portal)
@@ -2523,7 +2464,7 @@ function Tower.update(dt: number)
 	end
 end
 
-function Tower.reset()
+function AgentAbilities.reset()
 	round += 1
 	table.clear(portals)
 	for player in aiming do
@@ -2547,9 +2488,9 @@ function Tower.reset()
 	table.clear(squelched)
 	table.clear(drawing)
 	for player in table.clone(holding) do
-		Tower.hold(player, nil)
+		AgentAbilities.hold(player, nil)
 	end
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		local character = player.Character
 		if character then
 			character:SetAttribute("FlameArmor", nil)
@@ -2562,9 +2503,9 @@ function Tower.reset()
 	end
 end
 
-function Tower.forget(player: Player)
+function AgentAbilities.forget(player: Player)
 	stopAim(player)
-	Tower.hold(player, nil)
+	AgentAbilities.hold(player, nil)
 	waters[player] = nil
 	cams[player] = nil
 	shocked[player] = nil
@@ -2575,9 +2516,9 @@ function Tower.forget(player: Player)
 	drawing[player] = nil
 end
 
-function Tower.init(given: Kit)
+function AgentAbilities.init(given: Kit)
 	kit = given
 	DamageService.absorbed = absorbed
 end
 
-return Tower
+return AgentAbilities

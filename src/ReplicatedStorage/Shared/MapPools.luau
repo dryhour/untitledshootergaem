@@ -1,0 +1,10 @@
+-- Which maps each game mode is played on. A mode's list holds names of maps in ReplicatedStorage.Assets.Maps; an empty
+-- list means any map. A map can also name its modes itself, with an attribute "Modes" on it (e.g. "duel,gungame"):
+-- either puts it in the pool. FLAGS.MAP, when set, still picks one map by name over all of this.
+-- The modes: match (the queue's normal game), practice (the menu's Practice), duel (1v1), gungame (the gun game 1v1).
+return {
+	match = {},
+	practice = {},
+	duel = { "Scrims" },
+	gungame = { "Scrims" },
+} :: { [string]: { string } }

@@ -19,4 +19,44 @@ function Items.slotOf(tool: Instance): number?
 	return nil
 end
 
+local LAST_SLOT = 7
+local GADGET_ORDER = { "Bomb", "Grenade", "SmokeGrenade" } -- then the rest by name
+
+local function gadgetRank(tool: Instance): number
+	for rank, tag in GADGET_ORDER do
+		if CollectionService:HasTag(tool, tag) then
+			return rank
+		end
+	end
+	return #GADGET_ORDER + 1
+end
+
+-- Their tools in each of the 7 slots: guns in 1 and 2, then the bomb and gadgets one to a slot from 4.
+function Items.layout(tools: { Instance }): { { Tool } }
+	local list: { { Tool } } = {}
+	for slot = 1, LAST_SLOT do
+		list[slot] = {}
+	end
+	local gadgets: { Tool } = {}
+	for _, tool in tools do
+		local slot = tool:IsA("Tool") and Items.slotOf(tool)
+		if slot == 4 then
+			table.insert(gadgets, tool :: Tool)
+		elseif slot then
+			table.insert(list[slot], tool :: Tool)
+		end
+	end
+	table.sort(gadgets, function(a, b)
+		local first, second = gadgetRank(a), gadgetRank(b)
+		if first ~= second then
+			return first < second
+		end
+		return a.Name < b.Name
+	end)
+	for index, tool in gadgets do
+		table.insert(list[math.min(3 + index, LAST_SLOT)], tool)
+	end
+	return list
+end
+
 return Items

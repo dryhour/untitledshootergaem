@@ -16,6 +16,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -35,6 +36,7 @@ local KillFeedService = require(script.Parent.KillFeedService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local RoundService = require(script.Parent.RoundService)
 local TeamService = require(script.Parent.TeamService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 -- Which side won, for each way a round can end. "restart" isn't here: nobody wins it, and it is played again.
 local WINNER = {
@@ -73,6 +75,7 @@ type Member = {
 }
 
 local phase: Phase = "lobby"
+local AUTO_START_DELAY = 3 -- seconds after joining in Studio before the match starts by itself
 local members: { [Player]: Member } = {}
 local selectEnds = 0 -- workspace:GetServerTimeNow()
 local buyEnds, roundEnds = 0, 0
@@ -86,7 +89,12 @@ local planted = false
 local winner = 0 -- of the match, once it has ended
 local fielded = { false, false } -- squads that have had anyone in this match
 
-local MatchService = {}
+local MatchService = {
+	beforePlay = nil :: (() -> ())?, -- set by BotService: fills the empty slots with bots as a match starts
+	afterPlay = nil :: (() -> ())?, -- and takes them away again once it is over
+	onJoined = nil :: ((Player) -> ())?, -- someone joined a match going on: a bot makes room for them
+	onLeft = nil :: ((Player, Team?) -> ())?, -- someone left one: a bot takes their place
+}
 
 local function newGun(fresh: boolean): Gun
 	return { fitted = {}, fresh = fresh, parts = {} }
@@ -248,6 +256,9 @@ function MatchService.tellAll(self)
 			publish(player)
 			self.networker:fire(player, "changed", snapshot(player))
 		end
+		for _, bot in Roster.bots() do
+			publish(bot) -- what a player shows of themselves, for the scoreboard
+		end
 	end)
 end
 
@@ -312,7 +323,26 @@ local function join(player: Player)
 	if phase ~= "select" then
 		lockIn(player, nil) -- too late to choose
 	end
+	if MatchService.onJoined and not Roster.isBot(player) then
+		MatchService.onJoined(player)
+	end
 	MatchService:tellAll()
+end
+
+-- For BotService: a bot joining a match going on, in a player's place.
+function MatchService.addMember(_self, who: any)
+	join(who)
+end
+
+-- For BotService: a bot leaving, to make room for a player.
+function MatchService.removeMember(self, who: any)
+	members[who] = nil
+	self:tellAll()
+end
+
+-- Whether a match is being played (past agent select).
+function MatchService.isPlaying(_self): boolean
+	return phase == "playing" or phase == "select"
 end
 
 -- Called by MatchController: they are looking at an agent.
@@ -446,7 +476,7 @@ local function keepOrLose()
 		table.clear(member.extra)
 		for _, tool in toolsOf(player) do
 			local name = tool:GetAttribute("GunType")
-			if name and not own[name] then
+			if name and not own[name] then -- picked up, whoever's it was; a side switch clears them (startOver)
 				local attached = {}
 				for _, slot in Attachments.Slots do
 					attached[slot] = tool:GetAttribute(Attachments.attribute(slot))
@@ -537,7 +567,14 @@ local function putGun(player: Player, member: Member, index: number, replaced: {
 	for _, other in replaced do
 		member.guns[other] = nil
 	end
+	local kept = member.extra[slot]
 	member.extra[slot] = nil
+	if kept then -- a gun kept from an earlier round is left on the ground, not lost
+		local old = toolFor(player, kept.gun)
+		if old then
+			InventoryService:dropTool(player, old)
+		end
+	end
 	local gun = newGun(true)
 	gun.payer = payer
 	member.guns[index] = gun
@@ -805,6 +842,119 @@ function MatchService.gift(self, player: Player, userId: any)
 	self:tellAll()
 end
 
+-- Called by BotService in each buy phase: spends a bot's credits as a sensible player would, going by what the
+-- whole team can afford, so the team buys together and saves together:
+--   pistol round (the first of each half): a light shield and an ability
+--   full buy (they can afford their best main weapon and a heavy shield, or kept a gun): all of it, then abilities
+--   force buy (the team can full buy but they can't, or the round can't be given up): the best gun they can
+--   eco (the team is short): nothing, unless a cheap ability still leaves a full buy for next round
+-- Returns which of those it was.
+function MatchService.botBuy(self, bot: any): string?
+	local member = members[bot]
+	if phase ~= "playing" or not member or not member.agent or cantBuy(bot) then
+		return nil
+	end
+	local agent = Agents.All[member.agent]
+	local function buy(item: string)
+		trade(self, bot, item, false)
+	end
+	local total, count = 0, 0
+	for _, other in members do
+		if other.squad == member.squad then
+			total += other.credits
+			count += 1
+		end
+	end
+	local teamAverage = if count > 0 then total / count else member.credits
+	local hasMain = member.extra.Main ~= nil
+	local mains = {} -- the main weapons on sale, dearest first
+	for index, entry in agent.Guns do
+		local slot = GunConfig[entry.Gun].Slot
+		if index > 1 and member.guns[index] and slot == "Main" then
+			hasMain = true
+		end
+		if entry.Price and slot == "Main" then
+			table.insert(mains, { index = index, price = entry.Price })
+		end
+	end
+	table.sort(mains, function(a, b)
+		return a.price > b.price
+	end)
+	local light, heavy = Shop.armor("light"), Shop.armor("heavy")
+	local fullCost = (if hasMain or not mains[1] then 0 else mains[1].price) + heavy.Price
+	local played = #history
+	local last = Config.RoundsToWin - 1
+	local pistolRound = played == 0 or played == Config.HalfTime
+	local mustWin = played + 1 == Config.HalfTime or scores[1] >= last or scores[2] >= last
+	local mode
+	if pistolRound then
+		mode = "pistol"
+	elseif hasMain or member.credits >= fullCost then
+		mode = "full"
+	elseif teamAverage >= fullCost or mustWin then
+		mode = "force"
+	else
+		mode = "eco"
+	end
+	-- the dearest main weapon costing at most `spend`
+	local function gun(spend: number): boolean
+		for _, offer in mains do
+			if offer.price <= spend then
+				buy("gun:" .. offer.index)
+				return true
+			end
+		end
+		return false
+	end
+	local function abilities()
+		for _, kind in { "ability", "expensive" } do
+			local thing = if kind == "ability" then agent.Ability else agent.Expensive
+			if member.credits >= thing.Price then
+				buy(kind)
+			end
+		end
+	end
+	if mode == "pistol" then
+		if member.credits >= light.Price then
+			buy("armor:light")
+		end
+		abilities()
+	elseif mode == "full" then
+		if not hasMain then
+			gun(member.credits - heavy.Price)
+		end
+		if member.credits >= heavy.Price then
+			buy("armor:heavy")
+		elseif member.credits >= light.Price then
+			buy("armor:light")
+		end
+		abilities()
+		if agent.Gadget and member.credits >= agent.Gadget.Price then
+			buy("gadget")
+		end
+	elseif mode == "force" then
+		if not gun(member.credits - light.Price) then
+			gun(member.credits)
+		end
+		if member.credits >= light.Price then
+			buy("armor:light")
+		end
+		abilities()
+	else
+		local nextRound = member.credits + Config.Credits.Loss[math.min(losses[member.squad] + 1, #Config.Credits.Loss)]
+		if nextRound - agent.Ability.Price >= fullCost then
+			buy("ability")
+		end
+	end
+	return mode
+end
+
+-- For BotService: the squad a bot plays for, and whether it is attacking.
+function MatchService.sideOf(_self, who: any): string?
+	local member = members[who]
+	return member and sideName(member.squad)
+end
+
 ---------------------------------------------------------------------
 -- Playing
 
@@ -881,6 +1031,7 @@ local function roundEnded(how: string)
 			plant = member.earned.plant,
 			kills = member.earned.kill,
 			next = member.credits,
+			gained = member.credits - before,
 			capped = before + amount > pay.Max,
 		}
 	end
@@ -928,6 +1079,9 @@ local function emptySquad(): number?
 end
 
 function MatchService.play(self)
+	if self.beforePlay then
+		self.beforePlay()
+	end
 	-- teams as they are now become the squads
 	TeamService:balance()
 	attacking = 1
@@ -936,7 +1090,7 @@ function MatchService.play(self)
 	table.clear(history)
 	winner = 0
 	table.clear(members)
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
 	end
 	fielded = { false, false }
@@ -947,9 +1101,36 @@ function MatchService.play(self)
 
 	phase = "select"
 	selectEnds = workspace:GetServerTimeNow() + Config.SelectTime
+	-- bots pick last, once every real player has, from what their team hasn't got
+	local botsPicked = false
+	local function pickBots()
+		if botsPicked then
+			return
+		end
+		botsPicked = true
+		for player, member in members do
+			if Roster.isBot(player) and not member.agent then
+				local free = {}
+				for _, id in Agents.Order do
+					if not taken(member.squad, id, player) then
+						table.insert(free, id)
+					end
+				end
+				lockIn(player, if #free > 0 then free[math.random(#free)] else nil)
+			end
+		end
+		self:tellAll()
+	end
 	self:tellAll()
 	local hurried = false
 	while workspace:GetServerTimeNow() < selectEnds do
+		local pending = false
+		for player, member in members do
+			pending = pending or (not Roster.isBot(player) and member.agent == nil)
+		end
+		if not pending then
+			pickBots()
+		end
 		local waiting = false
 		for _, member in members do
 			waiting = waiting or member.agent == nil
@@ -962,10 +1143,11 @@ function MatchService.play(self)
 		task.wait(0.1)
 	end
 	for player, member in members do
-		if not member.agent then
+		if not member.agent and not Roster.isBot(player) then
 			lockIn(player, member.hover)
 		end
 	end
+	pickBots()
 
 	phase = "playing"
 	local counted = 0
@@ -1003,6 +1185,10 @@ function MatchService.play(self)
 				end
 			elseif isOvertime() then
 				swapSides()
+				for _, member in members do -- every gun is reset on a side switch
+					member.guns = { newGun(false) }
+					member.extra = {}
+				end
 			end
 		end
 	end
@@ -1010,7 +1196,7 @@ function MatchService.play(self)
 	phase = "ended"
 	self:tellAll()
 	task.wait(Config.EndTime)
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		if player.Character then
 			player.Character:Destroy()
 		end
@@ -1018,6 +1204,9 @@ function MatchService.play(self)
 	end
 	BombService:clear()
 	table.clear(members)
+	if self.afterPlay then
+		self.afterPlay()
+	end
 	phase = "lobby"
 	self:tellAll()
 end
@@ -1044,9 +1233,21 @@ function MatchService.init(self)
 	Players.PlayerAdded:Connect(function(player)
 		join(player)
 		self:tellAll() -- the lobby's count
+		if RunService:IsStudio() then
+			-- in Studio nobody types "start": the match begins once the client has had a moment to load
+			task.delay(AUTO_START_DELAY, function()
+				if player.Parent then
+					self:start(player)
+				end
+			end)
+		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
+		local wasIn = members[player] ~= nil
 		members[player] = nil
+		if wasIn and self.onLeft then
+			self.onLeft(player, player.Team)
+		end
 		task.defer(self.tellAll, self)
 	end)
 end

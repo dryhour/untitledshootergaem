@@ -1,4 +1,4 @@
--- Tuning for the agents' abilities and gadgets (AbilityService, and TowerAbilities for the ones with a Cooldown).
+-- Tuning for the agents' abilities and gadgets (AbilityService, and AgentAbilities for the ones with a Cooldown).
 -- Times in seconds, distances in studs. An ability with a Cooldown can be used again and again in a round once bought.
 -- Q or E takes an ability out (an orb in hand); the left button uses it, the right button or a weapon puts it away.
 return {
@@ -13,7 +13,7 @@ return {
 	Shock = { Throw = 80, Lift = 6, Gravity = 60, Flight = 2.5, Radius = 12, Charge = 0.5, Pulses = 2, Every = 1, Slow = 0.65, SlowTime = 1.25, Cooldown = 18 },
 	Breach = { Reach = 45, Delay = 0.9, Damage = 0.4 }, -- Damage: share of a grenade's
 	-- Fragger 2
-	Flash = { Fuse = 1.3, Reach = 90, Facing = 2.5, Away = 0.5 }, -- seconds blind, looking at it or not
+	Flash = { Fuse = 1.3, Reach = 90, Facing = 2.5, FacingDot = 0.3 }, -- seconds blind, and how far in front of you it has to be (1 is dead ahead, 0.3 is about 70 degrees off); looking away, nothing
 	-- Flame Wall: the left button sends a flame out along the floor (through walls too) at Speed, turning at most
 	-- Turn radians a second toward where its caster looks while the button is held, for Length studs of path,
 	-- saved every Piece studs. Then the wall rises from the near end at Rise studs a second, Height tall and

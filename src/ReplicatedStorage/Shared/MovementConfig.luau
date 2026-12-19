@@ -1,7 +1,8 @@
 -- Tuning for player movement. Speeds are in studs/second, accelerations in studs/second^2.
 return {
-	RunSpeed = 30, -- default; there is no sprint
+	RunSpeed = 25, -- default; there is no sprint
 	WalkSpeed = 16, -- holding the walk key
+	EmptyHandsSpeed = 28, -- running with nothing in hand (3 on the hotbar)
 	CrouchSpeed = 5,
 
 	-- Ground, the Counter-Strike way: friction is always dragging and input pushes against it,
@@ -13,11 +14,17 @@ return {
 
 	-- Jumping and bunny hopping: pressing jump again just before you land skips the ground
 	-- friction and keeps your speed. In the air your momentum follows the camera, and A/D strafe.
-	JumpHeight = 3,
+	JumpHeight = 4,
+	-- Weight: on top of the world's gravity, players are pulled down by this much more, and by FallWeight times
+	-- that again (and the world's) once they are on the way down, so a jump is quick up and snaps back to the floor.
+	-- The jump itself is made faster to match, so it still reaches JumpHeight.
+	ExtraGravity = 0,
+	FallWeight = 0.8,
 	JumpBuffer = 0.15, -- a press this long before landing still jumps
 	JumpCooldown = 0.05, -- after landing, before you can jump again; keep it below JumpBuffer to bunny hop
-	AirAcceleration = 60, -- how sharply air strafing bends your path
-	AirCap = 8, -- how fast A/D can push you sideways in the air
+	AirAcceleration = 90, -- how sharply air strafing bends your path
+	AirCap = 12, -- how fast any direction key can push you that way in the air (what turning the camera while holding it builds on)
+	AirFollow = 0, -- 0 to 1: how much your momentum turns with the camera by itself, with or without a key held
 	MaxAirSpeed = 32, -- bunny hop speed limit
 
 	-- Short slows
@@ -34,7 +41,7 @@ return {
 	-- Gun accuracy
 	AccurateSpeed = 0.3, -- below this fraction of RunSpeed, moving costs no accuracy
 	AimAccurateSpeed = 2, -- studs/second; aiming, moving any faster than this costs accuracy
-	CrouchSpread = 0.8, -- spread multiplier while crouched
+	CrouchSpread = 0.5, -- spread multiplier while crouched
 
 	JumpKeys = { Enum.KeyCode.Space, Enum.KeyCode.ButtonA },
 	WalkKeys = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 },

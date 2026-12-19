@@ -1,7 +1,8 @@
 -- With FLAGS.TEAMS_ENABLED, what you see from dying until the next round: a moment of your own body
 -- (DeathCameraController), then whoever on your team is still alive, through their eyes: where they look,
 -- with the gun and arms they hold up, which fire, reload and move as theirs do. Click for the next one,
--- right click for the last. With no teammates left it is anyone alive.
+-- right click for the last. With no teammates left it stays on your own body (DeathCameraController), unless you are
+-- attacking and the bomb is planted: then, a moment later, it looks down on the bomb until the next round.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,10 +11,14 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
+local Bots = require(Shared:WaitForChild("Bots"))
+local BombController = require(script.Parent.BombController)
+local CameraController = require(script.Parent.CameraController)
 local EffectsController = require(script.Parent.EffectsController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 local DeathCameraController = require(script.Parent.DeathCameraController)
@@ -25,35 +30,58 @@ local SpectateHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitF
 local BODY_TIME = 3 -- seconds spent on our own body first
 local TURN_FOLLOW = 30 -- how closely the view follows where they look
 local MOVE_FOLLOW = 40 -- and where they are
+local BOMB_WAIT = 2 -- seconds from the last attacker dying to looking at the bomb
+local BOMB_HEIGHT = 24 -- studs above it, or less under a ceiling
+local BOMB_LEAN = 0.35 -- how far to the side the view is from straight above, for each stud up
+local BOMB_TURN = 0.12 -- radians a second it goes round
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
+local watched = false -- we have been through someone's eyes since dying
 local deadSince: number? = nil -- os.clock()
-local target: Player? = nil
+local target: Instance? = nil -- a teammate: a Player, or a bot's folder (Shared/Bots)
 local eye: Vector3? = nil -- where the view is, once we have seen someone
 local looking = Vector3.zAxis -- and which way
 local hidden: Model? = nil -- whose body is out of sight, as we are inside it
 local view: any = nil -- the gun they hold: { tool, cfg, vm, motion, springs, fx, reloading, ... }
 local rng = Random.new()
 
+local aloneSince: number? = nil -- os.clock() when the last of the team (or we) died
+local bombView: { position: Vector3, angle: number }? = nil -- looking down on the planted bomb
+
 local context: InputContext
 
 local SpectateController = {}
 
-local function choices(): { Player }
-	local team, anyone = {}, {}
+local function idOf(other: Instance): number
+	return if other:IsA("Player") then other.UserId else (other:GetAttribute("UserId") or 0) :: number
+end
+
+local function nameOf(other: Instance): string
+	return if other:IsA("Player") then other.DisplayName else other.Name
+end
+
+local function bodyOf(other: Instance): Model?
+	return if other:IsA("Player") then other.Character else Bots.characterOf(other)
+end
+
+-- Living teammates to watch: players first, then bots.
+local function choices(): { Instance }
+	local list: { Instance } = {}
 	for _, other in Players:GetPlayers() do
-		if other ~= player and other:GetAttribute("Alive") then
-			table.insert(anyone, other)
-			if other.Team == player.Team then
-				table.insert(team, other)
-			end
+		if other ~= player and other:GetAttribute("Alive") and other.Team == player.Team then
+			table.insert(list, other)
 		end
 	end
-	local list = if #team > 0 then team else anyone
+	local team = player.Team and player.Team.Name
+	for _, folder in Bots.folders() do
+		if team and folder:GetAttribute("Alive") and folder:GetAttribute("Team") == team then
+			table.insert(list, folder)
+		end
+	end
 	table.sort(list, function(a, b)
-		return a.UserId < b.UserId
+		return idOf(a) > 0 and idOf(b) < 0 or (idOf(a) > 0) == (idOf(b) > 0) and math.abs(idOf(a)) < math.abs(idOf(b))
 	end)
 	return list
 end
@@ -64,7 +92,7 @@ local function switch(step: number)
 	local index = target and table.find(list, target)
 	local new = if index then list[(index - 1 + step) % #list + 1] else list[1]
 	if new and new ~= target then
-		RoundController:watch(new) -- has the server load the map around them
+		RoundController:watch(new :: any) -- has the server load the map around them
 	end
 	target = new
 end
@@ -85,6 +113,7 @@ local function clearView()
 	if view then
 		ViewmodelController:destroy(view.vm)
 		view = nil
+		CameraController:setFov(CameraController.BaseFov) -- out of their sights
 	end
 	if hidden then
 		for _, d in hidden:GetDescendants() do
@@ -124,6 +153,8 @@ local function newView(tool: Tool, character: Model)
 		cfg = cfg,
 		vm = vm,
 		motion = ViewmodelMotion.new(s),
+		aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping), -- 0 hip, 1 sights, as in GunController
+		aimAlpha = 0,
 		pos = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
 		rot = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
 		tilt = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
@@ -131,7 +162,7 @@ local function newView(tool: Tool, character: Model)
 		reloading = false,
 		reloadStart = 0,
 		shellAlpha = 0,
-		slide = Slide.new(),
+		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 	}
 end
 
@@ -209,7 +240,14 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	end
 	now.reloading = reloading
 
-	local lowered, moved = now.motion:step(dt, root, 0)
+	-- they are aiming down sights: so are we, through their eyes
+	local aiming = character:GetAttribute("Aiming") == true and not reloading
+	now.aimAlpha = approach(now.aimAlpha, if aiming then 1 else 0, dt, cfg.AimTime)
+	CameraController:setFov(CameraController.BaseFov + (cfg.AimFov - CameraController.BaseFov) * now.aimAlpha)
+	now.aim.target = if aiming then 1 else 0
+	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, now.aim:step(dt))
+	ViewmodelController:setVisible(now.vm, not (cfg.Scope == true and now.aimAlpha > 0.85))
+	local lowered, moved = now.motion:step(dt, root, now.aimAlpha)
 	local rot = now.rot:step(dt)
 	moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
 	local tilt, step = 0, nil
@@ -229,16 +267,66 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
 	local empty = tool:GetAttribute("Ammo") == 0 and not reloading
 	ViewmodelController:setSlide(now.vm, now.slide:step(dt, empty))
-	ViewmodelController:pivotTo(now.vm, camera.CFrame * cfg.HipOffset * dip * moved)
+	ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
 	if step == "in" then
 		now.pos:kick(Vector3.new(0, 1.5, 0))
 		now.rot:kick(Vector3.new(45, 0, rng:NextNumber(-20, 20)))
 	end
 end
 
+-- Down on the bomb, going slowly round it.
+local function fromAbove(dt: number, now: { position: Vector3, angle: number })
+	now.angle += BOMB_TURN * dt
+	local from = now.position + Vector3.yAxis
+	local way = Vector3.new(math.cos(now.angle) * BOMB_LEAN, 1, math.sin(now.angle) * BOMB_LEAN) * BOMB_HEIGHT
+	local ceiling = workspace:Spherecast(from, 0.4, way, GrenadeFlight.params())
+	local at = from + (if ceiling then way.Unit * math.max(ceiling.Distance - 0.2, 1) else way)
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(at, now.position)
+	camera.Focus = CFrame.new(now.position)
+end
+
+-- Attacking with the whole team dead and the bomb planted: whether the view is the bomb's, or about to be.
+local function watchBomb(dt: number, list: { Instance }): boolean
+	if bombView then
+		fromAbove(dt, bombView) -- to the end of the round, whatever becomes of it
+		return true
+	end
+	if #list > 0 then
+		aloneSince = nil
+		return false
+	end
+	local since = aloneSince or os.clock()
+	aloneSince = since
+	local position = BombController:plantedAt()
+	if not position or not player.Team or player.Team.Name ~= "Attackers" then
+		return false
+	end
+	if os.clock() - since < BOMB_WAIT then
+		-- stays where it is meanwhile: on our body, or where the last teammate died
+		if watched then
+			clearView()
+			SpectateHud.set(nil)
+			context.Enabled = false
+		end
+		return true
+	end
+	clearView()
+	DeathCameraController:stop()
+	CameraController:setFov(CameraController.BaseFov)
+	context.Enabled = false
+	target, eye, watched = nil, nil, false
+	SpectateHud.set("THE BOMB", false)
+	RoundController:watchBomb()
+	bombView = { position = position, angle = rng:NextNumber(0, math.pi * 2) }
+	fromAbove(dt, bombView :: any)
+	return true
+end
+
 -- Back to our own eyes.
 local function stop(humanoid: Humanoid)
-	deadSince, target, eye = nil, nil, nil
+	deadSince, target, eye, watched = nil, nil, nil, false
+	aloneSince, bombView = nil, nil
 	clearView()
 	camera.CameraType = Enum.CameraType.Custom
 	context.Enabled = false
@@ -265,24 +353,40 @@ local function update(dt: number)
 	end
 	local since = deadSince or os.clock()
 	deadSince = since
+	local list = choices()
+	if watchBomb(dt, list) then
+		return
+	end
 	if os.clock() - since < BODY_TIME then
 		return
 	end
 
-	local list = choices()
 	if not target or not table.find(list, target) then
 		switch(1) -- the one we watched died or left, or a teammate has come along
+		if not target and watched then
+			-- nobody left on the team: our own body again
+			watched = false
+			clearView()
+			SpectateHud.set(nil)
+			DeathCameraController:resume()
+		end
 	end
 	context.Enabled = #list > 0 and not MouseController.free
-	SpectateHud.set(if target then target.DisplayName else nil, #list > 1)
+	SpectateHud.set(if target then nameOf(target) else nil, #list > 1)
 
-	local character = target and target.Character
+	local character = target and bodyOf(target)
 	local head = character and character:FindFirstChild("Head") :: BasePart?
 	if character and head then
 		DeathCameraController:stop()
+		watched = true
 		camera.CameraSubject = head
 		firstPerson(dt, character, head)
 	end
+end
+
+-- Whoever we are watching through their eyes (a Player, or a bot's folder), or nil.
+function SpectateController.watching(_self): Instance?
+	return if watched then target else nil
 end
 
 function SpectateController.init(_self)

@@ -298,7 +298,7 @@ local function refresh()
 	if state.me then
 		local least, fresh = MatchController:minNext(state)
 		nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
-		lastRound.Text = if state.me.receipt then `LAST ROUND:  {MatchController:receiptText(state.me.receipt)}` else ""
+		lastRound.Text = ""
 	end
 	fillTeam()
 	fillGoods(state)
@@ -306,8 +306,8 @@ end
 
 function ShopScreen.setOpen(self, open: boolean)
 	local state = MatchController.current
-	if open and (not state or state.phase ~= "playing" or not state.me) then
-		return
+	if open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
+		return -- only in the buy phase
 	end
 	if open == self.open then
 		return
@@ -406,6 +406,10 @@ function ShopScreen.start(self)
 			return
 		end
 		local left = state.buyEnds - workspace:GetServerTimeNow()
+		if left <= 0 or state.roundOver then
+			self:setOpen(false) -- the buy phase is over
+			return
+		end
 		if canBuy(state) then
 			status.Text = `BUY PHASE  ·  {UI.clock(left)}`
 			status.TextColor3 = UI.Muted

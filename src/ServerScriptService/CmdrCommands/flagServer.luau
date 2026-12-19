@@ -5,7 +5,7 @@ local FLAGS = require(Shared.FLAGS)
 
 local AT_START = { TEAMS_ENABLED = true, MATCHES_ENABLED = true, ABILITY_TEST_MODE = true } -- only read as the server starts
 
-return function(_context, name: string, on: boolean): string
+return function(_context, name: string, text: string): string
 	name = string.upper(name)
 	if FLAGS.DEFAULTS[name] == nil then
 		return `There is no flag called {name}. Try "flags".`
@@ -13,6 +13,20 @@ return function(_context, name: string, on: boolean): string
 	if AT_START[name] then
 		return `{name} is only read when the server starts; change it in Shared/FLAGS.`
 	end
-	Shared.FLAGS:SetAttribute(name, on)
-	return `{name} = {tostring(on)} (takes effect from the next spawn)`
+	local default = FLAGS.DEFAULTS[name]
+	local value: any
+	if type(default) == "number" then
+		value = tonumber(text)
+		if not value then
+			return `{name} takes a number.`
+		end
+	else
+		local word = string.lower(text)
+		if word ~= "true" and word ~= "false" then
+			return `{name} takes true or false.`
+		end
+		value = word == "true"
+	end
+	Shared.FLAGS:SetAttribute(name, value)
+	return `{name} = {tostring(value)} (takes effect from the next spawn)`
 end

@@ -1,5 +1,8 @@
 {
   "name": "untitledshootergaem",
+  "servePlaceIds": [
+    105595112353407
+  ],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {

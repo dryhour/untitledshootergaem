@@ -19,6 +19,11 @@ local SIGHT_BEHIND_GRIP = 0.31 -- studs
 local HANDGUARD_DROP = 0.07 -- studs a palm-up hand sits lower, so the thumb stays beside the gun
 local MUZZLE_OVERLAP = 0.03 -- studs of the barrel that go into what is put on it
 local SLIDE_TRAVEL = 0.12 -- how far a slide goes back, as a share of the gun's length
+local BOLT_TRAVEL = 0.07 -- and a bolt (it is inside the gun, and has less room)
+local BOLT_ACTION_TRAVEL = 0.11 -- a bolt a hand works
+local BOLT_ACTION_DELAY = 0.28 -- seconds after the shot that it is worked
+local BOLT_NAMES = { "Bolt", "Bolt Mechanism", "BoltCenter" }
+local HANDLE_MOVES = { FAL = true } -- guns whose charging handle goes back and forth with the bolt
 -- The holo sights, in studs. What it shows is in Reticles.
 local HOLO = {
 	Length = 0.34,
@@ -239,14 +244,14 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	addAttachment("RightGrip", RIGHT_HAND + gripPoint)
 	addAttachment("LeftGrip", CFrame.Angles(0, 0, math.rad(foreRoll)) * LEFT_HAND + point(fore) + Vector3.new(foreSide, drop, 0))
 
-	local function attach(part: BasePart, slide: boolean?)
+	local function attach(part: BasePart, travel: number?)
 		part.Anchored = false
 		part.CanCollide = false
 		part.CanTouch = false
 		part.CanQuery = false
 		part.Massless = true
 		part.Parent = tool
-		if slide then
+		if travel then
 			-- a slide can move on its weld (Shared/Slide): back is the way it goes, in the handle's space
 			local weld = Instance.new("Weld")
 			weld.Name = "SlideWeld"
@@ -254,7 +259,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			weld.Part1 = part
 			weld.C0 = handle.CFrame:ToObjectSpace(part.CFrame)
 			weld:SetAttribute("Back", handle.CFrame:VectorToObjectSpace(body.CFrame.ZVector))
-			weld:SetAttribute("Travel", size.X * SLIDE_TRAVEL)
+			weld:SetAttribute("Travel", size.X * travel)
 			weld.Parent = part
 			return
 		end
@@ -338,11 +343,17 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	addAttachment("Sight", sight)
 
 	local hasMagazine = false
-	local slides: { [BasePart]: boolean } = {}
+	local slides: { [BasePart]: number } = {} -- how far the parts that go back on firing do, as a share of the gun's length
+	local boltAction = (cfg.FireInterval or 0) >= 0.8 -- worked by hand after every shot
+	tool:SetAttribute("SlideDelay", if boltAction then BOLT_ACTION_DELAY else nil)
 	local port = Vector3.new(0, size.Y * 0.25, gripPoint.Z - 0.4) -- where casings come out
 	for _, part in parts do
 		local magazine = isMagazine(part, own.Mag)
-		slides[part] = isNamed(part, { "Slide" }, model)
+		if isNamed(part, { "Slide" }, model) then
+			slides[part] = SLIDE_TRAVEL
+		elseif isNamed(part, BOLT_NAMES, model) or (HANDLE_MOVES[gunType] and isNamed(part, { "Charging Handle" }, model)) then
+			slides[part] = if boltAction then BOLT_ACTION_TRAVEL else BOLT_TRAVEL
+		end
 		if part.Name == "Bolt" then
 			port = frame:PointToObjectSpace(part.Position)
 		end

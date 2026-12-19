@@ -1,6 +1,8 @@
 -- What BombController shows: the banner at the top, and in the middle the plant or defuse prompt and its bar.
 local Players = game:GetService("Players")
 
+local Hud = require(script.Parent.Hud)
+
 local BombHud = {}
 
 local banner: TextLabel, prompt: TextLabel, barBack: Frame, barFill: Frame
@@ -30,15 +32,36 @@ local function build()
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 4
 
-	banner = text("Banner", 22, gui)
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 112) -- under the mouse hint
-	banner.Size = UDim2.fromOffset(700, 30)
-
-	prompt = text("Prompt", 16, gui)
-	prompt.AnchorPoint = Vector2.new(0.5, 0.5)
-	prompt.Position = UDim2.fromScale(0.5, 0.68)
-	prompt.Size = UDim2.fromOffset(400, 24)
+	-- the banner and the prompt are MainHud's (see Hud), or plain ones when the design has none
+	local designedBanner = Hud.find("BombBanner")
+	local buyLabel = Hud.find("BuyTimeLabel")
+	if designedBanner and designedBanner:IsA("TextLabel") then
+		banner = designedBanner
+	elseif buyLabel and buyLabel:IsA("TextLabel") and buyLabel.Parent then
+		-- (MainHud's BombBanner is the top bar's own "BOMB PLANTED".) The notices look like the buy phase line,
+		-- a copy of it just above.
+		banner = buyLabel:Clone()
+		banner.Name = "BombNotice"
+		banner.Position = buyLabel.Position - UDim2.fromScale(0, buyLabel.Size.Y.Scale * 1.1)
+		banner.Parent = buyLabel.Parent
+	else
+		banner = text("Banner", 22, gui)
+		banner.AnchorPoint = Vector2.new(0.5, 0)
+		banner.Position = UDim2.fromScale(0.5, 0.125) -- under the mouse hint
+		banner.Size = UDim2.fromScale(0.4, 0.03)
+		banner.TextScaled = true
+	end
+	local designedPrompt = Hud.find("BombPrompt")
+	if designedPrompt and designedPrompt:IsA("TextLabel") then
+		prompt = designedPrompt
+	else
+		prompt = text("Prompt", 16, gui)
+		prompt.AnchorPoint = Vector2.new(0.5, 0.5)
+		prompt.Position = UDim2.fromScale(0.5, 0.68)
+		prompt.Size = UDim2.fromOffset(400, 24)
+	end
+	banner.Text, prompt.Text = "", ""
+	banner.Visible, prompt.Visible = false, false
 
 	barBack = Instance.new("Frame")
 	barBack.Name = "Progress"
@@ -59,6 +82,9 @@ local function build()
 
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
+
+-- Seconds until the planted bomb goes off, or nil without one (BombController sets it; TopBar shows it).
+BombHud.left = nil :: number?
 
 -- nil hides it.
 function BombHud.banner(message: string?, color: Color3?)

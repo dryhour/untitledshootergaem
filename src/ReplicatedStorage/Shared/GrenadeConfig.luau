@@ -22,6 +22,8 @@ return {
 	SmokeGrowTime = 0.6,
 	SmokeTime = 15, -- from going off until it has cleared
 	SmokeFadeTime = 1.5, -- the last part of that, spent clearing
+	SmokeBlowAway = 0.5, -- a blast near enough to the cloud blows it away, over this long
+	SmokeBlowRadius = 9, -- how near, from the edge of the cloud
 
 	-- Hurting people: full damage within FullRadius, none past DamageRadius, and walls and cover block it
 	Damage = 120,
@@ -34,6 +36,7 @@ return {
 
 	-- Breaking cover (the parts in Workspace.Map.Cover)
 	BreakRadius = 10, -- how much of a block is blown out
+	ShotBreakRadius = 4.5, -- the same, when it is shot out instead
 	BreakLead = 0.12, -- how long before the flash and bang the cover bursts
 	PieceSize = 3.5, -- rough width of the pieces; bigger means fewer of them
 	PieceSpeed = 40,
@@ -41,6 +44,11 @@ return {
 	PieceLifetime = 4,
 	PieceDistance = 250, -- further from a blast than this you see the hole but no chunks
 	ShrinkTime = 1, -- the last part of that, spent shrinking away
+
+	-- Breaking cover by shooting it: each bullet takes its (body) damage off the block, and when CoverHealth is
+	-- gone the cover round that spot bursts like a grenade's. Wood and glass can't be shot out, only blown up.
+	CoverHealth = 400,
+	UnshootableMaterials = { Enum.Material.Wood, Enum.Material.WoodPlanks, Enum.Material.Glass },
 
 	-- Sounds of the cover breaking: RockBreak with the blast, RockHit as chunks land
 	HitSounds = 8, -- at most this many landings are heard per blast

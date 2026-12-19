@@ -10,10 +10,12 @@ local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local Networker = require(ReplicatedStorage.Packages.Networker)
+local FLAGS = require(Shared.FLAGS)
 
 local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
 local GrenadeService = require(script.Parent.GrenadeService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local EVERY = 0.15
 local HALF_VIEW = math.cos(math.rad(55)) -- how far to the side of where they face they see
@@ -52,11 +54,42 @@ local function inView(eyes: { CFrame }, point: Vector3, params: RaycastParams, r
 	return false
 end
 
+-- Deathmatch (no teams): everyone is on their own, so each player sees themselves and whoever they have in view
+-- (or a scan has caught), bots too.
+local function tellEach(self: any)
+	local params = GrenadeFlight.params()
+	for _, player in Players:GetPlayers() do
+		local from, root = eye(player)
+		local allies, enemies = {}, {}
+		local eyes = {}
+		if from and root then
+			table.insert(eyes, from)
+			table.insert(allies, { id = player.UserId, position = root.Position, look = from.LookVector })
+		end
+		for _, other in Roster.all() do
+			if other == player then
+				continue
+			end
+			local theirs, theirRoot = eye(other)
+			if theirs and theirRoot then
+				if AbilityService:isRevealed(other) or inView(eyes, theirs.Position, params) or inView(eyes, theirRoot.Position, params) then
+					table.insert(enemies, { id = other.UserId, position = theirRoot.Position })
+				end
+			end
+		end
+		self.networker:fire(player, "seen", allies, enemies, nil, {})
+	end
+end
+
 local function tell(self: any)
+	if not FLAGS.TEAMS_ENABLED then
+		tellEach(self)
+		return
+	end
 	local params = GrenadeFlight.params()
 	local bomb, carrier = BombService:where()
-	local bySide: { [Team]: { Player } } = {}
-	for _, player in Players:GetPlayers() do
+	local bySide: { [Team]: { any } } = {}
+	for _, player in Roster.all() do -- bots show, and see, like players
 		if player.Team then
 			local list = bySide[player.Team] or {}
 			table.insert(list, player)
@@ -75,7 +108,7 @@ local function tell(self: any)
 		end
 		local enemies = {}
 		local carrierSeen = false
-		for _, player in Players:GetPlayers() do
+		for _, player in Roster.all() do
 			if player.Team ~= team then
 				local from, root = eye(player)
 				if from and root then
@@ -87,12 +120,20 @@ local function tell(self: any)
 				end
 			end
 		end
+		-- our side's drones, cameras and charges always; theirs only while one of ours has them in view
+		local abilities = {}
+		for _, found in AbilityService:markers() do
+			local ours = found.team == team
+			if ours or inView(eyes, found.position, params, reaches) then
+				table.insert(abilities, { id = `{found.owner.UserId}{found.kind}`, kind = found.kind, position = found.position, ally = ours })
+			end
+		end
 		local shown: Vector3? = nil
 		if bomb and (team.Name == "Attackers" or carrierSeen or (not carrier and inView(eyes, bomb + Vector3.yAxis, params, reaches))) then
 			shown = bomb
 		end
 		for _, player in members do
-			self.networker:fire(player, "seen", allies, enemies, shown)
+			self.networker:fire(player, "seen", allies, enemies, shown, abilities)
 		end
 	end
 end

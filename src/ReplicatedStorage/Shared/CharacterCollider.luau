@@ -3,11 +3,11 @@
 -- top of the head; like Roblox's own, it stays off the floor so stairs and slopes still work.
 -- Bullets pass through it and hit the body parts.
 local PhysicsService = game:GetService("PhysicsService")
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Config = require(script.Parent:WaitForChild("MovementConfig"))
 local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+local Bots = require(script.Parent:WaitForChild("Bots"))
 
 local NAME = "Collider"
 local GROUP = "CharacterCollider"
@@ -87,9 +87,8 @@ end
 -- off again before each physics step. Limp bodies keep theirs, to land on.
 function CharacterCollider.start()
 	RunService.PreSimulation:Connect(function()
-		for _, player in Players:GetPlayers() do
-			local character = player.Character
-			local collider = character and character:FindFirstChild(NAME) :: BasePart?
+		for _, character in Bots.allCharacters() do
+			local collider = character:FindFirstChild(NAME) :: BasePart?
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			if not character or not collider or not humanoid then
 				continue

@@ -17,6 +17,7 @@ local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
 local AbilityService = require(script.Parent.AbilityService)
 local InventoryService = require(script.Parent.InventoryService)
+local Roster = require(script.Parent.Parent.Modules.Roster)
 
 -- In workspace:GetServerTimeNow(), which clients share, so a late message doesn't put their clock behind.
 local buyEnds = 0
@@ -71,7 +72,7 @@ end
 local function spawnAll()
 	table.clear(fielded)
 	local waiting = 0
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		waiting += 1
 		task.spawn(function()
 			spawnPlayer(player)
@@ -103,7 +104,7 @@ local function eliminated(side: string): boolean
 	if not fielded[side] then
 		return false
 	end
-	for _, player in Players:GetPlayers() do
+	for _, player in Roster.all() do
 		if TeamService:isOn(player, side) and isAlive(player) then
 			return false
 		end
@@ -118,22 +119,64 @@ end
 
 -- Called by SpectateController: they are dead and want to watch someone. Their surroundings are loaded
 -- instead of their own body's. Only teammates, while there are any.
-function RoundService.watch(_self, player: Player, target: Player)
-	if typeof(target) ~= "Instance" or not target:IsA("Player") then
+function RoundService.watch(_self, player: Player, given: any)
+	local target: any = given
+	if typeof(target) ~= "Instance" then
 		return
+	end
+	if not target:IsA("Player") then
+		-- a bot's folder (Shared/Bots): the bot itself
+		local bot = nil
+		for _, other in Roster.bots() do
+			if Roster.folderOf(other) == target then
+				bot = other
+			end
+		end
+		if not bot then
+			return
+		end
+		target = bot
 	end
 	if player:GetAttribute("Alive") or not target:GetAttribute("Alive") then
 		return
 	end
-	if target.Team ~= player.Team then
-		for _, other in Players:GetPlayers() do
+	local who: any = target
+	if who.Team ~= player.Team then
+		for _, other in Roster.all() do
 			if other:GetAttribute("Alive") and other.Team == player.Team then
 				return
 			end
 		end
 	end
-	local character = target.Character
+	local character = who.Character
 	player.ReplicationFocus = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Called by SpectateController: a dead attacker with nobody left to watch looks at the planted bomb. What is loaded
+-- for them goes by a part of our own, as the bomb's goes away when the round ends.
+local bombFocus: Part? = nil
+function RoundService.watchBomb(_self, player: Player)
+	local position = BombService:where()
+	if player:GetAttribute("Alive") or not position or not BombService:isPlanted() or not TeamService:isOn(player, "Attackers") then
+		return
+	end
+	for _, other in Roster.all() do
+		if TeamService:isOn(other, "Attackers") and other:GetAttribute("Alive") then
+			return
+		end
+	end
+	local focus = bombFocus
+	if not focus or not focus.Parent then
+		focus = Instance.new("Part")
+		focus.Name = "BombFocus"
+		focus.Anchored, focus.CanCollide, focus.CanQuery, focus.CanTouch = true, false, false, false
+		focus.Transparency = 1
+		focus.Size = Vector3.one
+		focus.Parent = workspace
+		bombFocus = focus
+	end
+	(focus :: Part).Position = position
+	player.ReplicationFocus = focus
 end
 
 function RoundService.play(self)
@@ -151,6 +194,7 @@ function RoundService.play(self)
 	roundEnds = buyEnds + Config.RoundTime
 	GrenadeService:lockUntil(buyEnds)
 	self.networker:fireAll("buying", buyEnds)
+	self.networker:fireAll("started")
 	if self.onStart then
 		self.onStart(buyEnds, roundEnds) -- MatchService
 	end
@@ -188,7 +232,7 @@ function RoundService.init(self)
 		setWalls(false)
 		return
 	end
-	self.networker = Networker.server.new("RoundService", self, { self.ready, self.watch })
+	self.networker = Networker.server.new("RoundService", self, { self.ready, self.watch, self.watchBomb })
 	Players.CharacterAutoLoads = false -- one life; spawnPlayer does it
 	setWalls(true)
 	Players.PlayerAdded:Connect(function(player)

@@ -12,22 +12,28 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local GrenadeFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeFlight"))
 local DroneWalk = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DroneWalk"))
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityConfig"))
+local AbilityFx = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityFx"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
+local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
+local ViewmodelMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelMotion"))
+local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
 local MouseController = require(script.Parent.MouseController)
+local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
-local TowerAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("AbilityAim"))
+local NoiseOverlay = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("NoiseOverlay"))
+local AgentAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("AbilityAim"))
 
 local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- a gadget in hand, in camera space
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
 local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
 local STEER_EVERY = 0.05
-local LOOK_SPEED = 0.004 -- radians per pixel of mouse movement, piloting
 local EYE = 0.5 -- the view, above the drone's middle
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
+local motion: any = nil -- how the held gadget sways, from ViewmodelMotion
 
 local AbilityController = { networker = nil :: any }
 
@@ -97,6 +103,7 @@ local function watch(character: Model)
 		local handle = child:WaitForChild("Handle", 5) :: BasePart?
 		if handle and heldTool == child then
 			viewmodel = ViewmodelController:buildItem(child, handle, 0.6, RIGHT_HAND, LEFT_HAND)
+			motion = ViewmodelMotion.new(GunConfig.Base.Springs)
 		end
 	end)
 	character.ChildRemoved:Connect(function(child)
@@ -149,6 +156,7 @@ local function buildDroneGui()
 	tint.BackgroundTransparency = 0.93
 	tint.BorderSizePixel = 0
 	tint.Parent = gui
+	NoiseOverlay.add(gui)
 	local border = Instance.new("Frame")
 	border.Size = UDim2.new(1, -16, 1, -16)
 	border.Position = UDim2.fromOffset(8, 8)
@@ -256,36 +264,39 @@ function AbilityController.flashed(_self, seconds: number)
 	InventoryHud.flash(seconds)
 end
 
--- Called by AbilityService for the tower abilities (Interface/Game/AbilityAim does them).
+-- Called by AbilityService for the agent abilities (Interface/Game/AbilityAim does them).
 function AbilityController.warp(_self, ...)
-	TowerAim:warp(...)
+	AgentAim:warp(...)
 end
 
 function AbilityController.dropcam(_self, ...)
-	TowerAim:dropcam(...)
+	AgentAim:dropcam(...)
 end
 
 function AbilityController.scanned(_self, ...)
-	TowerAim:scanned(...)
+	AgentAim:scanned(...)
 end
 
 function AbilityController.scannedMe(_self, ...)
-	TowerAim:scannedMe(...)
+	AgentAim:scannedMe(...)
 end
 
 local function status(): string
+	-- watching a teammate: their abilities and shield, not ours
+	local watching = SpectateController:watching()
+	local source: Instance = watching or player
 	local parts = {}
 	for _, key in { "Q", "E" } do
-		local name = player:GetAttribute("Ability" .. key) :: string?
-		local tower = TowerAim.label(key)
-		if tower then
-			table.insert(parts, tower)
+		local name = source:GetAttribute("Ability" .. key) :: string?
+		local label = if watching then nil else AgentAim.label(key)
+		if label then
+			table.insert(parts, label)
 		elseif name then
 			local spaced = string.gsub(name, "(%l)(%u)", "%1 %2")
-			table.insert(parts, `{key} {string.upper(spaced)} x{player:GetAttribute("Charges" .. key) or 0}`)
+			table.insert(parts, `{key} {string.upper(spaced)} x{source:GetAttribute("Charges" .. key) or 0}`)
 		end
 	end
-	local character = living()
+	local character = if watching then (if watching:IsA("Player") then watching.Character else Bots.characterOf(watching)) else living()
 	local shield = character and character:GetAttribute("Shield")
 	if type(shield) == "number" and shield > 0 then
 		table.insert(parts, `SHIELD {math.ceil(shield)}`)
@@ -297,7 +308,9 @@ local function update(dt: number)
 	local left = math.max(endsAt - os.clock(), 0)
 	InventoryHud.status(if piloting then `DRONE  {math.ceil(left)}s` else status())
 	if viewmodel then
-		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local lowered, moved = motion:step(dt, root, 0)
+		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * lowered * moved)
 	end
 	if piloting and not craft then
 		-- it hasn't streamed in yet
@@ -323,10 +336,10 @@ local function update(dt: number)
 	local mouse = Vector2.zero
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		mouse = UserInputService:GetMouseDelta() * Sensitivity.hip -- the player's own sensitivity
+		mouse = UserInputService:GetMouseDelta() * Sensitivity.hip * Sensitivity.PerPixel -- turns like normal
 	end
-	yaw -= mouse.X * LOOK_SPEED
-	pitch = math.clamp(pitch - mouse.Y * LOOK_SPEED, -1.3, 1.3)
+	yaw -= mouse.X
+	pitch = math.clamp(pitch - mouse.Y, -1.3, 1.3)
 	part.LocalTransparencyModifier = 1 -- we're inside it, so it would fill the view
 	for _, piece in part:GetChildren() do
 		if piece:IsA("BasePart") then
@@ -376,9 +389,17 @@ local function action(context: InputContext, name: string, keys: { Enum.KeyCode 
 	return new
 end
 
+-- The server says what to show (Shared/AbilityFx); each screen makes it.
+function AbilityController.fx(_self, name: string, ...)
+	local make = (AbilityFx :: any)[name]
+	if make then
+		make(...)
+	end
+end
+
 function AbilityController.init(self)
 	self.networker = Networker.client.new("AbilityService", self)
-	TowerAim.connect(function(...)
+	AgentAim.connect(function(...)
 		self.networker:fire(...)
 	end)
 end
@@ -390,12 +411,12 @@ function AbilityController.start(_self)
 	for key, code in { Q = Enum.KeyCode.Q, E = Enum.KeyCode.E } do
 		local input = action(context, if key == "Q" then "Cheap" else "Expensive", { code })
 		input.Pressed:Connect(function()
-			if not MouseController.free and not TowerAim.press(key) then
+			if not MouseController.free and not AgentAim.press(key) then
 				use(key)
 			end
 		end)
 		input.Released:Connect(function()
-			TowerAim.release(key)
+			AgentAim.release(key)
 		end)
 	end
 	action(context, "Gadget", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()

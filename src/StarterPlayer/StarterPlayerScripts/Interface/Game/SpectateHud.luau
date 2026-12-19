@@ -1,6 +1,8 @@
 -- Who you are watching, at the bottom of the screen (SpectateController).
 local Players = game:GetService("Players")
 
+local Hud = require(script.Parent.Hud)
+
 local SpectateHud = {}
 
 local label: TextLabel, hint: TextLabel
@@ -32,8 +34,11 @@ local function build()
 	gui.Name = "SpectateHUD"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 4
-	label = text("Name", 22, -70, gui)
-	hint = text("Hint", 14, -48, gui)
+	-- MainHud's (see Hud), or plain ones when the design has none
+	local designedName, designedHint = Hud.find("SpectateName"), Hud.find("SpectateHint")
+	label = if designedName and designedName:IsA("TextLabel") then designedName else text("Name", 22, -70, gui)
+	hint = if designedHint and designedHint:IsA("TextLabel") then designedHint else text("Hint", 14, -48, gui)
+	label.Visible, hint.Visible = false, false
 	hint.Text = "CLICK TO SWITCH"
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end

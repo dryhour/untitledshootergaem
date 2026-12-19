@@ -11,11 +11,12 @@ local FLAGS = require(Shared.FLAGS)
 local GunConfig = require(Shared.GunConfig)
 local GunModels = require(Shared.GunModels)
 local GrenadeService = require(script.Parent.GrenadeService)
+local Roster = require(Modules.Roster)
 
 local RANDOM_SLOTS = { "Main", "Sidearm" } -- one random gun of each, in hotbar order (see Slot in GunConfig)
 local rng = Random.new()
 
-local LoadoutService = {}
+local LoadoutService = { ladderGun = nil :: ((any) -> string?)? } -- ladderGun: set by GunGameService
 
 local built: { [string]: Tool } = {} -- finished guns, ready to copy
 
@@ -100,10 +101,18 @@ function LoadoutService.init(self)
 			self.kit(player) -- in a match, what they have bought (MatchService), instead of all this
 			return
 		end
-		for _, gunType in spawnGuns() do
+		local ladderGun = if FLAGS.GUN_GAME and LoadoutService.ladderGun then (LoadoutService.ladderGun :: any)(player) else nil
+		local guns: { string } = if ladderGun then { ladderGun } else spawnGuns()
+		for _, gunType in guns do
 			self:give(player, gunType)
 		end
-		GrenadeService:give(player) -- after the guns, so it comes last on the hotbar
+		local shield = tonumber(FLAGS.SPAWN_SHIELD) or 0
+		if shield > 0 and player.Character then
+			player.Character:SetAttribute("Shield", shield) -- every life
+		end
+		if not ladderGun then
+			GrenadeService:give(player) -- after the guns, so it comes last on the hotbar
+		end
 	end
 	local function onPlayer(player: Player)
 		player.CharacterAdded:Connect(function()
@@ -114,6 +123,7 @@ function LoadoutService.init(self)
 		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
+	Roster.onAdded(onPlayer)
 	for _, player in Players:GetPlayers() do
 		onPlayer(player)
 	end
