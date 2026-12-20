@@ -1,0 +1,199 @@
+-- The bar at the top: both teams, the score, what phase the round is in, and the clock in its diamond with the bomb's
+-- banner under it. Interface/Game/TopBar fills it in.
+--   bar.setTeam(ours, states): a PlayerIcon for each of `states`
+local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
+local PlayerIcon = require(script.Parent.PlayerIcon)
+
+local scale = UDim2.fromScale
+local MIDDLE = Vector2.new(0.5, 0.5)
+
+local TopBar = {}
+
+local function score(name: string, x: number): TextLabel
+	return New "TextLabel" {
+		Name = name,
+		Text = "0",
+		FontFace = Parts.Bold,
+		TextScaled = true,
+		TextStrokeTransparency = 0,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		AnchorPoint = MIDDLE,
+		Position = scale(x, 0.5),
+		Size = scale(1, 0.6),
+		Parts.aspect(),
+	}
+end
+
+local function team(name: string, right: number, alignment: Enum.HorizontalAlignment): Frame
+	return New "Frame" {
+		Name = name,
+		AnchorPoint = Vector2.new(right, 0),
+		BackgroundTransparency = 1,
+		Position = scale(right, 0),
+		Size = scale(0.35, 1),
+		New "UIGridLayout" {
+			CellPadding = scale(0.02, 0),
+			CellSize = scale(0.184, 1),
+			HorizontalAlignment = alignment,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		},
+		Parts.padding(0.1, 0.1, 0.2, 0.2),
+	}
+end
+
+local function clockBox(): Frame
+	return New "Frame" {
+		Name = "TimerBox",
+		BackgroundColor3 = Color3.fromRGB(35, 35, 35),
+		BackgroundTransparency = 0.55,
+		Rotation = 45,
+		Size = scale(1, 1),
+		ZIndex = 2,
+		Parts.outline(0.06, { New "UIGradient" { Rotation = 45, Transparency = Parts.fade(0, 0, 0.5014, 1, 1, 0) } }),
+		Parts.aspect(),
+		New "UIShadow" {
+			BlurRadius = UDim.new(0, 20),
+			ShowBehindParent = false,
+			Spread = scale(0.2, 0.2),
+			Transparency = 0.47,
+			New "UIGradient" { Rotation = 40, Transparency = Parts.fade(0, 0, 0.2992, 0, 0.5014, 1, 0.7022, 0, 1, 0) },
+		},
+		Parts.outline(0.13, {
+			Color = Parts.Black,
+			Transparency = 0.55,
+			ZIndex = 0,
+			New "UIGradient" { Rotation = 45, Transparency = Parts.fade(0, 0, 0.5014, 1, 1, 0) },
+		}),
+		New "UIBlur" {},
+	}
+end
+
+function TopBar.new()
+	local left = team("LeftTeam", 0, Enum.HorizontalAlignment.Right)
+	local right = team("RightTeam", 1, Enum.HorizontalAlignment.Left)
+	local ourScore, theirScore = score("ScoreLeft", 0.4), score("ScoreRight", 0.6)
+	local status: TextLabel = New "TextLabel" {
+		Name = "RoundStatus",
+		Text = "",
+		FontFace = Parts.Roboto,
+		TextScaled = true,
+		AnchorPoint = Vector2.new(0.5, 0.25),
+		Position = scale(0.5, 0),
+		Size = scale(0.3, 0.4),
+		ZIndex = 2,
+		Parts.padding(0, 0, 0.1, 0),
+		New "UIShadow" { BlurRadius = UDim.new(0, 20), Spread = scale(-0.4, -0.4), Transparency = 0.5 },
+	}
+	local timer: TextLabel = New "TextLabel" {
+		Name = "TimerText",
+		Text = "",
+		FontFace = Parts.Bold,
+		TextScaled = true,
+		AnchorPoint = MIDDLE,
+		Position = scale(0.5, 0.5),
+		Size = scale(2, 1),
+		ZIndex = 3,
+		Parts.scale(0.68),
+		New "UIShadow" { BlurRadius = UDim.new(0, 20), Mode = Enum.ApplyShadowMode.Text, Spread = scale(-0.3, -0.3), ZIndex = 0 },
+		Parts.padding(0.1, 0.1, 0.2, 0),
+	}
+	local planted: Frame = New "Frame" {
+		Name = "BombBanner",
+		AnchorPoint = MIDDLE,
+		BackgroundTransparency = 1,
+		Position = scale(0.5, 1),
+		Size = scale(3, 0.5),
+		Visible = false,
+		New "TextLabel" {
+			Name = "BombBannerText",
+			Text = "BOMB PLANTED",
+			FontFace = Parts.Bold,
+			TextScaled = true,
+			TextColor3 = Parts.Black,
+			AnchorPoint = MIDDLE,
+			Position = scale(0.5, 0.5),
+			Size = scale(1, 1),
+			ZIndex = 5,
+			New "UIGradient" { Offset = Vector2.new(0, 0.2), Rotation = 90, Transparency = Parts.fade(0, 0, 1, 1) },
+		},
+	}
+	local glow = Parts.textGlow(Parts.White, 0, 1.71)
+	glow.ZIndex = 4 -- over the clock's diamond, under the words
+	glow.Parent = planted
+	local edges = Parts.fade(0, 0.4809, 0.3292, 1, 0.4973, 1, 0.6981, 0.9563, 1, 0.4481)
+	local frame: Frame = New "Frame" {
+		Name = "TopBar",
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.5,
+		Position = scale(0.5, 0),
+		Size = scale(0.55, 1),
+		Visible = false,
+		Parts.outline(0.06, { Transparency = 0.14, New "UIGradient" { Rotation = -85, Transparency = edges } }),
+		Parts.trim({
+			Parts.innerShadow(20, 0.7, New "UIGradient" { Transparency = Parts.fade(0, 0, 0.2964, 1, 0.4973, 1, 0.6967, 1, 1, 0) }),
+		}),
+		New "Frame" {
+			Name = "Clock",
+			AnchorPoint = MIDDLE,
+			BackgroundTransparency = 1,
+			Position = scale(0.5, 0.5),
+			Size = scale(1, 1.15),
+			clockBox(),
+			timer,
+			Parts.aspect(),
+			planted,
+		},
+		Parts.aspect(15),
+		status,
+		ourScore,
+		theirScore,
+		left,
+		right,
+		New "UIGradient" { Transparency = Parts.fade(0, 0, 0.3092, 0, 0.4973, 1, 0.6813, 0, 1, 0) },
+		New "Frame" {
+			Name = "Pattern",
+			BackgroundTransparency = 0.9,
+			Size = scale(1, 1),
+			Parts.dots(scale(0.015, 0.2), 0.9, New "UIGradient" {
+				Rotation = 2,
+				Scale = 3.1,
+				TileMode = Enum.GradientTileMode.Repeat,
+				Transparency = Parts.fade(0, 1, 0.1653, 1, 0.4932, 0, 0.6995, 0, 0.7992, 1, 0.9918, 1, 1, 0),
+				Type = Enum.GradientType.Elliptical,
+			}),
+			New "UIGradient" { Transparency = Parts.fade(0, 0, 1, 1), Type = Enum.GradientType.Radial },
+		},
+		Parts.outline(0.12, { Color = Parts.Black, Transparency = 0.48, ZIndex = 0, New "UIGradient" { Transparency = edges } }),
+		New "UIBlur" {},
+	}
+
+	local icons = { [left] = {}, [right] = {} } :: { [Frame]: { any } }
+	local function setTeam(ours: boolean, states: { PlayerIcon.State })
+		local side = if ours then left else right
+		local list = icons[side]
+		for index, state in states do
+			if not list[index] then
+				list[index] = PlayerIcon.new(index, if ours then -45 else 45)
+				list[index].frame.Parent = side
+			end
+			list[index].set(state)
+			list[index].frame.Visible = true
+		end
+		for index = #states + 1, #list do
+			list[index].frame.Visible = false
+		end
+	end
+	return {
+		frame = frame,
+		ourScore = ourScore,
+		theirScore = theirScore,
+		status = status,
+		timer = timer,
+		planted = planted,
+		setTeam = setTeam,
+	}
+end
+
+return TopBar

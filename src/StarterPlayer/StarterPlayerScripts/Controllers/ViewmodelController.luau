@@ -126,10 +126,11 @@ end
 
 -- A full-screen ViewportFrame under the HUD, looking through a copy of the main camera. There is only
 -- the one, made at the start and kept: a new one is lit wrong for a second or two, until its sky is in.
-local screenWorld: WorldModel, screenCamera: Camera
+local screen: ScreenGui, screenWorld: WorldModel, screenCamera: Camera
 
 local function buildScreen()
 	local gui = Instance.new("ScreenGui")
+	screen = gui
 	gui.Name = "ViewmodelGui"
 	gui.ResetOnSpawn = false
 	gui.ScreenInsets = Enum.ScreenInsets.None -- the whole screen, so it lines up with the world
@@ -466,6 +467,11 @@ end
 
 function ViewmodelController.setVisible(_self, viewmodel, visible: boolean)
 	viewmodel.model.Parent = if visible then screenWorld else nil
+end
+
+-- Everything in our hands at once: hidden while the shop is open.
+function ViewmodelController.hideAll(_self, hidden: boolean)
+	screen.Enabled = not hidden
 end
 
 function ViewmodelController.destroy(_self, viewmodel)

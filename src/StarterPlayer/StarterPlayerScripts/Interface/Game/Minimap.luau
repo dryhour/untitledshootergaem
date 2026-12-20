@@ -13,18 +13,13 @@ local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitFor
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 
-local SIZE = 220 -- pixels across
 local FOV = 8 -- narrow and far away, so there is next to no perspective
 local STALE = 1 -- seconds without news and the dots go
 local MAP_TRANSPARENCY = 0.85 -- of the map picture, so the design shows through
-local TEXTURE_TRANSPARENCY = 0.9 -- of the design's Texture behind it
 local SCAN_TIME = 3 -- seconds for the scan line to go from the top to the bottom
 local SCAN_PAUSE = 0.6 -- and the wait before it starts again
 local GLIDE = 14 -- how fast the dots catch up with the news (per second; higher is snappier)
 local MARK_ZOOM = 110 -- the picture width (studs) at which marks are their normal size; closer than that they grow
-local CONE_ANGLE = 70 -- degrees our view cone spans
-local CONE_RAYS = 25 -- rays it is drawn with
-local CONE_LENGTH = 0.3 -- of the map's width
 local OTHERS_CONE = 0.5 -- how big the cones of other players and bots are, next to ours
 
 local player = Players.LocalPlayer
@@ -66,15 +61,14 @@ type Mark = {
 	aim: Vector3?, -- where it is going to
 }
 local marks: { [string]: Mark } = {} -- what is drawn, by who it is (or "bomb"); they glide to each new spot
-local cone: GuiObject? = nil -- our view cone, on our own dot: the design's ViewConeHolder, or one built here
-local coneDesigned = false
+local cone: GuiObject -- our view cone, on our own dot
 local sites: { { part: BasePart, label: TextLabel } } = {} -- a letter on each bomb site
 
 local pings: { { frame: Frame, scale: UIScale, position: Vector3, expires: number } } = {} -- see Minimap.ping
 local PING_COLOR = Color3.fromRGB(255, 225, 90)
 local PING_SIZE = 16
 
--- The design's PlayerMarkerHolder (with its PlayerMarker): copied for every character on the map.
+-- The component's marker: copied for every character on the map.
 local markerTemplate: GuiObject? = nil
 
 -- Marks shrink with the picture: zoomed out (the fixed view) they are smaller, so they stay the right size on the map.
@@ -115,56 +109,15 @@ local function dot(character: boolean): Frame
 	return new
 end
 
--- A cone is a fan of thin rays from a dot, fading out with distance.
-local function coneFrame(color: Color3, length: number, strength: number): Frame
-	local made = Instance.new("Frame")
+-- A teammate's cone is a smaller copy of ours.
+local function teammateCone(): GuiObject
+	local made = cone:Clone()
 	made.Name = "ViewCone"
-	made.AnchorPoint = Vector2.new(0.5, 0.5)
-	made.Size = UDim2.fromOffset(0, 0)
-	made.BackgroundTransparency = 1
-	made.ZIndex = 2
+	local smaller = Instance.new("UIScale")
+	smaller.Scale = OTHERS_CONE
+	smaller.Parent = made
 	made.Visible = false
 	made.Parent = holder
-	for i = 0, CONE_RAYS - 1 do
-		local along = i / (CONE_RAYS - 1)
-		local ray = Instance.new("Frame")
-		ray.Name = "Ray"
-		ray.AnchorPoint = Vector2.new(0, 0.5)
-		ray.Position = UDim2.fromScale(0.5, 0.5) -- every ray starts at the dot, in the middle of the cone's frame
-		ray.Size = UDim2.new(length, 0, 0, 4)
-		ray.Rotation = (along - 0.5) * CONE_ANGLE
-		ray.BackgroundColor3 = color
-		ray.BorderSizePixel = 0
-		ray.ZIndex = 2
-		ray.Parent = made
-		local fade = Instance.new("UIGradient")
-		fade.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, strength),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		fade.Parent = ray
-	end
-	return made
-end
-
-local function buildCone()
-	cone = coneFrame(Color3.new(1, 1, 1), CONE_LENGTH, 0.35)
-end
-
--- A teammate's cone is made the same way as ours: a copy of the design's ViewConeHolder, or the one built here.
-local function teammateCone(): GuiObject
-	local made: GuiObject
-	if coneDesigned and cone then
-		made = cone:Clone()
-		made.Name = "ViewCone"
-		local smaller = Instance.new("UIScale")
-		smaller.Scale = OTHERS_CONE
-		smaller.Parent = made
-		made.Parent = holder
-	else
-		made = coneFrame(Color3.new(1, 1, 1), CONE_LENGTH, 0.35)
-	end
-	made.Visible = false
 	return made
 end
 
@@ -193,6 +146,110 @@ function Minimap.ping(position: Vector3, seconds: number)
 	core.Parent = ring
 	UI.corner(core, 6)
 	table.insert(pings, { frame = ring, scale = scaled(ring), position = position, expires = os.clock() + seconds })
+end
+
+-- A line on the map while an ability is aimed (AbilityAim: the Water Wall's), from `from` to `to` with a dot at
+-- the far end, drawn again each frame as the map moves. It goes when it has not been asked for in a moment.
+local previewLine: Frame? = nil
+local previewEnd: Frame? = nil
+local previewFrom, previewTo = Vector3.zero, Vector3.zero
+local previewAsked = -math.huge
+
+function Minimap.preview(from: Vector3, to: Vector3, color: Color3)
+	if not holder then
+		return
+	end
+	if not previewLine then
+		local line = Instance.new("Frame")
+		line.Name = "AbilityPreview"
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.BorderSizePixel = 0
+		line.ZIndex = 4
+		line.Parent = holder
+		local tip = Instance.new("Frame")
+		tip.Name = "AbilityPreviewEnd"
+		tip.AnchorPoint = Vector2.new(0.5, 0.5)
+		tip.Size = UDim2.fromOffset(7, 7)
+		tip.BorderSizePixel = 0
+		tip.ZIndex = 4
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = tip
+		tip.Parent = holder
+		previewLine, previewEnd = line, tip
+	end
+	(previewLine :: Frame).BackgroundColor3 = color;
+	(previewEnd :: Frame).BackgroundColor3 = color
+	previewFrom, previewTo, previewAsked = from, to, os.clock()
+end
+
+-- An outline on the map (the Scan's lane): four corners, joined in order. Shown while asked for each frame.
+local boxLines: { Frame } = {}
+local boxCorners: { Vector3 } = {}
+local boxAsked = -math.huge
+
+function Minimap.previewBox(corners: { Vector3 }, color: Color3)
+	if not holder then
+		return
+	end
+	for i = #boxLines + 1, 4 do
+		local line = Instance.new("Frame")
+		line.Name = "AbilityPreviewBox"
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.BorderSizePixel = 0
+		line.ZIndex = 4
+		line.Parent = holder
+		boxLines[i] = line
+	end
+	for _, line in boxLines do
+		line.BackgroundColor3 = color
+	end
+	boxCorners, boxAsked = corners, os.clock()
+end
+
+local function drawBox()
+	local on = os.clock() - boxAsked < 0.15 and #boxCorners == 4
+	for _, line in boxLines do
+		line.Visible = on
+	end
+	if not on then
+		return
+	end
+	local size = holder.AbsoluteSize
+	local points = {}
+	for i, corner in boxCorners do
+		local at = place(corner)
+		points[i] = Vector2.new(at.X.Scale * size.X, at.Y.Scale * size.Y)
+	end
+	for i, line in boxLines do
+		local from, to = points[i], points[i % 4 + 1]
+		local middle, span = (from + to) / 2, to - from
+		line.Position = UDim2.fromOffset(middle.X, middle.Y)
+		line.Size = UDim2.fromOffset(span.Magnitude + 2, 2)
+		line.Rotation = math.deg(math.atan2(span.Y, span.X))
+	end
+end
+
+local function drawPreview()
+	drawBox()
+	local line, tip = previewLine, previewEnd
+	if not line or not tip then
+		return
+	end
+	local on = os.clock() - previewAsked < 0.15
+	line.Visible, tip.Visible = on, on
+	if not on then
+		return
+	end
+	local size = holder.AbsoluteSize
+	local a, b = place(previewFrom), place(previewTo)
+	local from = Vector2.new(a.X.Scale * size.X, a.Y.Scale * size.Y)
+	local to = Vector2.new(b.X.Scale * size.X, b.Y.Scale * size.Y)
+	local middle, span = (from + to) / 2, to - from
+	line.Position = UDim2.fromOffset(middle.X, middle.Y)
+	line.Size = UDim2.fromOffset(span.Magnitude, 3)
+	line.Rotation = math.deg(math.atan2(span.Y, span.X))
+	tip.Position = UDim2.fromOffset(to.X, to.Y)
 end
 
 function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilities: { any }?)
@@ -281,7 +338,6 @@ end
 -- and when the map changes.
 local sitesOf: Instance? = nil
 local nextSites = 0
-local siteTemplate: TextLabel? = nil
 
 -- Which way up the map goes: our side at the bottom, so if our spawn is at the top (north), it is turned round.
 local nextFlip = 0
@@ -325,19 +381,14 @@ local function updateSites()
 	for _, part in parts do
 		local letter = part.Name:match("^(.-)%s*Site$")
 		if part:IsA("BasePart") and letter and letter ~= "" then
-			local label: TextLabel
-			if siteTemplate then
-				label = siteTemplate:Clone()
-			else
-				label = Instance.new("TextLabel")
-				label.AnchorPoint = Vector2.new(0.5, 0.5)
-				label.Size = UDim2.fromOffset(40, 40)
-				label.BackgroundTransparency = 1
-				label.Font = Enum.Font.GothamBlack
-				label.TextSize = 22
-				label.TextColor3 = Color3.new(1, 1, 1)
-				label.TextStrokeTransparency = 0.3
-			end
+			local label = Instance.new("TextLabel")
+			label.AnchorPoint = Vector2.new(0.5, 0.5)
+			label.Size = UDim2.fromOffset(40, 40)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.GothamBlack
+			label.TextSize = 22
+			label.TextColor3 = Color3.new(1, 1, 1)
+			label.TextStrokeTransparency = 0.3
 			label.Name = "SiteLabel"
 			label.Text = letter:upper()
 			label.ZIndex = 5
@@ -380,9 +431,6 @@ local function glide(dt: number)
 			teammate.Visible = mark.frame.Visible and Vector2.new(look.X, look.Z).Magnitude > 0.01
 			if teammate.Visible then
 				teammate.Position = at
-				if not coneDesigned then
-					teammate.Size = UDim2.fromOffset(holder.AbsoluteSize.X * OTHERS_CONE, 0)
-				end
 				teammate.Rotation = math.deg(math.atan2(look.Z, look.X)) + (if flipped then 180 else 0)
 			end
 		end
@@ -416,9 +464,6 @@ local function glide(dt: number)
 			if flat.Magnitude > 0.01 then
 				-- north (-Z) is up the picture, so the screen's y is the world's Z
 				shown.Rotation = math.deg(math.atan2(flat.Y, flat.X)) + (if flipped then 180 else 0)
-				if not coneDesigned then
-					shown.Size = UDim2.fromOffset(holder.AbsoluteSize.X, 0)
-				end
 			end
 		end
 	end
@@ -515,51 +560,15 @@ local function draw(model: Model)
 end
 
 function Minimap.start(_self)
-	-- MainHud.Minimap (see Hud), or a plain panel when the design has none
-	local designed = Hud.find("Minimap")
-	if designed and designed:IsA("Frame") then
-		holder = designed
-		-- PlayerMarkerHolder is the template for the characters' marks (the view cone is the design's own ViewConeHolder)
-		local sample = holder:FindFirstChild("PlayerMarkerHolder") :: GuiObject?
-		if sample then
-			sample.Visible = false
-			markerTemplate = sample
-		end
-		local texture = holder:FindFirstChild("Texture") :: ImageLabel?
-		if texture then
-			texture.ImageTransparency = TEXTURE_TRANSPARENCY
-		end
-		holder.ClipsDescendants = true
-		local designedSite = holder:FindFirstChild("SiteLabel")
-		if designedSite and designedSite:IsA("TextLabel") then
-			designedSite.Visible = false
-			siteTemplate = designedSite
-		end
-		local trim = holder:FindFirstChild("Trim") :: GuiObject?
-		if trim then
-			trim.ZIndex = 4 -- over the map
-		end
-	else
-		holder = UI.panel(Hud.gui(), { Position = UDim2.fromOffset(16, 64), Size = UDim2.fromOffset(SIZE, SIZE) })
-		holder.BackgroundColor3 = Color3.fromRGB(25, 28, 34)
-		holder.BackgroundTransparency = 0.2
-	end
-	holder.Visible = false
-	local designedCone = holder:FindFirstChild("ViewConeHolder")
-	if designedCone and designedCone:IsA("GuiObject") then
-		designedCone.Visible = false
-		designedCone.ZIndex = 2
-		cone = designedCone
-		coneDesigned = true
-	else
-		buildCone()
-	end
+	local map = Hud.parts().minimap
+	cone, markerTemplate = map.cone, map.marker
+	holder = map.frame
 	RunService.RenderStepped:Connect(glide)
+	RunService.RenderStepped:Connect(drawPreview)
 	local model = ReplicatedStorage:WaitForChild("MinimapMap", 30)
 	if model then
 		draw(model :: Model)
 	end
-	-- the scan line (MainHud.Minimap.ScanLine, a band with its line along the bottom) goes down the map, over and over
 	RunService.RenderStepped:Connect(function() -- the picture follows us
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local camera = view
@@ -576,18 +585,16 @@ function Minimap.start(_self)
 			camera.CFrame = CFrame.lookAt(focus + Vector3.yAxis * height, focus, if flipped then Vector3.zAxis else -Vector3.zAxis)
 		end
 	end)
-	local scan = holder:FindFirstChild("ScanLine") :: GuiObject?
-	if scan then
-		local band = scan.Size.Y.Scale
-		scan.ZIndex = 3
-		RunService.RenderStepped:Connect(function()
-			local t = os.clock() % (SCAN_TIME + SCAN_PAUSE)
-			-- the line is the band's bottom edge: from the top of the map (band above it) to the bottom
-			local edge = math.min(t / SCAN_TIME, 1)
-			scan.Position = UDim2.fromScale(0, edge - band)
-			scan.Visible = holder.Visible and t <= SCAN_TIME
-		end)
-	end
+	-- the scan line (a band with its line along the bottom) goes down the map, over and over
+	local scan: Frame = map.scan
+	local band = scan.Size.Y.Scale
+	RunService.RenderStepped:Connect(function()
+		local t = os.clock() % (SCAN_TIME + SCAN_PAUSE)
+		-- the line is the band's bottom edge: from the top of the map (band above it) to the bottom
+		local edge = math.min(t / SCAN_TIME, 1)
+		scan.Position = UDim2.fromScale(0, edge - band)
+		scan.Visible = holder.Visible and t <= SCAN_TIME
+	end)
 	while true do
 		holder.Visible = os.clock() - heard < STALE and Hud.picked()
 		task.wait(0.2)

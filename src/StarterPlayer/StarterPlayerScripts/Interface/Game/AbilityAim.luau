@@ -1778,46 +1778,41 @@ local function updateQuake(dt: number)
 	end
 end
 
----------------------------------------------------------------------
--- The HUD's words for a key
----------------------------------------------------------------------
-function AbilityAim.label(key: string): string?
+-- Our own ability on that key, for the ability bar (Components/Hud/AbilityBar), and what it is doing, if there is
+-- more to say than that. Nil for an ability that isn't one of these.
+function AbilityAim.state(key: string): (any, string?)
 	local name = player:GetAttribute("Ability" .. key) :: string?
 	if not name or not NAMES[name] then
 		return nil
 	end
-	local textNow = `{key} {NAMES[name]}`
-	local paid = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true
-	local wait = ((player:GetAttribute("Cooldown" .. key) or 0) :: number) - now()
-	if held and held.key == key then
-		textNow = `[{textNow}]` -- in hand
-		if held.charging then
-			textNow ..= ` {math.floor(Aim.scanRange(os.clock() - held.charging))}/{Config.Scan.MaxRange}`
-		end
+	local free = player:GetAttribute("FreeAbilities") == true
+	local paid = free or ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true
+	local wait = if free then 0 else ((player:GetAttribute("Cooldown" .. key) or 0) :: number) - now()
+	local doing: string? = nil
+	local orb = held
+	local inHand = orb ~= nil and orb.key == key
+	if orb and inHand and orb.charging then
+		doing = `{NAMES[name]} {math.floor(Aim.scanRange(os.clock() - orb.charging))}/{Config.Scan.MaxRange}`
 	elseif name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
-		textNow ..= string.format(" WATER %.1fs", player:GetAttribute("WaterLeft") :: number)
+		doing = string.format("WATER %.1fs", player:GetAttribute("WaterLeft") :: number)
 	elseif name == "Dropcam" and player:GetAttribute("Dropcam") then
-		textNow ..= " " .. string.upper(player:GetAttribute("Dropcam") :: string)
-	elseif player:GetAttribute("FreeAbilities") then
-		textNow ..= " FREE"
-	elseif not paid then
-		textNow ..= " x0"
-	elseif wait > 0 then
-		textNow ..= ` {math.ceil(wait)}s`
-	else
-		textNow ..= " READY"
-	end
-	if name == "FlameArmor" then
+		doing = `DROPCAM {string.upper(player:GetAttribute("Dropcam") :: string)}`
+	elseif name == "FlameArmor" then
 		local character = player.Character
 		local untilTime = character and character:GetAttribute("FlameArmorUntil")
 		if character and character:GetAttribute("FlameArmor") and type(untilTime) == "number" then
-			textNow ..= ` (ON {math.max(math.ceil(untilTime - now()), 0)}s)`
+			doing = `FLAME ARMOR {math.max(math.ceil(untilTime - now()), 0)}s`
 		end
 	end
-	if (nudged[key] or 0) > os.clock() then
-		textNow = `>> {textNow} <<` -- pressed while it can't be used
-	end
-	return textNow
+	return {
+		item = name,
+		name = NAMES[name],
+		key = key,
+		ready = paid and wait <= 0,
+		note = if paid and wait > 0 then `{math.ceil(wait)}s` else nil,
+		held = inHand,
+		refused = (nudged[key] or 0) > os.clock(), -- pressed while it can't be used
+	}, doing
 end
 
 ---------------------------------------------------------------------

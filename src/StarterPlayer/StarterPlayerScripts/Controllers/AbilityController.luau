@@ -285,32 +285,43 @@ function AbilityController.scannedMe(_self, ...)
 	AgentAim:scannedMe(...)
 end
 
-local function status(): string
+-- A teammate's ability on that key: we are told which it is and whether they have a use of it.
+local function theirs(source: Instance, key: string): any
+	local name = source:GetAttribute("Ability" .. key) :: string?
+	if not name then
+		return nil
+	end
+	local ready = ((source:GetAttribute("Charges" .. key) or 0) :: number) > 0
+	return { item = name, name = string.gsub(name, "(%l)(%u)", "%1 %2"), key = key, ready = ready }
+end
+
+-- The ability bar, and the line above it: the shield and what an ability in use is doing.
+local function showAbilities(flying: string?)
 	-- watching a teammate: their abilities and shield, not ours
 	local watching = SpectateController:watching()
-	local source: Instance = watching or player
-	local parts = {}
+	local states, words = {}, { flying }
 	for _, key in { "Q", "E" } do
-		local name = source:GetAttribute("Ability" .. key) :: string?
-		local label = if watching then nil else AgentAim.label(key)
-		if label then
-			table.insert(parts, label)
-		elseif name then
-			local spaced = string.gsub(name, "(%l)(%u)", "%1 %2")
-			table.insert(parts, `{key} {string.upper(spaced)} x{source:GetAttribute("Charges" .. key) or 0}`)
+		local state, doing
+		if watching then
+			state = theirs(watching, key)
+		else
+			state, doing = AgentAim.state(key)
+			state = state or theirs(player, key)
 		end
+		states[key] = state
+		table.insert(words, doing)
 	end
 	local character = if watching then (if watching:IsA("Player") then watching.Character else Bots.characterOf(watching)) else living()
 	local shield = character and character:GetAttribute("Shield")
 	if type(shield) == "number" and shield > 0 then
-		table.insert(parts, `SHIELD {math.ceil(shield)}`)
+		table.insert(words, `SHIELD {math.ceil(shield)}`)
 	end
-	return table.concat(parts, "  ")
+	InventoryHud.abilities(states.Q, states.E, table.concat(words, "  ·  "))
 end
 
 local function update(dt: number)
 	local left = math.max(endsAt - os.clock(), 0)
-	InventoryHud.status(if piloting then `DRONE  {math.ceil(left)}s` else status())
+	showAbilities(if piloting then `DRONE {math.ceil(left)}s` else nil)
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local lowered, moved = motion:step(dt, root, 0)

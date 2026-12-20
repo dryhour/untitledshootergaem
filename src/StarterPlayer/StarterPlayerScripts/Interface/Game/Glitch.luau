@@ -1,4 +1,4 @@
--- A glitch for each part of the main HUD (each child frame of MainHud) whenever its visibility changes.
+-- A glitch for each part of the main HUD (see Hud) whenever its visibility changes.
 -- Shown: the part is there at once, with a few thin white frames flickering over it at random positions for
 -- a moment. Hidden: the same flicker over where it was. Only white. The minimap gets the menu's cube wave
 -- (Lobby/Intro) instead of the flicker.
@@ -285,7 +285,6 @@ local function wrapped(label: TextLabel): Frame?
 	label.Rotation = 0
 	label.LayoutOrder = 0
 	label.SizeConstraint = Enum.SizeConstraint.RelativeXY
-	label.ZIndex = 1
 	label.Parent = wrap
 	return wrap
 end
@@ -341,6 +340,9 @@ function Glitch.start(_self)
 	layer.IgnoreGuiInset = gui.IgnoreGuiInset
 	layer.DisplayOrder = gui.DisplayOrder + 1
 	layer.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		layer.Enabled = gui.Enabled -- nothing glitches over the shop
+	end)
 	-- every text label of the design goes in a frame of its own first (see wrapped)
 	for _, part in gui:GetDescendants() do
 		if part:IsA("TextLabel") and not part.Parent:GetAttribute("GlitchWrap") then

@@ -1,0 +1,228 @@
+-- The shop itself: the header with its timer, your team, three columns of guns, a row for the gadget and abilities,
+-- and the armor beside it. It only has the places for the cards; Interface/Game/Shop puts them in.
+--   window.gui is the screen, and window.shade the one behind it that darkens the game.
+--   window.team, window.columns[1..3], window.items and window.armor are what the cards go in.
+local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
+
+local scale = UDim2.fromScale
+local PALE = Color3.fromRGB(233, 240, 255)
+
+local Window = {}
+
+-- A see-through frame to put things in.
+local function holder(name: string, spec: { [any]: any }): Frame
+	spec.Name = name
+	spec.BackgroundTransparency = 1
+	return New "Frame" (spec)
+end
+
+local function corners(topRight: number, bottomLeft: number): UICorner
+	return New "UICorner" {
+		TopLeftRadius = UDim.new(0, 0),
+		TopRightRadius = UDim.new(0, topRight),
+		BottomLeftRadius = UDim.new(0, bottomLeft),
+		BottomRightRadius = UDim.new(0, 0),
+	}
+end
+
+local function edge(gradient: UIGradient): UIStroke
+	return New "UIStroke" {
+		BorderStrokePosition = Enum.BorderStrokePosition.Center,
+		Color = Parts.White,
+		Thickness = 3.7,
+		gradient,
+	}
+end
+
+local function column(order: number): Frame
+	return holder(`Weapon{order}`, {
+		LayoutOrder = order,
+		Size = scale(0.33, 1),
+		New "UIListLayout" { Padding = UDim.new(0.04, 0), SortOrder = Enum.SortOrder.LayoutOrder },
+	})
+end
+
+-- Cards side by side, three to a row.
+local function row(): UIGridLayout
+	return New "UIGridLayout" {
+		CellPadding = UDim2.fromOffset(10, 0),
+		CellSize = UDim2.new(0.33, -10, 1, 0),
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}
+end
+
+function Window.new(name: string)
+	local timer: TextLabel = New "TextLabel" {
+		Name = "Timer",
+		FontFace = Parts.Roboto,
+		TextScaled = true,
+		TextTransparency = 0.4,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = scale(0, 0.5),
+		Size = scale(1, 0.7),
+		ZIndex = 2,
+		Parts.padding(0, 0.02, 0, 0),
+	}
+	local header = New "Frame" {
+		Name = "Header",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.3,
+		Position = scale(0, -0.015),
+		Size = scale(1, 0.1),
+		ZIndex = 2,
+		New "TextLabel" {
+			Name = "Title",
+			Text = "Armory",
+			FontFace = Parts.Roboto,
+			TextScaled = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Size = scale(1, 1),
+			ZIndex = 2,
+		},
+		Parts.padding(0.025, 0, 0.1, 0.1),
+		corners(20, 0),
+		edge(New "UIGradient" { Rotation = 106, Scale = 4.5, Transparency = Parts.fade(0, 0, 0.1943, 1, 1, 1) }),
+		timer,
+	}
+
+	local credits: TextLabel = Parts.shopText(20, { Name = "Credits", Position = scale(0.0082, 1.029), Size = scale(0.2955, 0.0464) })
+	local nextRound: TextLabel = Parts.shopText(12, {
+		Name = "MinNextRound",
+		TextColor3 = PALE,
+		Position = scale(0.0082, 1.0935),
+		Size = scale(0.2955, 0.0286),
+	})
+	local message: TextLabel = Parts.shopText(11, {
+		Name = "Message",
+		TextColor3 = Parts.Muted,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = scale(0.0227, 0.9571),
+		Size = scale(0.7841, 0.025),
+	})
+	-- looks like a line of text, but a click on it closes the shop too
+	local close: TextButton = New "TextButton" {
+		Name = "CloseHint",
+		Text = "B TO CLOSE",
+		FontFace = Parts.Roboto,
+		TextSize = 11,
+		TextColor3 = PALE,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		BackgroundTransparency = 1,
+		Position = scale(1.1067, 1.029), -- under the armor
+		Size = scale(0.1477, 0.025),
+	}
+
+	local team = holder("Players", {
+		Size = scale(1, 0.961),
+		New "UIGridLayout" {
+			CellPadding = UDim2.fromOffset(0, 20),
+			CellSize = UDim2.new(1, 0, 0.25, -40),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		},
+	})
+	local columns = { column(1), column(2), column(3) }
+	local items = holder("Gadgets", { LayoutOrder = 2, Size = scale(1, 0.3), row() })
+	local armor = holder("Armor", {
+		Position = UDim2.new(1, 20, 0, 0),
+		Size = scale(0.23, 1),
+		New "UIGridLayout" {
+			CellPadding = UDim2.fromOffset(0, 10),
+			CellSize = UDim2.new(1, 0, 0.5, -10),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		},
+	})
+
+	local texture = Parts.dots(scale(0.015, 0.023), 0.5, New "UIGradient" {
+		Rotation = 56,
+		Scale = 1.7,
+		Transparency = Parts.fade(0, 0, 0.4993, 1, 1, 0),
+		Type = Enum.GradientType.Elliptical,
+	})
+	texture.Image = "rbxassetid://79037645246152"
+	texture.ZIndex = 0
+	corners(0, 20).Parent = texture
+
+	-- the shade behind it is a screen of its own, so that it reaches the edges while the shop keeps clear of the topbar
+	local shade: ScreenGui = New "ScreenGui" {
+		Name = name .. "Shade",
+		DisplayOrder = 24,
+		ResetOnSpawn = false,
+		Enabled = false,
+		ScreenInsets = Enum.ScreenInsets.None,
+		New "Frame" {
+			Name = "Background",
+			BackgroundColor3 = Parts.Black,
+			BackgroundTransparency = 0.5,
+			Size = scale(1, 1),
+			New "UIBlur" { Strength = Enum.UIBlurStrength.Medium },
+			New "UIGradient" { Transparency = Parts.fade(0, 0, 1, 1) },
+		},
+	}
+	local gui: ScreenGui = New "ScreenGui" {
+		Name = name,
+		DisplayOrder = 25,
+		ResetOnSpawn = false,
+		Enabled = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Global,
+		holder("Main", {
+			Size = scale(1, 1),
+			Parts.padding(0.025, 0, 0, 0),
+			New "Frame" {
+				Name = "Panel",
+				AnchorPoint = Vector2.new(0, 0.5),
+				BackgroundColor3 = Parts.Black,
+				BackgroundTransparency = 0.6,
+				Position = scale(0, 0.5),
+				Size = scale(0.45, 0.733),
+				ZIndex = -1,
+				Parts.aspect(1.38),
+				corners(0, 20),
+				edge(New "UIGradient" { Rotation = -31, Transparency = Parts.fade(0, 0, 0.1778, 1, 1, 1) }),
+				texture,
+				header,
+				credits,
+				nextRound,
+				message,
+				close,
+				holder("Team", {
+					Position = scale(0.0227, 0.0571),
+					Size = scale(0.2273, 0.8822),
+					New "UIListLayout" { Padding = UDim.new(0.025, 0), SortOrder = Enum.SortOrder.LayoutOrder },
+					Parts.shopText(12, { Name = "Title", Text = "YOUR TEAM", Size = scale(1, 0.0391) }),
+					team,
+				}),
+				holder("Catalog", {
+					Position = scale(0.273, 0),
+					Size = scale(0.705, 1),
+					New "UIListLayout" {
+						VerticalFlex = Enum.UIFlexAlignment.SpaceAround,
+						VerticalAlignment = Enum.VerticalAlignment.Center,
+						SortOrder = Enum.SortOrder.LayoutOrder,
+					},
+					holder("Weapons", { LayoutOrder = 1, Size = scale(1, 0.384), row(), columns[1], columns[2], columns[3] }),
+					items,
+				}),
+				armor,
+			},
+		}),
+	}
+	return {
+		gui = gui,
+		shade = shade,
+		timer = timer,
+		credits = credits,
+		nextRound = nextRound,
+		message = message,
+		close = close,
+		team = team,
+		columns = columns,
+		items = items,
+		armor = armor,
+	}
+end
+
+return Window

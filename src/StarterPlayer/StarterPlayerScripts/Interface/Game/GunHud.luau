@@ -22,30 +22,6 @@ local round = false -- whether the gun in hand uses it
 
 local GunHud = {}
 
--- The loadout sways and clips what is inside it, so the ammo text (the design may have it in the loadout's frames)
--- moves out to the HUD itself, where it was on the screen, so the sway can't push it outside a frame and cut it off.
-local function freeOfFrames(ammo: TextLabel)
-	local top = Hud.gui()
-	local part: GuiObject = ammo
-	local parent = part.Parent
-	if parent and parent:IsA("GuiObject") and parent.Name == part.Name .. "Wrap" then
-		part = parent
-	end
-	if part.Parent == top then
-		return
-	end
-	local room = top.AbsoluteSize
-	if room.X <= 0 or room.Y <= 0 then
-		return -- not laid out yet: it stays where it is rather than land at the corner
-	end
-	local size = part.AbsoluteSize
-	local at = part.AbsolutePosition + size * part.AnchorPoint - top.AbsolutePosition
-	part.Parent = top
-	part.Position = UDim2.fromScale(at.X / room.X, at.Y / room.Y) -- by scale, so it keeps its place on any screen
-	part.Size = UDim2.fromOffset(size.X, size.Y)
-end
-
-
 local function bar(parent, width, height, color)
 	local f = Instance.new("Frame")
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -68,23 +44,6 @@ local function centered(name)
 	f.Size = UDim2.fromOffset(0, 0)
 	f.Parent = gui
 	return f
-end
-
-local function label(name, textSize, offsetY)
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.AnchorPoint = Vector2.new(1, 1)
-	l.Position = UDim2.new(1, -48, 1, offsetY)
-	l.Size = UDim2.fromOffset(320, textSize + 8)
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = textSize
-	l.TextColor3 = WHITE
-	l.TextStrokeTransparency = 0.5
-	l.TextXAlignment = Enum.TextXAlignment.Right
-	l.Text = ""
-	l.Parent = gui
-	return l
 end
 
 -- The view through a scope: a clear circle in a black screen, with a fine cross and a red dot.
@@ -132,6 +91,18 @@ local function buildScope()
 	line(UDim2.new(0, 4, 0.3, 0), UDim2.fromScale(0.5, 0.85), black)
 	line(UDim2.fromOffset(3, 3), middle, RED)
 	return f
+end
+
+-- Whether the gun's own HUD (the crosshair, the hitmarker, the scope) shows; never while the shop is open.
+local wanted = false
+local function setOn(on: boolean)
+	wanted = on
+	gui.Enabled = on and not Hud.covered
+end
+
+-- Called by the Shop as it opens and closes, after Hud.cover.
+function GunHud.refresh(_self)
+	setOn(wanted)
 end
 
 function GunHud.init(_self)
@@ -192,17 +163,13 @@ function GunHud.init(_self)
 	ringDot = bar(ring, 3, 3, WHITE)
 	ringDot.Position = UDim2.fromScale(0.5, 0.5)
 
-	-- the ammo and the gun's name are MainHud's, or plain ones when the design has none
-	ammoLabel = Hud.find("AmmoCounter") :: TextLabel? or Hud.gui():FindFirstChild("AmmoCounter", true) :: TextLabel? or label("Ammo", 44, -40)
-	freeOfFrames(ammoLabel)
-	statusLabel = Hud.find("GunStatus") :: TextLabel? or label("Status", 18, -96)
-	ammoLabel.Visible, statusLabel.Visible = false, false
+	ammoLabel, statusLabel = Hud.parts().ammo, Hud.parts().gunStatus
 	HudSway.add(ammoLabel, 0.8)
 end
 
 -- `circle` picks the round crosshair.
 function GunHud.show(_self, title: string, circle: boolean?)
-	gui.Enabled = true
+	setOn(true)
 	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
 	ring.Visible = round
@@ -217,7 +184,7 @@ function GunHud.replay(_self, on: boolean)
 	if not gui then
 		return -- not built yet: nothing to show
 	end
-	gui.Enabled = on
+	setOn(on)
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 	ring.Visible = false
@@ -235,7 +202,7 @@ function GunHud.watchScope(_self, visible: boolean)
 		return
 	end
 	if visible then
-		gui.Enabled = true
+		setOn(true)
 		ammoLabel.Visible, statusLabel.Visible = false, false
 		ring.Visible = false
 		for _, entry in crossLines do
@@ -252,7 +219,7 @@ function GunHud.hide(_self)
 	if not gui then
 		return
 	end
-	gui.Enabled = false
+	setOn(false)
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 end

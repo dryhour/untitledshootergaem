@@ -1,6 +1,6 @@
 -- The bar at the top of the screen during a match: both teams' agents (faded when dead, with their health),
--- the score, and the phase it is in with its timer. Your team is blue and on the left. It fills in the parts of MainHud.TopBar (see Hud), and
--- the credits you have.
+-- the score, and the phase it is in with its timer. Your team is blue and on the left. It fills in the
+-- TopBar component (see Hud), and the credits you have.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,8 +19,6 @@ local Hud = require(script.Parent.Hud)
 local HudSway = require(script.Parent.HudSway)
 
 local WHITE = Color3.new(1, 1, 1)
-local DEAD = Color3.fromRGB(55, 58, 64)
-local MUTED = Color3.fromRGB(150, 154, 162)
 
 local TopBar = {}
 
@@ -64,11 +62,9 @@ local function tickDown(left: number)
 end
 
 local bar: Frame
-local ours: Frame, theirs: Frame
 local ourScore: TextLabel, theirScore: TextLabel, roundLabel: TextLabel, timer: TextLabel
-local planted: GuiObject? -- the banner under the clock
-local credits: TextLabel?
-local template: ImageLabel -- one agent's icon; each player's is a copy
+local planted: Frame -- the banner under the clock
+local credits: TextLabel
 local fullSize = UDim2.new() -- the bar's size when open
 local opened = false -- whether it has opened out for this game
 local OPEN_DELAY = 0 -- seconds before it opens (its glitch, Glitch, plays over it as it does)
@@ -104,47 +100,26 @@ local function characterOf(other: Instance): Model?
 	return if other:IsA("Player") then other.Character else Bots.characterOf(other)
 end
 
--- `health`: whether the cards show how hurt each one is (their own squad's only; the enemy's is not to be seen)
-local function fillAgents(frame: Frame, squad: number, health: boolean)
-	for _, child in frame:GetChildren() do
-		if child:IsA("GuiObject") and child.Name ~= template.Name then
-			child:Destroy()
-		end
-	end
-	for index, other in squadPlayers(squad) do
+-- `health`: whether the icons show how hurt each one is (their own squad's only; the enemy's is not to be seen)
+local function fillAgents(ours: boolean, squad: number, health: boolean)
+	local states = {}
+	for _, other in squadPlayers(squad) do
 		local id = other:GetAttribute("Agent")
 		local agent = id and Agents.All[id]
 		local alive = other:GetAttribute("Alive") == true
-		local chip = template:Clone()
-		chip.Name = "Player"
-		chip.LayoutOrder = index
-		chip.Visible = true
-		chip.BackgroundTransparency = 0
-		chip.BackgroundColor3 = if agent and alive then agent.Color else DEAD
-		local short = Hud.child(chip, "AgentShort") :: TextLabel?
-		local name: TextLabel = short
-			or UI.text(chip, "", 13, {
-				Name = "AgentShort",
-				Size = UDim2.fromScale(1, 1),
-				TextXAlignment = Enum.TextXAlignment.Center,
-				Font = Enum.Font.GothamBlack,
-				TextScaled = true,
-			})
-		name.Text = if agent then agent.Short else "?"
-		name.TextColor3 = if alive then WHITE else MUTED
 		local body = characterOf(other)
 		local humanoid = body and body:FindFirstChildOfClass("Humanoid")
-		local back = chip:FindFirstChild("HealthBar")
-		local fill = back and back:FindFirstChild("HealthFill") :: Frame?
-		if back and back:IsA("GuiObject") then
-			back.Visible = health
-		end
-		if fill and health then
-			local fraction = if alive and humanoid then math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1) else 0
-			fill.Size = UDim2.fromScale(fraction, 1)
-		end
-		chip.Parent = frame
+		table.insert(states, {
+			short = if agent then agent.Short else "?",
+			color = if agent then agent.Color else nil,
+			alive = alive,
+			health = if not health
+				then nil
+				elseif alive and humanoid then math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+				else 0,
+		})
 	end
+	Hud.parts().topBar.setTeam(ours, states)
 end
 
 local function update()
@@ -164,32 +139,26 @@ local function update()
 		end)
 		opening:Play()
 	end
-	if credits then
-		credits.Visible = shown
-	end
+	credits.Visible = shown
 	if not shown or not state then
 		return
 	end
 	local mine = MatchController:squad()
 	ourScore.Text = tostring(state.scores[mine])
 	theirScore.Text = tostring(state.scores[3 - mine])
-	if credits then
-		credits.Text = UI.credits(if state.me then state.me.credits else 0)
-		local receipt = state.me and state.me.receipt
-		if receipt and state.phase == "playing" then
-			if receipt.id ~= shownReceipt then
-				shownReceipt = receipt.id
-				showGain(receipt.gained or receipt.amount)
-			end
-		elseif state.phase ~= "playing" then
-			shownReceipt = 0
+	credits.Text = UI.credits(if state.me then state.me.credits else 0)
+	local receipt = state.me and state.me.receipt
+	if receipt and state.phase == "playing" then
+		if receipt.id ~= shownReceipt then
+			shownReceipt = receipt.id
+			showGain(receipt.gained or receipt.amount)
 		end
+	elseif state.phase ~= "playing" then
+		shownReceipt = 0
 	end
 	local now = workspace:GetServerTimeNow()
 	timer.TextColor3 = WHITE
-	if planted then
-		planted.Visible = state.phase == "playing" and state.planted == true and not state.roundOver
-	end
+	planted.Visible = state.phase == "playing" and state.planted == true and not state.roundOver
 	if state.phase == "ended" then
 		roundLabel.Text = "MATCH OVER"
 		timer.Text = if state.winner == mine then "WON" else "LOST"
@@ -223,46 +192,20 @@ local function update()
 end
 
 local function build()
-	bar = Hud.need("TopBar") :: Frame
-	ours = bar:FindFirstChild("LeftTeam") :: Frame
-	theirs = bar:FindFirstChild("RightTeam") :: Frame
-	ourScore = Hud.need("TopBar.ScoreLeft") :: TextLabel
-	theirScore = Hud.need("TopBar.ScoreRight") :: TextLabel
-	roundLabel = Hud.need("TopBar.RoundStatus") :: TextLabel
-	timer = Hud.need("TopBar.Clock.TimerText") :: TextLabel
-	RollingText.attach(timer) -- its characters roll in from the top as they change
-	planted = Hud.find("TopBar.Clock.BombBanner") :: GuiObject?
+	local parts = Hud.parts()
+	local top = parts.topBar
+	bar, roundLabel, timer, planted = top.frame, top.status, top.timer, top.planted
+	ourScore, theirScore = top.ourScore, top.theirScore
 	ourScore.TextColor3, theirScore.TextColor3 = UI.Ours, UI.Theirs
-	ourScore.TextTransparency, theirScore.TextTransparency = 0, 0
-	ourScore.TextStrokeTransparency, theirScore.TextStrokeTransparency = 0, 0
-	local clock = timer.Parent :: GuiObject
-	for _, part: GuiObject in { ours, theirs, ourScore, theirScore, roundLabel, clock, timer } do
-		part.Visible = true
-	end
-	if planted then
-		planted.Visible = false
-	end
-	template = ours:FindFirstChild("PlayerIconTemplate") :: ImageLabel
-	template.Visible = false
-	local theirTemplate = theirs:FindFirstChild("PlayerIconTemplate") :: GuiObject
-	theirTemplate.Visible = false
-	-- open from the middle: the anchor goes to the middle of the bar without it moving
-	local over = 0.5 - bar.AnchorPoint.X
-	bar.Position += UDim2.new(bar.Size.X.Scale * over, bar.Size.X.Offset * over, 0, 0)
-	bar.AnchorPoint = Vector2.new(0.5, bar.AnchorPoint.Y)
+	RollingText.attach(timer) -- its characters roll in from the top as they change
 	fullSize = bar.Size
-	bar.Visible = false -- until a match is on
-
-	credits = Hud.find("Credits") :: TextLabel?
-	if credits then
-		credits.Visible = false
-		HudSway.add(credits, 0.6)
-	end
+	credits = parts.credits
+	HudSway.add(credits, 0.6)
 end
 
 -- Puts "+amount" under the credits for a few seconds.
 showGain = function(amount: number)
-	if not credits or amount <= 0 then
+	if amount <= 0 then
 		return
 	end
 	if not gain then
@@ -302,8 +245,8 @@ function TopBar.start(_self)
 		while true do
 			if bar.Visible then
 				local mine = MatchController:squad()
-				fillAgents(ours, mine, true)
-				fillAgents(theirs, 3 - mine, false)
+				fillAgents(true, mine, true)
+				fillAgents(false, 3 - mine, false)
 			end
 			task.wait(0.25)
 		end

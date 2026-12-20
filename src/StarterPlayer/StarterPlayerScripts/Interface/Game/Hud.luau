@@ -1,85 +1,143 @@
--- The in-game HUD's one ScreenGui. It is drawn in Studio as StarterGui.MainHud; this makes the copy the player
--- uses and hands out its parts by name, so each HUD module (TopBar, Minimap, InventoryHud, GunHud, ...) is a
--- component that fills in its own part. A part the design doesn't have is nil from `find`, and the module
--- builds its own plain one instead.
+-- The in-game HUD's one ScreenGui, built at runtime out of the components in Interface/Components/Hud. Each HUD module
+-- (TopBar, Minimap, InventoryHud, GunHud, ...) takes its own parts from `Hud.parts()` and fills them in; everything
+-- starts hidden, and is shown by the module that has something to show.
 --
--- The copy is made here, not by Roblox: the game has no character between rounds, and Roblox only copies
--- StarterGui on spawning (and again on every respawn). Roblox's own copies are removed.
+-- Nothing is read from StarterGui. The drawings kept there (MainHud, Shop, Backup) are only for designing in Studio:
+-- the copies Roblox makes of them for the player are removed.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterGui = game:GetService("StarterGui")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
-local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Components = script.Parent.Parent:WaitForChild("Components")
+local New = require(Components:WaitForChild("New"))
+local Parts = require(Components:WaitForChild("Parts"))
+local Pieces = Components:WaitForChild("Hud")
+local AbilityBar = require(Pieces:WaitForChild("AbilityBar"))
+local Labels = require(Pieces:WaitForChild("Labels"))
+local Loadout = require(Pieces:WaitForChild("Loadout"))
+local Minimap = require(Pieces:WaitForChild("Minimap"))
+local Notice = require(Pieces:WaitForChild("Notice"))
+local ProgressBar = require(Pieces:WaitForChild("ProgressBar"))
+local Prompt = require(Pieces:WaitForChild("Prompt"))
+local TopBar = require(Pieces:WaitForChild("TopBar"))
 
-local NAME = "MainHud"
+local DESIGNS = { MainHud = true, Shop = true, Backup = true } -- in StarterGui
+local SLOTS = { "MAIN", "SIDEARM", "KNIFE", "GADGET", "GADGET", "GADGET", "GADGET" }
+local ORANGE = Color3.fromRGB(255, 170, 0)
 
-local Hud = {}
+local Hud = {
+	covered = false, -- the shop is open: none of the HUD shows (see cover)
+}
 
-local gui: ScreenGui? = nil
+local function make(): (ScreenGui, any)
+	local parts = {
+		topBar = TopBar.new(),
+		minimap = Minimap.new(),
+		loadout = Loadout.new(SLOTS),
+		abilityBar = AbilityBar.new(),
+		status = Labels.status(),
+		credits = Labels.credits(),
+		ammo = Labels.ammo(),
+		gunStatus = Labels.gunStatus(),
+		spectateName = Labels.spectateName(),
+		spectateHint = Labels.spectateHint(),
+		buyTime = Notice.new("BuyTimeLabel", 0.15),
+		bombNotice = Notice.new("BombNotice", 0.205),
+		mouseHint = Prompt.new(Parts.White, {
+			Name = "MouseHint",
+			Position = UDim2.fromScale(0.5, 0.27),
+			Size = UDim2.fromScale(0.25, 0.05),
+		}),
+		bombPrompt = Prompt.new(ORANGE, { Name = "BombPrompt", LayoutOrder = 1, Size = UDim2.fromScale(0.5, 0.2) }),
+		pickupPrompt = Prompt.new(Parts.White, { Name = "PickupPrompt", LayoutOrder = 2, Size = UDim2.fromScale(0.7, 0.25) }),
+		bombProgress = ProgressBar.new(3),
+		killFeed = New "Frame" {
+			Name = "KillFeed",
+			AnchorPoint = Vector2.new(1, 0),
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromScale(0.2, 0.5),
+			New "UIListLayout" {
+				HorizontalAlignment = Enum.HorizontalAlignment.Right,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 6),
+			},
+		},
+	}
+	local screen: ScreenGui = New "ScreenGui" {
+		Name = "HUD",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 3,
+		ZIndexBehavior = Enum.ZIndexBehavior.Global,
+		Parts.padding(0.025, 0.025, 0.05, 0.035),
+		parts.minimap,
+		parts.killFeed,
+		parts.loadout,
+		parts.credits,
+		parts.spectateName,
+		parts.spectateHint,
+		parts.gunStatus,
+		parts.ammo,
+		parts.status,
+		parts.abilityBar,
+		parts.topBar,
+		New "Frame" { -- what you can do right here, one above the other
+			Name = "Prompts",
+			AnchorPoint = Vector2.new(0.5, 1),
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(0.5, 0.75),
+			Size = UDim2.fromScale(0.3, 0.2),
+			New "UIListLayout" {
+				Padding = UDim.new(0.2, 0),
+				VerticalFlex = Enum.UIFlexAlignment.SpaceEvenly,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				VerticalAlignment = Enum.VerticalAlignment.Bottom,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			},
+			parts.bombPrompt,
+			parts.pickupPrompt,
+			parts.bombProgress,
+		},
+		parts.mouseHint,
+		parts.buyTime,
+		parts.bombNotice,
+	}
 
-local function make(): ScreenGui
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-	local template = StarterGui:WaitForChild(NAME, 15)
-	if not template then
-		warn("StarterGui.MainHud is missing: the HUD is built by code")
-	end
-	local copy = if template then template:Clone() :: ScreenGui else Instance.new("ScreenGui")
-	copy.Name = "HUD"
-	copy.ResetOnSpawn = false
-	copy.Enabled = true
-	copy.IgnoreGuiInset = true
-	copy.DisplayOrder = 3
-	for _, part in copy:GetChildren() do
-		if part:IsA("GuiObject") then
-			part.Visible = false -- the sample drawing; each module shows what it has
-		end
-	end
-	copy.Parent = playerGui
-	-- any button in the design behaves like the menu's: it springs on hover and press
-	for _, object in copy:GetDescendants() do
-		if object:IsA("GuiButton") then
-			Button.animate(object)
-		end
-	end
-	-- Roblox's own copy would show the sample over the real one
+	screen.Parent = playerGui
 	local function drop(child: Instance)
-		if child.Name == NAME then
-			child:Destroy()
+		if DESIGNS[child.Name] then
+			task.defer(child.Destroy, child)
 		end
 	end
 	playerGui.ChildAdded:Connect(drop)
 	for _, child in playerGui:GetChildren() do
 		drop(child)
 	end
-	return copy
+	return screen, parts
 end
 
--- The ScreenGui (empty if the design isn't in StarterGui).
+local gui: ScreenGui? = nil
+local made: any = nil
+
 function Hud.gui(): ScreenGui
 	if not gui then
-		gui = make()
+		gui, made = make()
 	end
 	return gui :: ScreenGui
 end
 
--- A named part of `parent`. Glitch puts each text label in a "<name>Wrap" frame, so a label is looked for in there too.
-function Hud.child(parent: Instance, name: string): Instance?
-	local found = parent:FindFirstChild(name)
-	if found then
-		return found
-	end
-	local wrap = parent:FindFirstChild(name .. "Wrap")
-	return wrap and wrap:FindFirstChild(name)
+-- The components, by name (see make).
+function Hud.parts(): any
+	Hud.gui()
+	return made
 end
 
--- A part by its path from the top ("TopBar.ScoreLeft"), or nil. `Hud.gui()` first, so a missing design is nil.
-function Hud.find(path: string): Instance?
-	local at: Instance? = Hud.gui()
-	for name in string.gmatch(path, "[^%.]+") do
-		at = at and Hud.child(at, name)
-	end
-	return at
+-- Hides all of the HUD while `on`, and brings it back as it was: for the shop.
+function Hud.cover(on: boolean)
+	Hud.covered = on
+	Hud.gui().Enabled = not on
 end
 
 -- Whether the match HUD (the top bar, the minimap and the loadout) may show yet: in a match, once the player
@@ -89,13 +147,6 @@ function Hud.picked(): boolean
 		return true
 	end
 	return Players.LocalPlayer:GetAttribute("Locked") == true
-end
-
--- A part that has to be there for the module to work.
-function Hud.need(path: string): Instance
-	local found = Hud.find(path)
-	assert(found, `StarterGui.MainHud has no {path}`)
-	return found
 end
 
 return Hud

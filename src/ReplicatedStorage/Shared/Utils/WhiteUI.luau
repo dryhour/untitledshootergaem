@@ -94,16 +94,9 @@ function WhiteUI.list(parent: Instance, horizontal: boolean, padding: number, pr
 	return apply(layout, props)
 end
 
--- A picture of a copy of `source` (a model or a part), from the side: long way across, thin way towards us.
+-- Puts a copy of `source` (a model or a part) in a viewport frame, from the side: long way across, thin way towards us.
 -- Guns point along -X, so their barrel is on the right. `aspect` is the frame's width over its height.
-function WhiteUI.viewport(parent: Instance, source: Instance, aspect: number, props: { [string]: any }?): ViewportFrame
-	local frame = apply(Instance.new("ViewportFrame"), {
-		BackgroundTransparency = 1,
-		Ambient = Color3.fromRGB(165, 165, 170),
-		LightColor = Color3.new(1, 1, 1),
-		LightDirection = Vector3.new(-0.3, -1, 0.5),
-		Parent = parent,
-	})
+function WhiteUI.frameModel(frame: ViewportFrame, source: Instance, aspect: number)
 	local model = Instance.new("Model")
 	source:Clone().Parent = model
 	for _, part in model:GetDescendants() do
@@ -125,6 +118,18 @@ function WhiteUI.viewport(parent: Instance, source: Instance, aspect: number, pr
 	camera.CFrame = CFrame.lookAt(box.Position - depth[1] * distance, box.Position, up[1])
 	camera.Parent = frame
 	frame.CurrentCamera = camera
+end
+
+-- A picture of `source` in a frame of its own (see frameModel).
+function WhiteUI.viewport(parent: Instance, source: Instance, aspect: number, props: { [string]: any }?): ViewportFrame
+	local frame = apply(Instance.new("ViewportFrame"), {
+		BackgroundTransparency = 1,
+		Ambient = Color3.fromRGB(165, 165, 170),
+		LightColor = Color3.new(1, 1, 1),
+		LightDirection = Vector3.new(-0.3, -1, 0.5),
+		Parent = parent,
+	})
+	WhiteUI.frameModel(frame, source, aspect)
 	return apply(frame, props)
 end
 

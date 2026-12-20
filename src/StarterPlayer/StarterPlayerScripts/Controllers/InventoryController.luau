@@ -20,6 +20,7 @@ local MouseController = require(script.Parent.MouseController)
 
 local SpectateController = require(script.Parent.SpectateController)
 
+local Hud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Hud"))
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
 
 local LAST_SLOT = 7
@@ -42,6 +43,9 @@ end
 
 -- Whether there is an inventory to use at all right now.
 local function usable(): boolean
+	if player:GetAttribute("Rifting") then
+		return false -- through a Voltage Rift: the weapon comes back by itself after (AbilityAim)
+	end
 	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
 		return true
 	end
@@ -178,7 +182,7 @@ local function action(context: InputContext, name: string, keys: { Enum.KeyCode 
 	end
 	new.Parent = context
 	new.Pressed:Connect(function()
-		if not MouseController.free then
+		if not MouseController.free and not Hud.covered then -- not in the shop
 			pressed()
 		end
 	end)
@@ -220,7 +224,7 @@ function InventoryController.start(self)
 	wheel.Parent = scroll
 	scroll.Parent = context
 	scroll.StateChanged:Connect(function(amount: number)
-		if amount ~= 0 and not MouseController.free then
+		if amount ~= 0 and not MouseController.free and not Hud.covered then
 			self:cycle(if amount < 0 then 1 else -1) -- down is the next tool, up the previous one
 		end
 	end)

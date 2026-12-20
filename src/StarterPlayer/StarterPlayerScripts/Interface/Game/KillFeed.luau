@@ -120,26 +120,7 @@ function KillFeed.killed(_self, kill: Kill)
 end
 
 function KillFeed.init(self)
-	-- the rows go in MainHud.KillFeed (see Hud), or in a plain list when the design has none
-	local designed = Hud.find("KillFeed")
-	if designed and designed:IsA("Frame") then
-		list = designed
-		list.BackgroundTransparency = 1
-		list.Visible = true
-	else
-		list = Instance.new("Frame")
-		list.Name = "List"
-		list.AnchorPoint = Vector2.new(1, 0)
-		list.Position = UDim2.new(1, -12, 0, 54)
-		list.Size = UDim2.fromOffset(500, 200)
-		list.BackgroundTransparency = 1
-		list.Parent = Hud.gui()
-	end
-	local layout = list:FindFirstChildOfClass("UIListLayout") or Instance.new("UIListLayout")
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
-	layout.Parent = list
+	list = Hud.parts().killFeed
 	self.networker = Networker.client.new("KillFeedService", self)
 end
 

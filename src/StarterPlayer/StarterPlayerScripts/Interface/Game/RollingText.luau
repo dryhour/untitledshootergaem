@@ -31,6 +31,7 @@ local function glyph(source: TextLabel, char: string, size: number): TextLabel
 	label.TextStrokeColor3 = source.TextStrokeColor3
 	label.TextStrokeTransparency = 0
 	label.RichText = false
+	label.ZIndex = source.ZIndex
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	label.TextYAlignment = Enum.TextYAlignment.Center
 	return label

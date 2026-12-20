@@ -504,11 +504,27 @@ function CharacterPose.swingKnife(character: Model?)
 	end
 end
 
+-- Bodies that are no player's or bot's, posed like theirs (the shop's preview), and how far up each one looks.
+local extras: { [Model]: () -> number } = {}
+
+function CharacterPose.add(character: Model, pitch: () -> number)
+	extras[character] = pitch
+end
+
+function CharacterPose.remove(character: Model)
+	extras[character] = nil
+	rigs[character] = nil :: any
+end
+
 -- `localPitch` gives this client's own camera angle, which needn't wait for the server.
 function CharacterPose.start(localPitch: (() -> number)?)
 	-- after the animations have posed the joints, before they are applied
 	RunService.PreSimulation:Connect(function(dt)
-		for _, character in Bots.allCharacters() do -- bots are posed like players
+		local all = Bots.allCharacters() -- bots are posed like players
+		for character in extras do
+			table.insert(all, character)
+		end
+		for _, character in all do
 			if not character:IsDescendantOf(workspace) then
 				continue
 			end
@@ -522,7 +538,9 @@ function CharacterPose.start(localPitch: (() -> number)?)
 			if not rig or rig.humanoid.Health <= 0 or Ragdoll.isRagdolled(character) then
 				continue
 			end
-			if localPitch and Players.LocalPlayer and character == Players.LocalPlayer.Character then
+			if extras[character] then
+				rig.pitch = extras[character]()
+			elseif localPitch and Players.LocalPlayer and character == Players.LocalPlayer.Character then
 				rig.pitch = localPitch()
 			else
 				local target = (character:GetAttribute(CharacterPose.Attribute) or 0) :: number

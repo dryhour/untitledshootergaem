@@ -47,7 +47,7 @@ local function build(name: string, reach: number, color: Color3, edge: number, o
 	local gui = Instance.new("ScreenGui")
 	gui.Name = name
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None -- to the very edges
 	gui.DisplayOrder = order
 	local bands = {
 		band(gui, "Left", UDim2.fromScale(0, 0), Vector2.new(0, 0), UDim2.new(reach * 0.6, 0, 1, 0), 0, color, edge),
