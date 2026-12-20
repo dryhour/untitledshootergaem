@@ -1,26 +1,29 @@
 -- Tuning for the agents' abilities and gadgets (AbilityService, and AgentAbilities for the ones with a Cooldown).
--- Times in seconds, distances in studs. An ability with a Cooldown can be used again and again in a round once bought.
+-- Times in seconds, distances in studs. Buying an ability gives one use. Only a Signature ability recharges: once
+-- bought it can be used again and again in the round, each time after its Cooldown.
 -- Q or E takes an ability out (an orb in hand); the left button uses it, the right button or a weapon puts it away.
 return {
 	-- Fragger 1
 	-- Voltage Rift: Range from the feet to the landing, Rise = most it can go up or down (one tower level).
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
-	Rift = { Range = 80, Rise = 16, Cooldown = 25, TravelMin = 0.2, TravelMax = 0.8, Open = 5, Recover = 0.1, Fov = 100 },
+	Rift = { Signature = true, Range = 80, Rise = 16, Cooldown = 30, TravelMin = 0.2, TravelMax = 0.8, Open = 5, Recover = 0.1, Fov = 120, NoFire = 0.5 },
 	-- Shock is thrown like a grenade (Throw studs a second where you look, Lift up, falling at Gravity, for at
-	-- most Flight seconds) and sticks to the first thing it touches: wall, floor or ceiling. There it charges,
+	-- most Flight seconds; right click lobs it, LobThrow and LobLift, higher and nearer) and sticks to the first
+	-- thing it touches: wall, floor or ceiling. There it charges,
 	-- then pulses; everyone in Radius is slowed to Slow of their speed until SlowTime after the last hit (the
 	-- thrower too). No damage.
-	Shock = { Throw = 80, Lift = 6, Gravity = 60, Flight = 2.5, Radius = 12, Charge = 0.5, Pulses = 2, Every = 1, Slow = 0.65, SlowTime = 1.25, Cooldown = 18 },
+	Shock = { Throw = 110, Lift = 14, LobThrow = 17, LobLift = 34, Gravity = 60, Flight = 4, Radius = 12, Charge = 0.5, Pulses = 2, Every = 1, Slow = 0.65, SlowTime = 1.25, Cooldown = 18 },
 	Breach = { Reach = 45, Delay = 0.9, Damage = 0.4 }, -- Damage: share of a grenade's
 	-- Fragger 2
 	Flash = { Fuse = 1.3, Reach = 90, Facing = 2.5, FacingDot = 0.3 }, -- seconds blind, and how far in front of you it has to be (1 is dead ahead, 0.3 is about 70 degrees off); looking away, nothing
-	-- Flame Wall: the left button sends a flame out along the floor (through walls too) at Speed, turning at most
-	-- Turn radians a second toward where its caster looks while the button is held, for Length studs of path,
-	-- saved every Piece studs. Then the wall rises from the near end at Rise studs a second, Height tall and
-	-- Thickness thick, and burns Time seconds from the first flame: enemies in it lose Damage a second (checked
-	-- Every seconds); its caster, touching it, heals Heal over HealTime once a cast. Teammates aren't hurt.
-	-- The cooldown starts on the click.
-	FlameWall = { Length = 60, Speed = 60, Turn = 4, Piece = 3, Height = 14, Thickness = 2, Rise = 90, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22 },
+	-- Flame Wall: the left button rolls the ball out underhand (TossSpeed forward, TossUp up, for at most Toss
+	-- seconds; it bounces off walls) and where it lands it runs on along the floor at Speed, turning at most
+	-- Turn radians a second toward where its caster looks while the button is held, for Length studs of path
+	-- or until it hits a wall, saved every Piece studs. Delay seconds later the wall rises from the near end at
+	-- Rise studs a second, Height tall and Thickness thick, and burns Time seconds from the first flame: enemies
+	-- in it lose Damage a second (checked Every seconds); its caster, touching it, heals Heal over HealTime once
+	-- a cast. Teammates aren't hurt. The cooldown starts on the click.
+	FlameWall = { Length = 60, Speed = 35, Turn = 4, Piece = 1.5, Height = 14, Thickness = 2, Rise = 150, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22, Toss = 0.8, TossSpeed = 14, TossUp = 3, Delay = 0.1 },
 	FlameArmor = { Time = 12, OrbHeight = 3, OrbSize = 2.5, OrbTime = 3 }, -- blocks one hit; each kill leaves an orb to shoot for it back
 	-- Scanner 1
 	-- Drone: walks along the floor for Time seconds at Speed (WASD, any way), jumps at Jump studs a second
@@ -35,11 +38,11 @@ return {
 	-- Scan: a lane MinRange long on a tap, MaxRange after Charge seconds held; Width and Height around chest
 	-- height. The wave leaves Warn seconds after release at Speed; an enemy moving faster than Moving (or in the
 	-- air) as it passes is outlined for Reveal seconds.
-	Scan = { MinRange = 50, MaxRange = 180, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
+	Scan = { MinRange = 60, MaxRange = 210, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
 	-- Smokes 1
 	-- Supply = seconds it can stand raised; Life = seconds from the cast, lowered or not; Toggle = least time
 	-- between lowering and raising. The cooldown starts once it is gone.
-	WaterWall = { Length = 80, Height = 16, Thickness = 1, Piece = 2, Supply = 8, Life = 15, Toggle = 1, Cooldown = 20 },
+	WaterWall = { Length = 80, Height = 26, Thickness = 1, Piece = 1.5, Supply = 8, Life = 15, Toggle = 1, Cooldown = 20, Speed = 60, Climb = 0.5, Fall = 0.45 },
 	-- Heals everyone in Radius but the caster by Heal of their max health, Pulses times, Every seconds apart.
 	Soothe = { Radius = 14, Pulses = 10, Every = 0.5, Heal = 0.1, Cooldown = 25 },
 	-- Anchor 1

@@ -20,8 +20,8 @@ return {
 				{ Gun = "U-100 MK II", Kind = "LMG", Price = 1000 },
 			},
 			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
-			Ability = { Name = "Voltage Rift", Item = "Rift", Price = 150 }, -- Q
-			Expensive = { Name = "Shock", Item = "Shock", Price = 200 }, -- E
+			Ability = { Name = "Shock", Item = "Shock", Price = 200 }, -- Q
+			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 150 }, -- E, the signature
 		},
 		Fragger2 = {
 			Name = "Fragger 2",

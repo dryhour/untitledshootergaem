@@ -60,7 +60,10 @@ function AbilityAim.riftPick(origin: Vector3, direction: Vector3): Vector3?
 end
 
 -- Whether feet at `feet` may warp to `spot`. Returns ok, why not (for the marker), and the exact landing.
-function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?): (boolean, string?, Vector3?)
+-- `slack` (the server's) lets a spot be that much further, and 0.4 of it higher: it sees them where they were a
+-- moment ago, a few studs behind if they were running.
+function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?, slack: number?): (boolean, string?, Vector3?)
+	local extra = slack or 0
 	if not spot then
 		return false, "NO TARGET", nil
 	end
@@ -70,10 +73,10 @@ function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?): (boolean, string?,
 		return false, "NO FLOOR", spot
 	end
 	local landing = floor.Position
-	if (landing - feet).Magnitude > Config.Rift.Range then
+	if (landing - feet).Magnitude > Config.Rift.Range + extra then
 		return false, "OUT OF RANGE", landing
 	end
-	if math.abs(landing.Y - feet.Y) > Config.Rift.Rise then
+	if math.abs(landing.Y - feet.Y) > Config.Rift.Rise + extra * 0.4 then
 		return false, "TOO HIGH", landing
 	end
 	-- room for the feet: floor under each side of them
@@ -267,7 +270,7 @@ local SHOCK_STEP = 1 / 40
 
 -- The points the ball passes through (SHOCK_STEP apart) and what it sticks to, if it touches anything in
 -- time; why not otherwise. Server and client run the same steps.
-function AbilityAim.shockPath(origin: Vector3, direction: Vector3): ({ Vector3 }, RaycastResult?, string?)
+function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?): ({ Vector3 }, RaycastResult?, string?)
 	local info = Config.Shock
 	local params = GrenadeFlight.params()
 	-- right up against a wall: it sticks there
@@ -276,7 +279,9 @@ function AbilityAim.shockPath(origin: Vector3, direction: Vector3): ({ Vector3 }
 		return { origin, close.Position }, close, nil
 	end
 	local position = origin + direction * 1.5
-	local velocity = direction * info.Throw + Vector3.yAxis * info.Lift
+	local velocity = if lob
+		then direction * info.LobThrow + Vector3.yAxis * info.LobLift
+		else direction * info.Throw + Vector3.yAxis * info.Lift
 	local points = { position }
 	for _ = 1, math.floor(info.Flight / SHOCK_STEP) do
 		velocity += Vector3.yAxis * -info.Gravity * SHOCK_STEP

@@ -15,16 +15,19 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("AbilityConfig"))
+local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
 local Aim = require(Shared:WaitForChild("AbilityAim"))
-local Lightning = require(Shared:WaitForChild("Lightning"))
+local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
 local SightWalls = require(Shared:WaitForChild("SightWalls"))
 local NoiseOverlay = require(script.Parent.NoiseOverlay)
+local Minimap = require(script.Parent.Minimap)
 
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local BodyViewController = require(Controllers:WaitForChild("BodyViewController"))
 local MouseController = require(Controllers:WaitForChild("MouseController"))
 local ViewmodelController = require(Controllers:WaitForChild("ViewmodelController"))
+local RoundController = require(Controllers:WaitForChild("RoundController"))
 
 local player = Players.LocalPlayer
 
@@ -64,10 +67,27 @@ local MUD = Color3.fromHex("C9A27A") -- the earthquake's dust
 local WALL = Color3.fromHex("FF7A1A")
 local ARMOR = Color3.fromHex("FFAD21")
 local ARMOR_DEEP = Color3.fromHex("FF5A16")
+local ARMOR_RELIT = Color3.fromHex("FFC47A") -- an orb shot: a bright, light orange flash
 local QUAKE_ANGLE = 0.8 -- degrees the earthquake shakes our view by
 local SCAN_GUIDE = Color3.fromHex("C9A27A") -- the Scan's earthquake
 local SCAN_OUTLINE = Color3.fromHex("FF6045")
+local SCAN_SEEN = Color3.fromHex("FFE14D") -- the outline on someone our scan caught
 local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- the orb, in camera space
+-- The Voltage Rift is aimed through a triangle of the hands held up in front of the face: fingertips together at the
+-- top, thumbs together at the bottom, the backs of the hands to us. Nothing is held.
+-- The hands lean in at 42 degrees, one each side of the screen, framing the middle.
+local RIFT_HELD = CFrame.new(0, 0.05, -1.4)
+local RIFT_TILT = math.rad(42)
+local RIFT_RIGHT = ViewmodelController.gripPose(
+	Vector3.new(1.15, -0.1, 0),
+	Vector3.new(math.sin(RIFT_TILT), -math.cos(RIFT_TILT), 0.15),
+	Vector3.new(-1, 0, 0)
+)
+local RIFT_LEFT = ViewmodelController.gripPose(
+	Vector3.new(-1.15, -0.1, 0),
+	Vector3.new(-math.sin(RIFT_TILT), -math.cos(RIFT_TILT), 0.15),
+	Vector3.new(1, 0, 0)
+)
 local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
 local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
 local STEER_EVERY = 0.05
@@ -80,11 +100,50 @@ local send: (...any) -> () = function() end
 type Held = { key: string, name: string, previous: Tool?, charging: number? }
 local held: Held? = nil
 local orbView: any = nil
+-- what is in hand comes up when taken out, sways and bobs, the same as a gun being drawn (GunConfig's Springs)
+local ORB_SPRINGS = {
+	Sway = { Speed = 12, Damping = 0.5 },
+	Move = { Speed = 10, Damping = 0.5 },
+	Jump = { Speed = 11, Damping = 0.25 },
+	Walk = { Speed = 9, Damping = 0.8 },
+	Equip = { Speed = 14, Damping = 0.6 },
+}
+local orbMotion: any = nil
+local shockHold: boolean? = nil -- Shock: held down to throw (false, left) or lob (true, right); it goes on letting go
+local shockSince = 0 -- when it was pressed: the arm draws back (overhand to throw, underhand to lob)
+local shockRelease: number? = nil -- when it was let go: the arm swings through, and it leaves the hand at the end
+local orbSpark: BasePart? = nil -- the Shock's electricity on the ball in our hand, in the world (none shows in the viewmodel)
+local SHOCK_WIND, SHOCK_SWING = 0.18, 0.12
+local SHOCK_FIRST = 0.025 -- its particles, this times the Shock's size, in front of the camera
+local SHOCK_FIRST_RATE = 1.5 -- and this times as many
+local MUD_FIRST = 0.4 -- the Mud Puddle's HandBall particles, this times as made, in front of the camera
+local ROCK_FIRST = 0.75 -- studs across the HandBall rock in front of the camera (the hand is posed around a 0.7 ball)
+local THROWN = { Shock = true, Mud = true } -- held down to wind up, thrown on letting go
+local OVER_BACK = CFrame.new(0.2, 0.6, 0.55) * CFrame.Angles(math.rad(40), 0, math.rad(-12))
+local OVER_OUT = CFrame.new(-0.15, -0.25, -0.7) * CFrame.Angles(math.rad(-45), 0, math.rad(8))
+local UNDER_BACK = CFrame.new(0.15, -0.55, 0.5) * CFrame.Angles(math.rad(-40), 0, 0)
+local UNDER_OUT = CFrame.new(-0.05, 0.3, -0.7) * CFrame.Angles(math.rad(35), 0, 0)
+-- the Flame Wall's ball going out of our hand: rolled like a bowling ball, back and down, then forward low along
+-- the floor, let go of near the bottom
+local TOSS_TIME = 0.45
+local tossView: any = nil
+local tossStart = 0
+-- after a Flame Wall, the weapon it was out instead of comes back once the flame has run out (FlameWallOut)
+local wallTool: Tool? = nil
+local wallSince = 0
+local wallFree = false -- let go of the button: the weapon comes back once the toss is done, not with the flame
+local wallWait = TOSS_TIME -- seconds after the toss the weapon comes back, once free
+-- the Scan's rock is lobbed underhand onto the ground in front instead, and the weapon only comes back
+-- once it has cracked
+local SCAN_BACK = 0.75
+local tossSlam = false
+local tossSpark: BasePart? = nil -- the rock in front of the camera, going with the hand until let go
 local target: { any }? = nil -- what using it now would send, if it may go there
 local preview: Folder? = nil
-local nextArc = 0
 local waitRelease = false -- the button that used it is still down
 local warpingUntil = 0
+local riftTool: Tool? = nil -- the weapon put away for a Voltage Rift, and when it comes back out
+local riftBack = 0
 local nudged: { [string]: number } = {} -- a key pressed while it can't be used: the HUD shows why, for a moment
 local using = false
 local useContext: InputContext
@@ -163,8 +222,12 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
--- Bought (or paid for this round) and off cooldown, or free for testing (the freeabilities command).
+-- Bought (or paid for this round) and off cooldown, or free for testing (the freeabilities command). Never in
+-- the buy phase, but for the Dropcam (AbilityService holds the rest back then, free ones too).
 local function ready(key: string): boolean
+	if player:GetAttribute("Ability" .. key) ~= "Dropcam" and RoundController:isBuying() then
+		return false
+	end
 	if player:GetAttribute("FreeAbilities") then
 		return true
 	end
@@ -218,7 +281,78 @@ end
 ---------------------------------------------------------------------
 -- The preview, drawn only for us
 ---------------------------------------------------------------------
-local function clearPreview()
+-- Where the Rift would open its exit: the Portal made in Studio, see-through. It is kept between frames (the
+-- preview is rebuilt each frame, and the particles would never get going), moved to the spot, and switched off
+-- when there is none.
+local RIFT_MARKER_FADE = 0.55 -- how much more see-through than the real one
+local riftMarker: BasePart? = nil
+local riftMarkerOn = false
+
+local function fadeSequence(sequence: NumberSequence): NumberSequence
+	local points = {}
+	for _, point in sequence.Keypoints do
+		local value = point.Value + (1 - point.Value) * RIFT_MARKER_FADE
+		table.insert(points, NumberSequenceKeypoint.new(point.Time, value, point.Envelope))
+	end
+	return NumberSequence.new(points)
+end
+
+local function showRiftMarker(frame: CFrame?)
+	if not frame then
+		-- gone at once: the particles already out are cleared too, not left fading
+		if riftMarker and riftMarkerOn then
+			riftMarkerOn = false
+			for _, item in riftMarker:GetDescendants() do
+				if item:IsA("ParticleEmitter") then
+					item.Enabled = false
+					item:Clear()
+				elseif item:IsA("Trail") then
+					item.Enabled = false
+					item:Clear()
+				elseif item:IsA("Beam") or item:IsA("Light") then
+					item.Enabled = false
+				end
+			end
+		end
+		return
+	end
+	if not riftMarker or not riftMarker.Parent then
+		local template = AbilityLooks.get("Portal", "Portal")
+		if not (template and template:IsA("BasePart")) then
+			return
+		end
+		local made = template:Clone()
+		for _, item in made:GetDescendants() do
+			if item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Beam") then
+				item.Transparency = fadeSequence(item.Transparency)
+			elseif item:IsA("BasePart") then
+				item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch = true, false, false, false
+			end
+		end
+		made.Anchored, made.CanCollide, made.CanQuery, made.CanTouch, made.CastShadow = true, false, false, false, false
+		made.Name = "RiftMarker"
+		made.Parent = workspace.CurrentCamera
+		riftMarker = made
+		riftMarkerOn = false
+	end
+	local marker = riftMarker :: BasePart
+	marker.CFrame = frame
+	if not riftMarkerOn then
+		riftMarkerOn = true
+		for _, item in marker:GetDescendants() do
+			if item:IsA("ParticleEmitter") or item:IsA("Trail") or item:IsA("Beam") or item:IsA("Light") then
+				item.Enabled = true
+			end
+		end
+	end
+end
+
+-- `keepMarker` is for the rebuild each frame: the Rift's marker is only moved, not taken away and put back.
+local function clearPreview(keepMarker: boolean?)
+	if not keepMarker then
+		showRiftMarker(nil)
+		Minimap.clearPreview()
+	end
 	if preview then
 		preview:Destroy()
 		preview = nil
@@ -294,11 +428,13 @@ local riftAt, riftSpot = 0, nil :: Vector3? -- the Rift's pick, and when it was 
 
 -- Rebuilds the preview for this frame; sets `target` when using it now would work.
 local function drawPreview(name: string)
-	clearPreview()
+	clearPreview(true)
 	local _, humanoid, root, head = living()
 	if not root or not head then
+		showRiftMarker(nil)
 		return
 	end
+	local markerShown = false
 	local folder = Instance.new("Folder")
 	folder.Name = "AbilityPreview"
 	folder.Parent = workspace.CurrentCamera
@@ -318,35 +454,23 @@ local function drawPreview(name: string)
 		ring(feet + Vector3.yAxis * 0.05, Config.Rift.Range, GOOD, 0.75) -- how far it reaches
 		local at = landing
 		if at then
-			disc(at, Vector3.yAxis, 1.4, GOOD)
-			ghost({ Size = Vector3.new(0.12, 5, 0.12), CFrame = CFrame.new(at + Vector3.yAxis * 2.5), Color = GOOD, Transparency = 0.6 })
-			-- little arcs jump from the hand toward the marker
-			local hand = (player.Character :: Model):FindFirstChild("RightHand") :: BasePart?
-			if hand and os.clock() >= nextArc then
-				nextArc = os.clock() + 0.2 + math.random() * 0.25
-				local toward = (at - hand.Position)
-				if toward.Magnitude > 1 then
-					Lightning.bolt(folder, hand.Position, hand.Position + toward.Unit * math.min(3, toward.Magnitude), { color = GOOD, width = 0.04, life = 0.06, pieces = 4, jag = 0.4 })
-				end
+			-- the exit portal, see-through, where the server will open it (AgentAbilities: landing + 3.4 up, facing
+			-- the way they look)
+			local flat = Vector3.new(direction.X, 0, direction.Z)
+			if flat.Magnitude < 1e-3 then
+				flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+			end
+			showRiftMarker(CFrame.lookAlong(at + Vector3.yAxis * 3.4, flat.Unit))
+			markerShown = true
+			if not riftMarker then -- no Portal made in Studio: the old marker
+				disc(at, Vector3.yAxis, 1.4, GOOD)
+				ghost({ Size = Vector3.new(0.12, 5, 0.12), CFrame = CFrame.new(at + Vector3.yAxis * 2.5), Color = GOOD, Transparency = 0.6 })
 			end
 		end
 		target = if ok then { landing } else nil
 	elseif name == "Shock" then
-		-- the throw, and where it sticks
-		local points, hit, why = Aim.shockPath(origin, direction)
-		for i = 3, #points, 2 do
-			ghost({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.2, CFrame = CFrame.new(points[i]), Color = if hit then Color3.fromHex("FFE23D") else BAD })
-		end
-		if hit then
-			disc(hit.Position, hit.Normal, 0.5, Color3.fromHex("FFE23D"))
-			local ground = Aim.below(hit.Position + hit.Normal * 0.2, 40)
-			if ground then
-				ring(ground.Position + Vector3.yAxis * 0.05, Config.Shock.Radius, Color3.fromHex("FFAA22"), 0.6)
-			end
-			target = { origin, direction }
-		elseif #points > 0 then
-			crossed(points[#points], why or "TOO FAR")
-		end
+		-- thrown like a grenade, nothing shown (throwShock)
+		target = { origin, direction }
 	elseif name == "Crackers" then
 		-- placed on the map; on the floor itself, for us only, where each mark and the cursor are
 		for _, mark in marks do
@@ -361,9 +485,10 @@ local function drawPreview(name: string)
 		if level then
 			local ground = Aim.below(feet + Vector3.yAxis * 0.5, 4)
 			local base = (if ground then ground.Position else feet) + level * 1
-			local length = Config.WaterWall.Length
+			local length = Config.WaterWall.Length -- all of it: it comes from above, through walls
 			ghost({ Size = Vector3.new(0.3, 0.08, length), CFrame = CFrame.lookAlong(base + level * length / 2 + Vector3.yAxis * 0.06, level), Color = GOOD })
 			ghost({ Shape = Enum.PartType.Ball, Size = Vector3.one * 1.2, CFrame = CFrame.new(base + level * length + Vector3.yAxis * 0.4), Color = Color3.fromHex("E5FCFF") })
+			Minimap.preview(base, base + level * length, Color3.fromHex("33E6FF")) -- and on the map
 			target = { origin, direction }
 		end
 	elseif name == "Dropcam" then
@@ -392,6 +517,7 @@ local function drawPreview(name: string)
 		if floor then
 			local at = floor.Position
 			disc(at, Vector3.yAxis, 0.6, MUD)
+			Minimap.preview(feet, at, MUD) -- and on the map
 			-- the splash area, stopping at the platform's edges
 			local params = Aim.params()
 			local radius = Config.Mud.Radius
@@ -418,23 +544,19 @@ local function drawPreview(name: string)
 				ghost({ Size = Vector3.new(0.15, 0.06, range), CFrame = CFrame.lookAlong(base + level * range / 2 + right * side * Config.Scan.Width / 2, level), Color = SCAN_GUIDE, Transparency = 0.2 })
 			end
 			ghost({ Size = Vector3.new(Config.Scan.Width, 0.06, 0.15), CFrame = CFrame.lookAlong(base + level * range, level), Color = SCAN_GUIDE, Transparency = 0.4 })
+			-- and its outline on the map
+			local half = right * Config.Scan.Width / 2
+			Minimap.previewBox({ base - half, base + level * range - half, base + level * range + half, base + half }, SCAN_GUIDE)
 			target = { origin, direction }
 		end
 	elseif name == "FlameWall" then
-		-- an arrow along the floor, and faintly how far the flame runs if it goes straight
-		local level = Aim.flat(direction)
-		if level then
-			local ground = Aim.below(feet + Vector3.yAxis * 0.5, 4)
-			local base = (if ground then ground.Position else feet) + level * 1.5 + Vector3.yAxis * 0.06
-			local length = Config.FlameWall.Length
-			ghost({ Size = Vector3.new(0.25, 0.06, length), CFrame = CFrame.lookAlong(base + level * length / 2, level), Color = WALL, Transparency = 0.7 })
-			ghost({ Size = Vector3.new(0.4, 0.08, 6), CFrame = CFrame.lookAlong(base + level * 3, level), Color = WALL })
-			local tip = base + level * 6
-			for _, side in { -1, 1 } do
-				ghost({ Size = Vector3.new(0.4, 0.08, 2.2), CFrame = CFrame.lookAlong(tip, level) * CFrame.Angles(0, side * math.rad(35), 0) * CFrame.new(0, 0, 0.9), Color = WALL })
-			end
+		-- no preview: it goes where we look
+		if Aim.flat(direction) then
 			target = { origin, direction }
 		end
+	end
+	if not markerShown then
+		showRiftMarker(nil) -- no spot that works this frame
 	end
 end
 
@@ -444,6 +566,12 @@ end
 local function putAway(restore: boolean)
 	local was = held
 	held = nil
+	shockHold = nil
+	shockRelease = nil
+	if orbSpark then
+		orbSpark:Destroy()
+		orbSpark = nil
+	end
 	clearPreview()
 	table.clear(marks)
 	levelShift = 0
@@ -482,7 +610,9 @@ local function takeOut(key: string, name: string, previous: Tool?)
 	if not character or not humanoid then
 		return
 	end
-	held = { key = key, name = name, previous = previous or character:FindFirstChildOfClass("Tool") }
+	-- taken out while the weapon is away for a Rift: this one brings it back instead
+	held = { key = key, name = name, previous = previous or riftTool or character:FindFirstChildOfClass("Tool") }
+	riftTool = nil
 	humanoid:UnequipTools()
 	-- our own orb, in front of the camera
 	local tool = Instance.new("Tool")
@@ -492,17 +622,169 @@ local function takeOut(key: string, name: string, previous: Tool?)
 	handle.Size = Vector3.one * 0.7
 	handle.Material = Enum.Material.Neon
 	handle.Color = ORB_COLORS[name] or Color3.new(1, 1, 1)
+	local look = if name == "FlameWall" then AbilityLooks.get("FlameWall", "Ball") else nil
+	if look and look:IsA("BasePart") then -- the ball made in Studio
+		handle.Size = look.Size
+		handle.Color = look.Color
+		handle.Material = look.Material
+		handle.Transparency = look.Transparency
+	end
 	handle.Parent = tool
-	orbView = ViewmodelController:buildItem(tool, handle, 1, RIGHT_HAND, LEFT_HAND)
+	-- the Water Wall's drone made in Studio, small, in its place
+	local grip: BasePart = handle
+	local drone = if name == "WaterWall" then AbilityLooks.get("WaterWall", "Drone") else nil
+	local base = drone and drone:FindFirstChild("Base")
+	if drone and base and base:IsA("BasePart") then
+		handle:Destroy()
+		grip = base:Clone()
+		grip:ClearAllChildren()
+		grip.Name = "Handle"
+		grip.Parent = tool
+		for _, item in drone:GetDescendants() do
+			if item:IsA("BasePart") and item ~= base then
+				local copy = item:Clone()
+				copy:ClearAllChildren()
+				copy.Parent = tool
+			end
+		end
+	end
+	-- the Flame Wall's ball and the Water Wall's drone are held in the right hand alone
+	local oneHand = name == "FlameWall" or name == "WaterWall" or name == "Scan" or THROWN[name] == true
+	local rift = name == "Rift"
+	if rift or THROWN[name] or name == "Scan" then
+		handle.Transparency = 1 -- the Shock's ball is only its electricity; the Mud Puddle's, the HandBall's particles
+	end
+	if name == "Shock" then
+		orbSpark = AbilityLooks.shock(SHOCK_FIRST, SHOCK_FIRST_RATE)
+	elseif name == "Mud" or name == "Scan" then
+		orbSpark = AbilityLooks.particles("EarthquakeGround", "HandBall", MUD_FIRST, true)
+		if orbSpark then
+			orbSpark.Size = Vector3.one * ROCK_FIRST -- as big as the ball the hand is posed around: it sits in the palm
+		end
+	end
+	if orbSpark then
+		orbSpark.Parent = workspace.CurrentCamera
+	end
+	orbView = ViewmodelController:buildItem(
+		tool,
+		grip,
+		if grip ~= handle then 0.4 else 1,
+		if rift then RIFT_RIGHT else RIGHT_HAND,
+		if rift then RIFT_LEFT elseif oneHand then nil :: any else LEFT_HAND
+	)
 	tool:Destroy()
+	orbMotion = ViewmodelMotion.new(ORB_SPRINGS)
 	useContext.Enabled = true
 	send("cast", key, "equip")
+end
+
+-- Our Water Wall drone in front of the camera, after it is posed in the hand: it floats over the hand, bobbing
+-- and rocking, its propellers spinning (as everyone else sees it: HoverDroneController). The hand stays put.
+local function hoverDrone(view: any)
+	local t = os.clock()
+	local gun = view.gun :: Model
+	local float = CFrame.new(0, 0.3 + math.sin(t * 3) * 0.05, 0) * CFrame.Angles(math.sin(t * 2.1) * 0.08, 0, math.sin(t * 1.7) * 0.1)
+	gun:PivotTo(gun:GetPivot() * float)
+	if not view.props then
+		view.props = {}
+		for _, item in gun:GetChildren() do
+			if item:IsA("BasePart") and item.Name == "Propeller" then
+				view.props[item] = view.body.CFrame:ToObjectSpace(item.CFrame)
+			end
+		end
+	end
+	for prop, rest in view.props do
+		prop.CFrame = view.body.CFrame * rest * CFrame.Angles(0, t * 30, 0)
+	end
+end
+
+-- The Voltage Rift: the weapon goes away as it is used and is drawn again NoFire after coming out of the portal
+-- (AbilityAim.warp sets when). If no trip comes (the server said no), it comes back after a moment anyway.
+
+local function riftReturn(tool: Tool?)
+	riftTool = tool
+	riftBack = os.clock() + 1.5 -- the trip starts about 0.4 after use
+	task.spawn(function()
+		while os.clock() < riftBack do
+			task.wait()
+		end
+		-- free to move again (the server lets go after the trip too; this is for when no trip came)
+		local _, _, root = living()
+		if root then
+			root:SetAttribute("Busy", nil)
+		end
+		player:SetAttribute("Rifting", nil)
+		if riftTool ~= tool then
+			return -- something newer took over
+		end
+		riftTool = nil
+		local _, humanoid = living()
+		local backpack = player:FindFirstChildOfClass("Backpack")
+		if tool and humanoid and not held and tool.Parent == backpack then
+			humanoid:EquipTool(tool) -- GunController draws it, coming up from below
+		end
+	end)
+end
+
+-- Called by AbilityService when the server turned the Rift down: no trip is coming, so we are let go now rather
+-- than after riftReturn's wait (the weapon comes back out too).
+function AbilityAim.riftDenied(_self)
+	if os.clock() >= warpingUntil then
+		riftBack = 0
+	end
 end
 
 -- Used: the weapon comes back, but doesn't fire until the button has come up.
 local function finish()
 	waitRelease = true
 	putAway(true)
+end
+
+-- The arm with the Shock, from where it is held: drawn back while the button is down, swung through once let go.
+local function shockPose(): CFrame
+	if shockHold == nil then
+		return CFrame.identity
+	end
+	local k = math.clamp((os.clock() - shockSince) / SHOCK_WIND, 0, 1)
+	local wound = CFrame.identity:Lerp(if shockHold then UNDER_BACK else OVER_BACK, k * k * (3 - 2 * k))
+	local released = shockRelease
+	if not released then
+		return wound
+	end
+	local swing = math.clamp((os.clock() - released) / SHOCK_SWING, 0, 1)
+	return wound:Lerp(if shockHold then UNDER_OUT else OVER_OUT, swing * swing)
+end
+
+-- Shock goes like a grenade, with nothing shown first: hold left click and let go to throw it, hold right click
+-- and let go to lob it (higher and nearer). If it would stick to nothing (rare, it flies a long way) it stays in hand.
+local function throwShock(lob: boolean)
+	local current = held
+	if not current then
+		return
+	end
+	local origin, direction = aimRay()
+	local _, hit = Aim.shockPath(origin, direction, lob)
+	if not hit then
+		return
+	end
+	send("cast", current.key, "use", origin, direction, lob)
+	finish()
+end
+
+-- The Mud Puddle leaves the hand: only somewhere it can land, or it stays in hand.
+local function throwMud()
+	local current = held
+	if not current then
+		return
+	end
+	local origin, direction = aimRay()
+	local _, floor = Aim.mudPath(origin, direction)
+	if not floor then
+		nudged[current.key] = os.clock() + 0.8
+		return
+	end
+	send("cast", current.key, "use", origin, direction)
+	finish()
 end
 
 ---------------------------------------------------------------------
@@ -1006,6 +1288,12 @@ local function usePressed()
 	if not current or MouseController.free then
 		return
 	end
+	if not ready(current.key) then
+		-- the buy phase came while it was out: put away, nothing happens
+		nudged[current.key] = os.clock() + 0.8
+		cancel(true)
+		return
+	end
 	if current.name == "Scan" then
 		current.charging = os.clock() -- let go to send it
 		return
@@ -1018,9 +1306,24 @@ local function usePressed()
 		-- it goes on the press; while the button stays down the flame turns to where we look
 		local origin, direction = aimRay()
 		send("cast", current.key, "use", origin, direction)
-		steering = { key = current.key, ends = os.clock() + Config.FlameWall.Length / Config.FlameWall.Speed + 0.3 }
+		steering = { key = current.key, ends = os.clock() + Config.FlameWall.Toss + Config.FlameWall.Length / Config.FlameWall.Speed + 0.3 }
 		nextWallSteer = 0
-		finish()
+		-- the hand tosses it underhand (the server's ball takes over as it leaves)
+		if tossView then
+			ViewmodelController:destroy(tossView)
+		end
+		tossView, orbView = orbView, nil
+		tossStart = os.clock()
+		-- the weapon stays down until the flame has run out
+		wallTool, wallSince, wallFree, wallWait, tossSlam = current.previous, os.clock(), false, TOSS_TIME, false
+		waitRelease = true
+		putAway(false)
+		return
+	end
+	if THROWN[current.name] then
+		if shockHold == nil then
+			shockHold, shockSince = false, os.clock() -- overhand: aim while it is held; it goes on letting go
+		end
 		return
 	end
 	if OLD[current.name] then
@@ -1035,16 +1338,48 @@ local function usePressed()
 		return -- nowhere it can go: it stays in hand, nothing spent
 	end
 	send("cast", current.key, "use", chosen[1], chosen[2])
+	if current.name == "Rift" then
+		-- standing still from the click, so the spot the server checks is the one we aimed from
+		local _, _, root = living()
+		if root then
+			root:SetAttribute("Busy", true)
+			root.AssemblyLinearVelocity = Vector3.yAxis * root.AssemblyLinearVelocity.Y
+		end
+		player:SetAttribute("Rifting", true) -- no weapon can be taken out (InventoryController) until riftReturn
+		waitRelease = true
+		putAway(false)
+		riftReturn(current.previous)
+		return
+	end
 	finish()
 end
 
 local function useReleased()
+	if shockHold == false then
+		shockRelease = shockRelease or os.clock() -- the swing, then it goes (the render step)
+		return
+	end
 	local current = held
 	if not current or not current.charging then
 		return
 	end
 	local origin, direction = aimRay()
 	send("cast", current.key, "use", origin, direction, os.clock() - current.charging)
+	if current.name == "Scan" and orbView then
+		-- the rock is lobbed underhand onto the ground in front; the weapon comes back once it has cracked
+		if tossView then
+			ViewmodelController:destroy(tossView)
+		end
+		if tossSpark then
+			tossSpark:Destroy()
+		end
+		tossView, orbView, tossSpark, orbSpark = orbView, nil, orbSpark, nil
+		tossStart = os.clock()
+		wallTool, wallSince, wallFree, wallWait, tossSlam = current.previous, os.clock(), true, SCAN_BACK, true
+		waitRelease = true
+		putAway(false)
+		return
+	end
 	finish()
 end
 
@@ -1081,6 +1416,9 @@ function AbilityAim.press(key: string): boolean
 		return true
 	end
 	if INSTANT[name] then
+		if held then
+			cancel(true) -- what was out goes away first, so the server doesn't think it is still out
+		end
 		send("cast", key, "use")
 		return true
 	end
@@ -1100,8 +1438,47 @@ function AbilityAim.release(_key: string) end
 ---------------------------------------------------------------------
 -- Voltage Rift: the trip itself
 ---------------------------------------------------------------------
-function AbilityAim.warp(_self, seconds: number, _from: Vector3, _to: Vector3)
-	warpingUntil = os.clock() + seconds + Config.Rift.Recover + 0.1
+function AbilityAim.warp(_self, seconds: number, _from: Vector3, to: Vector3, look: Vector3?)
+	-- we carry ourselves along the way, from where we are now to `to` (our root), facing `look`; the server
+	-- only checks we got there
+	local _, _, root = living()
+	if root then
+		local from = root.Position
+		local way = Aim.flat(look or (to - from)) or Vector3.zAxis
+		root:SetAttribute("Busy", true)
+		local began = os.clock()
+		local carry: RBXScriptConnection
+		carry = RunService.PreSimulation:Connect(function()
+			if not root.Parent then
+				carry:Disconnect()
+				return
+			end
+			local along = math.min((os.clock() - began) / math.max(seconds, 1e-3), 1)
+			root.CFrame = CFrame.lookAlong(from:Lerp(to, along), way)
+			root.AssemblyLinearVelocity = Vector3.zero
+			if along >= 1 then
+				carry:Disconnect()
+			end
+		end)
+	end
+	-- they come out 0.1 after the trip, and can't fire for NoFire after that
+	warpingUntil = os.clock() + seconds + 0.1 + math.max(Config.Rift.NoFire, Config.Rift.Recover)
+	-- the weapon comes back out then (it was put away when the Rift was used)
+	riftBack = warpingUntil
+	-- nothing on screen but the trip: every other ScreenGui is kept off each frame (some HUD switches itself
+	-- back on), and the ones turned off here come back after
+	local playerGui = player:WaitForChild("PlayerGui")
+	local hidden: { ScreenGui } = {}
+	local hideUi = RunService.RenderStepped:Connect(function()
+		for _, other in playerGui:GetChildren() do
+			if other:IsA("ScreenGui") and other.Enabled then
+				other.Enabled = false
+				if not table.find(hidden, other) then
+					table.insert(hidden, other)
+				end
+			end
+		end
+	end)
 	local camera = workspace.CurrentCamera
 	local normal = camera.FieldOfView
 	-- the world goes dark blue and the view widens
@@ -1112,58 +1489,13 @@ function AbilityAim.warp(_self, seconds: number, _from: Vector3, _to: Vector3)
 	tint.Contrast = 0.15
 	tint.Parent = camera
 	TweenService:Create(camera, TweenInfo.new(math.max(seconds * 0.5, 0.1)), { FieldOfView = Config.Rift.Fov }):Play()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Warp"
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 50
-	gui.Parent = player:WaitForChild("PlayerGui")
-	-- white streaks race past
-	for _ = 1, 22 do
-		local angle = math.random() * math.pi * 2
-		local streak = Instance.new("Frame")
-		streak.AnchorPoint = Vector2.new(0.5, 0.5)
-		streak.BorderSizePixel = 0
-		streak.BackgroundColor3 = Color3.new(1, 1, 1)
-		streak.BackgroundTransparency = 0.3
-		streak.Size = UDim2.fromOffset(math.random(60, 160), 2)
-		streak.Rotation = math.deg(angle)
-		local out = 0.08 + math.random() * 0.1
-		streak.Position = UDim2.fromScale(0.5 + math.cos(angle) * out, 0.5 + math.sin(angle) * out)
-		streak.Parent = gui
-		TweenService:Create(streak, TweenInfo.new(seconds * (0.6 + math.random() * 0.4), Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Position = UDim2.fromScale(0.5 + math.cos(angle) * 0.8, 0.5 + math.sin(angle) * 0.8),
-			BackgroundTransparency = 1,
-		}):Play()
-	end
-	-- arcs crackle around the edges of the screen
-	local arcs = {}
-	for _ = 1, 10 do
-		local arc = Instance.new("Frame")
-		arc.AnchorPoint = Vector2.new(0.5, 0.5)
-		arc.BorderSizePixel = 0
-		arc.BackgroundColor3 = Color3.fromHex("00D9FF")
-		arc.Parent = gui
-		table.insert(arcs, arc)
-	end
-	local running = true
-	task.spawn(function()
-		while running do
-			for _, arc in arcs do
-				local edge = math.random(1, 4)
-				local along = math.random()
-				local x = if edge == 1 then 0.02 elseif edge == 2 then 0.98 else along
-				local y = if edge == 3 then 0.03 elseif edge == 4 then 0.97 else along
-				arc.Position = UDim2.fromScale(x, y)
-				arc.Size = UDim2.fromOffset(math.random(30, 90), 3)
-				arc.Rotation = math.random(0, 180)
-				arc.BackgroundTransparency = math.random() * 0.5
-			end
-			task.wait(0.05)
-		end
-	end)
 	task.delay(seconds + 0.1, function()
-		running = false
-		gui:Destroy()
+		hideUi:Disconnect()
+		for _, other in hidden do
+			if other.Parent then
+				other.Enabled = true
+			end
+		end
 		TweenService:Create(camera, TweenInfo.new(0.25), { FieldOfView = normal }):Play()
 		local fade = TweenService:Create(tint, TweenInfo.new(0.25), { Brightness = 0, Saturation = 0, Contrast = 0, TintColor = Color3.new(1, 1, 1) })
 		fade:Play()
@@ -1507,16 +1839,17 @@ function AbilityAim.scanned(_self, character: Model?, seconds: number)
 	end
 	local outline = Instance.new("Highlight")
 	outline.Name = "ScanOutline"
-	outline.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	outline.FillColor = SCAN_OUTLINE
-	outline.FillTransparency = 0.85
-	outline.OutlineColor = SCAN_OUTLINE
+	outline.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop -- through walls
+	outline.FillTransparency = 1 -- just the outline
+	outline.OutlineColor = SCAN_SEEN
 	outline.OutlineTransparency = 0
 	outline.Parent = character
-	-- not through an ability wall
+	-- only while they are moving, and not through an ability wall
 	local watch = RunService.PreRender:Connect(function()
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		outline.Enabled = not (root and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position))
+		local velocity = if root then root.AssemblyLinearVelocity else Vector3.zero
+		local moving = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > Config.Scan.Moving or math.abs(velocity.Y) > 2
+		outline.Enabled = moving and not (root and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position))
 	end)
 	outline.Destroying:Once(function()
 		watch:Disconnect()
@@ -1526,7 +1859,7 @@ function AbilityAim.scanned(_self, character: Model?, seconds: number)
 	task.delay(0.12, playSound, "BombTick", 0.7, 2.6)
 	task.delay(seconds, function()
 		if outline.Parent then
-			local fade = TweenService:Create(outline, TweenInfo.new(0.3), { OutlineTransparency = 1, FillTransparency = 1 })
+			local fade = TweenService:Create(outline, TweenInfo.new(0.3), { OutlineTransparency = 1 })
 			fade:Play()
 			fade.Completed:Once(function()
 				outline:Destroy()
@@ -1576,6 +1909,9 @@ local function updateSteering()
 		if not down or os.clock() >= wall.ends or not living() then
 			steering = nil
 			send("cast", wall.key, "release") -- on straight from here
+			if not down then
+				wallFree = true -- the ball goes on alone, and the weapon comes back
+			end
 		elseif os.clock() >= nextWallSteer then
 			nextWallSteer = os.clock() + STEER_EVERY
 			local look = workspace.CurrentCamera.CFrame.LookVector
@@ -1620,7 +1956,7 @@ local function buildArmor()
 	edge.Parent = panel
 	local title = text(panel, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 4), Enum.Font.GothamBlack, 15, ARMOR, Enum.TextXAlignment.Left)
 	title.Name = "Title"
-	title.Text = "FLAME ARMOR  ·  ACTIVE"
+	title.Text = ""
 	local left = text(panel, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 4), Enum.Font.GothamBold, 15, Color3.new(1, 1, 1), Enum.TextXAlignment.Right)
 	left.Name = "Left"
 	local track = Instance.new("Frame")
@@ -1674,7 +2010,7 @@ local function armorFlash(color: Color3, words: string, size: number, embers: nu
 		if glow:IsA("Frame") and glow:GetAttribute("Edge") then
 			glow.BackgroundColor3 = color
 			glow.BackgroundTransparency = 1
-			local up = TweenService:Create(glow, TweenInfo.new(0.1), { BackgroundTransparency = 0.05 })
+			local up = TweenService:Create(glow, TweenInfo.new(0.1), { BackgroundTransparency = if color == ARMOR_RELIT then 0 else 0.05 })
 			up:Play()
 			up.Completed:Once(function()
 				TweenService:Create(glow, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
@@ -1683,6 +2019,7 @@ local function armorFlash(color: Color3, words: string, size: number, embers: nu
 	end
 	local label = text(gui, UDim2.fromOffset(600, 50), UDim2.new(0.5, -300, 0.5, 70), Enum.Font.GothamBlack, size, color, Enum.TextXAlignment.Center)
 	label.Text = words
+	label.Visible = words ~= ""
 	label.TextStrokeColor3 = Color3.fromRGB(60, 15, 0)
 	label.TextStrokeTransparency = 0.2
 	local scale = Instance.new("UIScale")
@@ -1701,7 +2038,7 @@ local function armorFlash(color: Color3, words: string, size: number, embers: nu
 		local x = math.random()
 		ember.Position = UDim2.new(x, 0, 1, 10)
 		ember.BorderSizePixel = 0
-		ember.BackgroundColor3 = ARMOR:Lerp(ARMOR_DEEP, math.random())
+		ember.BackgroundColor3 = if color == ARMOR_RELIT then color:Lerp(ARMOR, math.random() * 0.7) else ARMOR:Lerp(ARMOR_DEEP, math.random())
 		local roundEmber = Instance.new("UICorner")
 		roundEmber.CornerRadius = UDim.new(1, 0)
 		roundEmber.Parent = ember
@@ -1716,8 +2053,8 @@ local function armorFlash(color: Color3, words: string, size: number, embers: nu
 	-- a warm flash over the world
 	local camera = workspace.CurrentCamera
 	local tint = Instance.new("ColorCorrectionEffect")
-	tint.TintColor = Color3.fromRGB(255, 205, 160)
-	tint.Brightness = 0.12
+	tint.TintColor = if color == ARMOR_RELIT then Color3.fromRGB(255, 212, 160) else Color3.fromRGB(255, 205, 160)
+	tint.Brightness = if color == ARMOR_RELIT then 0.25 else 0.12
 	tint.Parent = camera
 	local back = TweenService:Create(tint, TweenInfo.new(0.7), { TintColor = Color3.new(1, 1, 1), Brightness = 0 })
 	back:Play()
@@ -1736,7 +2073,7 @@ local function updateArmor()
 	local untilTime = character and character:GetAttribute("FlameArmorUntil")
 	if character and character:GetAttribute("FlameArmor") and type(untilTime) == "number" then
 		if not armorSeen or untilTime > armorSeen + 0.5 then
-			armorFlash(ARMOR, "FLAME ARMOR", 42, 22) -- lit, or lit again from an orb
+			armorFlash(if armorSeen then ARMOR_RELIT else ARMOR, "", 42, 22) -- lit, or lit again from an orb (brighter)
 		end
 		armorSeen = untilTime
 		local left = math.max(untilTime - now(), 0)
@@ -1804,12 +2141,21 @@ function AbilityAim.state(key: string): (any, string?)
 			doing = `FLAME ARMOR {math.max(math.ceil(untilTime - now()), 0)}s`
 		end
 	end
+	-- the buy phase holds back everything but the Dropcam (AbilityService)
+	local buying = name ~= "Dropcam" and RoundController:isBuying()
+	local usable = paid and wait <= 0 and not buying
+	-- only the signature says whether it can be used; the rest only show their cooldown
+	local info = (Config :: any)[name]
+	local signature = type(info) == "table" and info.Signature == true
 	return {
 		item = name,
 		name = NAMES[name],
 		key = key,
-		ready = paid and wait <= 0,
-		note = if paid and wait > 0 then `{math.ceil(wait)}s` else nil,
+		ready = usable,
+		note = if signature and buying then "NOT READY"
+			elseif signature and usable then "READY"
+			elseif paid and wait > 0 then `{math.ceil(wait)}s`
+			else nil,
 		held = inHand,
 		refused = (nudged[key] or 0) > os.clock(), -- pressed while it can't be used
 	}, doing
@@ -1866,11 +2212,21 @@ function AbilityAim.start(_self)
 	local use = action(useContext, "Use", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 })
 	use.Pressed:Connect(usePressed)
 	use.Released:Connect(useReleased)
-	action(useContext, "PutAway", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 }).Pressed:Connect(function()
+	local putAwayAction = action(useContext, "PutAway", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 })
+	putAwayAction.Pressed:Connect(function()
 		if held and MAPPED[held.name] then
 			launchMarks() -- on the map the right button launches; the key again puts it away
+		elseif held and held.name == "Shock" and not MouseController.free then
+			if shockHold == nil then
+				shockHold, shockSince = true, os.clock() -- underhand: the right button lobs it, on letting go
+			end
 		elseif held and not MouseController.free then
 			cancel(true)
+		end
+	end)
+	putAwayAction.Released:Connect(function()
+		if shockHold == true then
+			shockRelease = shockRelease or os.clock()
 		end
 	end)
 	useContext.Parent = script
@@ -1930,8 +2286,71 @@ function AbilityAim.start(_self)
 				putAway(false)
 			else
 				drawPreview(current.name)
+				-- the Shock leaves the hand at the end of the swing
+				local released = shockRelease
+				if THROWN[current.name] and released and os.clock() - released >= SHOCK_SWING then
+					local lob = shockHold == true
+					shockHold, shockRelease = nil, nil
+					if current.name == "Mud" then
+						throwMud()
+					else
+						throwShock(lob)
+					end
+				end
 				if orbView then
-					ViewmodelController:pivotTo(orbView, workspace.CurrentCamera.CFrame * HELD)
+					local place = workspace.CurrentCamera.CFrame * (if current.name == "Rift" then RIFT_HELD else HELD)
+					if orbMotion then
+						local _, _, root = living()
+						local lowered, moved = orbMotion:step(dt, root, 0)
+						place *= lowered * moved
+					end
+					if THROWN[current.name] then
+						place *= shockPose()
+					end
+					ViewmodelController:pivotTo(orbView, place)
+					if orbSpark then
+						orbSpark.CFrame = ViewmodelController:toWorld(orbView.body.CFrame)
+					end
+					if current.name == "WaterWall" then
+						hoverDrone(orbView)
+					end
+				end
+			end
+		end
+		if tossView then
+			local t = (os.clock() - tossStart) / TOSS_TIME
+			local letGo = if tossSlam then 0.75 else 0.7
+			if t >= 1 or not living() then
+				ViewmodelController:destroy(tossView)
+				tossView = nil
+				if tossSpark then
+					tossSpark:Destroy()
+					tossSpark = nil
+				end
+			else
+				local pose
+				if tossSlam then
+					-- the Scan's rock: an underhand lob, the arm down and back, then swung forward and up
+					local back = HELD * UNDER_BACK
+					local out = HELD * UNDER_OUT
+					pose = if t < 0.4 then HELD:Lerp(back, math.sin(t / 0.4 * math.pi / 2)) else back:Lerp(out, math.sin((t - 0.4) / 0.6 * math.pi / 2))
+				else
+					-- a bowling roll: back and down first, then a low swing forward along the floor
+					local back = HELD * CFrame.new(0.1, -0.7, 0.9) * CFrame.Angles(math.rad(-55), 0, 0)
+					local low = HELD * CFrame.new(0, -1.25, -1.3) * CFrame.Angles(math.rad(15), 0, 0)
+					pose = if t < 0.4 then HELD:Lerp(back, math.sin(t / 0.4 * math.pi / 2)) else back:Lerp(low, math.sin((t - 0.4) / 0.6 * math.pi / 2))
+				end
+				if t >= letGo and tossView.body then
+					tossView.body.Transparency = 1 -- let go
+				end
+				ViewmodelController:pivotTo(tossView, workspace.CurrentCamera.CFrame * pose)
+				if tossSpark then
+					if t >= letGo then
+						tossSpark:Destroy() -- the thrown one takes over
+						tossSpark = nil
+					else
+						tossSpark.CFrame = ViewmodelController:toWorld(tossView.body.CFrame)
+					end
 				end
 			end
 		end
@@ -1940,13 +2359,34 @@ function AbilityAim.start(_self)
 		local orb = character and character:FindFirstChild("AbilityOrb") :: BasePart?
 		if orb then
 			orb.LocalTransparencyModifier = 1
+			for _, item in orb:GetDescendants() do -- the drone's propellers
+				if item:IsA("BasePart") then
+					item.LocalTransparencyModifier = 1
+				elseif item:IsA("ParticleEmitter") then
+					item.Enabled = false -- the Shock's electricity: ours is on the ball in front of the camera
+				end
+			end
 		end
 		-- the button that used it has to come up before the gun fires
 		if waitRelease and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
 			and not UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2) then
 			waitRelease = false
 		end
-		local busy = held ~= nil or waitRelease or viewing or os.clock() < warpingUntil
+		-- a Flame Wall's weapon comes back once the flame has run out
+		if wallTool then
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local waited = os.clock() - wallSince
+			if held or not humanoid or (character and character:FindFirstChildOfClass("Tool")) then
+				wallTool = nil -- something else is out now
+			elseif (wallFree and waited >= wallWait) or (wallWait == TOSS_TIME and waited > 0.5 and not player:GetAttribute("FlameWallOut")) or waited > 8 then
+				if wallTool.Parent == player:FindFirstChildOfClass("Backpack") then
+					humanoid:EquipTool(wallTool)
+				end
+				wallTool = nil
+			end
+		end
+		local busy = held ~= nil or waitRelease or viewing or os.clock() < warpingUntil or wallTool ~= nil
 		if busy ~= using then
 			using = busy
 			player:SetAttribute("UsingAbility", busy or nil)

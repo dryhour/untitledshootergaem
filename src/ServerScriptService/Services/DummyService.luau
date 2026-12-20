@@ -16,10 +16,25 @@ local RESPAWN_TIME = 3
 local TEST_DUMMIES = 14
 local WALK_SPEED = 9
 local WALK = NumberRange.new(10, 26) -- how far a walking one goes
+local ARMORED_EVERY = 3 -- in test mode every third dummy wears Flame Armor
+local REARM_TIME = 5 -- seconds after its armor breaks before an armored dummy lights it again
 
 local DummyService = {}
 
 local rng = Random.new()
+
+-- An armored dummy (its Armored attribute): Flame Armor on, taking a hit in its place like a player's, and lit again
+-- a little after it breaks, until it dies.
+local function wearArmor(dummy: Model, humanoid: Humanoid)
+	while dummy.Parent and humanoid.Health > 0 do
+		if not dummy:GetAttribute("FlameArmor") then
+			dummy:SetAttribute("FlameArmor", true)
+			CollectionService:AddTag(dummy, "FireArmored") -- each screen shows its flames
+		end
+		dummy:GetAttributeChangedSignal("FlameArmor"):Wait()
+		task.wait(REARM_TIME)
+	end
+end
 
 -- Back and forth between where it stands and `to`, until it dies.
 local function pace(humanoid: Humanoid, root: BasePart, to: Vector3)
@@ -55,6 +70,9 @@ local function setup(dummy)
 	end)
 	if typeof(walkTo) == "Vector3" then
 		task.spawn(pace, humanoid, root, walkTo)
+	end
+	if dummy:GetAttribute("Armored") then
+		task.spawn(wearArmor, dummy, humanoid)
 	end
 end
 
@@ -142,6 +160,7 @@ local function placeTestDummies()
 		dummy.Name = `Test Dummy {placed + 1}`
 		dummy:SetAttribute("DummyReady", nil)
 		dummy:SetAttribute("WalkTo", if placed % 2 == 1 then walkEnd(at, params) else nil)
+		dummy:SetAttribute("Armored", if placed % ARMORED_EVERY == 0 then true else nil)
 		dummy:PivotTo(CFrame.new(at + Vector3.yAxis * (lift + 0.05)) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0))
 		dummy.Parent = folder
 		placed += 1

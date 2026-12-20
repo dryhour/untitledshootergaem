@@ -230,6 +230,17 @@ local function drawBox()
 	end
 end
 
+-- The ability was put away: its line and outline go now, not when they stop being asked for.
+function Minimap.clearPreview()
+	previewAsked, boxAsked = -math.huge, -math.huge
+	for _, line in boxLines do
+		line.Visible = false
+	end
+	if previewLine and previewEnd then
+		previewLine.Visible, previewEnd.Visible = false, false
+	end
+end
+
 local function drawPreview()
 	drawBox()
 	local line, tip = previewLine, previewEnd

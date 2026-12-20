@@ -574,28 +574,33 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 end
 
 -- An agent ability may be used when it was bought (a charge left, or paid for already this round), its
--- cooldown is over and the round isn't in its buy phase. Free ones only wait for a Dropcam to be let go.
+-- cooldown is over and the round isn't in its buy phase. Free ones only wait for the buy phase and a Dropcam.
 local function ready(player: Player, key: string): boolean
-	if free[player] then
-		return not pilots[player]
-	end
-	-- the buy phase locks every ability but the Dropcam's mounting: it can be put up and looked through
-	-- (dropping and blowing it are held back in AgentAbilities)
+	-- the buy phase locks every ability but the Dropcam's mounting, free ones too: it can be put up and looked
+	-- through (dropping and blowing it are held back in AgentAbilities)
 	local locked = GrenadeService:isLocked() and player:GetAttribute("Ability" .. key) ~= "Dropcam"
 	if locked or pilots[player] then
 		return false
+	end
+	if free[player] then
+		return true
 	end
 	local paid = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or (owned[player] and owned[player][key]) == true
 	return paid and workspace:GetServerTimeNow() >= ((player:GetAttribute("Cooldown" .. key) or 0) :: number)
 end
 
--- The first use in a round takes the charge; after that it only waits out its cooldown.
+-- Each use takes a charge, except a Signature ability's (AbilityConfig): its first use in a round takes the
+-- charge, and after that it only waits out its cooldown.
 local function spend(player: Player, key: string, cooldown: number?)
 	if free[player] then
 		return
 	end
-	owned[player] = owned[player] or {}
-	if not owned[player][key] then
+	local name = player:GetAttribute("Ability" .. key)
+	local info = if type(name) == "string" then (Config :: any)[name] else nil
+	if not (type(info) == "table" and info.Signature) then
+		player:SetAttribute("Charges" .. key, math.max(((player:GetAttribute("Charges" .. key) or 0) :: number) - 1, 0))
+	elseif not (owned[player] and owned[player][key]) then
+		owned[player] = owned[player] or {}
 		owned[player][key] = true
 		player:SetAttribute("Owned" .. key, true)
 		player:SetAttribute("Charges" .. key, math.max(((player:GetAttribute("Charges" .. key) or 0) :: number) - 1, 0))
@@ -803,8 +808,8 @@ function AbilityService.init(self)
 		player:SetAttribute("AbilityTest", true)
 		self:setFree(player, true)
 		if not player:GetAttribute("AbilityQ") then -- something to start with
-			player:SetAttribute("AbilityQ", "Rift")
-			player:SetAttribute("AbilityE", "Shock")
+			player:SetAttribute("AbilityQ", "Shock")
+			player:SetAttribute("AbilityE", "Rift")
 		end
 	end
 	Players.PlayerAdded:Connect(testing)

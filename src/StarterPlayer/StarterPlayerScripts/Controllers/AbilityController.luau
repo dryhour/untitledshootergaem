@@ -273,6 +273,10 @@ function AbilityController.warp(_self, ...)
 	AgentAim:warp(...)
 end
 
+function AbilityController.riftDenied(_self)
+	AgentAim:riftDenied()
+end
+
 function AbilityController.dropcam(_self, ...)
 	AgentAim:dropcam(...)
 end

@@ -76,6 +76,10 @@ function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, 
 	if not source or not source:IsA("Sound") then
 		return
 	end
+	-- a part sent with it may be gone (or not here yet) by the time this arrives: nothing to play it from
+	if typeof(at) ~= "Vector3" and not (typeof(at) == "Instance" and at:IsA("BasePart") and at.Parent) then
+		return
+	end
 	local holder: BasePart
 	if typeof(at) == "Vector3" then
 		holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
@@ -153,29 +157,51 @@ function AbilityFx.streak(from: Vector3, reach: number?, color: Color3)
 	Debris:AddItem(spark, 0.25)
 end
 
--- A "+12" floating up off a body.
+-- A "+12" over a body. Heals close together add up in the one number, which swells a little with each; once
+-- they stop it rises and fades.
+type HealShown = { board: BillboardGui, label: TextLabel, scale: UIScale, total: number, last: number }
+local healShown: { [BasePart]: HealShown } = {}
 function AbilityFx.healNumber(root: BasePart?, amount: number, color: Color3)
 	if not root then
 		return
 	end
-	local board = Instance.new("BillboardGui")
-	board.Size = UDim2.fromOffset(80, 30)
-	board.StudsOffset = Vector3.new(rng:NextNumber(-1, 1), 2.5, 0)
-	board.AlwaysOnTop = true
-	board.LightInfluence = 0
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = "+" .. math.round(amount)
-	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.4
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.Parent = board
-	board.Parent = root
-	tween(board, 0.8, { StudsOffset = board.StudsOffset + Vector3.yAxis * 1.5 })
-	tween(label, 0.8, { TextTransparency = 1, TextStrokeTransparency = 1 })
-	Debris:AddItem(board, 0.85)
+	local shown = healShown[root]
+	if not shown or not shown.board.Parent then
+		local board = Instance.new("BillboardGui")
+		board.Size = UDim2.fromOffset(80, 30)
+		board.StudsOffset = Vector3.new(0, 2.5, 0)
+		board.AlwaysOnTop = true
+		board.LightInfluence = 0
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = color
+		label.TextStrokeTransparency = 0.4
+		label.Font = Enum.Font.GothamBold
+		label.TextScaled = true
+		label.Parent = board
+		local scale = Instance.new("UIScale")
+		scale.Parent = label
+		board.Parent = root
+		shown = { board = board, label = label, scale = scale, total = 0, last = 0 }
+		healShown[root] = shown
+	end
+	local this = shown :: HealShown
+	this.total += amount
+	this.last = os.clock()
+	this.label.Text = "+" .. math.round(this.total)
+	this.scale.Scale = 1.3
+	tween(this.scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	local stamp = this.last
+	task.delay(0.7, function()
+		if healShown[root] ~= this or this.last ~= stamp then
+			return -- another heal came: it stays
+		end
+		healShown[root] = nil
+		tween(this.board, 0.6, { StudsOffset = Vector3.new(0, 4, 0) })
+		tween(this.label, 0.6, { TextTransparency = 1, TextStrokeTransparency = 1 })
+		Debris:AddItem(this.board, 0.65)
+	end)
 end
 
 return AbilityFx

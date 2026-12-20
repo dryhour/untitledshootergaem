@@ -43,6 +43,11 @@ function RoundController.isMuted(_self, other: Player?): boolean
 	return other ~= nil and own ~= nil and other.Team ~= own and workspace:GetServerTimeNow() < buyEnds
 end
 
+-- Whether the round is still in its buy phase: only the Dropcam can be put up until it ends (AbilityService).
+function RoundController.isBuying(_self): boolean
+	return workspace:GetServerTimeNow() < buyEnds
+end
+
 -- Whether it is too early to throw anything. If so, the player is told why nothing happened.
 function RoundController.refuseThrow(_self): boolean
 	if workspace:GetServerTimeNow() >= buyEnds then
