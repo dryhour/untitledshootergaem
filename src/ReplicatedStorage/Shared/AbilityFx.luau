@@ -7,6 +7,8 @@ local TweenService = game:GetService("TweenService")
 
 local Lightning = require(script.Parent.Lightning)
 
+local ReplayLog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReplayLog"))
+
 local AbilityFx = {}
 
 local rng = Random.new()
@@ -87,6 +89,7 @@ function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, 
 	copy.RollOffMaxDistance = range or 140
 	copy.Parent = holder
 	copy:Play()
+	ReplayLog.sound(copy, holder.Position)
 	Debris:AddItem(copy, 4)
 end
 

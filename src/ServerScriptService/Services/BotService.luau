@@ -9,13 +9,15 @@
 --   attacking: the team picks a site. The carrier takes the bomb there and plants it; the rest gather at a
 --     staging point on the way, go in together (with walls, smokes and the like) and stay by the carrier.
 --     A dropped bomb is picked up by the nearest attacker. Sometimes one lurks at the other site. Once planted,
---     they hold spots watching the bomb, and throw what they have at anyone defusing it.
+--     they share out the bomb, their backs and the other ways in, or push out (afterPlant).
 --   defending: spread over the sites, each holds an angle on the way attackers come in. When attackers are seen
 --     or heard at another site, the others rotate there. Some (more on hard, and the last one alive) hide in a
 --     corner instead (rat tactics), or go round through another site to come up behind the attackers (a flank).
 --     Once the bomb is down they retake and defuse, or run if there isn't time.
 --   a teammate's ping (PingService): on cover, the nearest bot to them shoots that spot; on a site while a bot has
 --     the bomb, it goes and plants there.
+--   abilities: in each situation it weighs what it has by what that does and how well it would work from there (useFor).
+--   pace: sneaks near enemies until it is found out, then runs (decidePace).
 --   always: fights whoever it sees (not through smoke, not while flashed), turns to what shoots or hurts it,
 --     reloads, swaps to its sidearm when out of ammo and picks up a better gun than its own off the ground nearby.
 local CollectionService = game:GetService("CollectionService")
@@ -31,7 +33,6 @@ local Agents = require(Shared.Agents)
 local Bomb = require(Shared.Bomb)
 local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
-local Locomotion = require(Shared.Locomotion)
 local BombConfig = require(Shared.BombConfig)
 local CharacterCollider = require(Shared.CharacterCollider)
 local CharacterPose = require(Shared.CharacterPose)
@@ -45,6 +46,8 @@ local GrenadeConfig = require(Shared.GrenadeConfig)
 
 local Modules = script.Parent.Parent.Modules
 local AgentAbilities = require(Modules.AgentAbilities)
+local BotAim = require(Modules.BotAim)
+local BotConfig = require(Modules.BotConfig)
 local BotSpots = require(Modules.BotSpots)
 local Roster = require(Modules.Roster)
 
@@ -54,118 +57,17 @@ local DamageService = require(script.Parent.DamageService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local GunService = require(script.Parent.GunService)
 local InventoryService = require(script.Parent.InventoryService)
+local KillFeedService = require(script.Parent.KillFeedService)
 local MatchService = require(script.Parent.MatchService)
 local PingService = require(script.Parent.PingService)
 local TeamService = require(script.Parent.TeamService)
 
--- Times in seconds, angles in degrees unless said otherwise.
-local LEVELS = {
-	{ -- easy
-		reaction = 0.65, -- from seeing someone to the first shot
-		aimError = 4, -- the cone every shot is off by, at most
-		spray = 1.5, -- how far off a long burst goes, compared with normal
-		burst = 3, -- shots in a burst at range, before a pause
-		headChance = 0.12, -- of going for the head in a fight
-		aimTime = 0.38, -- seconds its aim takes to settle onto someone; more is smoother and slower
-		turnSpeed = 170, -- degrees a second it turns onto them, at most
-		tracking = 0.5, -- how well its aim keeps up with someone moving (1 = doesn't trail behind)
-		fireCone = 10, -- shoots once turned this close to them
-		trackLag = 0.25, -- aims where a moving target was this long ago
-		vision = 150, -- studs
-		fov = 55, -- half the cone it notices people in
-		memory = 1.5, -- how long it keeps aiming where someone was last seen
-		counterStrafe = false, -- stops to shoot
-		strafe = false, -- steps side to side between bursts
-		crouchSpray = false,
-		ratChance = 0.05,
-		lastRat = 0.3, -- the last one alive hides
-		lurkChance = 0.1,
-		flankChance = 0.15, -- a defender goes round behind the attackers, if enough others stay
-		utility = 0.3, -- how readily it uses abilities and gadgets
-		rotateDelay = 7, -- before rotating to the site where attackers were seen
-		executeDelay = NumberRange.new(14, 28), -- attackers wait this long at the staging point, at most
-		reposition = false, -- moves to another angle after a long quiet hold
-		crouchHold = false,
-	},
-	{ -- normal
-		reaction = 0.38,
-		aimError = 2,
-		spray = 1,
-		burst = 4,
-		headChance = 0.3,
-		aimTime = 0.26,
-		turnSpeed = 260,
-		tracking = 0.75,
-		fireCone = 7,
-		trackLag = 0.12,
-		vision = 210,
-		fov = 65,
-		memory = 2.5,
-		counterStrafe = true,
-		strafe = false,
-		crouchSpray = false,
-		ratChance = 0.12,
-		lastRat = 0.5,
-		lurkChance = 0.3,
-		flankChance = 0.35, -- a defender goes round behind the attackers, if enough others stay
-		utility = 0.65,
-		rotateDelay = 4,
-		executeDelay = NumberRange.new(10, 22),
-		reposition = true,
-		crouchHold = false,
-	},
-	{ -- hard
-		reaction = 0.2,
-		aimError = 0.9,
-		spray = 0.6,
-		burst = 5,
-		headChance = 0.55,
-		aimTime = 0.17,
-		turnSpeed = 420,
-		tracking = 0.95,
-		fireCone = 5,
-		trackLag = 0.04,
-		vision = 280,
-		fov = 75,
-		memory = 3.5,
-		counterStrafe = true,
-		strafe = true,
-		crouchSpray = true,
-		ratChance = 0.2,
-		lastRat = 0.75,
-		lurkChance = 0.45,
-		flankChance = 0.5, -- a defender goes round behind the attackers, if enough others stay
-		utility = 0.9,
-		rotateDelay = 2,
-		executeDelay = NumberRange.new(6, 18),
-		reposition = true,
-		crouchHold = true,
-	},
-}
+-- Times in seconds, angles in degrees unless said otherwise. What is meant to be tweaked is in Modules/BotConfig.
+local LEVELS = BotConfig.Levels
 
 local NAMES = {
 	"Ace", "Blitz", "Cipher", "Drift", "Echo", "Flint", "Ghost", "Havoc", "Ion", "Jinx",
 	"Kilo", "Lynx", "Moss", "Nova", "Onyx", "Pike", "Quill", "Rook", "Sable", "Talon",
-}
-
--- Roblox's own R15 animations, played on the server so everyone sees them. Walking is Shared/Locomotion's.
-local ANIMATIONS = {
-	idle = "rbxassetid://507766388",
-	fall = "rbxassetid://507767968",
-}
-
--- What each agent ability is good for (see AgentAbilities): "fight" in a gunfight, "heal" when hurt, and
--- "area", "wall" and "info" thrown at where enemies come from or are. The Rift and the Dropcam aren't used.
-local ABILITY_USE = {
-	Shock = "fight",
-	FlameArmor = "fight",
-	Soothe = "heal",
-	Mud = "area",
-	Crackers = "area",
-	FlameWall = "wall",
-	WaterWall = "wall",
-	Scan = "info",
-	Breach = "area",
 }
 
 local TICK = NumberRange.new(0.1, 0.15) -- between decisions
@@ -259,29 +161,6 @@ end
 ---------------------------------------------------------------------
 -- Bodies
 ---------------------------------------------------------------------
-local function loadTracks(humanoid: Humanoid): { [string]: AnimationTrack }
-	local animator = humanoid:FindFirstChildOfClass("Animator")
-	if not animator then
-		local new = Instance.new("Animator")
-		new.Parent = humanoid
-		animator = new
-	end
-	local tracks = {}
-	for name, id in ANIMATIONS do
-		local animation = Instance.new("Animation")
-		animation.AnimationId = id
-		local ok, track = pcall((animator :: Animator).LoadAnimation, animator, animation)
-		if ok and track then
-			track.Looped = true
-			-- idle sits under the rest, so walking and falling take the body over from it outright
-			-- instead of the two poses (both at Core) being mixed while one fades out
-			track.Priority = if name == "idle" then Enum.AnimationPriority.Idle else Enum.AnimationPriority.Movement
-			tracks[name] = track
-		end
-	end
-	return tracks
-end
-
 -- A bot leaves the game for good (its member of the match too).
 local function removeBot(bot: any)
 	MatchService:removeMember(bot)
@@ -341,6 +220,8 @@ local function newBrain(bot: any, slot: number): Brain
 		level = difficulty(),
 		path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5.5, AgentCanJump = false, WaypointSpacing = 4 }),
 		nextThink = 0,
+		useAt = {}, -- when it next thinks about abilities, by situation
+		sneakTime = 0,
 		character = nil,
 	}
 end
@@ -470,9 +351,6 @@ local function bind(brain: Brain, character: Model)
 	brain.facedFrom, brain.foughtAt = nil, nil
 	brain.goal, brain.pathGoal, brain.waypoints = nil, nil, nil
 	brain.target, brain.lastSeen = nil, nil
-	brain.tracks = loadTracks(humanoid)
-	brain.steps = Locomotion.new(humanoid:FindFirstChildOfClass("Animator") :: Animator, humanoid, true)
-	brain.anim = nil
 	brain.crouched = false
 	brain.stuckFrom, brain.stuckCheck = root.Position, os.clock() + 1.2
 	brain.nextShot, brain.burst, brain.lastShot = 0, 0, 0
@@ -480,15 +358,17 @@ local function bind(brain: Brain, character: Model)
 	brain.abilityAt = 0
 	brain.lookAwayUntil = 0
 	brain.bomber = nil -- a new body isn't charging anyone
+	brain.revealedAt, brain.wonAt, brain.sneakUntil, brain.sneakTime = nil, nil, nil, 0
+	brain.pace = nil
 end
 
--- Whether `point` on `target` can be seen from `from`: nothing solid in the way, and no smoke.
+-- Whether `point` on `target` can be seen from `from`: nothing solid in the way, and no smoke, flames or water.
 local function canSee(brain: Brain, from: Vector3, target: Model, point: Vector3): boolean
 	local hit = workspace:Raycast(from, point - from, brain.params)
 	if hit and not hit.Instance:IsDescendantOf(target) then
 		return false
 	end
-	return not GrenadeService:smokeBetween(from, point)
+	return not GrenadeService:smokeBetween(from, point) and not AbilityService:blocksSight(from, point)
 end
 
 -- Looks for enemies; the nearest one in sight becomes its target (the one it already had, if still in sight).
@@ -537,9 +417,10 @@ local function perceive(brain: Brain, now: number)
 		if not brain.target or brain.target.character ~= best.character then
 			brain.reactAt = now + level.reaction * rng:NextNumber(0.8, 1.3)
 			brain.headAim = rng:NextNumber() < level.headChance
+			brain.crouchFight = level.crouchSpray and rng:NextNumber() < BotConfig.CrouchFight -- one or the other, not both in turns
 			brain.burst = 0
 		end
-		brain.lastSawEnemy = now
+		brain.lastSawEnemy, brain.revealedAt = now, now
 		brain.lastSeen = { position = best.root.Position, time = now }
 	end
 	brain.target = best
@@ -841,7 +722,7 @@ local function shoot(brain: Brain, now: number)
 		return
 	end
 	local tool, cfg = heldGun(brain)
-	if not tool or tool:GetAttribute("Reloading") or ((tool:GetAttribute("Ammo") or 0) :: number) <= 0 then
+	if not tool or tool:GetAttribute("Reloading") or GunService:isDrawing(tool) or ((tool:GetAttribute("Ammo") or 0) :: number) <= 0 then
 		return
 	end
 	-- the ones that counter-strafe wait until they have stopped: shots on the move go wide
@@ -912,7 +793,7 @@ local function sprayShots(brain: Brain, now: number)
 		return -- still turning to it
 	end
 	local tool, cfg = heldGun(brain)
-	if not tool or tool:GetAttribute("Reloading") or ((tool:GetAttribute("Ammo") or 0) :: number) <= 0 then
+	if not tool or tool:GetAttribute("Reloading") or GunService:isDrawing(tool) or ((tool:GetAttribute("Ammo") or 0) :: number) <= 0 then
 		return
 	end
 	local origin = brain.head.Position
@@ -1012,76 +893,55 @@ local function abilityReady(bot: any, key: string): string?
 	return nil
 end
 
--- Uses an ability of one of `uses` (see ABILITY_USE) toward `point`. Whether it did.
-local function useAbility(brain: Brain, uses: { [string]: boolean }, point: Vector3): boolean
+type Aimed = { direction: Vector3?, spots: { Vector3 }?, point: Vector3? }
+
+-- Uses the ability on `key`, aimed as `aim` says.
+local function castAbility(brain: Brain, key: string, name: string, aim: Aimed)
 	local now = os.clock()
-	if now < brain.abilityAt or GrenadeService:isLocked() then
-		return false
-	end
 	local bot = brain.bot
-	for _, key in { "Q", "E" } do
-		local name = abilityReady(bot, key)
-		local use = name and ABILITY_USE[name]
-		if not name or not use or not uses[use] then
-			continue
+	brain.abilityAt = now + 3
+	brain.busyUntil = now + (if name == "Scan" then 2 elseif name == "FlameWall" then 1.6 else 0.9) -- the whole use
+	task.spawn(function()
+		AbilityService:cast(bot, key, "equip")
+		task.wait(if name == "Scan" then 1.3 else 0.3)
+		local _, _, _, head = living(bot)
+		if not head then
+			return
 		end
-		brain.abilityAt = now + 6
-		brain.busyUntil = now + (if name == "Scan" then 2 elseif name == "FlameWall" then 1.6 else 0.9) -- the whole use
-		task.spawn(function()
-			AbilityService:cast(bot, key, "equip")
-			task.wait(if name == "Scan" then 1.3 else 0.3)
-			local _, _, _, head = living(bot)
-			if not head then
-				return
-			end
-			local origin = head.Position
-			local way = point - origin
-			local direction = if way.Magnitude > 0.1 then way.Unit else Vector3.new(-math.sin(brain.yaw), 0, -math.cos(brain.yaw))
-			if name == "Crackers" then
-				local spots = {}
-				for _ = 1, 3 do
-					table.insert(spots, point + Vector3.new(rng:NextNumber(-7, 7), 0, rng:NextNumber(-7, 7)))
-				end
-				AbilityService:cast(bot, key, "use", nil, spots)
-			elseif name == "Scan" then
-				AbilityService:cast(bot, key, "use", origin, direction, 1.3)
-			else
-				AbilityService:cast(bot, key, "use", origin, direction)
-			end
-			if name == "FlameWall" then
-				task.wait(0.8)
-				AbilityService:cast(bot, key, "release")
-			end
-		end)
-		return true
-	end
-	return false
+		local direction = aim.direction or Vector3.new(-math.sin(brain.yaw), 0, -math.cos(brain.yaw))
+		if name == "Crackers" then
+			AbilityService:cast(bot, key, "use", nil, aim.spots)
+		elseif name == "Scan" then
+			AbilityService:cast(bot, key, "use", head.Position, direction, 1.3)
+		else
+			AbilityService:cast(bot, key, "use", head.Position, direction)
+		end
+		if name == "FlameWall" then
+			task.wait(0.8)
+			AbilityService:cast(bot, key, "release")
+		end
+	end)
 end
 
--- Throws its grenade, smoke or flash toward `point` (only the kinds in `kinds`). Whether it did.
-local function throwGadget(brain: Brain, kinds: { [string]: boolean }, point: Vector3): boolean
-	local now = os.clock()
-	if now < brain.abilityAt or GrenadeService:isLocked() then
-		return false
-	end
-	local bot = brain.bot
-	local found, kind = nil, nil
+-- A grenade, smoke or flash it hasn't thrown, and which of them it is.
+local function throwable(bot: any): (Tool?, string?)
 	for _, tool in toolsOf(bot) do
 		if tool:GetAttribute("Thrown") then
 			continue
 		end
 		if CollectionService:HasTag(tool, "SmokeGrenade") then
-			found, kind = tool, "Smoke"
+			return tool, "Smoke"
 		elseif CollectionService:HasTag(tool, "Grenade") then
-			found, kind = tool, if tool:GetAttribute("Kind") == "Flash" then "Flash" else "Grenade"
-		end
-		if found then
-			break
+			return tool, if tool:GetAttribute("Kind") == "Flash" then "Flash" else "Grenade"
 		end
 	end
-	if not found or not kind or not kinds[kind] then
-		return false
-	end
+	return nil, nil
+end
+
+-- Throws that toward `point`.
+local function throwAt(brain: Brain, found: Tool, kind: string, point: Vector3)
+	local now = os.clock()
+	local bot = brain.bot
 	brain.abilityAt = now + 5
 	brain.busyUntil = now + 1.6
 	task.spawn(function()
@@ -1089,7 +949,7 @@ local function throwGadget(brain: Brain, kinds: { [string]: boolean }, point: Ve
 		if not humanoid then
 			return
 		end
-		humanoid:EquipTool(found :: Tool)
+		humanoid:EquipTool(found)
 		task.wait(0.35)
 		local _, _, _, head = living(bot)
 		if not head then
@@ -1110,7 +970,167 @@ local function throwGadget(brain: Brain, kinds: { [string]: boolean }, point: Ve
 		brain.busyUntil = 0
 		equipBest(brain)
 	end)
+end
+
+-- What an ability is wanted for: where enemies are or will come from (`point`), and the lines of sight to cut.
+type Want = { point: Vector3, lines: { BotAim.Line }? }
+
+-- Whether it can throw something to about there: nothing solid in the way.
+local function reaches(brain: Brain, point: Vector3): boolean
+	local from = brain.head.Position
+	local to = point + Vector3.yAxis * 2
+	local hit = workspace:Raycast(from, to - from, brain.params)
+	if not hit or (hit.Position - to).Magnitude < 6 then
+		return true
+	end
+	local model = hit.Instance:FindFirstAncestorOfClass("Model")
+	return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+-- Thrown at the point, from `near` to `far` studs away.
+local function thrown(near: number, far: number, info: any?): (Brain, Want) -> (number, Aimed?)
+	return function(brain: Brain, want: Want)
+		local way = want.point - brain.head.Position
+		local distance = way.Magnitude
+		if distance < near or distance > far or not reaches(brain, want.point) then
+			return 0, nil
+		end
+		local direction = if info then BotAim.lob(way, info.Throw or info.Speed, info.Lift, info.Gravity) else way.Unit
+		return 1, { direction = direction, point = want.point }
+	end
+end
+
+-- Run out across the lines of sight.
+local function walled(length: number): (Brain, Want) -> (number, Aimed?)
+	return function(brain: Brain, want: Want)
+		if not want.lines or #want.lines == 0 then
+			return 0, nil
+		end
+		local direction, share = BotAim.wall(brain.root.Position, want.lines, length)
+		return if share >= BotConfig.AbilityRules.MinCut then share else 0, { direction = direction }
+	end
+end
+
+-- How well each ability would work for `want` from where the bot stands, 0 to 1, and how to aim it.
+local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
+	WaterWall = walled(AbilityConfig.WaterWall.Length),
+	FlameWall = walled(AbilityConfig.FlameWall.Length),
+	Smoke = function(brain, want)
+		if not want.lines or #want.lines == 0 then
+			return 0, nil
+		end
+		local at, share = BotAim.smoke(brain.head.Position, want.lines, GrenadeConfig.SmokeRadius, 12, math.min(60, BotAim.grenadeReach()))
+		if not at or share < BotConfig.AbilityRules.MinCut or not reaches(brain, at) then
+			return 0, nil
+		end
+		return share, { point = at }
+	end,
+	Flash = thrown(14, math.min(70, BotAim.grenadeReach())),
+	Grenade = thrown(16, math.min(65, BotAim.grenadeReach())),
+	Breach = thrown(12, AbilityConfig.Breach.Reach),
+	Mud = thrown(8, 80, AbilityConfig.Mud),
+	Shock = thrown(AbilityConfig.Shock.Radius + 3, 60, AbilityConfig.Shock), -- it slows whoever threw it too
+	Scan = function(brain, want)
+		local way = flat(want.point - brain.root.Position)
+		if way.Magnitude < 8 or way.Magnitude > 150 then
+			return 0, nil
+		end
+		return 1, { direction = way.Unit }
+	end,
+	Crackers = function(brain, want) -- called down on the map: walls don't matter
+		local away = flat(want.point - brain.root.Position).Magnitude
+		if away < AbilityConfig.Crackers.Radius + 2 or away > AbilityConfig.Crackers.Reach - 4 then
+			return 0, nil
+		end
+		local aside = Vector3.new(rng:NextNumber(-5, 5), 0, rng:NextNumber(-5, 5))
+		return 1, { spots = { want.point, want.point + aside } }
+	end,
+	FlameArmor = function(brain)
+		return if brain.character:GetAttribute("FlameArmor") then 0 else 1, {}
+	end,
+	Soothe = function(brain)
+		local team: { any } = if brain.bot.Team then TeamService:members(brain.bot.Team) else {}
+		for _, who in team do
+			local _, humanoid, root = living(who)
+			if
+				humanoid
+				and root
+				and who ~= brain.bot
+				and humanoid.Health / humanoid.MaxHealth < BotConfig.AbilityRules.HurtTeammate
+				and (root.Position - brain.root.Position).Magnitude < AbilityConfig.Soothe.Radius - 3
+			then
+				return 1, {}
+			end
+		end
+		return 0, nil
+	end,
+}
+local HIDES = { WaterWall = true, FlameWall = true, Smoke = true }
+
+-- In one of the situations of BotConfig.Abilities, maybe uses something: what it has is weighed by how much it likes
+-- it there and how well it would work. Whether it did.
+local function useFor(brain: Brain, situation: string, want: () -> Want): boolean
+	local now = os.clock()
+	local rules = BotConfig.AbilityRules
+	if now < (brain.useAt[situation] or 0) or now < brain.abilityAt or now < brain.busyUntil or GrenadeService:isLocked() then
+		return false
+	end
+	brain.useAt[situation] = now + rules.Every[situation]
+	if rng:NextNumber() >= brain.level.utility then
+		return false
+	end
+	local weights = BotConfig.Abilities[situation] :: { [string]: number }
+	local bot = brain.bot
+	local have: { [string]: any } = {} -- by name: the key it is on, or the tool
+	for _, key in { "Q", "E" } do
+		local name = abilityReady(bot, key)
+		if name and FITS[name] and (weights[name] or 0) > 0 then
+			have[name] = key
+		end
+	end
+	local tool, kind = throwable(bot)
+	if tool and kind and (weights[kind] or 0) > 0 then
+		have[kind] = tool
+	end
+	if next(have) == nil then
+		return false
+	end
+	local wanted = want()
+	local side = sideOf(bot)
+	local team = if side then intelOf(side) else nil
+	local hiddenJust = team ~= nil and now - (team.hidAt or -1e9) < rules.AgainTime
+	local options: { [string]: number } = {}
+	local aims: { [string]: Aimed } = {}
+	for name in have do
+		local fit, aim = FITS[name](brain, wanted)
+		if aim and fit > 0 then
+			options[name] = weights[name] * fit * (if hiddenJust and HIDES[name] then rules.Again else 1)
+			aims[name] = aim
+		end
+	end
+	if next(options) == nil then
+		return false
+	end
+	options.Nothing = weights.Nothing or 0
+	local pick = BotAim.pick(options, rng)
+	if not pick or pick == "Nothing" then
+		return false
+	end
+	if team and HIDES[pick] then
+		team.hidAt = now
+	end
+	local with = have[pick]
+	if type(with) == "string" then
+		castAbility(brain, with, pick, aims[pick])
+	else
+		throwAt(brain, with, pick, aims[pick].point or wanted.point)
+	end
 	return true
+end
+
+-- Whether to do one of the once-a-round things of BotConfig.Chances. `sure`: however little it uses abilities.
+local function chance(brain: Brain, name: string, sure: boolean?): boolean
+	return rng:NextNumber() < (BotConfig.Chances[name] or 0) * (if sure then 1 else brain.level.utility)
 end
 
 ---------------------------------------------------------------------
@@ -1434,6 +1454,54 @@ local function aliveOn(side: string): { any }
 	return list
 end
 
+-- Where a team has seen or heard living enemies in the last `within` seconds, at head height.
+local function knownEnemies(side: string, within: number): { Vector3 }
+	local list = {}
+	local now = os.clock()
+	for character, sighting in intelOf(side).seen do
+		local humanoid = if character.Parent then character:FindFirstChildOfClass("Humanoid") else nil
+		if humanoid and humanoid.Health > 0 and now - sighting.time <= within then
+			table.insert(list, sighting.position + Vector3.yAxis * 1.5)
+		end
+	end
+	return list
+end
+
+-- The middle of some points, or `otherwise` without any.
+local function middle(points: { Vector3 }, otherwise: Vector3): Vector3
+	local sum = Vector3.zero
+	for _, point in points do
+		sum += point
+	end
+	return if #points > 0 then sum / #points else otherwise
+end
+
+local EYES = Vector3.yAxis * 4.5 -- from the floor
+
+-- Who to hide something at `around` from: where `side`'s enemies are, or with none known, where they would be.
+local function watchers(side: string, guesses: { Vector3 }, around: Vector3): { Vector3 }
+	local eyes = {}
+	for _, at in knownEnemies(side, 5) do
+		if (at - around).Magnitude < 90 then
+			table.insert(eyes, at)
+		end
+	end
+	if #eyes == 0 then
+		for _, at in guesses do
+			table.insert(eyes, at + EYES)
+		end
+	end
+	return eyes
+end
+
+local function places(spots: { BotSpots.Spot }): { Vector3 }
+	local list = {}
+	for _, spot in spots do
+		table.insert(list, spot.position)
+	end
+	return list
+end
+
 -- A spot from `options` nobody on the team has taken, and takes it.
 local function claim(brain: Brain, side: string, options: { BotSpots.Spot }): BotSpots.Spot?
 	local claims = intel[side].claims
@@ -1513,13 +1581,18 @@ local function hottestSite(layout: BotSpots.Layout, now: number): BotSpots.Site?
 	return best
 end
 
--- The nearest living attacker to a point.
+-- Who goes for a dropped bomb: the nearest bot, unless a person is right by it already.
 local function nearestAttacker(point: Vector3): any
 	local best, bestDistance = nil, math.huge
 	for _, who in aliveOn("Attackers") do
 		local _, _, root = living(who)
-		if root and (root.Position - point).Magnitude < bestDistance then
-			best, bestDistance = who, (root.Position - point).Magnitude
+		local distance = if root then (root.Position - point).Magnitude else math.huge
+		if not Roster.isBot(who) then
+			if distance < 20 then
+				return who
+			end
+		elseif distance < bestDistance then
+			best, bestDistance = who, distance
 		end
 	end
 	return best
@@ -1604,6 +1677,138 @@ local function hold(brain: Brain, spot: BotSpots.Spot, crouch: boolean)
 	end
 end
 
+-- What a bot picks to do once the bomb is planted (BotConfig.AfterPlant).
+local function pickTactic(brain: Brain, now: number, site: BotSpots.Site): { [string]: any }
+	local rules = BotConfig.AfterPlantRules
+	local doing: { [string]: number } = {}
+	local watched: { [any]: boolean } = {}
+	for bot, other in brains do
+		if other ~= brain and other.tactic and sideOf(bot) == "Attackers" and living(bot) then
+			doing[other.tactic.name] = (doing[other.tactic.name] or 0) + 1
+			if other.tactic.entry then
+				watched[other.tactic.entry] = true
+			end
+		end
+	end
+	local alone = #aliveOn("Attackers") == 1
+	local behind, ways = {}, {}
+	for _, entry in site.entries do
+		table.insert(if entry.from == "Attackers" then behind else ways, entry)
+	end
+	local options: { [string]: number } = {}
+	for name, weight in if alone then BotConfig.AfterPlantAlone else BotConfig.AfterPlant do
+		local possible = if name == "Flank" then #behind > 0 elseif name == "Path" or name == "Push" then #ways > 0 else true
+		if possible then
+			options[name] = weight / (1 + (doing[name] or 0) * rules.Crowded)
+		end
+	end
+	if not doing.Bomb and options.Bomb then
+		options.Bomb *= rules.NobodyOnBomb
+	end
+	if brain.rat and options.Hide then
+		options.Hide *= 4
+	end
+	local name = BotAim.pick(options, rng) or "Bomb"
+	local tactic: { [string]: any } = { name = name, site = site, ends = now + rng:NextNumber(rules.Rethink.Min, rules.Rethink.Max) }
+	if name == "Bomb" or name == "Hide" then
+		tactic.spot = claim(brain, "Attackers", if name == "Hide" then site.corners else site.posts)
+		return tactic
+	end
+	-- one of the ways in that nobody is on yet, if there is one
+	local list = if name == "Flank" then behind else ways
+	local free = {}
+	for _, entry in list do
+		if not watched[entry] then
+			table.insert(free, entry)
+		end
+	end
+	list = if #free > 0 then free else list
+	local entry = list[rng:NextInteger(1, #list)]
+	tactic.entry = entry
+	if name == "Push" then
+		local out = rng:NextNumber(rules.PushOut.Min, rules.PushOut.Max)
+		local at = BotSpots.outAlong(entry.route, site.center, out)
+		local ahead = BotSpots.outAlong(entry.route, site.center, out + 25)
+		if (ahead - at).Magnitude < 3 then
+			ahead = at * 2 - site.center -- the end of the way: on past it
+		end
+		tactic.spot = { position = at, look = ahead + Vector3.yAxis * 3.5 }
+		intel.Attackers.claims[brain.bot] = nil
+	else
+		tactic.spot = claim(brain, "Attackers", entry.spots)
+	end
+	return tactic
+end
+
+-- An attacker with the bomb planted: keeps the defenders off it, not by all staring at it but by sharing out the bomb,
+-- their backs and the ways in, and going out to meet them.
+local function afterPlant(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any }, site: BotSpots.Site)
+	local rules = BotConfig.AfterPlantRules
+	local root = brain.root
+	brain.rush = false -- going in is over: quiet again, until found out
+	local defuser = if bomb.user and sideOf(bomb.user) == "Defenders" then bomb.user else nil
+	if defuser then
+		brain.rush = true
+		useFor(brain, "StopDefuse", function()
+			return { point = bomb.position }
+		end)
+		local body, _, theirRoot = living(defuser)
+		if body and theirRoot and canSee(brain, brain.head.Position, body, theirRoot.Position) then
+			go(brain, nil)
+			brain.stopped = true
+		else
+			go(brain, bomb.position, 5) -- to where it can see them
+		end
+		brain.look = bomb.position + Vector3.yAxis * 2
+		return
+	end
+	if bomb.explodeAt - now < BombConfig.DefuseTime - 0.5 then
+		-- too late for anyone to defuse it: nothing left to guard, and it would be caught in it
+		brain.rush = true
+		if flat(root.Position - bomb.position).Magnitude < BombConfig.KillRadius + 15 then
+			go(brain, layout.attackerSpawn, 4)
+		else
+			go(brain, nil)
+			brain.stopped = true
+			brain.look = bomb.position + Vector3.yAxis
+		end
+		return
+	end
+	local tactic = brain.tactic
+	if not tactic or tactic.site ~= site or (now >= tactic.ends and not brain.target) then
+		tactic = pickTactic(brain, now, site)
+		brain.tactic = tactic
+		brain.holdSince = nil
+	end
+	brain.character:SetAttribute("BotJob", "AfterPlant" .. tactic.name)
+	brain.mayMeet = if tactic.entry then tactic.entry.position else nil
+	hold(brain, tactic.spot, brain.level.crouchHold and tactic.name ~= "Push")
+	if not brain.arrived then
+		return
+	end
+	if tactic.name == "Push" then
+		if not tactic.there then
+			tactic.there = true
+			tactic.ends = math.min(tactic.ends, now + rules.PushHold)
+		end
+	elseif tactic.name == "Bomb" then
+		-- looks round: the bomb, then one of the ways in, then the bomb again
+		if now >= (tactic.glanceAt or 0) then
+			tactic.glanceAt = now + rng:NextNumber(rules.Glance.Min, rules.Glance.Max)
+			tactic.onBomb = not tactic.onBomb
+			local entry = site.entries[rng:NextInteger(1, math.max(#site.entries, 1))]
+			tactic.glance = if tactic.onBomb or not entry then bomb.position + Vector3.yAxis else entry.position + Vector3.yAxis * 3.5
+		end
+		brain.look = tactic.glance
+		if not brain.postC4 and (bomb.position - root.Position).Magnitude < 45 then
+			brain.postC4 = true
+			if chance(brain, "C4Bomb", true) then
+				throwC4(brain, bomb.position) -- set off when they come to defuse
+			end
+		end
+	end
+end
+
 local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any })
 	local bot, level = brain.bot, brain.level
 	local plan = attackPlan(layout, now)
@@ -1637,29 +1842,39 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		if now >= plan.executeAt or carrierClose or bomb.phase == "planted" then
 			plan.executing = true
 			plan.goneAt = now
+			plan.quiet = rng:NextNumber() < BotConfig.Sneak.QuietAttack
 		end
+	end
+	if plan.executing then
+		plan.quiet = plan.quiet and now - (brain.revealedAt or -1e9) > 1 -- one found out, and they all run
+		brain.rush = not plan.quiet
+	end
+	brain.mayMeet = site.choke
+	-- for the planter, or someone close by covering them: hides them from where defenders come and stand
+	local function hidePlanter(): Want
+		local at = if carrierRoot then carrierRoot.Position else site.center
+		local guesses = {}
+		for _, entry in site.entries do
+			if entry.from ~= "Attackers" then
+				table.insert(guesses, entry.position)
+			end
+		end
+		for i = 1, math.min(#site.holds, 2) do
+			table.insert(guesses, site.holds[i].position)
+		end
+		local eyes = watchers("Attackers", guesses, at)
+		return { point = middle(eyes, at), lines = BotAim.lines(eyes, { at }) }
+	end
+	-- going in: hides the way onto the site from the spots that watch it, or clears them
+	local function goingIn(): Want
+		local eyes = watchers("Attackers", places(site.holds), site.center)
+		local path = { site.choke + EYES, site.choke:Lerp(site.center, 0.5) + EYES, site.center + EYES }
+		local first = eyes[1]
+		return { point = if first then first - EYES else site.center, lines = BotAim.lines(eyes, path) }
 	end
 
 	if bomb.phase == "planted" then
-		local postSite = BotSpots.nearestSite(bomb.position) or site
-		if not brain.post or brain.postFor ~= postSite then
-			local alone = #aliveOn("Attackers") == 1
-			local options = if alone or brain.rat then postSite.corners else postSite.posts
-			brain.post = claim(brain, "Attackers", options)
-			brain.postFor = postSite
-		end
-		hold(brain, brain.post, level.crouchHold)
-		brain.look = bomb.position + Vector3.yAxis
-		if brain.arrived and not brain.postC4 then
-			brain.postC4 = true
-			throwC4(brain, bomb.position) -- set off when they come to defuse
-		end
-		-- someone defusing: throw everything at the bomb
-		if bomb.user and sideOf(bomb.user) == "Defenders" and rng:NextNumber() < level.utility then
-			if not useAbility(brain, { area = true, fight = true }, bomb.position) then
-				throwGadget(brain, { Grenade = true }, bomb.position)
-			end
-		end
+		afterPlant(brain, now, layout, bomb, BotSpots.nearestSite(bomb.position) or site)
 		return
 	end
 
@@ -1680,7 +1895,7 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		if spot and not brain.target then
 			brain.stopped = true
 			brain.look = layout.defenderSpawn
-			if bomb.user ~= bot then
+			if bomb.user ~= bot and not useFor(brain, "Plant", hidePlanter) and now >= brain.busyUntil then
 				BombService:startUse(bot)
 			end
 			return
@@ -1695,6 +1910,7 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 			-- the entry goes in first: the planter waits at the choke until they have cleared the site
 			go(brain, site.choke, 3)
 			if brain.arrived then
+				useFor(brain, "Attack", goingIn) -- (a wall from its own feet can't hide it once it is planting)
 				brain.stopped = true
 				brain.look = site.center + Vector3.yAxis * 1.5
 			end
@@ -1711,7 +1927,7 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 
 	if brain.lurk then
 		hold(brain, { position = brain.lurk.staging, look = brain.lurk.choke + Vector3.yAxis * 3 }, false)
-		brain.walk = true
+		brain.walk, brain.rush = true, false
 		return
 	end
 
@@ -1730,27 +1946,28 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 			brain.stopped = true
 			brain.look = site.choke + Vector3.yAxis * 3
 			-- a look ahead before going in
-			if not brain.droned and rng:NextNumber() < level.utility then
+			if not brain.droned then
 				brain.droned = true
-				sendDrone(brain, site.center, site.route)
+				if chance(brain, "DroneAhead") then
+					sendDrone(brain, site.center, site.route)
+				end
 			end
 		end
 		return
 	end
 	-- straight onto the site through a rift
-	if not brain.rifted and (root.Position - site.center).Magnitude < 85 and rng:NextNumber() < level.utility then
+	if not brain.rifted and (root.Position - site.center).Magnitude < 85 then
 		brain.rifted = true
-		useRift(brain, site.center)
-	end
-	-- going in: walls and smokes onto the site as they reach the choke
-	if not brain.executed and (root.Position - site.choke).Magnitude < 22 then
-		brain.executed = true
-		local onto = (site.holds[1] and site.holds[1].position) or site.center
-		if rng:NextNumber() < level.utility then
-			if not useAbility(brain, { wall = true, area = true, info = true }, onto) then
-				throwGadget(brain, { Smoke = true, Flash = true }, onto)
-			end
+		if chance(brain, "RiftAttack") then
+			useRift(brain, site.center)
 		end
+	end
+	if bomb.user ~= nil and bomb.user == bomb.carrier then
+		if carrierRoot and (root.Position - carrierRoot.Position).Magnitude < 45 then
+			useFor(brain, "Plant", hidePlanter)
+		end
+	elseif (root.Position - site.choke).Magnitude < 22 then
+		useFor(brain, "Attack", goingIn)
 	end
 	if job == "Entry" and #site.holds > 0 then
 		-- clears the places a defender would watch the choke from, and stays to hold the site
@@ -1901,13 +2118,19 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 			go(brain, layout.defenderSpawn, 4) -- no time to defuse: save itself
 			return
 		end
+		local site = BotSpots.nearestSite(bomb.position) or layout.sites[1]
 		local distance = (bomb.position - root.Position).Magnitude
 		local clear = not brain.target and now - (brain.lastSawEnemy or 0) > 1.2
 		if distance < BombConfig.DefuseRange - 1.5 and (clear or defusing) then
 			brain.stopped = true
 			brain.look = bomb.position
 			if not defusing then
-				if bomb.user == nil then
+				local hid = left > BombConfig.DefuseTime + 3
+					and useFor(brain, "Defuse", function()
+						local eyes = watchers("Defenders", places(site.posts), bomb.position)
+						return { point = middle(eyes, bomb.position), lines = BotAim.lines(eyes, { bomb.position + Vector3.yAxis * 2 }) }
+					end)
+				if bomb.user == nil and not hid and now >= brain.busyUntil then
 					BombService:startUse(bot)
 					brain.defuseStart = now
 				end
@@ -1919,15 +2142,19 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 			return
 		end
 		go(brain, bomb.position, 2)
-		if distance > 30 and not brain.rifted and rng:NextNumber() < level.utility then
+		if distance > 30 and not brain.rifted then
 			brain.rifted = true
-			useRift(brain, bomb.position)
-		end
-		if distance < 40 and not brain.retakeUsed and rng:NextNumber() < level.utility then
-			brain.retakeUsed = true
-			if not useAbility(brain, { area = true, wall = true, info = true }, bomb.position) then
-				throwGadget(brain, { Smoke = true, Flash = true, Grenade = true }, bomb.position)
+			if chance(brain, "RiftRetake") then
+				useRift(brain, bomb.position)
 			end
+		end
+		if distance < 45 and distance > 12 then
+			useFor(brain, "Retake", function()
+				local eyes = watchers("Defenders", places(site.posts), bomb.position)
+				local first = eyes[1]
+				local path = { root.Position + Vector3.yAxis * 1.5, bomb.position + Vector3.yAxis * 2 }
+				return { point = if first then first - EYES else bomb.position, lines = BotAim.lines(eyes, path) }
+			end)
 		end
 		return
 	end
@@ -1971,6 +2198,7 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		brain.rotateWhen = nil
 	end
 	local site: BotSpots.Site = brain.site
+	brain.mayMeet = if now - liveAt > 8 then site.choke else nil -- nobody can have got there before that
 	if not brain.spot or brain.spotFor ~= site then
 		local options = site.holds
 		if brain.rat then
@@ -1996,19 +2224,21 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	end
 	local setUp = brain.setUp
 	if brain.arrived and type(setUp) == "table" and now >= brain.busyUntil and now >= brain.abilityAt then
-		local effort = if job == "Scout" then 1 else level.utility -- the scout always sets up
+		local sure = job == "Scout" -- the scout always sets up
 		if not setUp.cam then
 			setUp.cam = true
-			if rng:NextNumber() < effort then
+			if chance(brain, "Dropcam", sure) then
 				placeCam(brain, site.choke)
 			end
 		elseif not setUp.c4 then
 			setUp.c4 = true
-			throwC4(brain, site.choke)
+			if chance(brain, "C4Choke", true) then
+				throwC4(brain, site.choke)
+			end
 		elseif not setUp.drone then
 			setUp.drone = true
 			-- a look out the way the attackers come
-			if rng:NextNumber() < effort and site.route then
+			if chance(brain, "DroneOut", sure) and site.route then
 				local outward = {}
 				for i = #site.route, 1, -1 do
 					table.insert(outward, site.route[i])
@@ -2018,17 +2248,20 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		end
 	end
 	-- attackers at its choke: slow them down
-	if brain.arrived and not brain.defenseUsed then
-		for _, sighting in info.seen do
-			if now - sighting.time < 2 and (sighting.position - site.choke).Magnitude < 22 then
-				brain.defenseUsed = true
-				if rng:NextNumber() < level.utility then
-					if not useAbility(brain, { area = true, wall = true, info = true }, site.choke) then
-						throwGadget(brain, { Grenade = true, Flash = true, Smoke = true }, site.choke)
-					end
-				end
+	if brain.arrived then
+		local coming = nil
+		for _, at in knownEnemies("Defenders", 2) do
+			if (at - site.choke).Magnitude < 22 then
+				coming = at
 				break
 			end
+		end
+		if coming then
+			useFor(brain, "Hold", function()
+				local eyes = watchers("Defenders", { coming }, site.choke)
+				-- what to hide from them: the site, and whoever is holding it
+				return { point = coming - EYES, lines = BotAim.lines(eyes, { site.center + EYES, brain.head.Position }) }
+			end)
 		end
 	end
 end
@@ -2090,16 +2323,16 @@ local function engage(brain: Brain, now: number)
 	brain.aimPoint = (aimPart :: BasePart).Position - velocity * level.trackLag
 	local away = flat(target.root.Position - brain.root.Position)
 	local distance = away.Magnitude
-	brain.crouch = level.crouchSpray and distance > 35 and brain.burst >= 2
-	-- in a fight: armor up, shock them, or heal when hurt
-	if now >= brain.reactAt and rng:NextNumber() < level.utility * 0.08 then
-		local uses = { fight = true, area = distance > 12 }
-		if brain.humanoid.Health < 60 then
-			uses.heal = true
-		end
-		if not useAbility(brain, uses, target.root.Position) and distance > 18 and distance < 60 then
-			throwGadget(brain, { Grenade = true }, target.root.Position)
-		end
+	brain.crouch = brain.crouchFight == true and distance > 35
+	-- something to win it with, or to get away
+	if now >= brain.reactAt then
+		local losing = brain.humanoid.Health <= BotConfig.AbilityRules.LowHealth
+		useFor(brain, if losing then "Losing" else "Fight", function()
+			return {
+				point = target.root.Position - Vector3.yAxis * 2,
+				lines = BotAim.lines({ target.head.Position }, { brain.head.Position }),
+			}
+		end)
 	end
 	considerBomber(brain, now)
 end
@@ -2118,7 +2351,7 @@ local function fight(brain: Brain, now: number)
 	end
 	local root = brain.root
 	local away = flat(target.root.Position - root.Position)
-	local canStrafe = level.strafe and away.Magnitude > 10
+	local canStrafe = level.strafe and away.Magnitude > 10 and not (brain.crouchFight and away.Magnitude > 35)
 	local speed = flat(root.AssemblyLinearVelocity).Magnitude
 	local state = brain.fs
 	if not state then
@@ -2150,6 +2383,7 @@ local function fight(brain: Brain, now: number)
 			side = -side
 		end
 		brain.strafe, brain.halt, brain.crouch = side, false, false
+		brain.aimWalk = nil -- steps aside at full speed
 	else
 		brain.strafe, brain.halt = nil, true
 	end
@@ -2179,40 +2413,104 @@ local function hear(origin: Vector3, radius: number, who: any, loud: boolean)
 	end
 end
 
+-- Whether enemies know where it is: it is fighting, or a moment ago shot, was hurt, or was scanned.
+local function isRevealed(brain: Brain, now: number): boolean
+	return brain.target ~= nil or brain.hunting == true or now - (brain.revealedAt or -1e9) < BotConfig.Sneak.RevealedFor
+end
+
 -- Aiming down sights at someone in sight who is far enough to be worth it (it slows it to the gun's aim walk
--- speed, like anyone), and creeping instead of running when it has reason to think someone is near and hasn't
--- seen them yet, so its steps don't give it away.
+-- speed, like anyone), and sneaking: only near where enemies may be, and only as long as they don't know where it is.
 local ADS_FROM = 22 -- studs: closer than this it fires from the hip
-local SNEAK_HEARD = 8 -- seconds after hearing or seeing someone that it still creeps
-local SNEAK_LEAD = 45 -- studs from a noise it is going to look at, inside which it creeps
 local function decidePace(brain: Brain, now: number, bomb: any)
 	local tool, cfg = heldGun(brain)
 	local target = brain.target
 	local aim = false
-	if target and tool and cfg and not brain.holdFire and not tool:GetAttribute("Reloading") and ((tool:GetAttribute("Ammo") or 0) :: number) > 0 then
+	if target and tool and cfg and not brain.holdFire and not tool:GetAttribute("Reloading") and not GunService:isDrawing(tool) and ((tool:GetAttribute("Ammo") or 0) :: number) > 0 then
 		local distance = (target.root.Position - brain.root.Position).Magnitude
 		aim = distance > ADS_FROM
 	end
 	brain.aim = aim
 	brain.aimWalk = if aim and cfg then cfg.AimWalkSpeed else nil
+	if aim then
+		brain.aimedAt = now
+	end
+	-- losing sight of them for a moment, the gun stays up instead of going down and up again
+	aim = aim or (brain.aiming == true and tool ~= nil and not tool:GetAttribute("Reloading") and now - (brain.aimedAt or -1e9) < 0.8)
 	if aim ~= brain.aiming then
 		brain.aiming = aim
 		brain.aimingSince = now
 		brain.character:SetAttribute("Aiming", aim)
 	end
-	if aim or brain.walk or brain.crouch or brain.target or brain.bomber then
+	local since = math.min(now - (brain.pacedAt or now), 0.3) -- since the last time
+	brain.pacedAt = now
+	local side = sideOf(brain.bot) :: string
+	if isRevealed(brain, now) or brain.rush or brain.bomber or (bomb.phase == "planted" and side == "Defenders") then
+		brain.walk = false -- no use being quiet, or no time
 		return
 	end
-	if bomb.phase == "planted" or brain.busyUntil > now or (brain.hurtAt and now - brain.hurtAt < 3) then
-		return -- no time for it, or already found
+	if brain.walk or brain.crouch then
+		return
 	end
-	local root = brain.root
-	local suspects = (brain.heardAt and now - brain.heardAt < SNEAK_HEARD)
-		or (brain.lastSawEnemy and now - brain.lastSawEnemy < SNEAK_HEARD)
-		or (brain.lead and flat(brain.lead.position - root.Position).Magnitude < SNEAK_LEAD)
-	if suspects then
+	if now < (brain.sneakUntil or 0) then
 		brain.walk = true
+		return
 	end
+	local config = BotConfig.Sneak
+	local at = brain.root.Position
+	local function near(point: Vector3?): boolean
+		return point ~= nil and flat(point - at).Magnitude < config.Near
+	end
+	local close = near(brain.lead and brain.lead.position)
+		or near(brain.mayMeet)
+		or (near(brain.heard) and now - (brain.heardAt or -1e9) < config.Suspect)
+	if not close then
+		for _, enemy in knownEnemies(side, config.Suspect) do
+			close = close or near(enemy)
+		end
+	end
+	if not close then
+		brain.sneakTime = 0
+	elseif brain.sneakTime < config.MaxTime then
+		brain.walk = true
+		if flat(brain.root.AssemblyLinearVelocity).Magnitude > 2 then
+			brain.sneakTime += since
+		end
+	end
+end
+
+-- It won a gunfight, and there is nobody else in sight: quiet again, or on to the next one (BotConfig.AfterWin).
+local function afterWin(brain: Brain, now: number, bomb: any)
+	if not brain.wonAt or brain.target or now - brain.wonAt < 0.6 then
+		return
+	end
+	brain.wonAt = nil
+	local side = sideOf(brain.bot)
+	if not side or bomb.carrier == brain.bot or bomb.user == brain.bot or (side == "Defenders" and bomb.phase == "planted") then
+		return -- it has something to get on with
+	end
+	local config = BotConfig.AfterWin
+	local nearest, distance = nil, config.FightReach
+	for _, at in knownEnemies(side, BotConfig.Sneak.Suspect) do
+		local away = (at - brain.root.Position).Magnitude
+		if away < distance then
+			nearest, distance = at, away
+		end
+	end
+	local fight = if nearest then config.Fight else 0
+	if brain.humanoid.Health <= config.LowHealth then
+		fight *= config.LowHealthFight
+	end
+	if not isFfa() and #aliveOn(if side == "Attackers" then "Defenders" else "Attackers") > #aliveOn(side) then
+		fight *= config.OutnumberedFight
+	end
+	if nearest and BotAim.pick({ Sneak = config.Sneak, Fight = fight }, rng) == "Fight" then
+		brain.lead = { position = nearest, expires = now + LEAD_TIME, hunt = true }
+		return
+	end
+	brain.lead, brain.revealedAt = nil, nil
+	brain.sneakUntil = now + config.SneakTime
+	brain.sneakTime = 0
+	brain.spot, brain.tactic = nil, nil -- they know where the shots came from: somewhere else now
 end
 
 local function think(brain: Brain, now: number)
@@ -2221,6 +2519,7 @@ local function think(brain: Brain, now: number)
 	brain.halt, brain.strafe, brain.stopped, brain.walk, brain.crouch = false, nil, false, false, false
 	brain.aim = false
 	brain.look, brain.aimPoint, brain.holdFire = nil, nil, false
+	brain.rush, brain.hunting, brain.mayMeet = false, false, nil
 	if not side then
 		go(brain, nil)
 		return
@@ -2247,6 +2546,10 @@ local function think(brain: Brain, now: number)
 	perceive(brain, now)
 	local phase, position, carrier, explodeAt, user = BombService:status()
 	local bomb = { phase = phase, position = position, carrier = carrier, explodeAt = explodeAt, user = user }
+	if AbilityService:isRevealed(bot) then
+		brain.revealedAt = now -- scanned
+	end
+	afterWin(brain, now, bomb)
 	if devices(brain, now) then
 		brain.stopped, brain.holdFire = true, true -- driving its drone
 		weapons(brain, now)
@@ -2257,12 +2560,16 @@ local function think(brain: Brain, now: number)
 	end
 	if bomb.user ~= bot and spray(brain, now) then
 		weapons(brain, now)
+		decidePace(brain, now, bomb)
 		return
 	end
 	-- a noise it heard: goes to see what it was, unless it is busy with the bomb or has someone in sight
 	local lead = brain.lead
 	if lead then
 		local busy = bomb.carrier == bot or bomb.user == bot
+		if phase == "planted" then -- the bomb comes before any noise: defusing it, stopping that, or getting away
+			busy = busy or side == "Defenders" or user ~= nil or explodeAt - now < BombConfig.DefuseTime
+		end
 		if busy or brain.target or now > lead.expires then
 			brain.lead = nil
 		else
@@ -2275,7 +2582,9 @@ local function think(brain: Brain, now: number)
 			else
 				go(brain, lead.position, 5)
 				brain.look = lead.position + Vector3.yAxis * 1.5
+				brain.hunting = lead.hunt == true
 				weapons(brain, now)
+				decidePace(brain, now, bomb)
 				return
 			end
 		end
@@ -2291,6 +2600,11 @@ local function think(brain: Brain, now: number)
 		else
 			defend(brain, now, layout, bomb)
 		end
+	end
+	if not brain.target and not brain.rush and bomb.user ~= bot then
+		useFor(brain, "Heal", function()
+			return { point = brain.root.Position }
+		end)
 	end
 	if brain.target then
 		engage(brain, now)
@@ -2311,8 +2625,14 @@ local function think(brain: Brain, now: number)
 	end
 	weapons(brain, now)
 	decidePace(brain, now, bomb)
+	if brain.crouch and not brain.crouched and now - (brain.stoodAt or -1e9) < 2.5 then
+		brain.crouch = false -- it only just stood up: no bobbing
+	end
 	if brain.crouched ~= brain.crouch then
 		brain.crouched = brain.crouch
+		if not brain.crouch then
+			brain.stoodAt = now
+		end
 		brain.character:SetAttribute(CharacterPose.CrouchAttribute, brain.crouch)
 	end
 end
@@ -2436,41 +2756,6 @@ local function face(brain: Brain, dt: number, now: number)
 	end
 end
 
-local function animate(brain: Brain)
-	local tracks = brain.tracks
-	local velocity = flat(brain.root.AssemblyLinearVelocity)
-	local speed = velocity.Magnitude
-	local moving = if brain.anim == "idle" or brain.anim == nil then speed > 2.5 else speed > 0.8 -- starts at 2.5, stops under 0.8
-	local want = "idle"
-	if brain.humanoid.FloorMaterial == Enum.Material.Air then
-		want = "fall"
-	elseif moving then -- stepping the way it goes, whichever way it faces; straight ahead, the walk at any speed
-		want = "walk"
-	end
-	-- a bot that stutters between stopping and going (stopping to aim, then on again) holds its pose for a moment
-	local now = os.clock()
-	if brain.anim and brain.anim ~= want and brain.anim ~= "fall" and want ~= "fall" and now - (brain.animAt or 0) < 0.4 then
-		want = brain.anim
-	end
-	local track = tracks[want]
-	if brain.anim ~= want then
-		brain.animAt = now
-		local old = brain.anim and tracks[brain.anim]
-		if old then
-			old:Stop(0.2)
-		end
-		if track then
-			track:Play(0.2)
-		end
-		brain.anim = want
-	end
-	if want == "walk" then
-		brain.steps:update(velocity, brain.root.CFrame.LookVector)
-	else
-		brain.steps:stop()
-	end
-end
-
 -- Finds out what a bot keeps redoing: when the same thing flips 4 times in 6 seconds (the gun in its hand,
 -- reloading, planting or defusing, crouching), it warns once with what the bot was doing. Output reads
 -- "BotService: BOT Ace keeps changing Held (Scout, Defenders): ..."
@@ -2534,12 +2819,17 @@ local function step(brain: Brain, dt: number, now: number)
 		think(brain, now)
 	end
 	fight(brain, now) -- every frame, so the stops and steps are timed finely
+	-- to see what it is doing, next to BotJob
+	local pace = if brain.walk then "Sneak" elseif brain.crouch then "Crouch" elseif brain.aimWalk then "Aim" else "Run"
+	if pace ~= brain.pace then
+		brain.pace = pace
+		character:SetAttribute("BotPace", if isRevealed(brain, now) then pace .. "Found" else pace)
+	end
 	watchFlips(brain, now)
 	face(brain, dt, now)
 	shoot(brain, now)
 	sprayShots(brain, now)
 	move(brain, dt)
-	animate(brain)
 end
 
 -- A new round: plans, spots and purchases start over.
@@ -2548,9 +2838,10 @@ local function newRound()
 	intel.Defenders = newIntel()
 	for _, brain in brains do
 		brain.bought = false
-		brain.site, brain.spot, brain.spotFor, brain.post, brain.postFor = nil, nil, nil, nil, nil
+		brain.site, brain.spot, brain.spotFor = nil, nil, nil
 		brain.lurk, brain.job, brain.cover, brain.coverFor = nil, nil, nil, nil
-		brain.executed, brain.defenseUsed, brain.retakeUsed = false, false, false
+		brain.useAt, brain.tactic = {}, nil
+		brain.revealedAt, brain.wonAt, brain.sneakUntil, brain.sneakTime, brain.lead = nil, nil, nil, 0, nil
 		brain.droned, brain.rifted, brain.setUp, brain.postC4 = false, false, nil, false
 		brain.camWatch, brain.droneGoal, brain.droneRoute = nil, nil, nil
 		brain.rat = rng:NextNumber() < brain.level.ratChance
@@ -2650,6 +2941,10 @@ function BotService.init(_self)
 
 	-- what each bot hears and feels
 	GunService.onShot = function(shooter: any, origin: Vector3)
+		local brain = brains[shooter]
+		if brain then
+			brain.revealedAt = os.clock()
+		end
 		hear(origin, HEARING, shooter, false)
 	end
 	PingService.onPing = pinged
@@ -2661,8 +2956,15 @@ function BotService.init(_self)
 		local brain = brains[Roster.fromCharacter(character)]
 		if brain then
 			brain.hurtFrom, brain.hurtAt = from, os.clock()
+			brain.revealedAt = brain.hurtAt
 		end
 	end
+	KillFeedService:onKilled(function(victim: any, killer: any)
+		local brain = if killer ~= nil and killer ~= victim then brains[killer] else nil
+		if brain then
+			brain.wonAt = os.clock()
+		end
+	end)
 
 	local warned: { [any]: number } = {}
 	RunService.Heartbeat:Connect(function(dt)

@@ -17,7 +17,7 @@ local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForC
 local buyEnds = 0 -- workspace:GetServerTimeNow(); the walls drop then too
 local refusedUntil = 0 -- os.clock()
 
-local RoundController = { networker = nil :: any }
+local RoundController = { networker = nil :: any, onEnded = nil :: (() -> ())? }
 
 -- Called by RoundService when a round starts, and when we join.
 function RoundController.buying(_self, ends: number)
@@ -55,6 +55,14 @@ end
 -- For SpectateController: we are watching this player now.
 function RoundController.watch(self, other: Player)
 	self.networker:fire("watch", other)
+end
+
+-- Called by RoundService when a round is over (also the last one of a half, or of the game). SpectateController
+-- sets `onEnded` to stop looking down on the bomb.
+function RoundController.ended(self)
+	if self.onEnded then
+		self.onEnded()
+	end
 end
 
 -- For SpectateController: we are watching the planted bomb now.

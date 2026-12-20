@@ -1,19 +1,23 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
 -- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
--- reloads it (the magazine it carries is ReloadController's), and the knees
+-- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm swings the knife, and the knees
 -- bend when crouching so that the feet stay on the floor.
 -- (Your own first-person arms are separate: see ViewmodelController.)
--- It runs on the server and on every client, so bullets hit the pose that people see.
+-- It runs on every client, on top of the animations (AnimationController), and on the server, which plays none, so that
+-- heads, bodies and crouched legs are there where people see them for bullets to hit.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local Shared = script.Parent
 local LimbIK = require(Shared:WaitForChild("Utils"):WaitForChild("LimbIK"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
+local RackPose = require(Shared:WaitForChild("RackPose"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local MAX_TILT = math.rad(70)
 local TILT_SPEED = 18 -- how quickly the body catches up with the angle the player last sent
@@ -23,6 +27,14 @@ local MAX_AHEAD = 1.2 -- studs the right hand goes out at most to make room for 
 local ARM_LENGTH = 2 -- studs; hold positions below are for arms this long
 local AIM_TIME = 0.2 -- bringing the gun up to the eye to aim down its sights, and back
 local AIM_SHIFT = Vector3.new(-0.5, 0.35, 0.1) -- how the gun moves then, in studs for ARM_LENGTH arms: X is a share of the hand's own X
+
+-- Swinging the knife (Shared/KnifeSwing says where it goes, seen from the eyes), for arms ARM_LENGTH long.
+local KNIFE_FROM = Vector3.new(0.2, 0.95, 0.1) -- where that is seen from, next to the middle of the upper torso
+local KNIFE_SCALE = Vector3.new(0.8, 1, 0.75) -- brought in to where this arm can reach
+local KNIFE_ELBOW = Vector3.new(0.8, -1, 0.3)
+local KNIFE_TWIST, KNIFE_MIDDLE = math.rad(20), 0.25 -- the body turns this much for each stud the knife is off here
+local KNIFE_IN, KNIFE_OUT = 0.07, 0.3 -- seconds the arm takes to go into a swing and back out
+
 local JOINTS = { "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist" }
 
 -- Crouching, for a body with legs LEG_LENGTH long. Standing still, one foot goes ahead and the other
@@ -56,10 +68,13 @@ type Hold = {
 	poles: { [string]: Vector3 },
 	magazine: ReloadPose.Poses?,
 	shells: ReloadPose.Poses?,
+	rack: RackPose.Poses?,
+	rackTurn: CFrame,
 }
 type Rig = {
 	joints: { [string]: Joint },
 	root: BasePart,
+	hand: BasePart, -- the right one
 	humanoid: Humanoid,
 	size: Vector3,
 	footSize: Vector3,
@@ -72,11 +87,14 @@ type Rig = {
 	hold: Hold?,
 	reloading: boolean,
 	reloadStart: number?, -- os.clock(); nil once the magazine is swapped
+	shellCycle: number, -- and how far through the current one, 0 to 1
 	shellAlpha: number, -- how far the left hand is into loading shells
+	knife: KnifeSwing.Swinger?, -- once they have swung one
+	swinging: number, -- 0 arm as animated, 1 following the swing
 	stance: number,
 	drop: number, -- how far crouching has lowered the body, studs
 }
-local rigs: { [Model]: Rig } = setmetatable({}, { __mode = "k" }) :: any
+local rigs: { [Model]: Rig } = byInstance()
 
 local function findJoint(character: Model, part: string, name: string): Joint?
 	local parent = character:FindFirstChild(part)
@@ -132,6 +150,7 @@ local function buildRig(character: Model): Rig?
 	return {
 		joints = joints,
 		root = root :: BasePart,
+		hand = rightHand :: BasePart,
 		humanoid = humanoid,
 		size = (torso :: BasePart).Size,
 		footSize = (character:FindFirstChild("LeftFoot") :: BasePart).Size,
@@ -142,6 +161,9 @@ local function buildRig(character: Model): Rig?
 		aimAlpha = 0,
 		reloading = false,
 		shellAlpha = 0,
+		shellCycle = 0,
+		knife = nil,
+		swinging = 0,
 		stance = 0,
 		drop = 0,
 	}
@@ -215,6 +237,7 @@ local function holdGun(rig: Rig, tool: Tool): (Hold?, number)
 	end
 
 	local mag = tool:FindFirstChild("Mag") :: BasePart?
+	local rack = body:FindFirstChild("Rack") :: Attachment?
 	local result: Hold = {
 		cfg = cfg,
 		joints = {},
@@ -225,6 +248,8 @@ local function holdGun(rig: Rig, tool: Tool): (Hold?, number)
 		poles = { Right = aim:VectorToWorldSpace(hold.RightElbow), Left = aim:VectorToWorldSpace(hold.LeftElbow) },
 		magazine = if mag and not cfg.ShellTime then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame)) else nil,
 		shells = if cfg.ShellTime then ReloadPose.shells(grip, right.CFrame) else nil,
+		rack = if rack then RackPose.poses(grip, rack) else nil,
+		rackTurn = if rack then RackPose.Turns[rack:GetAttribute("Side") :: string] else CFrame.identity,
 	}
 	result.joints = armJoints(rig, result, gun, grip)
 	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
@@ -247,7 +272,7 @@ local function steady(rig: Rig, hold: Hold): { [string]: CFrame }
 	return blended
 end
 
--- The arm joints right now: on the gun, or part of the way through a reload. Everyone times it from
+-- The arm joints right now: on the gun, or part of the way through drawing it or a reload. Everyone times it from
 -- when they see the gun's Reloading attribute go on.
 local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame }
 	local cfg = hold.cfg
@@ -264,7 +289,10 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 		rig.shellAlpha = math.clamp(rig.shellAlpha + (if reloading then dt else -dt) / SHELL_TIME, 0, 1)
 		if rig.shellAlpha > 0 then
 			tilt = rig.shellAlpha
-			left = ReloadPose.shellHand(hold.shells, tilt, math.max(elapsed - cfg.ShellStart, 0) / cfg.ShellTime % 1)
+			if reloading then
+				rig.shellCycle = math.max(elapsed - cfg.ShellStart, 0) / cfg.ShellTime % 1
+			end
+			left = ReloadPose.shellHand(hold.shells, tilt, rig.shellCycle)
 		end
 	elseif rig.reloadStart then
 		local progress = elapsed / cfg.ReloadTime
@@ -275,13 +303,39 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 			rig.reloadStart = nil
 		end
 	end
+	local turned = cfg.ReloadTilt.Rotation
+	local drawing = if hold.rack and not left then RackPose.progress(rig.tool) else nil
+	if hold.rack and drawing then
+		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing), hold.rackTurn.Rotation
+	end
 	if not left then
 		return steady(rig, hold)
 	end
 	-- the gun turns about the right hand
-	local turn = CFrame.identity:Lerp(cfg.ReloadTilt.Rotation, tilt)
+	local turn = CFrame.identity:Lerp(turned, tilt)
 	local pivot = CFrame.new(hold.right.Position)
 	return armJoints(rig, hold, hold.gun * pivot * turn * pivot:Inverse(), left)
+end
+
+-- The right arm's joints with the knife where the swing has it, and how far that turns the body (radians, to the left).
+local function knifeJoints(rig: Rig, knife: KnifeSwing.Swinger): ({ [string]: CFrame }?, number)
+	local grip = rig.hand:FindFirstChild("RightGrip") -- what Roblox holds the tool in the hand with
+	if not grip or not grip:IsA("JointInstance") then
+		return nil, 0
+	end
+	local pose = KnifeSwing.step(knife, false)
+	local seen = KnifeSwing.blade(pose)
+	local arm = armOf(rig, "Right")
+	local scale = (arm.upperLength + arm.lowerLength) / ARM_LENGTH
+	local at = CFrame.new((KNIFE_FROM + seen.Position * KNIFE_SCALE) * scale) * seen.Rotation
+	local hand = at * grip.C1 * grip.C0:Inverse()
+	local shoulder, elbow, wrist = rig.joints.RightShoulder, rig.joints.RightElbow, rig.joints.RightWrist
+	local upper, lower = LimbIK.solve(arm, hand, shoulder.c0.Position, KNIFE_ELBOW)
+	return {
+		RightShoulder = shoulder.c0:Inverse() * upper * shoulder.c1,
+		RightElbow = (upper * elbow.c0):Inverse() * lower * elbow.c1,
+		RightWrist = (lower * wrist.c0):Inverse() * hand * wrist.c1,
+	}, (KNIFE_MIDDLE - pose[1]) * KNIFE_TWIST
 end
 
 -- The joint as the animations left it. They don't always run (far away, say), and then it still
@@ -396,6 +450,15 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	rig.raised = math.clamp(rig.raised + (if holding then dt else -dt) / RAISE_TIME, 0, 1)
 	local raised = rig.raised
 
+	local knife = rig.knife
+	local slashing = knife ~= nil and tool ~= nil and tool:HasTag("Knife") and os.clock() - knife.swungAt < KnifeSwing.Low
+	rig.swinging = math.clamp(rig.swinging + (if slashing then dt / KNIFE_IN else -dt / KNIFE_OUT), 0, 1)
+	local slash: { [string]: CFrame }?, twist = nil, 0
+	if knife and rig.swinging > 0 then
+		slash, twist = knifeJoints(rig, knife)
+	end
+	local swinging = if slash then rig.swinging * rig.swinging * (3 - 2 * rig.swinging) else 0
+
 	-- The torso faces where the camera does, whatever the legs and hips are doing.
 	local joints = rig.joints
 	local tilt = CFrame.Angles(pitch, 0, 0)
@@ -403,14 +466,15 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local waist = animated(joints.Waist)
 	local toWaist = hips * joints.Waist.c0.Rotation
 	local torso = toWaist * waist.Rotation * joints.Waist.c1.Rotation:Inverse()
-	torso = tilt * torso:Lerp(CFrame.Angles(0, -rig.stance, 0), raised)
+	torso = tilt * CFrame.Angles(0, twist * swinging, 0) * torso:Lerp(CFrame.Angles(0, -rig.stance, 0), raised)
 	set(joints.Waist, toWaist:Inverse() * torso * joints.Waist.c1.Rotation + waist.Position)
 
 	local neck = animated(joints.Neck)
-	if raised > 0 then
+	local steadied = math.max(raised, swinging)
+	if steadied > 0 then
 		-- eyes on the target, not where the turned shoulders point
 		local toNeck = torso * joints.Neck.c0.Rotation
-		neck = neck:Lerp(toNeck:Inverse() * tilt * joints.Neck.c1.Rotation + neck.Position, raised)
+		neck = neck:Lerp(toNeck:Inverse() * tilt * joints.Neck.c1.Rotation + neck.Position, steadied)
 	end
 	set(joints.Neck, neck)
 
@@ -418,10 +482,26 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	for _, name in JOINTS do
 		local joint = joints[name]
 		local base = animated(joint)
-		set(joint, if hold then base:Lerp(hold[name], raised) else base)
+		if hold then
+			base = base:Lerp(hold[name], raised)
+		end
+		if slash and slash[name] then
+			base = base:Lerp(slash[name], swinging)
+		end
+		set(joint, base)
 	end
 
 	poseLegs(rig)
+end
+
+-- Client: someone swings their knife (KnifeController).
+function CharacterPose.swingKnife(character: Model?)
+	local rig = character and rigs[character]
+	if rig then
+		local knife = rig.knife or KnifeSwing.new()
+		rig.knife = knife
+		KnifeSwing.swing(knife)
+	end
 end
 
 -- `localPitch` gives this client's own camera angle, which needn't wait for the server.

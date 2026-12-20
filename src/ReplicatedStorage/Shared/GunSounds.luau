@@ -1,11 +1,13 @@
 -- Finds a gun's sounds in ReplicatedStorage.Assets.Sounds. Which one it uses for what is the
--- Sounds table of its GunConfig entry: Fire, Reload, ReloadTactical, Shell, Cycle and Equip.
+-- Sounds table of its GunConfig entry: Fire, Reload, ReloadTactical, Shell, Cycle, Equip and Rack.
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SoundConfig = require(script.Parent:WaitForChild("SoundConfig"))
 
 local Volume = require(script.Parent:WaitForChild("Volume"))
+local Echo = require(script.Parent:WaitForChild("Echo"))
+local ReplayLog = require(script.Parent:WaitForChild("ReplayLog"))
 
 local HEADSHOT = "Headshot" -- in Assets.Sounds
 local HEADSHOT_PITCH = 0.1 -- each one sounds up to this much higher or lower (0.1 = 10%)
@@ -54,6 +56,30 @@ function GunSounds.playShot(sound: Sound, cfg: any, speed: number)
 	sound.PlaybackSpeed = speed * (1 + rng:NextNumber(-cfg.FirePitch, cfg.FirePitch))
 	sound.TimePosition = 0
 	sound:Play()
+end
+
+-- Client, for the kill cam: plays `cfg`'s sound for `kind` from a place in the world.
+function GunSounds.playAt(cfg: any, kind: string, position: Vector3)
+	local sound = GunSounds.new(cfg, kind)
+	if not sound then
+		return
+	end
+	local shot = kind == "Fire"
+	local carries = if shot then SoundConfig.Gunshot else SoundConfig.Reload
+	local at = Instance.new("Attachment")
+	at.Position = position
+	at.Parent = workspace.Terrain
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = carries.Near
+	sound.RollOffMaxDistance = carries.Far * (if shot then cfg.Loudness else 1)
+	sound.Parent = at
+	if shot then
+		Echo.apply(sound, position, {})
+		GunSounds.playShot(sound, cfg, sound.PlaybackSpeed)
+	else
+		sound:Play()
+	end
+	Debris:AddItem(at, 6)
 end
 
 -- Client: tells the shooter they hit a head, at `position`. Fades much less over distance than other
@@ -108,6 +134,7 @@ function GunSounds.playDrop(part: BasePart)
 		sound.RollOffMaxDistance = SoundConfig.GunDrop.Far
 		sound.Parent = part
 		sound:Play()
+		ReplayLog.sound(sound, part.Position)
 		Debris:AddItem(sound, 5)
 	end
 end
@@ -144,6 +171,7 @@ function GunSounds.playDeath(part: BasePart, exploded: boolean)
 		sound.RollOffMaxDistance = SoundConfig.Death.Far
 		sound.Parent = part
 		sound:Play()
+		ReplayLog.sound(sound, part.Position)
 		Debris:AddItem(sound, 6)
 	end
 end

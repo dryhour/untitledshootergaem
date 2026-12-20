@@ -22,6 +22,7 @@ local SightWalls = require(Shared:WaitForChild("SightWalls"))
 local NoiseOverlay = require(script.Parent.NoiseOverlay)
 
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
+local BodyViewController = require(Controllers:WaitForChild("BodyViewController"))
 local MouseController = require(Controllers:WaitForChild("MouseController"))
 local ViewmodelController = require(Controllers:WaitForChild("ViewmodelController"))
 
@@ -1355,10 +1356,8 @@ setViewing = function(on: boolean)
 	if on then
 		cancel(false)
 		viewPrevious = character and character:FindFirstChildOfClass("Tool")
+		BodyViewController:enter("Dropcam")
 		camera.CameraType = Enum.CameraType.Scriptable
-		if humanoid then
-			humanoid:UnequipTools()
-		end
 		if root then
 			root:SetAttribute("Busy", true) -- the character stays where it is
 		end
@@ -1368,6 +1367,7 @@ setViewing = function(on: boolean)
 		sentYaw = lookYaw
 	else
 		camera.CameraType = Enum.CameraType.Custom
+		BodyViewController:leave("Dropcam")
 		if root then
 			root:SetAttribute("Busy", nil)
 		end
@@ -1452,7 +1452,7 @@ local function updateFeed()
 	-- look around with the mouse, as normal
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		local mouse = UserInputService:GetMouseDelta() * Sensitivity.hip * Sensitivity.PerPixel -- turns like normal
+		local mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel -- turns like normal
 		lookYaw -= mouse.X
 		lookPitch = math.clamp(lookPitch - mouse.Y, -1.35, 1.35)
 	end

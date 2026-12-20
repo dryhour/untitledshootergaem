@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local CharacterPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterPose"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
+local BodyViewController = require(script.Parent.BodyViewController)
 local MovementController = require(script.Parent.MovementController)
 
 local camera = workspace.CurrentCamera
@@ -16,6 +17,9 @@ local SEND_CHANGE = math.rad(0.5) -- smaller moves aren't worth sending
 local PoseController = { networker = nil :: any }
 
 local function pitch(): number
+	if BodyViewController.away then
+		return BodyViewController.pitch -- the camera is somewhere else
+	end
 	return math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1))
 end
 

@@ -97,9 +97,9 @@ local grenade: Model? = nil
 local function grenadeModel(): Model
 	if not grenade then
 		local model = Instance.new("Model")
-		local handle, cap = GrenadeFlight.parts(false)
-		handle.Parent = model
-		cap.Parent = model
+		for _, part in GrenadeFlight.parts(false) do
+			part.Parent = model
+		end
 		grenade = model
 	end
 	return grenade :: Model

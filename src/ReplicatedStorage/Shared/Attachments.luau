@@ -2,7 +2,7 @@
 -- these. What is on one is written on its tool, in the attributes MuzzleAttachment and SightAttachment;
 -- AttachmentService (server) puts them on, and GunStats works out what they do to the gun.
 --   Slot = which slot it takes
---   Model = its model in Assets.Guns.Attachments, pointing the way the guns do (along -X)
+--   Model = its model in Assets.Models.Guns.Attachments, pointing the way the guns do (along -X)
 --   Reticle = it is a holo sight, built by GunBuilder, showing this entry of Reticles
 --   Config = what it changes in the gun's GunConfig entry
 --   ScopedConfig = the same for guns that already look through a scope, instead of Config

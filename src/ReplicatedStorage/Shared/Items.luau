@@ -1,4 +1,4 @@
--- Which inventory slot each tool goes in: 1 main weapon, 2 sidearm, 3 nothing yet, 4 for the gadget class. The
+-- Which inventory slot each tool goes in: 1 main weapon, 2 sidearm, 3 knife, 4 for the gadget class. The
 -- gadget class (bomb, grenades, gadgets) is one tool a slot, from 4 on: 5, 6 and 7 are only there when used.
 local CollectionService = game:GetService("CollectionService")
 
@@ -10,6 +10,9 @@ function Items.slotOf(tool: Instance): number?
 	if CollectionService:HasTag(tool, "Gun") then
 		local cfg = GunStats.of(tool)
 		return if cfg and cfg.Slot == "Sidearm" then 2 else 1
+	end
+	if CollectionService:HasTag(tool, "Knife") then
+		return 3
 	end
 	for _, tag in { "Bomb", "Grenade", "SmokeGrenade", "Gadget" } do
 		if CollectionService:HasTag(tool, tag) then
@@ -31,7 +34,7 @@ local function gadgetRank(tool: Instance): number
 	return #GADGET_ORDER + 1
 end
 
--- Their tools in each of the 7 slots: guns in 1 and 2, then the bomb and gadgets one to a slot from 4.
+-- Their tools in each of the 7 slots: guns in 1 and 2, the knife in 3, then the bomb and gadgets one to a slot from 4.
 function Items.layout(tools: { Instance }): { { Tool } }
 	local list: { { Tool } } = {}
 	for slot = 1, LAST_SLOT do

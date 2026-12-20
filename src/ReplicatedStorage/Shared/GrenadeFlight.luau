@@ -37,12 +37,14 @@ function GrenadeFlight.params(): RaycastParams
 end
 
 -- The start of a throw.
-function GrenadeFlight.launch(head: Vector3, direction: Vector3, carried: Vector3, params: RaycastParams): State
+function GrenadeFlight.launch(head: Vector3, direction: Vector3, carried: Vector3, params: RaycastParams, lob: boolean?): State
 	-- out in front of the head, unless a wall is closer than that
 	local wall = CoverBreak.raycast(head, direction * 2.5, params)
 	return {
 		position = head + direction * (if wall then math.max(wall.Distance - 0.6, 0) else 2),
-		velocity = direction * Config.ThrowSpeed + Vector3.yAxis * Config.ThrowLift + carried,
+		velocity = if lob
+			then direction * Config.LobSpeed + Vector3.yAxis * Config.LobLift + carried
+			else direction * Config.ThrowSpeed + Vector3.yAxis * Config.ThrowLift + carried,
 		resting = false,
 	}
 end
@@ -85,23 +87,36 @@ function GrenadeFlight.step(state: State, params: RaycastParams): number?
 	return into
 end
 
--- The placeholder grenade: a green ball with a cap, or a grey one for smoke. Swap the parts made here.
-function GrenadeFlight.parts(smoke: boolean): (Part, Part)
-	local function part(name: string, size: Vector3, color: Color3): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Size = size
-		p.Color = color
-		p.Material = Enum.Material.Metal
-		p.CanCollide = false
-		p.Massless = true
-		return p
+local HEIGHT = 1.1 -- studs, of the grenade in the world
+local SMOKE_COLOR = Color3.fromRGB(175, 180, 190)
+
+-- A grenade's parts, ready to weld or anchor: Assets.Models.Grenade, with a grey body for smoke. The first is its body,
+-- called Handle.
+function GrenadeFlight.parts(smoke: boolean): { BasePart }
+	local model = ReplicatedStorage.Assets.Models.Grenade:Clone()
+	model:ScaleTo(model:GetScale() * HEIGHT / model:GetExtentsSize().Y)
+	local parts: { BasePart } = {}
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Anchored = false
+			item.CanCollide = false
+			item.Massless = true
+			table.insert(parts, item)
+		end
 	end
-	local handle = part("Handle", Vector3.one, if smoke then Color3.fromRGB(175, 180, 190) else Color3.fromRGB(60, 95, 50))
-	handle.Shape = Enum.PartType.Ball
-	local cap = part("Cap", Vector3.new(0.35, 0.3, 0.35), Color3.fromRGB(150, 150, 150))
-	cap.CFrame = handle.CFrame * CFrame.new(0, 0.6, 0)
-	return handle, cap
+	-- the body is the widest of them
+	table.sort(parts, function(a, b)
+		return a.Size.X * a.Size.Z > b.Size.X * b.Size.Z
+	end)
+	for index, part in parts do
+		part.Name = if index == 1 then "Handle" else "Fitting"
+		if smoke and index == 1 then
+			part.Color = SMOKE_COLOR
+		end
+		part.Parent = nil
+	end
+	model:Destroy()
+	return parts
 end
 
 return GrenadeFlight

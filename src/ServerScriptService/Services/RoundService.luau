@@ -221,6 +221,7 @@ function RoundService.play(self)
 	end
 	playing = false
 	joinable = false
+	self.networker:fireAll("ended") -- the round is over: no more watching the bomb
 	if self.onEnd then
 		self.onEnd(BombService:outcome()) -- MatchService
 	end

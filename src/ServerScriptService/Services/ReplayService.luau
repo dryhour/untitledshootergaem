@@ -1,6 +1,5 @@
 -- The leaderstats (kills, deaths, assists and ping), with FLAGS.HEAL_ON_KILL full health for the killer, and with FLAGS.KILL_CAM (1v1s) the kill cam: the last moments of everyone's movement are
 -- remembered, and when someone is killed they are sent the killer's side of it to replay (KillCamController).
-local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +9,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
 local CharacterPose = require(ReplicatedStorage:WaitForChild("Shared").CharacterPose)
+local RackPose = require(ReplicatedStorage.Shared.RackPose)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 local DamageService = require(script.Parent.DamageService)
 local KillFeedService = require(script.Parent.KillFeedService)
@@ -33,8 +33,10 @@ local tracks: { [any]: { { number } } } = {}
 local marks: { [any]: { { number } } } = {}
 -- [player] = the shots they fired lately: { time, gun id }
 local shots: { [any]: { { number } } } = {}
--- [player] = { [gun id] = the tool }; ids come from `ids`
-local owned: { [any]: { [number]: Instance } } = {}
+-- [player] = { [gun id] = a copy of it }, made while it is in their hand: the gun itself may be gone by the time they
+-- kill someone (dropped, swapped, thrown). ids come from `ids`
+type Kept = { tool: Instance, body: Instance?, copy: Instance }
+local owned: { [any]: { [number]: Kept } } = {}
 local ids: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
 local nextId = 0
 local replaying: { [any]: boolean } = {} -- sent a kill cam that is not over yet
@@ -52,17 +54,36 @@ local function idOf(player: any, tool: Instance): number
 		mine = {}
 		owned[player] = mine
 	end
-	mine[id] = tool
+	local kept = mine[id]
+	local body = tool:FindFirstChild("gun") -- another one after its attachments have changed
+	if not kept or (body and kept.body ~= body) then
+		local copy = tool:Clone()
+		-- only to be looked at, so nothing may take it for the real thing
+		for _, tag in copy:GetTags() do
+			copy:RemoveTag(tag)
+		end
+		copy:SetAttribute("Knife", tool:HasTag("Knife") or nil)
+		copy.Name = tostring(id)
+		mine[id] = { tool = tool, body = body, copy = copy }
+		-- what they haven't held lately is not needed any more
+		local lately = { [id] = true }
+		for _, frame in (tracks[player] or {}) :: { { number } } do
+			lately[frame[7]] = true
+		end
+		for old, entry in mine do
+			if not lately[old] then
+				entry.copy:Destroy()
+				mine[old] = nil
+			end
+		end
+	end
 	return id
 end
 
-local function heldGun(character: Model): Instance?
-	for _, child in character:GetChildren() do
-		if child:IsA("Tool") and CollectionService:HasTag(child, "Gun") then
-			return child
-		end
-	end
-	return nil
+local function heldTool(character: Model): Instance?
+	local tool = character:FindFirstChildOfClass("Tool")
+	-- (a gun needs its body, to be shown)
+	return if tool and (tool:FindFirstChild("gun") or tool:FindFirstChild("Handle")) then tool else nil
 end
 
 local function record()
@@ -79,7 +100,7 @@ local function record()
 			end
 			local look = root.CFrame.LookVector
 			local pitch = (character :: Model):GetAttribute(CharacterPose.Attribute) or 0
-			local tool = heldGun(character :: Model)
+			local tool = heldTool(character :: Model)
 			table.insert(frames, {
 				now,
 				root.Position.X,
@@ -93,6 +114,7 @@ local function record()
 				if tool and tool:GetAttribute("Ammo") == 0 then 1 else 0,
 				root:GetAttribute("Drop") or 0,
 				if humanoid.FloorMaterial == Enum.Material.Air then 1 else 0,
+				RackPose.progress(tool) or 1, -- how far through being drawn the gun is
 			})
 			while #frames > 0 and now - frames[1][1] > KEEP do
 				table.remove(frames, 1)
@@ -110,6 +132,36 @@ local function recent(player: any, now: number): { { number } }
 			local copy = table.clone(frame)
 			copy[1] = frame[1] - now
 			table.insert(out, copy)
+		end
+	end
+	return out
+end
+
+-- The same for someone who is only to be seen in the replay, packed small (KillCamController.unpackFrames): every other
+-- frame, with its time, place, yaw, how far crouched and whether in the air.
+local function pack(frames: { { number } }): buffer
+	local kept = {}
+	for index = #frames, 1, -2 do
+		table.insert(kept, 1, frames[index])
+	end
+	local packed = buffer.create(#kept * 28)
+	for index, frame in kept do
+		for place, value in { frame[1], frame[2], frame[3], frame[4], frame[5], frame[11], frame[12] } do
+			buffer.writef32(packed, (index - 1) * 28 + (place - 1) * 4, value)
+		end
+	end
+	return packed
+end
+
+-- Everyone else who was alive in the last REPLAY seconds: their names and frames.
+local function recentOthers(killer: any, victim: any, now: number): { { name: string, frames: buffer } }
+	local out = {}
+	for _, other in Roster.all() do
+		if other ~= killer and other ~= victim then
+			local frames = recent(other, now)
+			if #frames > 0 then
+				table.insert(out, { name = other.Name, frames = pack(frames) })
+			end
 		end
 	end
 	return out
@@ -139,29 +191,25 @@ local function recentShots(player: any, now: number): { { number } }
 	return out
 end
 
--- Copies of the guns `player` held in the last moments, in a folder the clients can see (named by gun id).
-local function shareGuns(player: any, frames: { { number } }): Folder
+local shared = 0
+-- Copies of what `player` held in the last moments (named by id), in a folder the clients can see. Returns its name,
+-- which no other kill cam's has.
+local function shareGuns(player: any, frames: { { number } }): string
+	shared += 1
 	local folder = Instance.new("Folder")
-	folder.Name = "KillCamGuns"
+	folder.Name = `KillCamGuns{shared}`
 	local mine = owned[player] or {}
 	local done: { [number]: boolean } = {}
 	for _, frame in frames do
 		local id = frame[7]
 		if id and id > 0 and not done[id] and mine[id] then
 			done[id] = true
-			local ok, copy = pcall(function()
-				return mine[id]:Clone()
-			end)
-			if ok and copy then
-				copy:RemoveTag("Gun") -- only to be looked at
-				copy.Name = tostring(id)
-				copy.Parent = folder
-			end
+			mine[id].copy:Clone().Parent = folder
 		end
 	end
 	folder.Parent = ReplicatedStorage
 	Debris:AddItem(folder, 15)
-	return folder
+	return folder.Name
 end
 
 local function added(player: Player)
@@ -301,6 +349,9 @@ function ReplayService.init(self)
 		end
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		for _, entry in (owned[player] or {}) :: { [number]: Kept } do
+			entry.copy:Destroy()
+		end
 		tracks[player] = nil
 		marks[player] = nil
 		shots[player] = nil
@@ -348,16 +399,15 @@ function ReplayService.init(self)
 		end
 		if FLAGS.KILL_CAM and victim and not Roster.isBot(victim) then
 			-- a moment later, so the shot that killed is in the hitmarkers (GunService notes them after the damage)
-			local now = os.clock()
-			local theirs = recent(killer, now)
-			local guns = shareGuns(killer, theirs)
 			local name = killer.DisplayName
 			local account = killer.Name
 			replaying[victim] = true
 			task.delay(0.1, function()
 				local later = os.clock()
 				if victim.Parent then
-					self.networker:fire(victim, "play", name, recent(killer, later), recent(victim, later), recentMarks(killer, later), recentShots(killer, later), guns, account)
+					local theirs = recent(killer, later)
+					local guns = shareGuns(killer, theirs)
+					self.networker:fire(victim, "play", name, theirs, recent(victim, later), recentMarks(killer, later), recentShots(killer, later), guns, account, recentOthers(killer, victim, later))
 				end
 			end)
 		end

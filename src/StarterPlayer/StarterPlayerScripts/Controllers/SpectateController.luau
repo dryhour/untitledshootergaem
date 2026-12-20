@@ -13,6 +13,7 @@ local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local RackPose = require(Shared:WaitForChild("RackPose"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
@@ -25,6 +26,7 @@ local DeathCameraController = require(script.Parent.DeathCameraController)
 local MouseController = require(script.Parent.MouseController)
 local RoundController = require(script.Parent.RoundController)
 
+local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
 local SpectateHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SpectateHud"))
 
 local BODY_TIME = 3 -- seconds spent on our own body first
@@ -49,6 +51,7 @@ local rng = Random.new()
 
 local aloneSince: number? = nil -- os.clock() when the last of the team (or we) died
 local bombView: { position: Vector3, angle: number }? = nil -- looking down on the planted bomb
+local bombOver = false -- the round has ended: it is not looked at again until we are alive
 
 local context: InputContext
 
@@ -109,7 +112,13 @@ local function approach(current: number, goal: number, dt: number, seconds: numb
 end
 
 -- Puts away the gun we were drawing, and shows the body again.
+local scopeShown = false -- the scope of the one we are watching is on our screen
+
 local function clearView()
+	if scopeShown then
+		scopeShown = false
+		GunHud:hide()
+	end
 	if view then
 		ViewmodelController:destroy(view.vm)
 		view = nil
@@ -162,6 +171,7 @@ local function newView(tool: Tool, character: Model)
 		reloading = false,
 		reloadStart = 0,
 		shellAlpha = 0,
+		turned = cfg.ReloadTilt,
 		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 	}
 end
@@ -224,7 +234,7 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 		ViewmodelController:destroy(view.vm)
 		view = nil
 	end
-	if tool and not view then
+	if tool and not view and ViewmodelController:isReady(tool) then
 		view = newView(tool, character)
 	end
 	local now = view
@@ -246,7 +256,17 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	CameraController:setFov(CameraController.BaseFov + (cfg.AimFov - CameraController.BaseFov) * now.aimAlpha)
 	now.aim.target = if aiming then 1 else 0
 	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, now.aim:step(dt))
-	ViewmodelController:setVisible(now.vm, not (cfg.Scope == true and now.aimAlpha > 0.85))
+	-- a sniper: through the scope, as they see it
+	local scoped = cfg.Scope == true and now.aimAlpha > 0.85
+	ViewmodelController:setVisible(now.vm, not scoped)
+	if scoped ~= scopeShown then
+		scopeShown = scoped
+		if scoped then
+			GunHud:watchScope(true)
+		else
+			GunHud:hide()
+		end
+	end
 	local lowered, moved = now.motion:step(dt, root, now.aimAlpha)
 	local rot = now.rot:step(dt)
 	moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
@@ -255,22 +275,29 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 		now.shellAlpha = approach(now.shellAlpha, if reloading then 1 else 0, dt, 0.25)
 		tilt = now.shellAlpha
 		local loading = math.max(os.clock() - now.reloadStart - cfg.ShellStart, 0)
-		ViewmodelController:loadShells(now.vm, now.shellAlpha, loading / cfg.ShellTime % 1)
+		ViewmodelController:loadShells(now.vm, now.shellAlpha, if reloading then loading / cfg.ShellTime % 1 else nil)
 	elseif reloading then
 		local progress = (os.clock() - now.reloadStart) / cfg.ReloadTime
 		if progress < 1 then
 			tilt, step = ViewmodelController:reload(now.vm, progress)
 		end
 	end
+	local drawing = RackPose.progress(tool)
+	local pulling = ViewmodelController:pullBack(now.vm, drawing)
+	if drawing then
+		tilt, now.turned = pulling, now.vm.rackTurn
+	elseif reloading then
+		now.turned = cfg.ReloadTilt
+	end
 	now.tilt.target = tilt
 	tilt = now.tilt:step(dt)
-	local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+	local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
 	local empty = tool:GetAttribute("Ammo") == 0 and not reloading
 	ViewmodelController:setSlide(now.vm, now.slide:step(dt, empty))
 	ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
 	if step == "in" then
-		now.pos:kick(Vector3.new(0, 1.5, 0))
-		now.rot:kick(Vector3.new(45, 0, rng:NextNumber(-20, 20)))
+		now.pos:kick(Vector3.new(0, 1, 0))
+		now.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
 	end
 end
 
@@ -288,6 +315,9 @@ end
 
 -- Attacking with the whole team dead and the bomb planted: whether the view is the bomb's, or about to be.
 local function watchBomb(dt: number, list: { Instance }): boolean
+	if bombOver then
+		return false
+	end
 	if bombView then
 		fromAbove(dt, bombView) -- to the end of the round, whatever becomes of it
 		return true
@@ -326,7 +356,7 @@ end
 -- Back to our own eyes.
 local function stop(humanoid: Humanoid)
 	deadSince, target, eye, watched = nil, nil, nil, false
-	aloneSince, bombView = nil, nil
+	aloneSince, bombView, bombOver = nil, nil, false
 	clearView()
 	camera.CameraType = Enum.CameraType.Custom
 	context.Enabled = false
@@ -392,6 +422,17 @@ end
 function SpectateController.init(_self)
 	if not FLAGS.TEAMS_ENABLED then
 		return
+	end
+	-- the round is over (or the half, or the game): the bomb is not watched any more
+	RoundController.onEnded = function()
+		bombOver = true
+		aloneSince = nil
+		if bombView then
+			bombView = nil
+			clearView()
+			SpectateHud.set(nil)
+			DeathCameraController:resume()
+		end
 	end
 	context = Instance.new("InputContext")
 	context.Name = "SpectateContext"

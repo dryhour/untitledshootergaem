@@ -3,6 +3,7 @@
 -- that has run dry holds it back until it is loaded again. Client only.
 local RunService = game:GetService("RunService")
 
+local RackPose = require(script.Parent:WaitForChild("RackPose"))
 local Springs = require(script.Parent:WaitForChild("Utils"):WaitForChild("Springs"))
 
 local SPEED = 55 -- how snappy the spring is
@@ -38,15 +39,14 @@ end
 local running: { [Tool]: any } = {}
 local rests: { [Weld]: CFrame } = {}
 
--- Moves the slide on a gun that somebody else is holding, for the shot just fired.
-function Slide.kick(tool: Instance?)
+-- The slide of a gun that somebody else is holding, which moves from now until it is at rest; nil without one.
+local function run(tool: Instance?): any
 	if not tool or not tool:IsA("Tool") then
-		return
+		return nil
 	end
 	local active = running[tool]
 	if active then
-		Slide.fire(active.slide)
-		return
+		return active.slide
 	end
 	local welds: { Weld } = {}
 	for _, child in tool:GetChildren() do
@@ -57,27 +57,42 @@ function Slide.kick(tool: Instance?)
 		end
 	end
 	if #welds == 0 then
-		return
+		return nil
 	end
 	local slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?)
-	Slide.fire(slide)
 	running[tool] = { slide = slide }
 	local startedAt = os.clock()
 	task.spawn(function()
 		while tool.Parent do
 			local dt = RunService.Heartbeat:Wait()
 			local locked = tool:GetAttribute("Ammo") == 0 and tool:GetAttribute("Reloading") ~= true
-			local amount = Slide.step(slide, dt, locked)
+			local progress = RackPose.progress(tool)
+			local pulled = if progress then RackPose.pull(progress) else 0
+			local amount = math.max(Slide.step(slide, dt, locked), pulled)
 			for _, weld in welds do
 				local back = weld:GetAttribute("Back") :: Vector3
-				weld.C0 = rests[weld] + back * ((weld:GetAttribute("Travel") :: number) * amount)
+				weld.C0 = rests[weld] + back * ((weld:GetAttribute("Travel") :: number) * (if weld:GetAttribute("ByHand") then pulled else amount))
 			end
-			if amount == 0 and not locked and math.abs(slide.spring.velocity) < 0.01 and os.clock() - startedAt > slide.delay then
+			if amount == 0 and not progress and not locked and math.abs(slide.spring.velocity) < 0.01 and os.clock() - startedAt > slide.delay then
 				break
 			end
 		end
 		running[tool] = nil
 	end)
+	return slide
+end
+
+-- Moves it for the shot they have just fired.
+function Slide.kick(tool: Instance?)
+	local slide = run(tool)
+	if slide then
+		Slide.fire(slide)
+	end
+end
+
+-- They have just drawn the gun, and pull it back by hand (RackPose).
+function Slide.rack(tool: Instance?)
+	run(tool)
 end
 
 return Slide

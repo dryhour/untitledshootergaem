@@ -229,6 +229,25 @@ function GunHud.replay(_self, on: boolean)
 	end
 end
 
+-- The sniper scope alone, for watching someone else through their scope (spectating, the kill cam). hide() puts it away.
+function GunHud.watchScope(_self, visible: boolean)
+	if not gui then
+		return
+	end
+	if visible then
+		gui.Enabled = true
+		ammoLabel.Visible, statusLabel.Visible = false, false
+		ring.Visible = false
+		for _, entry in crossLines do
+			entry[1].Visible = false
+		end
+		if crossDot then
+			crossDot.Visible = false
+		end
+	end
+	scope.Visible = visible
+end
+
 function GunHud.hide(_self)
 	if not gui then
 		return

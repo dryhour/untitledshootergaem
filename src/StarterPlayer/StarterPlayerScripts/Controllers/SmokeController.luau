@@ -17,6 +17,7 @@ local EDGE = 1 -- studs outside the cloud where the view starts to fill with smo
 
 local camera = workspace.CurrentCamera
 local clouds: { [number]: Part } = {}
+local hazes: { { position: Vector3, radius: number, ends: number } } = {} -- the smoke explosions leave (GrenadeController draws it)
 
 local SmokeController = {}
 
@@ -43,8 +44,8 @@ local function puffs(): ParticleEmitter
 end
 
 -- A grenade has gone off at `position`; its smoke has `seconds` left. Told twice of the same one, it
--- does nothing.
-function SmokeController.spawn(_self, id: number, position: Vector3, seconds: number)
+-- does nothing. `quiet`: without the pop, for one that went off a while ago.
+function SmokeController.spawn(_self, id: number, position: Vector3, seconds: number, quiet: boolean?)
 	if clouds[id] then
 		return
 	end
@@ -67,7 +68,9 @@ function SmokeController.spawn(_self, id: number, position: Vector3, seconds: nu
 
 	local grow = TweenInfo.new(Config.SmokeGrowTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(ball, grow, { Size = Vector3.one * Config.SmokeRadius * 2 }):Play()
-	WorldSound.play("SmokePop", position, Config.BouncePitch, SoundConfig.SmokePop.Near, SoundConfig.SmokePop.Far)
+	if not quiet then
+		WorldSound.play("SmokePop", position, Config.BouncePitch, SoundConfig.SmokePop.Near, SoundConfig.SmokePop.Far)
+	end
 
 	task.delay(math.max(seconds - Config.SmokeFadeTime, 0), function()
 		if clouds[id] ~= ball then
@@ -110,22 +113,38 @@ local function update()
 	SmokeFog.set(thickest, COLOR)
 end
 
--- A new round: the air is clear.
--- Whether a cloud stands between `from` and `to` (the line passes through a ball of smoke).
+-- Something blew up at `position`: until it thins out nothing is outlined through its smoke.
+function SmokeController.haze(_self, position: Vector3, scale: number)
+	table.insert(hazes, { position = position, radius = Config.BlastSmokeRadius * scale, ends = os.clock() + Config.BlastSmokeTime })
+end
+
+-- Whether smoke stands between `from` and `to` (the line passes through a ball of it).
 function SmokeController.blocks(_self, from: Vector3, to: Vector3): boolean
 	local line = to - from
 	local length2 = line:Dot(line)
+	local function through(middle: Vector3, radius: number): boolean
+		local t = if length2 > 0 then math.clamp((middle - from):Dot(line) / length2, 0, 1) else 0
+		return (from + line * t - middle).Magnitude < radius
+	end
 	for _, ball in clouds do
-		local t = if length2 > 0 then math.clamp((ball.Position - from):Dot(line) / length2, 0, 1) else 0
-		local radius = ball.Size.X / 2
-		if (from + line * t - ball.Position).Magnitude < radius then
+		if through(ball.Position, ball.Size.X / 2) then
+			return true
+		end
+	end
+	for i = #hazes, 1, -1 do
+		local haze = hazes[i]
+		if os.clock() > haze.ends then
+			table.remove(hazes, i)
+		elseif through(haze.position, haze.radius) then
 			return true
 		end
 	end
 	return false
 end
 
+-- A new round: the air is clear.
 function SmokeController.clear(_self)
+	table.clear(hazes)
 	for _, ball in clouds do
 		ball:Destroy()
 	end

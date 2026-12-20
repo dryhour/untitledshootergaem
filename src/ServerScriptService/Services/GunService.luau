@@ -5,6 +5,7 @@ local CollectionService = game:GetService("CollectionService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunStats = require(Shared.GunStats)
 local Ballistics = require(Shared.Ballistics)
+local RackPose = require(Shared.RackPose)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local BombService = require(script.Parent.BombService)
@@ -18,9 +19,11 @@ local Roster = require(script.Parent.Parent.Modules.Roster)
 local MAX_ORIGIN_DISTANCE = 8 -- how far from the head a shot may claim to start
 -- How hard the killing shot knocks the body over, studs/second: this much, plus some for its damage
 local KNOCK, KNOCK_PER_DAMAGE = 10, 0.15
-local state = {} -- [tool] = { nextShot, reloadId }
+local DRAW_SLACK = 0.12 -- seconds a shot may come before the gun is drawn: the network's doing
+local state = {} -- [tool] = { nextShot, reloadId, readyAt }
 
 local GunService = {
+	networker = nil :: any, -- KnifeService sends its hitmarkers and blood through it too
 	onHit = nil :: ((any, boolean, boolean) -> ())?, -- set by ReplayService: a shot hit someone, with a hitmarker
 	onShot = nil :: ((any, Vector3) -> ())?, -- set by BotService: someone fired from there, for bots to hear
 	onFire = nil :: ((any, Instance) -> ())?, -- set by ReplayService: someone fired this gun, for the kill cam
@@ -33,16 +36,33 @@ function GunService.cancelReload(_self, tool: Tool)
 	end
 end
 
+-- Whether a gun has only just been taken out and can't fire yet.
+function GunService.isDrawing(_self, tool: Tool): boolean
+	return RackPose.progress(tool) ~= nil
+end
+
 local function setup(tool)
 	local cfg = GunStats.of(tool)
 	if not cfg or state[tool] then
 		return
 	end
-	state[tool] = { nextShot = 0, reloadId = 0 }
+	state[tool] = { nextShot = 0, reloadId = 0, readyAt = 0 }
 	-- one picked up off the ground still has what was in it
 	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") or cfg.MagSize)
 	tool:SetAttribute("Reserve", tool:GetAttribute("Reserve") or cfg.MagSize * cfg.Magazines) -- in rounds
 	tool:SetAttribute("Reloading", false)
+	-- its bolt or slide is pulled back first (RackPose)
+	local function drawn()
+		local takes = tool:GetAttribute("RackTime")
+		if takes and state[tool] then
+			state[tool].readyAt = os.clock() + takes - DRAW_SLACK
+			tool:SetAttribute("DrawnAt", workspace:GetServerTimeNow())
+		end
+	end
+	tool.Equipped:Connect(drawn)
+	if tool.Parent and tool.Parent:FindFirstChildOfClass("Humanoid") then
+		drawn()
+	end
 	tool.Unequipped:Connect(function()
 		GunService:cancelReload(tool) -- when it is put away
 	end)
@@ -79,7 +99,7 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 		return
 	end
 	local st = state[tool]
-	if tool:GetAttribute("Ammo") <= 0 then
+	if tool:GetAttribute("Ammo") <= 0 or os.clock() < st.readyAt then
 		return
 	end
 	if tool:GetAttribute("Reloading") then
@@ -212,6 +232,9 @@ function GunService.reload(_self, player: Player)
 		return
 	end
 	local st = state[tool]
+	if os.clock() < st.readyAt then
+		return
+	end
 	st.reloadId += 1
 	local id = st.reloadId
 	tool:SetAttribute("Reloading", true)

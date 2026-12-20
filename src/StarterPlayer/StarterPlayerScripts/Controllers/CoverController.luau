@@ -13,6 +13,7 @@ local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leaves
 local SMALLEST_REST = 2 -- cubic studs; less than this left standing goes flying too
@@ -29,10 +30,10 @@ standing.Name = "Standing"
 
 -- These go by the server's own block.
 local left: { [Instance]: { BasePart } } = {} -- what is left of it, once broken
-local originals: { [Instance]: BasePart } = setmetatable({}, { __mode = "k" }) :: any -- a copy from before it was hidden
-local applied: { [Instance]: { [number]: boolean } } = setmetatable({}, { __mode = "k" }) :: any -- blasts done to it
+local originals: { [Instance]: BasePart } = byInstance() -- a copy from before it was hidden
+local applied: { [Instance]: { [number]: boolean } } = byInstance() -- blasts done to it
 
-local blockOf: { [Instance]: BasePart } = setmetatable({}, { __mode = "k" }) :: any -- for a standing piece
+local blockOf: { [Instance]: BasePart } = byInstance() -- for a standing piece
 local blasts: { Blast } = {} -- every one so far, for blocks that stream in later
 local prepared: { [number]: { position: Vector3, cuts: { Cut }, done: boolean } } = {}
 local jobs: { () -> () } = {}
@@ -138,8 +139,7 @@ local function fits(cuts: { Cut }, pieces: { BasePart }): boolean
 end
 
 -- How hidden blocks were, to put them back.
-local shown: { [BasePart]: { Transparency: number, CanCollide: boolean, CanQuery: boolean, CanTouch: boolean, decals: { [Decal]: number } } } =
-	setmetatable({}, { __mode = "k" }) :: any
+local shown: { [BasePart]: { Transparency: number, CanCollide: boolean, CanQuery: boolean, CanTouch: boolean, decals: { [Decal]: number } } } = byInstance()
 
 local function hide(block: BasePart)
 	if not shown[block] then
@@ -396,6 +396,20 @@ local function doBlast(blast: Blast, show: boolean)
 end
 
 -- A grenade is about to go off at `position`, as far as anyone can tell yet.
+-- While a kill cam plays the cover stays as it was. What broke meanwhile is gone once it is over, with nothing flying.
+local held: { Blast }? = nil
+function CoverController.hold(_self, on: boolean)
+	local waiting = held
+	held = if on then waiting or {} else nil
+	if not on then
+		for _, blast in waiting or {} do
+			queue(function()
+				doBlast(blast, false)
+			end)
+		end
+	end
+end
+
 function CoverController.prepare(_self, id: number, position: Vector3)
 	if not ready then
 		return
@@ -418,6 +432,10 @@ end
 
 -- The cover near `position` has been blown out.
 function CoverController.blast(_self, id: number, position: Vector3, silent: boolean?, radius: number?)
+	if held and ready then
+		table.insert(held, { id = id, position = position, silent = silent, radius = radius })
+		return
+	end
 	if ready then -- or it is in the list that is on its way
 		queue(function()
 			doBlast({ id = id, position = position, silent = silent, radius = radius }, true)
@@ -486,6 +504,9 @@ end
 
 -- A new round: every block is whole again.
 function CoverController.reset(_self)
+	if held then
+		table.clear(held)
+	end
 	queue(function()
 		for block, was in shown do
 			block.Transparency, block.CanCollide = was.Transparency, was.CanCollide

@@ -145,7 +145,9 @@ end
 
 local function updateCrouch(player: Player, humanoid: Humanoid, root: BasePart, dt: number): boolean
 	local drop = root:GetAttribute("Drop") or 0
-	local crouching = held(player, "Crouch") or (drop > 0 and not canStand(player.Character :: Model, drop))
+	local keep = root:GetAttribute("KeepCrouch") -- looking out of a Dropcam or drone: the body stays as it was
+	local pressed = if keep ~= nil then keep == true else held(player, "Crouch")
+	local crouching = pressed or (drop > 0 and not canStand(player.Character :: Model, drop))
 	local goal = if crouching then Config.CrouchDrop else 0
 	local step = math.clamp(goal - drop, -Config.CrouchRate * dt, Config.CrouchRate * dt)
 	if step ~= 0 then
@@ -163,8 +165,11 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	local slowed = crouching
 	local sneaking = held(player, "Walk")
 	local speed = if crouching then Config.CrouchSpeed elseif sneaking then Config.WalkSpeed else Config.RunSpeed
-	if not crouching and not sneaking and not (player.Character :: Model):FindFirstChildOfClass("Tool") then
-		speed = Config.EmptyHandsSpeed -- nothing in hand: quicker
+	if not crouching and not sneaking then
+		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
+		if not tool or tool:HasTag("Knife") then
+			speed = Config.EmptyHandsSpeed -- no gun in hand: quicker
+		end
 	end
 
 	if held(player, "Aim") then

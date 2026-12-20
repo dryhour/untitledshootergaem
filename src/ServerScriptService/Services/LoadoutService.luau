@@ -16,7 +16,11 @@ local Roster = require(Modules.Roster)
 local RANDOM_SLOTS = { "Main", "Sidearm" } -- one random gun of each, in hotbar order (see Slot in GunConfig)
 local rng = Random.new()
 
-local LoadoutService = { ladderGun = nil :: ((any) -> string?)? } -- ladderGun: set by GunGameService
+local LoadoutService = {
+	kit = nil :: ((any) -> ())?, -- set by MatchService: what they have bought
+	ladderGun = nil :: ((any) -> string?)?, -- set by GunGameService
+	knife = nil :: ((any) -> ())?, -- set by KnifeService: gives them theirs
+}
 
 local built: { [string]: Tool } = {} -- finished guns, ready to copy
 
@@ -44,7 +48,7 @@ local function spawnGuns(): { string }
 	for _, slot in RANDOM_SLOTS do
 		choices[slot] = {}
 	end
-	for _, model in ReplicatedStorage.Assets.Guns:GetDescendants() do
+	for _, model in ReplicatedStorage.Assets.Models.Guns:GetDescendants() do
 		local cfg = model:IsA("Model") and GunModels.Categories[model.Parent.Name] and GunConfig[model.Name]
 		if cfg then
 			table.insert(choices[cfg.Slot], model.Name)
@@ -95,8 +99,7 @@ function LoadoutService.take(_self, player: Player, gunType: string)
 end
 
 function LoadoutService.init(self)
-	local function onSpawn(player: Player)
-		player:WaitForChild("Backpack")
+	local function giveGuns(player: Player)
 		if self.kit then
 			self.kit(player) -- in a match, what they have bought (MatchService), instead of all this
 			return
@@ -112,6 +115,13 @@ function LoadoutService.init(self)
 		end
 		if not ladderGun then
 			GrenadeService:give(player) -- after the guns, so it comes last on the hotbar
+		end
+	end
+	local function onSpawn(player: Player)
+		player:WaitForChild("Backpack")
+		giveGuns(player)
+		if LoadoutService.knife then
+			(LoadoutService.knife :: any)(player)
 		end
 	end
 	local function onPlayer(player: Player)

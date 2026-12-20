@@ -508,7 +508,7 @@ local function warp(player: Player, to: Vector3, seconds: number, look: Vector3,
 	end
 end
 
-local function rift(player: Player, root: BasePart, feet: Vector3, landing: Vector3)
+local function riftRun(player: Player, root: BasePart, feet: Vector3, landing: Vector3)
 	local info = Config.Rift
 	local this = round
 	local _, humanoid = living(player)
@@ -548,6 +548,19 @@ local function rift(player: Player, root: BasePart, feet: Vector3, landing: Vect
 		if door2 then
 			collapse(door2)
 		end
+	end
+end
+
+-- No guns or abilities are taken out from the first spark to the end of the rift (character attribute Rifting), or
+-- they would cut the animation short.
+local function rift(player: Player, root: BasePart, feet: Vector3, landing: Vector3)
+	local character = player.Character
+	if character then
+		character:SetAttribute("Rifting", true)
+	end
+	pcall(riftRun, player, root, feet, landing)
+	if character then
+		character:SetAttribute("Rifting", nil)
 	end
 end
 

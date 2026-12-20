@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 
 local DeathCameraController = require(script.Parent.DeathCameraController)
@@ -83,35 +84,17 @@ local function hide(character: Model)
 	end
 end
 
--- Called by DeathService.
-function DeathController.died(
-	_self,
-	character: Model?,
-	velocity: Vector3,
-	partName: string?,
-	knock: Vector3?,
-	blown: { limbs: { string }, from: Vector3, speed: number }?
-)
-	if not character or not character.Parent then
-		return -- too far away to be loaded here
-	end
-	local body = copyBody(character)
-	if not body then
-		return
-	end
-	hide(character)
+type Blown = { limbs: { string }, from: Vector3, speed: number }
 
+-- Lets `body` (from copyBody) fall in `parent`, with the speed it had and what hit it.
+local function fall(body: Model, parent: Instance, velocity: Vector3, partName: string?, knock: Vector3?, blown: Blown?)
 	Ragdoll.start(body)
-	body.Parent = workspace
+	body.Parent = parent
 	Ragdoll.makeSolid(body)
 	-- a body isn't thrown far: what it was doing and what hit it count for less, up to a limit
 	Ragdoll.push(body, nil, limited(velocity * LAUNCH_SHARE, MAX_CARRIED), 1)
 	if knock then
 		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, limited(knock * LAUNCH_SHARE, MAX_KNOCK))
-	end
-	local voice = body:FindFirstChild("Head") or body.PrimaryPart
-	if voice and voice:IsA("BasePart") then
-		GunSounds.playDeath(voice, blown ~= nil)
 	end
 	if blown then
 		for _, name in blown.limbs do
@@ -126,6 +109,40 @@ function DeathController.died(
 				end
 			end
 		end
+	end
+end
+
+-- For the kill cam: a limp copy of `model` falls the way `death` (from ReplayLog) says, in `parent`.
+function DeathController.again(_self, model: Model, parent: Instance, death: any)
+	local body = copyBody(model)
+	if body then
+		fall(body, parent, death.velocity, death.part, death.knock, death.blown)
+	end
+end
+
+-- Called by DeathService.
+function DeathController.died(
+	_self,
+	character: Model?,
+	velocity: Vector3,
+	partName: string?,
+	knock: Vector3?,
+	blown: Blown?
+)
+	if not character or not character.Parent then
+		return -- too far away to be loaded here
+	end
+	ReplayLog.event("died", character.Name, { velocity = velocity, part = partName, knock = knock, blown = blown })
+	local body = copyBody(character)
+	if not body then
+		return
+	end
+	hide(character)
+
+	fall(body, workspace, velocity, partName, knock, blown)
+	local voice = body:FindFirstChild("Head") or body.PrimaryPart
+	if voice and voice:IsA("BasePart") then
+		GunSounds.playDeath(voice, blown ~= nil)
 	end
 	if character == Players.LocalPlayer.Character then
 		DeathCameraController:watch(body)

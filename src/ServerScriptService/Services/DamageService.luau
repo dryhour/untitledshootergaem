@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shop = require(ReplicatedStorage:WaitForChild("Shared").Shop)
 local Networker = require(ReplicatedStorage.Packages.Networker)
+local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local DamageService = {
 	onHurt = nil :: ((Model, Vector3) -> ())?, -- set by BotService: a body was hurt from there
@@ -12,7 +13,7 @@ local DamageService = {
 }
 
 -- [body] = { [who] = how much they have hurt it this life, shield included }
-local dealt: { [Model]: { [any]: number } } = setmetatable({}, { __mode = "k" }) :: any
+local dealt: { [Model]: { [any]: number } } = byInstance()
 
 -- A shield (the character's Shield attribute) soaks up Shop.Absorb of each hit until it is used up.
 -- `by` is the player or bot who did it, for assists.

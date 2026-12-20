@@ -3,12 +3,14 @@
 -- shows the prompt and asks. One main weapon and one sidearm: taking another drops the old one.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Attachments = require(Shared.Attachments)
 local Items = require(Shared.Items)
 local FLAGS = require(Shared.FLAGS)
+local GrenadeFlight = require(Shared.GrenadeFlight)
 local Ragdoll = require(Shared.Utils.Ragdoll)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -21,6 +23,10 @@ local REACH = 9 -- studs from the body to what it picks up
 local LIFETIME = 60 -- seconds, without rounds to clear them away
 
 local folder: Folder
+-- Things in the air or on the ground, moved by our own physics (see fly) instead of Roblox's
+local flying: { [Model]: { state: GrenadeFlight.State, spin: number, yaw: CFrame } } = {}
+local TUMBLE = 7 -- radians a second a thrown gun turns end over end
+local THROW_HEIGHT = 0.6 -- studs of it that keep off a wall it is thrown at
 local InventoryService = {
 	onChanged = nil :: ((Player) -> ())?, -- MatchService: their things changed
 }
@@ -94,22 +100,25 @@ local function makePickup(tool: Tool, fallback: CFrame, velocity: Vector3)
 	end
 	tool:Destroy()
 	model.Parent = folder
-	-- it lands with a thud: no bounce, and it stops quickly instead of sliding on
-	main.CustomPhysicalProperties = PhysicalProperties.new(1.5, 1, 0, 100, 100)
-	main.AssemblyLinearVelocity = velocity
-	main:SetNetworkOwner(nil)
-	local landed = false
-	local touch: RBXScriptConnection
-	touch = main.Touched:Connect(function(other)
-		if landed or other:IsDescendantOf(model) or other.CollisionGroup == Ragdoll.CollisionGroup then
-			return
+	-- our own physics: it flies and bounces the way a grenade does (GrenadeFlight), so it goes where it is thrown
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Anchored = true
+			item.CanCollide = false
 		end
-		landed = true
-		touch:Disconnect()
-		local now = main.AssemblyLinearVelocity
-		main.AssemblyLinearVelocity = Vector3.new(now.X * 0.3, math.min(now.Y, 0), now.Z * 0.3)
-		main.AssemblyAngularVelocity *= 0.2
-	end)
+	end
+	local start = model:GetPivot()
+	local from = fallback.Position
+	-- not into a wall it is thrown at, or from behind one
+	local params = GrenadeFlight.params()
+	local ahead = if velocity.Magnitude > 0.1 then velocity.Unit else Vector3.zero
+	local wall = if ahead == Vector3.zero then nil else workspace:Raycast(from, ahead * 2.5, params)
+	local position = if wall then wall.Position + wall.Normal * THROW_HEIGHT else start.Position
+	flying[model] = {
+		state = { position = position, velocity = velocity, resting = false },
+		spin = if velocity.Magnitude > 12 then TUMBLE else 0,
+		yaw = CFrame.Angles(0, math.atan2(-velocity.X, -velocity.Z), 0), -- the way it is thrown; flat when it lands
+	}
 	if not Players.CharacterAutoLoads then
 		return -- rounds clear them
 	end
@@ -121,7 +130,7 @@ local function inHand(tool: Tool, root: BasePart): CFrame
 	return if main and tool.Parent ~= nil and tool.Parent:IsA("Model") then main.CFrame else root.CFrame * CFrame.new(0, 0, -2)
 end
 
-local THROW_SPEED = 40 -- studs/second a dropped gun leaves the hand at
+local THROW_SPEED = 55 -- studs/second a dropped gun leaves the hand at (our own physics, in an arc: it goes 30 to 35 studs)
 
 local function drop(tool: Tool, root: BasePart, forward: number, velocity: Vector3?)
 	local cframe = inHand(tool, root)
@@ -158,8 +167,8 @@ function InventoryService.drop(_self, player: Player, look: any)
 	end
 	local character, _, root = living(player)
 	local tool = character and character:FindFirstChildOfClass("Tool")
-	if not character or not root or not tool then
-		return
+	if not character or not root or not tool or CollectionService:HasTag(tool, "Knife") then
+		return -- the knife always stays
 	end
 	if CollectionService:HasTag(tool, "Bomb") then
 		BombService:dropBy(player)
@@ -282,7 +291,35 @@ local function publishLoadouts()
 	end
 end
 
+-- Moves everything that is flying or lying about by one frame, in GrenadeFlight's steps.
+local function fly(dt: number)
+	if not next(flying) then
+		return
+	end
+	local params = GrenadeFlight.params()
+	for model, item in flying do
+		if not model.Parent then
+			flying[model] = nil
+			continue
+		end
+		local state = item.state
+		local steps = math.clamp(math.round(dt / GrenadeFlight.STEP), 1, 4)
+		for _ = 1, steps do
+			GrenadeFlight.step(state, params)
+		end
+		-- tumbling while it flies, laid down flat when it stops
+		local orientation = item.yaw
+		if not state.resting then
+			local angle = (os.clock() * item.spin) % (2 * math.pi)
+			orientation = item.yaw * CFrame.Angles(0, 0, angle)
+		end
+		local current = model:GetPivot()
+		model:PivotTo(CFrame.new(state.position) * current.Rotation:Lerp(orientation.Rotation, math.min(dt * 14, 1)))
+	end
+end
+
 function InventoryService.init(self)
+	RunService.Heartbeat:Connect(fly)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)

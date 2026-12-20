@@ -4,8 +4,10 @@ return {
 	SmokesPerLife = 1, -- and smoke grenades
 
 	-- Throwing
-	ThrowSpeed = 70,
-	ThrowLift = 14, -- extra upward speed, so it arcs
+	ThrowSpeed = 25, -- goes about 18 studs, standing still
+	ThrowLift = 20,
+	LobSpeed = 14, -- a lob (right click) is an underhand toss: shorter (about 13 studs), and up in a high arc
+	LobLift = 28, -- extra upward speed, so it arcs
 	FlashFuse = 2, -- the same for a flashbang
 	Fuse = 2.5, -- from pulling the pin (pressing the button) to the bang, thrown by then or not
 
@@ -24,6 +26,10 @@ return {
 	SmokeFadeTime = 1.5, -- the last part of that, spent clearing
 	SmokeBlowAway = 0.5, -- a blast near enough to the cloud blows it away, over this long
 	SmokeBlowRadius = 9, -- how near, from the edge of the cloud
+
+	-- The smoke of an explosion: outlines don't show through it while it is thick
+	BlastSmokeRadius = 8,
+	BlastSmokeTime = 7, -- seconds until it thins out
 
 	-- Hurting people: full damage within FullRadius, none past DamageRadius, and walls and cover block it
 	Damage = 120,

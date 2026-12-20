@@ -1,4 +1,5 @@
--- Other players' reloads: the sounds, from their gun, and the magazine or shell in their hand.
+-- Other players' reloads: the sounds, from their gun, and the magazine or shell in their hand. Also the slide or bolt of
+-- a gun they have just drawn.
 -- Their arms are posed by CharacterPose; our own reload is GunController's and ViewmodelController's.
 -- It all goes by the Reloading and Ammo attributes that GunService keeps on every gun.
 local CollectionService = game:GetService("CollectionService")
@@ -10,9 +11,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
+local RackPose = require(Shared:WaitForChild("RackPose"))
+local Slide = require(Shared:WaitForChild("Slide"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local EffectsController = require(script.Parent.EffectsController)
 local RoundController = require(script.Parent.RoundController)
+local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local NEAR, FAR = SoundConfig.Reload.Near, SoundConfig.Reload.Far
 
@@ -38,6 +43,7 @@ local function play(tool: Tool, kind: string): Sound?
 		sound.RollOffMaxDistance = FAR
 		sound.Parent = body
 		sound:Play()
+		ReplayLog.sound(sound, (body :: BasePart).Position, if tool.Parent then tool.Parent.Name else nil)
 		Debris:AddItem(sound, 6)
 	end
 	return sound
@@ -124,7 +130,7 @@ local function loadShells(tool: Tool, cfg: any, hand: BasePart, going: () -> boo
 	shell:Destroy()
 end
 
-local reloads: { [Tool]: number } = setmetatable({}, { __mode = "k" }) :: any -- counts them, so a new one ends the last
+local reloads: { [Tool]: number } = byInstance() -- counts them, so a new one ends the last
 
 local function reloading(tool: Tool)
 	local character = holder(tool)
@@ -157,6 +163,13 @@ local function watch(tool: Instance)
 			reloading(tool)
 		end
 	end)
+	local function drawn()
+		if RackPose.progress(tool) and tool.Parent ~= Players.LocalPlayer.Character then
+			Slide.rack(tool)
+		end
+	end
+	tool:GetAttributeChangedSignal("DrawnAt"):Connect(drawn)
+	task.defer(drawn)
 	local ammo = tool:GetAttribute("Ammo") or 0
 	tool:GetAttributeChangedSignal("Ammo"):Connect(function()
 		local before = ammo

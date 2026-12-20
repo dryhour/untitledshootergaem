@@ -8,6 +8,7 @@ local Ragdoll = require(ReplicatedStorage:WaitForChild("Shared").Utils.Ragdoll)
 
 local KillFeedService = require(script.Parent.KillFeedService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local DeathService = {
 	onDie = nil :: ((Model) -> ())?, -- InventoryService
@@ -15,7 +16,7 @@ local DeathService = {
 
 export type Blown = { limbs: { string }, from: Vector3, speed: number }
 
-local dead: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local dead: { [Model]: boolean } = byInstance()
 
 -- Call as soon as a humanoid is out of health; `part` and `knock` are what a shot hit and the velocity
 -- it gives. A second call for the same body does nothing. `blown` names limbs an explosion takes off,

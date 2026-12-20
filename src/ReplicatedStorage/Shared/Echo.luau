@@ -42,10 +42,14 @@ function Echo.enclosed(position: Vector3, ignore: { Instance }): number
 end
 
 -- Each level is one SoundGroup that every shot of that level goes through, so an echo carries on
--- after the sound that made it has stopped. They sit inside the master volume group.
-local groups: { [number]: SoundGroup } = {}
+-- after the sound that made it has stopped. They sit inside Volume.group(),
+-- with others for the kill cam's.
+local groups: { [SoundGroup]: { [number]: SoundGroup } } = {}
 local function groupFor(level: number): SoundGroup
-	local group = groups[level]
+	local parent = Volume.group()
+	local made = groups[parent] or {}
+	groups[parent] = made
+	local group = made[level]
 	if not group then
 		local settings = LEVELS[level]
 		group = Instance.new("SoundGroup")
@@ -56,8 +60,8 @@ local function groupFor(level: number): SoundGroup
 		reverb.WetLevel = settings.Wet
 		reverb.DecayTime = settings.Decay
 		reverb.Parent = group
-		group.Parent = Volume.group()
-		groups[level] = group
+		group.Parent = parent
+		made[level] = group
 	end
 	return group
 end

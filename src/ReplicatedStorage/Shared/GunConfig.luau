@@ -1,9 +1,8 @@
 -- Tuning for every gun. A Tool picks its entry with the "GunType" attribute.
 -- Angles are in degrees, times in seconds, distances in studs.
--- A gun is a model in Assets.Guns. It starts from Base, then takes what its category (the folder
+-- A gun is a model in Assets.Models.Guns. It starts from Base, then takes what its category (the folder
 -- it is in) changes, then what Overrides changes for that one gun.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
+local GunModels = require(script.Parent:WaitForChild("GunModels"))
 local merge = require(script.Parent:WaitForChild("Utils"):WaitForChild("merge"))
 
 -- Damage ranges are written in metres. A gun does full damage up to its range, then tapers to
@@ -26,7 +25,9 @@ local Base: { [string]: any } = {
 		-- ReloadTactical: instead of Reload when there are still rounds in the gun
 		-- Shell: each shell going in, for guns loaded one at a time
 		-- Cycle: working the lever after a shot
+		-- Rack: pulling the bolt or slide back when it is drawn
 		Equip = "Equip Secondary",
+		Rack = "Default Reload",
 	},
 	Slot = "Main", -- or "Sidearm": with RANDOM_GUNS_ENABLED you spawn with one of each
 	Loudness = 1, -- of shots, and how far off others hear them
@@ -38,6 +39,7 @@ local Base: { [string]: any } = {
 	MagSize = 30,
 	Magazines = 3, -- spare magazines carried, on top of the one in the gun
 	ReloadTime = 2.2,
+	RackTime = 0.9, -- pulling the bolt or slide back when it is drawn, before it can fire (guns with a Rack in GunModels)
 	Range = 600,
 	Penetration = 2.5, -- studs of wall a bullet goes through straight on; less at an angle (see Ballistics)
 	Tracers = true,
@@ -94,7 +96,7 @@ local Base: { [string]: any } = {
 		Jump = { Speed = 11, Damping = 0.25 }, -- bouncing after a jump and a landing; less damping bounces longer
 		Walk = { Speed = 9, Damping = 0.8 }, -- easing in and out of the walking bob
 		Equip = { Speed = 14, Damping = 0.6 }, -- coming up when drawn
-		Reload = { Speed = 18, Damping = 0.6 }, -- turning toward the hand
+		Reload = { Speed = 18, Damping = 0.85 }, -- turning toward the hand
 		Aim = { Damping = 0.8 }, -- its speed comes from AimTime
 	},
 
@@ -135,6 +137,7 @@ local Categories: { [string]: any } = {
 		MagSize = 12,
 		Magazines = 4,
 		ReloadTime = 1.6,
+		RackTime = 0.65,
 		Damage = { Head = 78, Body = 26, Legs = 22 }, -- a light pistol; heavy ones are in Overrides
 		Falloff = falloff(20),
 		HipSpread = 0.25,
@@ -173,6 +176,7 @@ local Categories: { [string]: any } = {
 		MagSize = 5,
 		Magazines = 4,
 		ReloadTime = 3,
+		RackTime = 1.15,
 		Range = 1500,
 		Penetration = 9,
 		TracerEvery = 1,
@@ -265,6 +269,7 @@ local Overrides: { [string]: any } = {
 	-- a machine pistol that fires three rounds for each pull of the trigger
 	["Tecci"] = {
 		Slot = "Sidearm",
+		RackTime = 0.65,
 		Burst = 3,
 		BurstInterval = 0.07,
 		FireInterval = 0.4, -- from the last round of one burst to the next
@@ -292,8 +297,7 @@ local Guns = { Base = Base } -- Base is for whatever else is held like a gun (Gr
 return setmetatable(Guns :: any, {
 	-- works out a model's entry the first time it is asked for
 	__index = function(_, gunType: any): any
-		local assets = ReplicatedStorage:FindFirstChild("Assets")
-		local models = assets and assets:FindFirstChild("Guns")
+		local models = GunModels.folder()
 		local model = if models and typeof(gunType) == "string" then models:FindFirstChild(gunType, true) else nil
 		local category = model and model.Parent and Categories[CategoryOf[gunType] or model.Parent.Name]
 		if not category then

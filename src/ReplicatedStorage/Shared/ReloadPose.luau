@@ -3,24 +3,35 @@
 local ReloadPose = {}
 
 -- Swapping a magazine, in fractions of the reload time.
-ReloadPose.Grab = 0.15 -- the hand has the magazine
+ReloadPose.Grab = 0.16 -- the hand has the magazine
 ReloadPose.LetGo = 0.27 -- the old magazine drops
 ReloadPose.NewMag = 0.45 -- a fresh one is in the hand, out of sight
 ReloadPose.Seated = 0.72 -- and in the gun
-local TILT_IN, TILT_OUT = 0.12, 0.86 -- in between, the gun turns its magazine well toward the hand
--- Where the left hand is at each moment (the poses come from magazine()).
-local KEYS = {
-	{ 0, "grip" },
-	{ 0.10, "grab" },
-	{ ReloadPose.Grab, "grab" },
+-- How far the gun is turned with its magazine well toward the hand at each moment, 0 to 1. It gives a little as the old
+-- magazine comes out, and turns back in to take the new one.
+local TILT = { { 0, 0 }, { 0.2, 1 }, { 0.42, 0.82 }, { 0.68, 1 }, { 1, 0 } }
+-- Where the left hand is at each moment (the poses come from magazine()). It flows through them in one curve and comes
+-- to rest only at those marked true, where it takes hold of something.
+type Key = { any }
+local KEYS: { Key } = {
+	{ 0, "grip", true },
+	{ 0.13, "grab", true },
+	{ ReloadPose.Grab, "grab", true },
 	{ ReloadPose.LetGo, "pull" },
-	{ 0.42, "pouch" },
-	{ 0.62, "below" },
-	{ ReloadPose.Seated, "grab" },
-	{ 0.76, "slap" },
-	{ 0.80, "grab" },
-	{ 0.93, "grip" },
-	{ 1, "grip" },
+	{ 0.43, "pouch" },
+	{ 0.61, "below" },
+	{ ReloadPose.Seated, "grab", true },
+	{ 0.765, "slap" },
+	{ 0.81, "grab", true },
+	{ 1, "grip", true },
+}
+-- And loading one shell, over and over.
+local SHELL_KEYS: { Key } = {
+	{ 0, "pouch", true },
+	{ 0.42, "below" },
+	{ 0.63, "push", true },
+	{ 0.67, "push", true },
+	{ 1, "pouch", true },
 }
 
 export type Poses = { [string]: CFrame }
@@ -33,6 +44,45 @@ end
 -- Turns `cframe` where it stands, by angles (degrees) about the gun body's axes.
 local function turned(cframe: CFrame, x: number, y: number, z: number): CFrame
 	return CFrame.new(cframe.Position) * CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) * cframe.Rotation
+end
+
+-- How far `cframe` is from `origin`, as a move and a turn (its axis times its angle), which can be added up.
+local function apart(origin: CFrame, cframe: CFrame): (Vector3, Vector3)
+	local axis, angle = (origin.Rotation:Inverse() * cframe.Rotation):ToAxisAngle()
+	return cframe.Position - origin.Position, axis * angle
+end
+
+-- Goes through `keys` in one curve, keeping its speed past each one that isn't marked as a stop.
+local function along(keys: { Key }, poses: { [string]: CFrame }, progress: number): CFrame
+	progress = math.clamp(progress, 0, 1)
+	local index = 2
+	while index < #keys and progress > keys[index][1] do
+		index += 1
+	end
+	local origin = poses[keys[index - 1][2]]
+	local t1, t2 = keys[index - 1][1], keys[index][1]
+	-- how fast it goes through a key: from the one before it to the one after
+	local function speed(at: number): (Vector3, Vector3)
+		if keys[at][3] then
+			return Vector3.zero, Vector3.zero
+		end
+		local moveA, turnA = apart(origin, poses[keys[at - 1][2]])
+		local moveB, turnB = apart(origin, poses[keys[at + 1][2]])
+		local time = keys[at + 1][1] - keys[at - 1][1]
+		return (moveB - moveA) / time, (turnB - turnA) / time
+	end
+	local span = t2 - t1
+	local x = (progress - t1) / span
+	local x2, x3 = x * x, x * x * x
+	local a, b, c = (x3 - 2 * x2 + x) * span, 3 * x2 - 2 * x3, (x3 - x2) * span
+	local move, turn = apart(origin, poses[keys[index][2]])
+	local move1, turn1 = speed(index - 1)
+	local move2, turn2 = speed(index)
+	move = move1 * a + move * b + move2 * c
+	turn = turn1 * a + turn * b + turn2 * c
+	local angle = turn.Magnitude
+	local turned = if angle > 1e-4 then CFrame.fromAxisAngle(turn / angle, angle) else CFrame.identity
+	return CFrame.new(origin.Position + move) * origin.Rotation * turned
 end
 
 -- The poses for swapping a magazine that sits at `magRest`. At "grab" the hand holds the magazine
@@ -53,20 +103,18 @@ end
 
 -- The hand `progress` (0 to 1) of the way through swapping a magazine.
 function ReloadPose.magazineHand(poses: Poses, progress: number): CFrame
-	for i = 2, #KEYS do
-		local key = KEYS[i]
-		if progress <= key[1] then
-			local previous = KEYS[i - 1]
-			local a = (progress - previous[1]) / math.max(key[1] - previous[1], 1e-3)
-			return poses[previous[2]]:Lerp(poses[key[2]], smooth(a))
-		end
-	end
-	return poses.grip
+	return along(KEYS, poses, progress)
 end
 
 -- How far the gun turns toward the hand by then, 0 to 1.
 function ReloadPose.magazineTilt(progress: number): number
-	return math.min(smooth(progress / TILT_IN), smooth((1 - progress) / (1 - TILT_OUT)))
+	for i = 2, #TILT do
+		local from, to = TILT[i - 1], TILT[i]
+		if progress <= to[1] then
+			return from[2] + (to[2] - from[2]) * smooth((progress - from[1]) / (to[1] - from[1]))
+		end
+	end
+	return 0
 end
 
 -- The poses for loading shell by shell.
@@ -78,27 +126,20 @@ function ReloadPose.shells(leftGrip: CFrame, rightGrip: CFrame): Poses
 		grip = leftGrip,
 		push = push,
 		below = turned(push + Vector3.new(-0.05, -0.28, 0.12), 14, 0, 0),
-		pouch = turned(push + Vector3.new(-0.6, -1.5, 0.9), -35, 0, 0),
+		pouch = turned(push + Vector3.new(-0.5, -1.05, 0.6), -35, 0, 0),
 	}
 end
 
 -- `alpha` is how far the hand has left the grip (0 to 1) and `cycle` how far through the current
 -- shell it is (0 to 1): up from the pouch, push it in, back down.
 function ReloadPose.shellHand(poses: Poses, alpha: number, cycle: number): CFrame
-	local hand
-	if cycle < 0.5 then
-		hand = poses.pouch:Lerp(poses.below, smooth(cycle / 0.5))
-	elseif cycle < 0.75 then
-		hand = poses.below:Lerp(poses.push, smooth((cycle - 0.5) / 0.25))
-	else
-		hand = poses.push:Lerp(poses.pouch, smooth((cycle - 0.75) / 0.25))
-	end
+	local hand = along(SHELL_KEYS, poses, cycle)
 	return poses.grip:Lerp(hand, smooth(alpha))
 end
 
 -- Whether there is a shell in the hand at that point.
 function ReloadPose.hasShell(cycle: number): boolean
-	return cycle < 0.75
+	return cycle > 0.12 and cycle < 0.65 -- it is out of sight when it takes one
 end
 
 -- Where that shell is, given the hand: along the barrel on top of the fingers.

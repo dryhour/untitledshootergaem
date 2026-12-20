@@ -4,6 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
 
+local ReplayLog = require(ReplicatedStorage.Shared:WaitForChild("ReplayLog"))
+
 local rng = Random.new()
 
 local WorldSound = {}
@@ -31,6 +33,7 @@ function WorldSound.play(name: string, position: Vector3, vary: number, near: nu
 	sound.PlaybackSpeed *= 1 + rng:NextNumber(-vary, vary)
 	sound.Parent = at
 	sound:Play()
+	ReplayLog.sound(sound, position)
 	Debris:AddItem(at, 8)
 end
 

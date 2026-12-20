@@ -3,6 +3,7 @@
 --   holds:   where a defender can stand and watch the choke, with something behind them
 --   corners: tucked-in spots, walls on two sides, for hiding and waiting (rat tactics)
 --   posts:   where an attacker can watch the planted bomb from
+--   entries: the ways into it (from each spawn and each other site), with spots that watch each
 -- TeamWalls get a PathfindingModifier so paths go through them (they are only up in the buy phase).
 local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +11,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 
 export type Spot = { position: Vector3, look: Vector3 } -- where to stand (on the floor), and the point to watch
+export type Entry = {
+	from: string, -- "Attackers", "Defenders", or the letter of another site
+	position: Vector3, -- where that way comes into the site, on the floor
+	route: { Vector3 }, -- all of it, ending in the middle of the site
+	spots: { Spot }, -- where to watch it from
+}
 export type Site = {
 	name: string, -- its letter
 	part: BasePart,
@@ -20,6 +27,7 @@ export type Site = {
 	holds: { Spot },
 	corners: { Spot },
 	posts: { Spot },
+	entries: { Entry },
 }
 export type Layout = {
 	map: Instance,
@@ -126,6 +134,62 @@ local function backAlong(route: { Vector3 }, center: Vector3, distance: number):
 	return route[1]
 end
 
+-- A point on `route`, `distance` out from `center`.
+function BotSpots.outAlong(route: { Vector3 }, center: Vector3, distance: number): Vector3
+	return backAlong(route, center, distance)
+end
+
+-- Every way into each site, with spots to watch it from.
+local function findEntries(map: Instance, params: RaycastParams, sites: { Site }, attackerSpawn: Vector3, defenderSpawn: Vector3)
+	for _, site in sites do
+		local starts = { { from = "Attackers", at = attackerSpawn }, { from = "Defenders", at = defenderSpawn } }
+		for _, other in sites do
+			if other ~= site then
+				table.insert(starts, { from = other.name, at = other.center })
+			end
+		end
+		for _, start in starts do
+			local route = if start.from == "Attackers" then site.route else BotSpots.route(start.at, site.center)
+			if not route then
+				continue
+			end
+			local position = backAlong(route, site.center, CHOKE_DISTANCE)
+			local same = false
+			for _, entry in site.entries do
+				same = same or (entry.position - position).Magnitude < 10 -- comes in the same way as another
+			end
+			if same then
+				continue
+			end
+			local found = {}
+			for i = 1, SAMPLES do
+				local angle, reach = rng:NextNumber(0, math.pi * 2), rng:NextNumber(3, 34)
+				local at = floorAt(map, params, site.center + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach))
+				if i % 15 == 0 then
+					task.wait()
+				end
+				local away = if at then (position - at).Magnitude else 0
+				if at and away > 12 and away < 60 and clear(params, at + Vector3.yAxis * EYE, position + Vector3.yAxis * 3.5) then
+					local blocked = enclosure(params, at, 4)
+					local score = blocked * 3 - math.abs(away - 28) * 0.3
+					table.insert(found, { score = score, spot = { position = at, look = position + Vector3.yAxis * 3.5 } })
+				end
+			end
+			table.sort(found, function(a, b)
+				return a.score > b.score
+			end)
+			local spots = {}
+			for _, item in spread(found, 4, 7) do
+				table.insert(spots, item.spot)
+			end
+			if #spots == 0 then
+				table.insert(spots, { position = site.center, look = position + Vector3.yAxis * 3.5 })
+			end
+			table.insert(site.entries, { from = start.from, position = position, route = route, spots = spots })
+		end
+	end
+end
+
 local function study(map: Instance): Layout?
 	local floor = map:FindFirstChild("Floor")
 	local spawns = map:FindFirstChild("Spawns")
@@ -165,6 +229,7 @@ local function study(map: Instance): Layout?
 			holds = {},
 			corners = {},
 			posts = {},
+			entries = {},
 		}
 		local holds, corners, posts = {}, {}, {}
 		local siteRadius = math.max(part.Size.X, part.Size.Z) / 2
@@ -226,6 +291,7 @@ local function study(map: Instance): Layout?
 	if #sites == 0 then
 		return nil
 	end
+	findEntries(map, params, sites, attackerSpawn, defenderSpawn)
 	return { map = map, sites = sites, attackerSpawn = attackerSpawn, defenderSpawn = defenderSpawn }
 end
 

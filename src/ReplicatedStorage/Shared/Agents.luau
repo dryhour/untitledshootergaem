@@ -1,6 +1,6 @@
 -- The agents everyone picks from at the start of a match (MatchService). A team can't have the same one twice.
 --   Short = what their icon says
---   Guns = three models in Assets.Guns, in the order the shop sells them. The first is free every round,
+--   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
 --     Item says what each one is (AbilityService does them). Buying one gives one use.

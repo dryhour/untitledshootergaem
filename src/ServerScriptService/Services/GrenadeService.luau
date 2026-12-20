@@ -51,12 +51,15 @@ local function build(smoke: boolean, flash: boolean?): Tool
 	tool.Name = if smoke then "Smoke" elseif flash then "Flashbang" else "Grenade"
 	tool.CanBeDropped = false
 
-	local handle, cap = GrenadeFlight.parts(smoke)
-	local w = Instance.new("WeldConstraint")
-	w.Part0, w.Part1 = handle, cap
-	w.Parent = cap
-	handle.Parent = tool
-	cap.Parent = tool
+	local parts = GrenadeFlight.parts(smoke)
+	for index, part in parts do
+		if index > 1 then
+			local w = Instance.new("WeldConstraint")
+			w.Part0, w.Part1 = parts[1], part
+			w.Parent = part
+		end
+		part.Parent = tool
+	end
 
 	CollectionService:AddTag(tool, if smoke then "SmokeGrenade" else "Grenade") -- a flashbang is held and cooked like a grenade
 	if flash then
@@ -453,7 +456,7 @@ function GrenadeService.cook(self, player: Player)
 end
 
 -- Throws the smoke grenade in someone's hand, if there is one, and sets it off where it stops.
-function GrenadeService.throwSmoke(self, player: Player, direction: Vector3)
+function GrenadeService.throwSmoke(self, player: Player, direction: Vector3, lob: boolean?)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -468,7 +471,7 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3)
 	tool:SetAttribute("Thrown", true)
 	thrown += 1
 	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = true, flash = false }
-	local flight = GrenadeFlight.launch(head.Position, direction, root.AssemblyLinearVelocity, GrenadeFlight.params())
+	local flight = GrenadeFlight.launch(head.Position, direction, root.AssemblyLinearVelocity, GrenadeFlight.params(), lob)
 	self:launch(grenade, flight)
 
 	local latest = os.clock() + Config.SmokeFuse
@@ -484,13 +487,14 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3)
 end
 
 -- Called by GrenadeController.
-function GrenadeService.throw(self, player: Player, direction: Vector3)
+function GrenadeService.throw(self, player: Player, direction: Vector3, lob: any)
 	if typeof(direction) ~= "Vector3" or not (math.abs(direction.Magnitude - 1) < 0.01) then
 		return
 	end
+	lob = lob == true -- right click: an underhand lob
 	local grenade = cooking[player]
 	if not grenade then
-		self:throwSmoke(player, direction)
+		self:throwSmoke(player, direction, lob)
 		return
 	end
 	local character = grenade and grenade.root.Parent
@@ -498,7 +502,7 @@ function GrenadeService.throw(self, player: Player, direction: Vector3)
 	if not grenade or not head then
 		return
 	end
-	self:launch(grenade, GrenadeFlight.launch(head.Position, direction, grenade.root.AssemblyLinearVelocity, GrenadeFlight.params()))
+	self:launch(grenade, GrenadeFlight.launch(head.Position, direction, grenade.root.AssemblyLinearVelocity, GrenadeFlight.params(), lob))
 end
 
 function GrenadeService.init(self)

@@ -1,0 +1,99 @@
+-- Drawing a gun: the left hand pulls its slide, bolt or charging handle back and lets it go, and only then can it
+-- fire. Used for our own first-person arms (ViewmodelController) and for how everyone else sees it (CharacterPose).
+-- Where the hand goes is the Rack attachment GunBuilder puts on the gun (GunModels says where); one without has
+-- nothing to pull, and is ready at once. How long it takes is RackTime in GunConfig.
+local RackPose = {}
+
+export type Poses = { [string]: CFrame }
+
+-- In fractions of the time it takes:
+local GRAB, BACK, LET_GO, SHUT = 0.4, 0.58, 0.64, 0.68
+RackPose.Pull = GRAB -- when it starts going back
+local TILT_IN, TILT_FROM, TILT_OUT = 0.28, 0.62, 0.82 -- in between, the gun is turned toward the hand
+local KEYS = {
+	{ 0, "start" },
+	{ 0.32, "grab" },
+	{ GRAB, "grab" },
+	{ BACK, "back" },
+	{ LET_GO, "back" },
+	{ 0.73, "off" },
+	{ 1, "grip" },
+}
+
+-- The left hand on each kind of handle, in the space of the gun's body: the ways its wrist and thumb point, and
+-- where its palm is from the handle (studs).
+RackPose.Hands = {
+	Slide = { Wrist = Vector3.new(-0.85, 0.05, 0.5), Thumb = Vector3.zAxis, At = Vector3.new(0, 0.05, 0) }, -- over the top
+	Top = { Wrist = Vector3.new(-0.85, 0.05, 0.5), Thumb = Vector3.zAxis, At = Vector3.new(0, 0.04, 0) },
+	Rear = { Wrist = Vector3.new(-0.7, -0.15, 0.7), Thumb = Vector3.new(0.7, 0, 0.7), At = Vector3.new(-0.04, 0.05, 0.02) }, -- from behind, palm down
+	Left = { Wrist = Vector3.new(-0.5, -0.4, 0.8), Thumb = Vector3.yAxis, At = Vector3.new(-0.02, 0, 0) },
+	Right = { Wrist = Vector3.new(-0.8, -0.55, 0.25), Thumb = -Vector3.zAxis, At = Vector3.new(0, -0.05, 0) }, -- from below
+} :: { [string]: { Wrist: Vector3, Thumb: Vector3, At: Vector3 } }
+
+local function turn(x: number, y: number, z: number, pitch: number, yaw: number, roll: number): CFrame
+	return CFrame.new(x, y, z) * CFrame.Angles(math.rad(pitch), math.rad(yaw), math.rad(roll))
+end
+-- How the gun is turned meanwhile, so that its handle can be seen and reached.
+RackPose.Turns = {
+	Slide = turn(-0.12, 0.08, 0.05, 12, 14, -8),
+	Top = turn(-0.1, 0.02, 0.05, 6, 12, -8),
+	Rear = turn(-0.12, 0.02, 0, 8, 12, -14),
+	Left = turn(-0.12, 0.04, 0, 8, 10, -22),
+	Right = turn(-0.1, 0.08, 0, 8, 18, 28),
+} :: { [string]: CFrame }
+
+local function smooth(a: number): number
+	a = math.clamp(a, 0, 1)
+	return a * a * (3 - 2 * a)
+end
+
+-- How far through being drawn a gun in someone's hands is (0 to 1), or nil when it is ready. GunService sets DrawnAt.
+function RackPose.progress(tool: Instance?): number?
+	local takes = tool and tool:GetAttribute("RackTime") :: number?
+	local since = tool and tool:GetAttribute("DrawnAt") :: number?
+	if not takes or not since then
+		return nil
+	end
+	local progress = (workspace:GetServerTimeNow() - since) / takes
+	return if progress < 1 then math.max(progress, 0) else nil
+end
+
+-- The hand's poses, from its grip on the gun and the gun's Rack attachment.
+function RackPose.poses(leftGrip: CFrame, rack: Attachment): Poses
+	local grab = rack.CFrame
+	local back = grab + Vector3.new(0, 0, (rack:GetAttribute("Travel") or 0) :: number)
+	return {
+		start = grab + Vector3.new(-0.45, -0.9, 0.35),
+		grab = grab,
+		back = back,
+		off = back + grab.YVector * 0.12 + Vector3.new(0, 0, 0.08), -- a little further, out of its way
+		grip = leftGrip,
+	}
+end
+
+-- Where the hand is by then.
+function RackPose.hand(poses: Poses, progress: number): CFrame
+	for i = 2, #KEYS do
+		local key = KEYS[i]
+		if progress <= key[1] then
+			local previous = KEYS[i - 1]
+			return poses[previous[2]]:Lerp(poses[key[2]], smooth((progress - previous[1]) / (key[1] - previous[1])))
+		end
+	end
+	return poses.grip
+end
+
+-- How far back the slide or bolt is, 0 to 1: the hand takes it there, and then it snaps shut.
+function RackPose.pull(progress: number): number
+	if progress < LET_GO then
+		return smooth((progress - GRAB) / (BACK - GRAB))
+	end
+	return 1 - math.clamp((progress - LET_GO) / (SHUT - LET_GO), 0, 1)
+end
+
+-- How far the gun is turned (Turns), 0 to 1.
+function RackPose.tilt(progress: number): number
+	return math.min(smooth(progress / TILT_IN), 1 - smooth((progress - TILT_FROM) / (TILT_OUT - TILT_FROM)))
+end
+
+return RackPose

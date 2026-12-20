@@ -1,5 +1,5 @@
 -- With FLAGS.GUN_GAME (the menu's gun game 1v1): everyone has one gun, and every kill moves them to the next gun of a
--- ladder (the same for everyone). A kill with the last gun wins; then it starts over. The level is on the player as
+-- ladder (the same for everyone, in a random order that is drawn again each game). A kill with the last gun wins; then it starts over. The level is on the player as
 -- GunGameLevel / GunGameMax (GunGameController shows it).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,7 +24,7 @@ local rng = Random.new()
 
 local function build()
 	local mains, sidearms = {}, {}
-	for _, model in ReplicatedStorage.Assets.Guns:GetDescendants() do
+	for _, model in ReplicatedStorage.Assets.Models.Guns:GetDescendants() do
 		local cfg = model:IsA("Model") and GunModels.Categories[model.Parent.Name] and GunConfig[model.Name]
 		if cfg then
 			table.insert(if cfg.Slot == "Main" then mains else sidearms, model.Name)
@@ -45,6 +45,7 @@ local function build()
 	for _, gun in sidearms do
 		table.insert(ladder, gun)
 	end
+	shuffle(ladder) -- mains and sidearms in any order
 end
 
 local function show(player: any)
@@ -85,6 +86,7 @@ function GunGameService.init(self)
 		if level[killer] >= #ladder then
 			self.networker:fireAll("won", killer.DisplayName)
 			task.wait(RESTART_TIME)
+			build() -- a new order every game
 			for _, player in Roster.all() do
 				level[player] = 1
 				show(player)

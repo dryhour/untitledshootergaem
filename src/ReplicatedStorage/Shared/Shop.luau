@@ -1,7 +1,5 @@
 -- What the shop sells besides guns (those are in Agents): attachments for each gun, by kind. The same rules
 -- on the server (MatchService, which sells) and the client (ShopController, which shows).
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
 local Attachments = require(script.Parent:WaitForChild("Attachments"))
 local GunConfig = require(script.Parent:WaitForChild("GunConfig"))
 local GunModels = require(script.Parent:WaitForChild("GunModels"))
@@ -32,8 +30,8 @@ function Shop.armor(key: string): any
 end
 
 local function category(gun: string): string?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local model = assets and assets:FindFirstChild("Guns") and assets.Guns:FindFirstChild(gun, true)
+	local guns = GunModels.folder()
+	local model = guns and guns:FindFirstChild(gun, true)
 	return model and model.Parent and model.Parent.Name
 end
 
@@ -56,11 +54,10 @@ function Shop.attachmentFor(gun: string, key: string): string?
 	return nil
 end
 
--- The model in Assets.Guns to show for a gun, or for an attachment (by its name in Attachments). Holo sights
+-- The model in Assets.Models.Guns to show for a gun, or for an attachment (by its name in Attachments). Holo sights
 -- have none: they are built onto the gun.
 function Shop.modelOf(name: string): Instance?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local guns = assets and assets:FindFirstChild("Guns")
+	local guns = GunModels.folder()
 	if not guns then
 		return nil
 	end

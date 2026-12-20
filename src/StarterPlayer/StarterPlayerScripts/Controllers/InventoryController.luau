@@ -1,4 +1,4 @@
--- The inventory, in place of Roblox's hotbar: 1 main weapon, 2 sidearm, 3 nothing yet, then 4, 5, 6 and 7 for
+-- The inventory, in place of Roblox's hotbar: 1 main weapon, 2 sidearm, 3 knife, then 4, 5, 6 and 7 for
 -- the bomb and gadgets, one each (so the slots 5 to 7 only exist when something is in them).
 -- The number keys and the scroll wheel switch, G drops what is in hand and F picks up what is at your feet
 -- (InventoryService). Off while there is no match being played, so nothing can be taken out in agent select.
@@ -49,7 +49,7 @@ local function usable(): boolean
 	return state ~= nil and state.phase == "playing"
 end
 
--- Their tools in each slot: guns in 1 and 2, then the bomb and gadgets one to a slot from 4 (Items.layout).
+-- Their tools in each slot: guns in 1 and 2, the knife in 3, then the bomb and gadgets one to a slot from 4 (Items.layout).
 local function slots(): { { Tool } }
 	local tools: { Instance } = {}
 	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
@@ -67,12 +67,8 @@ end
 
 -- Takes out what is in `slot`; again, the next thing in it.
 function InventoryController.select(_self, slot: number)
-	local _, humanoid = living()
-	if not humanoid or not usable() then
-		return
-	end
-	if slot == 3 then
-		humanoid:UnequipTools() -- nothing in hand: quicker on foot
+	local character, humanoid = living()
+	if not character or not humanoid or not usable() or character:GetAttribute("Rifting") then
 		return
 	end
 	local tools = slots()[slot]
@@ -89,8 +85,8 @@ end
 
 -- The next tool along, in slot order, wrapping around.
 function InventoryController.cycle(_self, step: number)
-	local _, humanoid = living()
-	if not humanoid or not usable() then
+	local character, humanoid = living()
+	if not character or not humanoid or not usable() or character:GetAttribute("Rifting") then
 		return
 	end
 	local all = {}

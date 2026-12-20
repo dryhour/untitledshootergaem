@@ -12,11 +12,13 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local GrenadeFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeFlight"))
 local DroneWalk = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DroneWalk"))
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityConfig"))
+local ReplayLog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReplayLog"))
 local AbilityFx = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityFx"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
 local ViewmodelMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelMotion"))
 local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
+local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
 local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
@@ -196,6 +198,7 @@ local function stopFlying()
 		camera.CameraType = Enum.CameraType.Custom
 	end
 	craft = nil
+	BodyViewController:leave("Drone")
 	local _, _, root = living()
 	if root then
 		root:SetAttribute("Busy", nil)
@@ -234,8 +237,7 @@ function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed:
 	if not character or not root then
 		return
 	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
-	humanoid:UnequipTools()
+	BodyViewController:enter("Drone")
 	root:SetAttribute("Busy", true)
 	piloting = true
 	endsAt = os.clock() + seconds
@@ -261,7 +263,9 @@ end
 
 -- Called by AbilityService.
 function AbilityController.flashed(_self, seconds: number)
-	InventoryHud.flash(seconds)
+	if not ReplayLog.active then
+		InventoryHud.flash(seconds)
+	end
 end
 
 -- Called by AbilityService for the agent abilities (Interface/Game/AbilityAim does them).
@@ -336,7 +340,7 @@ local function update(dt: number)
 	local mouse = Vector2.zero
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		mouse = UserInputService:GetMouseDelta() * Sensitivity.hip * Sensitivity.PerPixel -- turns like normal
+		mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel -- turns like normal
 	end
 	yaw -= mouse.X
 	pitch = math.clamp(pitch - mouse.Y, -1.3, 1.3)
@@ -392,7 +396,7 @@ end
 -- The server says what to show (Shared/AbilityFx); each screen makes it.
 function AbilityController.fx(_self, name: string, ...)
 	local make = (AbilityFx :: any)[name]
-	if make then
+	if make and not ReplayLog.active then -- (not during a kill cam)
 		make(...)
 	end
 end
@@ -411,6 +415,10 @@ function AbilityController.start(_self)
 	for key, code in { Q = Enum.KeyCode.Q, E = Enum.KeyCode.E } do
 		local input = action(context, if key == "Q" then "Cheap" else "Expensive", { code })
 		input.Pressed:Connect(function()
+			local character = living()
+			if character and character:GetAttribute("Rifting") then
+				return -- the rift is playing
+			end
 			if not MouseController.free and not AgentAim.press(key) then
 				use(key)
 			end

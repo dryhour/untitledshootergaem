@@ -1,4 +1,4 @@
--- How characters look to us: our jump uses the game's own animation, teammates have their name over their
+-- How characters look to us: teammates have their name over their
 -- heads, and the other team can't be seen at all until the buy phase is over and the walls drop.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +10,7 @@ local SmokeController = require(script.Parent.SmokeController)
 local KillCamController = require(script.Parent.KillCamController)
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
 local SightWalls = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SightWalls"))
+local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
 local Teams = game:GetService("Teams")
 
 local player = Players.LocalPlayer
@@ -26,22 +27,6 @@ local hidden: { [Player]: { [Instance]: true } } = {}
 local OUTLINE_NAME = "EnemyOutline"
 local OUTLINE_COLOR = Color3.fromRGB(255, 50, 50)
 local outlines: { [Player]: Highlight } = {}
-
-local function setJumpAnimation(character: Model)
-	local assets = ReplicatedStorage:WaitForChild("Assets", 10)
-	local anims = assets and assets:FindFirstChild("Anims")
-	local jump = anims and anims:FindFirstChild("Jump")
-	local animate = character:WaitForChild("Animate", 10)
-	local folder = animate and animate:WaitForChild("jump", 10)
-	if not jump or not jump:IsA("Animation") or not folder then
-		return
-	end
-	for _, animation in folder:GetChildren() do
-		if animation:IsA("Animation") then
-			animation.AnimationId = jump.AnimationId -- Animate reloads when it changes
-		end
-	end
-end
 
 local function tagFor(other: Player): BillboardGui
 	local tag = tags[other]
@@ -173,7 +158,7 @@ local function updateOne(other: any, character: Model?)
 end
 
 -- The same table for a bot every frame (the tables here are keyed by it), kept up with its team.
-local botKeys: { [Instance]: any } = setmetatable({}, { __mode = "k" }) :: any
+local botKeys: { [Instance]: any } = byInstance()
 local function botKey(folder: Instance): any
 	local key = botKeys[folder]
 	if not key then
@@ -218,10 +203,6 @@ local function update()
 end
 
 function CharacterFxController.start(_self)
-	player.CharacterAdded:Connect(setJumpAnimation)
-	if player.Character then
-		task.spawn(setJumpAnimation, player.Character)
-	end
 	Players.PlayerRemoving:Connect(function(other)
 		if tags[other] then
 			tags[other]:Destroy()

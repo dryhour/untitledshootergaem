@@ -14,6 +14,7 @@ local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Volume = require(Shared:WaitForChild("Volume"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
@@ -44,6 +45,16 @@ for name, keyCode in { KeyboardBinding = Enum.KeyCode.MouseLeftButton, GamepadBi
 	binding.Parent = throwAction
 end
 throwAction.Parent = context
+-- right click lobs it: the same, but an underhand toss
+local lobAction = Instance.new("InputAction")
+lobAction.Name = "Lob"
+for name, keyCode in { KeyboardBinding = Enum.KeyCode.MouseRightButton, GamepadBinding = Enum.KeyCode.ButtonL2 } do
+	local binding = Instance.new("InputBinding")
+	binding.Name = name
+	binding.KeyCode = keyCode
+	binding.Parent = lobAction
+end
+lobAction.Parent = context
 context.Parent = script
 
 local held: Tool? = nil
@@ -52,9 +63,11 @@ local motion: any = nil -- how it sways, from ViewmodelMotion
 local shake = 0 -- 0 to 1, falling back to 0
 local shaken = Vector2.zero -- degrees the shake has the view turned by now
 local cooking: number? = nil -- when the pin was pulled, while it is still in hand
+local lobbing = false -- it is held for a lob (right click) rather than a throw
 
 type Flying = { state: GrenadeFlight.State, last: Vector3, model: Model, spin: CFrame, waiting: number, thrower: Player? }
-local flying: { [number]: Flying } = {}
+local flying: { [number]: Flying } = {} -- those of a kill cam have their id below 0
+local later: { () -> () } = {} -- smoke that came or went while a kill cam was playing
 
 local GrenadeController = { networker = nil :: any }
 
@@ -70,7 +83,7 @@ local function throw()
 	if cooking and held then
 		cooking = nil
 		context.Enabled = false -- one throw
-		GrenadeController.networker:fire("throw", camera.CFrame.LookVector)
+		GrenadeController.networker:fire("throw", camera.CFrame.LookVector, lobbing)
 	end
 end
 
@@ -93,9 +106,12 @@ local function unequip()
 end
 
 local gripPose = ViewmodelController.gripPose
-local RIGHT_HAND = gripPose(Vector3.new(0.2, -0.08, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
-local LEFT_HAND = gripPose(Vector3.new(-0.22, 0.3, 0.02), Vector3.new(-0.5, -0.5, 0.8), Vector3.new(0.2, 1, 0.5)) -- on the pin
+local RIGHT_HAND = gripPose(Vector3.new(0.16, -0.2, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
+local LEFT_HAND = gripPose(Vector3.new(-0.2, 0.22, 0.02), Vector3.new(-0.5, -0.5, 0.8), Vector3.new(0.2, 1, 0.5)) -- on the pin
 local PIN_PULLED = CFrame.new(-0.55, -0.1, 0.35) -- from there, once it is out
+
+-- How one is held, for the kill cam.
+GrenadeController.Held = { Offset = HELD, Scale = HELD_SCALE, Right = RIGHT_HAND, Left = LEFT_HAND }
 
 local function equip(tool: Tool)
 	unequip()
@@ -184,13 +200,14 @@ local function fly(dt: number)
 		return
 	end
 	local params = GrenadeFlight.params()
-	for _, grenade in flying do
+	for id, grenade in flying do
+		grenade.model.Parent = if id < 0 or not ReplayLog.active then workspace else nil
 		grenade.waiting = math.min(grenade.waiting + dt, 0.25)
 		while grenade.waiting >= GrenadeFlight.STEP do
 			grenade.waiting -= GrenadeFlight.STEP
 			grenade.last = grenade.state.position
 			local hit = GrenadeFlight.step(grenade.state, params)
-			if hit and hit > Config.RestSpeed and not RoundController:isMuted(grenade.thrower) then
+			if id > 0 and hit and hit > Config.RestSpeed and not RoundController:isMuted(grenade.thrower) then
 				WorldSound.play("GrenadeBounce", grenade.state.position, Config.BouncePitch, SoundConfig.GrenadeBounce.Near, SoundConfig.GrenadeBounce.Far)
 			end
 		end
@@ -204,17 +221,18 @@ end
 
 -- Called by GrenadeService: someone has thrown one.
 function GrenadeController.flying(_self, id: number, position: Vector3, velocity: Vector3, smoke: boolean, thrower: Player?)
+	ReplayLog.event("throw", nil, { id = id, position = position, velocity = velocity, smoke = smoke })
 	local model = Instance.new("Model")
 	model.Name = "Grenade"
-	local handle, cap = GrenadeFlight.parts(smoke)
-	for _, p in { handle, cap } do
+	local parts = GrenadeFlight.parts(smoke)
+	for _, p in parts do
 		p.Anchored = true
 		p.CanQuery = false
 		p.Parent = model
 	end
-	model.PrimaryPart = handle
+	model.PrimaryPart = parts[1]
 	model:PivotTo(CFrame.new(position))
-	model.Parent = workspace
+	model.Parent = if ReplayLog.ignoring() then nil else workspace
 	flying[id] = {
 		state = { position = position, velocity = velocity, resting = false },
 		last = position,
@@ -230,6 +248,7 @@ local function land(id: number)
 	if grenade then
 		grenade.model:Destroy()
 		flying[id] = nil
+		ReplayLog.event("land", nil, { id = id })
 	end
 end
 
@@ -241,11 +260,26 @@ end
 -- Called by GrenadeService: a smoke grenade went off, and has `seconds` of smoke left.
 function GrenadeController.smoked(_self, id: number, position: Vector3, seconds: number)
 	land(id)
+	if ReplayLog.active then
+		local ends = os.clock() + seconds
+		table.insert(later, function()
+			if ends > os.clock() then
+				SmokeController:spawn(id, position, ends - os.clock(), true)
+			end
+		end)
+		return
+	end
 	SmokeController:spawn(id, position, seconds)
 end
 
 -- Called by GrenadeService: a blast blew this smoke cloud away.
 function GrenadeController.smokeBlown(_self, id: number)
+	if ReplayLog.active then
+		table.insert(later, function()
+			SmokeController:blow(id)
+		end)
+		return
+	end
 	SmokeController:blow(id)
 end
 
@@ -276,6 +310,7 @@ local function flickerPart(part: BasePart)
 				local fade = math.clamp((highlightOf.ends - os.clock()) / FLICKER_TIME, 0, 1)
 				highlight.FillTransparency = 1 - 0.5 * pulse * fade
 				highlight.OutlineTransparency = 1 - 0.9 * pulse * fade
+				highlight.Enabled = not SmokeController:blocks(camera.CFrame.Position, part.Position)
 				task.wait()
 			end
 			highlight:Destroy()
@@ -298,7 +333,7 @@ end
 
 -- Once some of it has been broken off, the block is hidden and other parts are drawn for it.
 function GrenadeController.coverHit(_self, part: BasePart?, _health: number)
-	if not part or not part:IsDescendantOf(workspace) then
+	if ReplayLog.active or not part or not part:IsDescendantOf(workspace) then
 		return -- not streamed in here
 	end
 	for _, piece in CoverController:visibleParts(part) do
@@ -306,9 +341,14 @@ function GrenadeController.coverHit(_self, part: BasePart?, _health: number)
 	end
 end
 
--- What a blast does to us: the shake, and up close the blur and ringing.
+-- What a blast does to us: the shake, and up close the blur and ringing. It goes by where our body is, not by what
+-- we are looking out of (a Dropcam, a drone); dead, by where we are watching from.
 local function feel(position: Vector3)
-	local distance = (camera.CFrame.Position - position).Magnitude
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local head = character and character:FindFirstChild("Head") :: BasePart?
+	local at = if humanoid and humanoid.Health > 0 and head then head.Position else camera.CFrame.Position
+	local distance = (at - position).Magnitude
 	if distance < Config.RingRadius then
 		blurView(1 - 0.5 * distance / Config.RingRadius)
 		-- let the bang itself through first
@@ -321,14 +361,59 @@ end
 -- Called by GrenadeService, on every client.
 function GrenadeController.exploded(_self, id: number, position: Vector3, thrower: Player?)
 	land(id)
+	if ReplayLog.active then
+		return
+	end
+	ReplayLog.event("blast", nil, { position = position })
 	blast(position, RoundController:isMuted(thrower))
+	SmokeController:haze(position, 1)
 	feel(position)
 end
 
 -- For the bomb: its own effect, and heard all over the map.
 function GrenadeController.bombExploded(_self, position: Vector3)
+	if ReplayLog.active then
+		return
+	end
+	ReplayLog.event("blast", nil, { position = position, name = "BombExplosionVFX" })
 	blast(position, false, SoundConfig.BombExplosion, "BombExplosionVFX")
+	SmokeController:haze(position, 2) -- twice the size
 	feel(position)
+end
+
+-- A kill cam starts or ends. What grenades do meanwhile isn't shown; smoke and broken cover are there when it is over.
+function GrenadeController.setReplay(_self, on: boolean)
+	CoverController:hold(on)
+	if on then
+		shake = 0 -- nothing of the blast that killed us
+		if blur then
+			blur.Size = 0
+			TweenService:Create(blur, TweenInfo.new(0), { Size = 0 }):Play() -- (stops the one still going)
+		end
+		return
+	end
+	for id, grenade in table.clone(flying) do
+		if id < 0 then
+			grenade.model:Destroy()
+			flying[id] = nil
+		end
+	end
+	local waiting = later
+	later = {}
+	for _, change in waiting do
+		change()
+	end
+end
+
+-- Plays one of these again for the kill cam: "throw", "land" or "blast". Called inside Volume.inReplay.
+function GrenadeController.again(self, kind: string, data: any)
+	if kind == "throw" then
+		self:flying(-data.id, data.position, data.velocity, data.smoke)
+	elseif kind == "land" then
+		land(-data.id)
+	elseif kind == "blast" then
+		blast(data.position, true, nil, data.name)
+	end
 end
 
 -- Called by GrenadeService: cover is about to break, so start cutting it.
@@ -379,6 +464,7 @@ function GrenadeController.reset(_self)
 	for _, id in ids do
 		land(id)
 	end
+	table.clear(later)
 	SmokeController:clear()
 	CoverController:reset()
 end
@@ -389,15 +475,31 @@ end
 
 function GrenadeController.start(self)
 	self.networker:fire("ready")
-	throwAction.Pressed:Connect(function()
+	local function pull(lob: boolean)
 		if held and not cooking and not MouseController.free and not RoundController:refuseThrow() then
 			cooking = os.clock()
+			lobbing = lob
 			if not isSmoke(held) then -- smoke can be held ready as long as you like
 				self.networker:fire("cook")
 			end
 		end
+	end
+	throwAction.Pressed:Connect(function()
+		pull(false)
 	end)
-	throwAction.Released:Connect(throw)
+	lobAction.Pressed:Connect(function()
+		pull(true)
+	end)
+	throwAction.Released:Connect(function()
+		if not lobbing then
+			throw()
+		end
+	end)
+	lobAction.Released:Connect(function()
+		if lobbing then
+			throw()
+		end
+	end)
 	MouseController:onChanged(refreshInput)
 	RunService:BindToRenderStep("GrenadeController", Enum.RenderPriority.Camera.Value + 3, update)
 

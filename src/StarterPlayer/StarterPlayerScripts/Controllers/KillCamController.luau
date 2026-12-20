@@ -1,6 +1,7 @@
 -- The kill cam (FLAGS.KILL_CAM, 1v1s): after you are killed, a replay of the last few seconds through your killer's
--- eyes, with the two of you drawn as plain figures moving the way they did. ReplayService sends what was recorded.
+-- eyes, with everyone who was alive drawn as plain figures moving the way they did. ReplayService sends what was recorded.
 -- Then the view goes back to the normal one for your body (DeathCameraController).
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,9 +10,17 @@ local UserInputService = game:GetService("UserInputService")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local Bots = require(Shared:WaitForChild("Bots"))
+local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
+local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local Locomotion = require(Shared:WaitForChild("Locomotion"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
+local Volume = require(Shared:WaitForChild("Volume"))
+local Echo = require(Shared:WaitForChild("Echo"))
+local RackPose = require(Shared:WaitForChild("RackPose"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local Game = script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game")
 local GunHud = require(Game:WaitForChild("GunHud"))
@@ -20,14 +29,19 @@ local NoiseOverlay = require(Game:WaitForChild("NoiseOverlay"))
 local EffectsController = require(script.Parent.EffectsController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 local CameraController = require(script.Parent.CameraController)
+local GrenadeController = require(script.Parent.GrenadeController)
+local KnifeController = require(script.Parent.KnifeController)
+local FootstepController = require(script.Parent.FootstepController)
+local DeathController = require(script.Parent.DeathController)
 
 local camera = workspace.CurrentCamera
 local EYE = 1.6 -- studs above the root's middle (the root sits at about hip height)
-local FALL_TIME = 0.6 -- seconds the killed figure takes to be knocked to the floor
+local FALL_TIME = 0.6 -- seconds a body takes to be knocked to the floor
 local HOLD = 2 -- seconds it stays lying there before the kill cam ends
 local CROUCH_DROP = 1.3 -- studs the body comes down crouching (MovementConfig.CrouchDrop)
 local SPEED = 1 -- how fast the replay plays
 local SKIP_AFTER = 1 -- seconds before space skips it
+local ALIVE_GAP = 0.3 -- seconds without a frame that mean they were dead
 local rng = Random.new()
 
 type Frames = { { number } }
@@ -134,44 +148,32 @@ local function banner(killer: string): ScreenGui
 	return gui
 end
 
--- Called by ReplayService.
-function KillCamController.play(self, killer: string, theirs: Frames, ours: Frames, marks: Frames?, shotList: Frames?, guns: Instance?, account: string?)
-	if KillCamController.active or #theirs < 2 then
-		self.networker:fire("done") -- nothing to show: the next life can start
-		return
-	end
-	KillCamController.active = true
-	EffectsController.muted = true
-	-- the guns come as copies in a folder: wait for them to have arrived (the folder itself may be late)
-	guns = guns or ReplicatedStorage:WaitForChild("KillCamGuns", 3)
-	if guns then
-		local waited: { [number]: boolean } = {}
-		for _, frame in theirs do
-			local id = frame[7]
-			if id and id > 0 and not waited[id] then
-				waited[id] = true
-				local tool = guns:WaitForChild(tostring(id), 3)
-				if tool then
-					tool:WaitForChild("gun", 2) -- its parts
-				else
-					warn(`KillCam: gun {id} never arrived`)
-				end
-			end
-		end
-	end
-	local folder = Instance.new("Folder")
-	folder.Name = "KillCamFigures"
-	folder.Parent = workspace
-	local tracks: { [string]: AnimationTrack } = {}
-	local playing: string? = nil
-	local steps: any = nil -- from Locomotion, once the model is loaded
-	local rootHeight = 3 -- studs from the floor up to the figure's root, standing
-	local joints: { [string]: Motor6D } = {} -- the legs' joints, bent for crouching
-	local crouchAlpha = 0
-	local flinch = Springs.new(0, 22, 0.35) -- a jolt backwards when the killer's bullets land
-	local fallDir: Vector3? = nil -- the way the body goes down: away from the killer
-	local victim = figure(Color3.fromRGB(70, 130, 255)) -- until our own model is made
-	victim.Parent = folder
+local function approach(current: number, goal: number, dt: number, seconds: number): number
+	return current + math.clamp(goal - current, -dt / seconds, dt / seconds)
+end
+
+-- Someone in the replay: the target dummies' model, animated by what was recorded of them.
+type Figure = {
+	model: Model,
+	tracks: { [string]: AnimationTrack },
+	playing: string?,
+	steps: any, -- from Locomotion, once the model is loaded
+	joints: { [string]: Motor6D }, -- the legs' joints, bent for crouching
+	crouch: number, -- 0 to 1
+	walk: any, -- for its footsteps (FootstepController.replay)
+}
+
+local function newFigure(folder: Instance, color: Color3): Figure
+	local new: Figure = {
+		model = figure(color), -- until the real model is made
+		tracks = {},
+		playing = nil,
+		steps = nil,
+		joints = {},
+		crouch = 0,
+		walk = {},
+	}
+	new.model.Parent = folder
 	task.spawn(function()
 		-- the target dummies' model (ReplayService puts a copy where we can get it), or a plain rig without it
 		local template = ReplicatedStorage:WaitForChild("KillCamDummy", 5)
@@ -198,45 +200,192 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 				item.CanTouch = false
 			end
 		end
+		model:SetAttribute("Avatar", true)
+		local shown = new.model.Parent ~= nil
+		new.model:Destroy()
+		new.model = model
+		model.Parent = folder -- in the world first: animations don't load outside it
 		if humanoid then
 			local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
 			animator.Parent = humanoid
-			steps = Locomotion.new(animator, humanoid)
+			new.steps = Locomotion.new(animator, humanoid)
 			for name, id in ANIMATIONS do
 				local animation = Instance.new("Animation")
 				animation.AnimationId = id
 				local loaded, track = pcall(animator.LoadAnimation, animator, animation)
 				if loaded and track then
-					track.Looped = true
-					track.Priority = if name == "idle" then Enum.AnimationPriority.Idle elseif name == "jump" or name == "fall" then Enum.AnimationPriority.Action else Enum.AnimationPriority.Movement
 					track.Looped = name ~= "jump"
-					tracks[name] = track
+					track.Priority = if name == "idle" then Enum.AnimationPriority.Idle else Enum.AnimationPriority.Action
+					new.tracks[name] = track
 				end
 			end
 		end
 		for _, name in { "LeftHip", "RightHip", "LeftKnee", "RightKnee" } do
 			local joint = model:FindFirstChild(name, true)
 			if joint and joint:IsA("Motor6D") then
-				joints[name] = joint
+				new.joints[name] = joint
 			end
 		end
-		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if humanoid and root then
-			rootHeight = humanoid.HipHeight + root.Size.Y / 2
+		if not shown then
+			model.Parent = nil
 		end
-		model:SetAttribute("Avatar", true)
-		victim:Destroy()
-		victim = model
-		victim.Parent = folder
 	end)
-	local gui = banner(killer)
+	return new
+end
+
+local function stepSounds(walk: any, at: Vector3, velocity: Vector3, off: boolean, dt: number)
+	Volume.inReplay(function()
+		FootstepController:replay(walk, at, velocity, off, dt)
+	end)
+end
+
+-- Something that was heard when it happened, again from the same place.
+local function playAgain(sound: Sound, position: Vector3, echo: boolean?)
+	local at = Instance.new("Attachment")
+	at.Position = position
+	at.Parent = workspace.Terrain
+	if echo then
+		Echo.apply(sound, position, {})
+	else
+		sound.SoundGroup = Volume.group()
+	end
+	sound.Parent = at
+	sound:Play()
+	Debris:AddItem(at, 8)
+end
+
+-- What it was doing at `clock`, where it was `at` and frame `index`: how fast, up or down, and how far crouched.
+local function animateFigure(of: Figure, frames: Frames, index: number, clock: number, at: Vector3, yaw: number, dt: number)
+	local frame = frames[math.clamp(index, 1, #frames)]
+	local before = sample(frames, clock - 0.15)
+	local velocity, rise = Vector3.zero, 0
+	if before then
+		velocity = Vector3.new(at.X - before.X, 0, at.Z - before.Z) / 0.15
+		rise = (at.Y - before.Y) / 0.15
+	end
+	stepSounds(of.walk, at, Vector3.new(velocity.X, rise, velocity.Z), frame[12] == 1, dt)
+	local steps = of.steps
+	local airborne = frame[12] == 1 and math.abs(rise) > 1.5
+	local want = if airborne then (if rise > 0 then "jump" else "fall")
+		elseif velocity.Magnitude >= WALK_SPEED and steps then "walk"
+		else "idle"
+	if steps then
+		if want == "walk" then
+			steps:update(velocity, CFrame.Angles(0, yaw, 0).LookVector)
+		else
+			steps:stop()
+		end
+	end
+	if want ~= of.playing and (of.tracks[want] or want == "walk") then
+		local old = of.playing and of.tracks[of.playing]
+		if old then
+			old:Stop(0.2)
+		end
+		if of.tracks[want] then
+			of.tracks[want]:Play(0.2)
+		end
+		of.playing = want
+	end
+	-- crouched: the hips and knees bend to bring the legs up under the lowered body
+	of.crouch = approach(of.crouch, math.clamp((frame[11] or 0) / CROUCH_DROP, 0, 1), dt, 0.15)
+	if of.crouch > 0.01 then
+		local hip, knee = CFrame.Angles(1.2 * of.crouch, 0, 0), CFrame.Angles(-2.2 * of.crouch, 0, 0)
+		for name, joint in of.joints do
+			joint.Transform = if string.find(name, "Hip") then hip else knee
+		end
+	end
+end
+
+-- The others' frames come packed (ReplayService.pack): time, place, yaw, how far crouched and whether in the air.
+local function unpackFrames(packed: buffer): Frames
+	local frames: Frames = {}
+	for at = 0, buffer.len(packed) - 28, 28 do
+		local v = {}
+		for i = 0, 6 do
+			v[i + 1] = buffer.readf32(packed, at + i * 4)
+		end
+		table.insert(frames, { v[1], v[2], v[3], v[4], v[5], 0, 0, 0, 0, 0, v[6], v[7] })
+	end
+	return frames
+end
+
+-- Whether they were alive at `time`: nothing is recorded of the dead.
+local function aliveAt(frames: Frames, index: number, time: number): boolean
+	if #frames == 0 or time < frames[1][1] - ALIVE_GAP then
+		return false
+	end
+	local now, after = frames[index], frames[index + 1]
+	if after then
+		return after[1] - now[1] <= ALIVE_GAP
+	end
+	return now[1] > -ALIVE_GAP or time - now[1] <= ALIVE_GAP -- (to the end of the replay, if they outlived us)
+end
+
+-- Called by ReplayService.
+function KillCamController.play(self, killer: string, theirs: Frames, ours: Frames, marks: Frames?, shotList: Frames?, gunsName: string?, account: string?, others: { { name: string, frames: buffer } }?)
+	if KillCamController.active or #theirs < 2 then
+		self.networker:fire("done") -- nothing to show: the next life can start
+		return
+	end
+	KillCamController.active = true
+	EffectsController.muted = true
+	local entries = ReplayLog.recent() -- before any waiting: their times count back from now, as everything we were sent does
+	local entryIndex = 1
+	-- nothing that happens meanwhile is heard or seen
+	ReplayLog.active = true
+	Volume.setReplay(true)
+	GrenadeController:setReplay(true)
+	-- the guns come as copies in a folder, which may arrive after this message. What is still missing when the replay
+	-- starts is shown as soon as it is here (setGun).
+	local guns = if gunsName then ReplicatedStorage:WaitForChild(gunsName, 3) else nil
+	local function arrived(id: number): boolean
+		local tool = guns and guns:FindFirstChild(tostring(id))
+		if not tool then
+			return false
+		end
+		return if tool:GetAttribute("GunType") then ViewmodelController:isReady(tool) else tool:FindFirstChild("Handle") ~= nil
+	end
+	local waitEnds = os.clock() + 1.5
+	for _, frame in theirs do
+		while guns and frame[7] and frame[7] > 0 and not arrived(frame[7]) and os.clock() < waitEnds do
+			task.wait()
+		end
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "KillCamFigures"
+	folder.Parent = workspace
+	local flinch = Springs.new(0, 22, 0.35) -- a jolt backwards when the killer's bullets land
+	local ourBody = false -- whether we have gone down
+	local victim = newFigure(folder, Color3.fromRGB(70, 130, 255))
+	local crowd: { { name: string, figure: Figure, frames: Frames, diedAt: number? } } = {} -- everyone else who was alive
+	for _, other in (others or {}) :: { { name: string, frames: buffer } } do
+		local figure = newFigure(folder, Color3.fromRGB(200, 200, 205))
+		table.insert(crowd, { name = other.name, figure = figure, frames = unpackFrames(other.frames) })
+	end
+	local gui: any = nil
+	Volume.inReplay(function() -- (the film grain hisses)
+		gui = banner(killer)
+	end)
 	local markIndex = 1
 	local pending: Frames = marks or {}
+	local theirWalk = {}
 	GunHud:replay(true)
 
 	-- the killer's gun and hands, doing what they did
 	local who = Players:FindFirstChild(account or "")
-	local body = if who and who:IsA("Player") then who.Character else nil
+	local body: Model? = if who and who:IsA("Player") then who.Character else nil
+	for _, bot in Bots.folders() do
+		if not who and bot.Name == account then
+			body = Bots.characterOf(bot)
+		end
+	end
+	-- whole arms are needed: without them (far away and not streamed in, or blown off) the dummy's are drawn
+	for _, name in { "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperArm", "LeftLowerArm", "LeftHand" } do
+		if not body or not body:FindFirstChild(name) then
+			body = ReplicatedStorage:FindFirstChild("KillCamDummy") :: Model?
+			break
+		end
+	end
 	local view: any = nil
 	local viewId = 0
 	local aimAlpha = 0
@@ -244,7 +393,23 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	local wasReloading = false
 	local shotIndex = 1
 	local pendingShots: Frames = shotList or {}
-	local function newView(tool: Instance)
+	-- a knife or something to throw
+	local function newItem(tool: Instance): any
+		local knife = tool:GetAttribute("Knife") == true
+		local held: any = if knife then KnifeController.Held else GrenadeController.Held
+		local vm = ViewmodelController:buildItem(tool :: Tool, tool:FindFirstChild("Handle") :: BasePart, held.Scale, held.Right, held.Left, body)
+		return vm
+			and {
+				vm = vm,
+				item = held,
+				swinger = if knife then KnifeSwing.new() else nil,
+				motion = ViewmodelMotion.new(GunConfig.Base.Springs),
+			}
+	end
+	local function newView(tool: Instance): any
+		if not tool:GetAttribute("GunType") then
+			return newItem(tool)
+		end
 		local cfg = GunStats.of(tool)
 		if not cfg then
 			return nil
@@ -271,6 +436,10 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			tilt = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
 			fx = if fxOk then fx else nil,
 			shellAlpha = 0,
+			shells = 0, -- put in so far
+			cycleAt = nil :: number?, -- when the bolt or pump is heard after a shot
+			racked = false,
+			turned = cfg.ReloadTilt,
 			slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 		}
 	end
@@ -282,27 +451,32 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		viewId = 0
 		CameraController:setFov(CameraController.BaseFov)
 	end
+	-- the killer's gun is heard from where we are, in their head
+	local function gunSound(cfg: any, kind: string)
+		Volume.inReplay(function()
+			GunSounds.playAt(cfg, kind, camera.CFrame.Position)
+		end)
+	end
+	local failed: { [number]: boolean } = {}
 	local function setGun(id: number)
-		if id == viewId then
+		if id ~= viewId then
+			clearGun()
+			viewId = id
+			aimAlpha, wasReloading = 0, false
+		end
+		if view or id == 0 or failed[id] or not guns or not arrived(id) then
 			return
 		end
-		clearGun()
-		viewId = id
-		aimAlpha, wasReloading = 0, false
-		local tool = if id ~= 0 and guns then guns:FindFirstChild(tostring(id)) else nil
-		if tool then
-			local ok, built = pcall(newView, tool)
-			if ok then
-				view = built
-			else
-				warn(`KillCam: could not show the gun: {built}`)
+		local ok, built = pcall(newView, guns:FindFirstChild(tostring(id)) :: Instance)
+		if ok and built then
+			view = built
+			if built.cfg and (theirs[1][7] or 0) ~= id then -- they took it out while we watch
+				gunSound(built.cfg, "Equip")
 			end
-		elseif id ~= 0 then
-			warn(`KillCam: no copy of gun {id}`)
+		else
+			failed[id] = true
+			warn(`KillCam: could not show gun {id}: {built}`)
 		end
-	end
-	local function approach(current: number, goal: number, dt: number, seconds: number): number
-		return current + math.clamp(goal - current, -dt / seconds, dt / seconds)
 	end
 	-- Every frame: which gun, its shots, its reloads, the sights and the way it moves with the killer.
 	local function stepGun(dt: number, clock: number, position: Vector3, index: number)
@@ -312,11 +486,15 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			local shot = pendingShots[shotIndex]
 			shotIndex += 1
 			local now = view
-			if now and shot[2] == viewId then
+			if now and now.swinger and shot[2] == viewId then
+				KnifeSwing.swing(now.swinger)
+			elseif now and not now.item and shot[2] == viewId then
 				if now.fx then
 					pcall(EffectsController.muzzleFlash, EffectsController, now.fx, now.cfg)
 				end
 				now.slide:fire()
+				gunSound(now.cfg, "Fire")
+				now.cycleAt = if now.cfg.CycleDelay then clock + now.cfg.CycleDelay else nil
 				now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)))
 				now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
 			end
@@ -325,7 +503,32 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		if not now then
 			return
 		end
+		-- how they were moving, for the bobbing, leaning and landings
+		local earlier = sample(theirs, clock - 0.1)
+		local velocity = if earlier then (position - earlier) / 0.1 else Vector3.zero
+		local mover: any = { AssemblyLinearVelocity = velocity }
+		if now.item then
+			local lowered, moved = now.motion:step(dt, mover, 0)
+			GunHud:watchScope(false)
+			if now.swinger then
+				local knife, hand = now.item.Place(KnifeSwing.step(now.swinger, false))
+				local grip = now.vm.body:FindFirstChild("RightGrip")
+				if grip then
+					grip.CFrame = hand
+				end
+				local forward = now.item.Forward
+				ViewmodelController:pivotTo(now.vm, camera.CFrame * knife * forward:Inverse() * lowered * moved * forward)
+			else
+				now.vm.left = now.item.Left
+				ViewmodelController:pivotTo(now.vm, camera.CFrame * now.item.Offset * lowered * moved)
+			end
+			return
+		end
 		local cfg = now.cfg
+		if now.cycleAt and clock >= now.cycleAt then
+			now.cycleAt = nil
+			gunSound(cfg, "Cycle")
+		end
 		local reloading = frame[9] == 1
 		if reloading and not wasReloading then
 			local first = math.clamp(index, 1, #theirs)
@@ -333,6 +536,11 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 				first -= 1
 			end
 			reloadStart = theirs[first][1] -- when it began, which may be before we started watching
+			now.shells = 0
+			if not cfg.ShellTime and first > 1 then
+				local tactical = theirs[first][10] ~= 1 and cfg.Sounds.ReloadTactical ~= nil
+				gunSound(cfg, if tactical then "ReloadTactical" else "Reload")
+			end
 		elseif not reloading and wasReloading and not cfg.ShellTime then
 			ViewmodelController:reload(now.vm, nil)
 		end
@@ -343,11 +551,10 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		CameraController:setFov(CameraController.BaseFov + (cfg.AimFov - CameraController.BaseFov) * aimAlpha)
 		now.aim.target = if aiming then 1 else 0
 		local offset = cfg.HipOffset:Lerp(cfg.AimOffset, now.aim:step(dt))
-		ViewmodelController:setVisible(now.vm, not (cfg.Scope == true and aimAlpha > 0.85))
-		-- how they were moving, for the bobbing, leaning and landings
-		local earlier = sample(theirs, clock - 0.1)
-		local velocity = if earlier then (position - earlier) / 0.1 else Vector3.zero
-		local lowered, moved = now.motion:step(dt, ({ AssemblyLinearVelocity = velocity } :: any), aimAlpha)
+		local scoped = cfg.Scope == true and aimAlpha > 0.85
+		ViewmodelController:setVisible(now.vm, not scoped)
+		GunHud:watchScope(scoped)
+		local lowered, moved = now.motion:step(dt, mover, aimAlpha)
 		local rot = now.rot:step(dt)
 		moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
 		local tilt, step = 0, nil
@@ -355,21 +562,37 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			now.shellAlpha = approach(now.shellAlpha, if reloading then 1 else 0, dt, 0.25)
 			tilt = now.shellAlpha
 			local loading = math.max(clock - reloadStart - cfg.ShellStart, 0)
-			ViewmodelController:loadShells(now.vm, now.shellAlpha, loading / cfg.ShellTime % 1)
+			local shells = if reloading then loading // cfg.ShellTime else 0
+			if shells > now.shells then
+				now.shells = shells
+				gunSound(cfg, "Shell")
+			end
+			ViewmodelController:loadShells(now.vm, now.shellAlpha, if reloading then loading / cfg.ShellTime % 1 else nil)
 		elseif reloading then
 			local progress = (clock - reloadStart) / cfg.ReloadTime
 			if progress < 1 then
 				tilt, step = ViewmodelController:reload(now.vm, progress)
 			end
 		end
+		local drawing = if (frame[13] or 1) < 1 then frame[13] else nil
+		local pulling = ViewmodelController:pullBack(now.vm, drawing)
+		if drawing then
+			tilt, now.turned = pulling, now.vm.rackTurn
+			if drawing >= RackPose.Pull and not now.racked then
+				now.racked = true
+				gunSound(cfg, "Rack")
+			end
+		elseif reloading then
+			now.turned = cfg.ReloadTilt
+		end
 		now.tilt.target = tilt
 		tilt = now.tilt:step(dt)
-		local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+		local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
 		ViewmodelController:setSlide(now.vm, now.slide:step(dt, frame[10] == 1 and not reloading))
 		ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
 		if step == "in" then
-			now.pos:kick(Vector3.new(0, 1.5, 0))
-			now.rot:kick(Vector3.new(45, 0, rng:NextNumber(-20, 20)))
+			now.pos:kick(Vector3.new(0, 1, 0))
+			now.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
 		end
 	end
 
@@ -406,11 +629,85 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		end
 	end
 	local deathAt = if #ours > 0 then math.min(ours[#ours][1], 0) else 0 -- when we went down, counted back from the kill
-	do
-		local them, us = sample(theirs, deathAt), sample(ours, deathAt)
-		if them and us then
-			local flat = Vector3.new(us.X - them.X, 0, us.Z - them.Z)
-			fallDir = if flat.Magnitude > 0.1 then flat.Unit else nil
+	-- abilities and dropped guns that come into the world during the replay stay out of sight until it is over
+	local put: { [Instance]: (() -> ())? } = {}
+	local function hideNew(item: Instance)
+		local inside = item:FindFirstAncestorWhichIsA("Tool") ~= nil
+		for _, name in { "Abilities", "AbilityFx", "Pickups" } do
+			local place = workspace:FindFirstChild(name)
+			inside = inside or (place ~= nil and item:IsDescendantOf(place))
+		end
+		if not inside or put[item] then
+			return
+		end
+		local any = item :: any
+		if item:IsA("BasePart") or item:IsA("Decal") or item:IsA("ParticleEmitter") or item:IsA("Beam") or item:IsA("Trail") then
+			any.LocalTransparencyModifier = 1
+			put[item] = function()
+				any.LocalTransparencyModifier = 0
+			end
+		elseif item:IsA("Light") or item:IsA("Highlight") or item:IsA("LayerCollector") or item:IsA("Fire") or item:IsA("Smoke") then
+			local was = any.Enabled
+			any.Enabled = false
+			put[item] = function()
+				any.Enabled = was
+			end
+		end
+	end
+	local newThings = workspace.DescendantAdded:Connect(hideNew)
+	-- who goes down, falls limp as they did
+	local function dies(name: string, death: any, at: number)
+		if name == Players.LocalPlayer.Name then
+			if not ourBody then
+				ourBody = true
+				victim.model.Parent = folder
+				DeathController:again(victim.model, folder, death)
+				victim.model.Parent = nil
+			end
+			return
+		end
+		for _, other in crowd do
+			if other.name == name and other.figure.model.Parent then
+				other.diedAt = at
+				DeathController:again(other.figure.model, folder, death)
+				other.figure.model.Parent = nil
+			end
+		end
+	end
+	-- blood goes on the body nearest to where it was
+	local function bodyAt(position: Vector3): BasePart
+		local best, nearest = workspace.Terrain :: BasePart, 4
+		for _, item in folder:GetDescendants() do
+			if item:IsA("BasePart") and item.Name ~= "HumanoidRootPart" then
+				local away = (item.Position - position).Magnitude
+				if away < nearest then
+					best, nearest = item, away
+				end
+			end
+		end
+		return best
+	end
+	-- Something from the log happens again. Inside Volume.inReplay.
+	local function happen(entry: ReplayLog.Entry)
+		local data = entry.data
+		if entry.kind == "sound" then
+			-- (the killer's own gun is played as they heard it)
+			if entry.by ~= account then
+				playAgain(entry.sound :: Sound, entry.position :: Vector3, entry.echo)
+			end
+		elseif entry.kind == "tracer" then
+			local from = data.from
+			if entry.by == account then
+				local vm = view and view.vm
+				from = if vm and vm.model.Parent then vm.anchor.Position else (camera.CFrame * CFrame.new(0, -0.6, -1)).Position
+			end
+			EffectsController:tracer(from, data.to)
+		elseif entry.kind == "wound" then
+			EffectsController:wound(bodyAt(data.position), data.position, data.normal)
+		elseif entry.kind == "died" then
+			dies(entry.by or "", data, entry.at)
+		else
+			GrenadeController:again(entry.kind, data)
 		end
 	end
 	local complained = false
@@ -423,6 +720,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		end
 		finished = true
 		respawned:Disconnect()
+		newThings:Disconnect()
 		skipping:Disconnect()
 		RunService:UnbindFromRenderStep("KillCam")
 		clearGun()
@@ -442,6 +740,14 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		end
 		KillCamController.active = false
 		EffectsController.muted = false
+		for item, show in put do
+			if item.Parent and show then
+				show()
+			end
+		end
+		ReplayLog.active = false
+		Volume.setReplay(false)
+		GrenadeController:setReplay(false)
 		if self.networker then
 			self.networker:fire("done") -- the server was keeping us from respawning
 		end
@@ -471,82 +777,58 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			GunHud:replay(true) -- our own gun going away may have hidden it since
 			GunHud:hit(mark[2] == 1, mark[3] == 1)
 			flinch:kick(if mark[2] == 1 then 14 else 9) -- the figure jolts with the hit
+			local struck = sample(ours, clock)
+			if mark[2] == 1 and struck then
+				Volume.inReplay(function()
+					GunSounds.playHeadshot(struck + Vector3.new(0, EYE, 0))
+				end)
+			end
 			markIndex += 1
 		end
 		camera.CameraType = Enum.CameraType.Scriptable
 		camera.CFrame = CFrame.new(position + Vector3.new(0, EYE, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+		local earlier = sample(theirs, clock - 0.15)
+		if earlier then
+			stepSounds(theirWalk, position, (position - earlier) / 0.15, theirs[math.clamp(index, 1, #theirs)][12] == 1, dt)
+		end
 		local gunOk, gunProblem = pcall(stepGun, dt, clock, position, index)
 		if not gunOk and not complained then
 			complained = true
 			warn(`KillCam: the gun failed: {gunProblem}`)
 		end
 		local at, ourYaw, _, ourIndex = sample(ours, clock)
-		if at then
-			victim.Parent = folder
-			local frame = ours[math.clamp(ourIndex, 1, #ours)]
-			local fallen = clock - deathAt
-			local down = if fallen > 0 then math.clamp(fallen / FALL_TIME, 0, 1) ^ 2 else 0 -- falls faster as it goes
-			local base = CFrame.new(at) * CFrame.Angles(0, ourYaw, 0)
-			if fallen > 0 then
-				-- knocked to the floor: over backwards, away from the killer, and down to the ground
-				local t = math.clamp(fallen / FALL_TIME, 0, 1)
-				local away = fallDir or Vector3.new(-base.LookVector.X, 0, -base.LookVector.Z).Unit
-				local crouched = frame[11] or 0
-				local lowering = Vector3.new(0, -math.max(rootHeight - crouched - 0.6, 0) * down, 0)
-				local knock = away * (1.8 * (1 - (1 - t) ^ 2))
-				base = CFrame.new(at + knock + lowering) * CFrame.fromAxisAngle(Vector3.yAxis:Cross(away), math.rad(90) * down) * CFrame.Angles(0, ourYaw, 0)
-				if playing then
-					if tracks[playing] then
-						tracks[playing]:Stop(0.1)
-					end
-					playing = nil
-				end
-				if steps then
-					steps:stop()
-				end
-			else
-				base *= CFrame.Angles(flinch:step(dt), 0, 0)
-			end
-			place(victim, base)
-			if fallen <= 0 then
-				-- what it was doing: how fast, up or down, and how far crouched
-				local before = sample(ours, clock - 0.15)
-				local velocity, rise = Vector3.zero, 0
-				if before then
-					velocity = Vector3.new(at.X - before.X, 0, at.Z - before.Z) / 0.15
-					rise = (at.Y - before.Y) / 0.15
-				end
-				local airborne = frame[12] == 1 and math.abs(rise) > 1.5
-				local want = if airborne then (if rise > 0 then "jump" else "fall")
-					elseif velocity.Magnitude >= WALK_SPEED and steps then "walk"
-					else "idle"
-				if steps then
-					if want == "walk" then
-						steps:update(velocity, CFrame.Angles(0, ourYaw, 0).LookVector)
-					else
-						steps:stop()
-					end
-				end
-				if want ~= playing and (tracks[want] or want == "walk") then
-					if playing and tracks[playing] then
-						tracks[playing]:Stop(0.2)
-					end
-					if tracks[want] then
-						tracks[want]:Play(0.2)
-					end
-					playing = want
-				end
-				-- crouched: the hips and knees bend to bring the legs up under the lowered body
-				crouchAlpha = approach(crouchAlpha, math.clamp((frame[11] or 0) / CROUCH_DROP, 0, 1), dt, 0.15)
-				if crouchAlpha > 0.01 then
-					local hip, knee = CFrame.Angles(1.2 * crouchAlpha, 0, 0), CFrame.Angles(-2.2 * crouchAlpha, 0, 0)
-					for name, joint in joints do
-						joint.Transform = if string.find(name, "Hip") then hip else knee
-					end
-				end
-			end
+		if at and not ourBody then
+			victim.model.Parent = folder
+			place(victim.model, CFrame.new(at) * CFrame.Angles(0, ourYaw, 0) * CFrame.Angles(flinch:step(dt), 0, 0))
+			animateFigure(victim, ours, ourIndex, clock, at, ourYaw, dt)
 		else
-			victim.Parent = nil
+			victim.model.Parent = nil
+		end
+		for _, other in crowd do
+			local where, facing, _, frameIndex = sample(other.frames, clock)
+			-- (down until what was recorded is from their next life)
+			local back = not other.diedAt or (other.frames[frameIndex] and other.frames[frameIndex][1] > other.diedAt + ALIVE_GAP)
+			if where and back and aliveAt(other.frames, frameIndex, clock) then
+				other.figure.model.Parent = folder
+				place(other.figure.model, CFrame.new(where) * CFrame.Angles(0, facing, 0))
+				animateFigure(other.figure, other.frames, frameIndex, clock, where, facing, dt)
+			else
+				other.figure.model.Parent = nil
+			end
+		end
+		while entries[entryIndex] and entries[entryIndex].at <= clock do
+			local entry = entries[entryIndex]
+			entryIndex += 1
+			if clock - entry.at < 0.5 then -- not what was before the replay
+				Volume.inReplay(function()
+					happen(entry)
+				end)
+			end
+		end
+		if not ourBody and clock > deathAt + 0.25 then -- our death isn't in the log
+			Volume.inReplay(function()
+				dies(Players.LocalPlayer.Name, { velocity = Vector3.zero, knock = camera.CFrame.LookVector * 30 }, clock)
+			end)
 		end
 	end)
 end

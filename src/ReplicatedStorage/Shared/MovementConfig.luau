@@ -2,7 +2,7 @@
 return {
 	RunSpeed = 25, -- default; there is no sprint
 	WalkSpeed = 16, -- holding the walk key
-	EmptyHandsSpeed = 28, -- running with nothing in hand (3 on the hotbar)
+	EmptyHandsSpeed = 28, -- running with the knife out (3 on the hotbar), or nothing in hand
 	CrouchSpeed = 5,
 
 	-- Ground, the Counter-Strike way: friction is always dragging and input pushes against it,

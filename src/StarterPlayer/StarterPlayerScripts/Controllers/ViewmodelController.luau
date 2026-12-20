@@ -12,6 +12,7 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LimbIK = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("LimbIK"))
+local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RackPose"))
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local CameraController = require(script.Parent.CameraController)
 
@@ -187,7 +188,7 @@ local function buildShellAnim(leftGrip: CFrame, rightGrip: CFrame, gunModel: Mod
 	shell.Transparency = 1
 	shell.Parent = gunModel
 
-	return { shell = shell, poses = ReloadPose.shells(leftGrip, rightGrip) }
+	return { shell = shell, poses = ReloadPose.shells(leftGrip, rightGrip), cycle = 0 }
 end
 
 -- Where a hand goes on something held that isn't a gun: `wrist` and `thumb` are the ways those point.
@@ -198,8 +199,10 @@ function ViewmodelController.gripPose(position: Vector3, wrist: Vector3, thumb: 
 end
 
 -- The same for a tool that isn't a gun (a throwable, the bomb), drawn `scale` times its size and held
--- at its handle. `right` and `left` are the hands' places on it, from gripPose. Hides the real one.
-function ViewmodelController.buildItem(self, tool: Tool, handle: BasePart, scale: number, right: CFrame, left: CFrame)
+-- at its handle. `right` and `left` are the hands' places on it, from gripPose; without `left` only the right arm
+-- is there. Hides the real one.
+-- The arms are `character`'s, or ours without it.
+function ViewmodelController.buildItem(self, tool: Tool, handle: BasePart, scale: number, right: CFrame, left: CFrame?, character: Model?)
 	-- dressed up as a gun: a "gun" part with a grip for each hand
 	local model = Instance.new("Model")
 	for _, child in tool:GetChildren() do
@@ -215,15 +218,34 @@ function ViewmodelController.buildItem(self, tool: Tool, handle: BasePart, scale
 		end
 	end
 	model:ScaleTo(scale)
-	for name, pose in { RightGrip = right, LeftGrip = left } do
+	for name, pose in { RightGrip = right, LeftGrip = left } :: { [string]: CFrame } do
 		local grip = Instance.new("Attachment")
 		grip.Name = name
 		grip.CFrame = pose
 		grip.Parent = model.PrimaryPart
 	end
-	local viewmodel = self:build(model :: any, Players.LocalPlayer.Character, ITEM_ARMS)
+	local viewmodel = self:build(model :: any, character or Players.LocalPlayer.Character, ITEM_ARMS)
 	model:Destroy()
 	return viewmodel
+end
+
+-- Whether all of a gun has reached us. A tool can be in the hand a moment before its parts are there, when it has only
+-- just been made (picked up off the ground, say) or its attachments are being changed.
+function ViewmodelController.isReady(_self, tool: Instance): boolean
+	local body = tool:FindFirstChild("gun")
+	if not body or not tool:GetAttribute("GunType") then
+		return false
+	end
+	for _, name in { "Muzzle", "Sight", "RightGrip", "LeftGrip" } do
+		if not body:FindFirstChild(name) then
+			return false
+		end
+	end
+	local parts = 0
+	for _, child in tool:GetChildren() do
+		parts += if child:IsA("BasePart") then 1 else 0
+	end
+	return parts >= ((body:GetAttribute("Parts") or 0) :: number)
 end
 
 -- Builds the viewmodel for `tool`, with `character`'s arms when `armsConfig` is given.
@@ -238,6 +260,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 			local slide = part:FindFirstChild("SlideWeld")
 			if slide then
 				copy:SetAttribute("SlideTravel", slide:GetAttribute("Travel")) -- before prepare takes its weld away
+				copy:SetAttribute("SlideByHand", slide:GetAttribute("ByHand"))
 			end
 			prepare(copy)
 			copy.Parent = gunModel
@@ -276,13 +299,17 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		reloadAnim = nil,
 		shellAnim = nil,
 		arms = {},
-		slides = {}, -- parts that go back when it fires: { part, rest (in the body's space), travel }
+		slides = {}, -- parts that go back when it fires: { part, rest (in the body's space), travel, byHand (only when pulled) }
 		slide = 0, -- how far back, 0 to 1
+		pulled = 0, -- the same, by hand
+		rack = nil, -- the left hand's poses for pulling it back
+		rackTurn = CFrame.identity,
+		racking = false, -- the hand is doing so
 	}
 	for _, part in gunModel:GetChildren() do
 		local travel = part:GetAttribute("SlideTravel")
 		if part:IsA("BasePart") and travel then
-			table.insert(viewmodel.slides, { part = part, rest = body.CFrame:ToObjectSpace(part.CFrame), travel = travel })
+			table.insert(viewmodel.slides, { part = part, rest = body.CFrame:ToObjectSpace(part.CFrame), travel = travel, byHand = part:GetAttribute("SlideByHand") == true })
 		end
 	end
 
@@ -303,6 +330,11 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 				local right = body:FindFirstChild("RightGrip")
 				if side == "Left" and shellColor and right then
 					viewmodel.shellAnim = buildShellAnim(grip.CFrame, right.CFrame, gunModel, shellColor)
+				end
+				local rack = body:FindFirstChild("Rack")
+				if side == "Left" and rack and rack:IsA("Attachment") then
+					viewmodel.rack = RackPose.poses(grip.CFrame, rack)
+					viewmodel.rackTurn = RackPose.Turns[rack:GetAttribute("Side") :: string]
 				end
 				if side == "Left" and mag then
 					local poses = ReloadPose.magazine(grip.CFrame, viewmodel.magRest)
@@ -334,7 +366,8 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		viewmodel.mag.CFrame = body * (viewmodel.magPose or viewmodel.magRest)
 	end
 	for _, s in viewmodel.slides do
-		s.part.CFrame = (body * s.rest) + body.ZVector * (s.travel * viewmodel.slide)
+		local back = if s.byHand then viewmodel.pulled else math.max(viewmodel.slide, viewmodel.pulled)
+		s.part.CFrame = (body * s.rest) + body.ZVector * (s.travel * back)
 	end
 	local view = camera.CFrame
 	screenCamera.CFrame = view
@@ -390,8 +423,9 @@ function ViewmodelController.reload(_self, viewmodel, progress: number?): (numbe
 end
 
 -- Poses the left hand loading shells: `alpha` is how far it has left the grip (0 to 1) and `cycle`
--- how far through the current shell it is (0 to 1): up from the pouch, push it in, back down.
-function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: number)
+-- how far through the current shell it is (0 to 1): up from the pouch, push it in, back down; nil once it is done, and it
+-- goes back from where it was.
+function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: number?)
 	local anim = viewmodel.shellAnim
 	if not anim then
 		return
@@ -401,9 +435,28 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 		anim.shell.Transparency = 1
 		return
 	end
-	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, cycle)
-	anim.shell.Transparency = if ReloadPose.hasShell(cycle) and alpha > 0.5 then 0 else 1
+	local at: number = cycle or anim.cycle
+	anim.cycle = at
+	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, at)
+	anim.shell.Transparency = if ReloadPose.hasShell(at) and alpha > 0.5 then 0 else 1
 	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left)
+end
+
+-- Poses the left hand and the slide or bolt `progress` (0 to 1) of the way through drawing the gun; nil when that is
+-- done. Returns how far the gun should be turned to its rackTurn (0 to 1). Comes after loadShells and reload.
+function ViewmodelController.pullBack(_self, viewmodel, progress: number?): number
+	if not progress or not viewmodel.rack then
+		if viewmodel.racking then
+			viewmodel.racking = false
+			viewmodel.left = nil
+			viewmodel.pulled = 0
+		end
+		return 0
+	end
+	viewmodel.racking = true
+	viewmodel.left = RackPose.hand(viewmodel.rack, progress)
+	viewmodel.pulled = RackPose.pull(progress)
+	return RackPose.tilt(progress)
 end
 
 -- How far back the slide is (0 to 1), for the next pivotTo.
@@ -422,10 +475,10 @@ end
 
 function ViewmodelController.init(_self)
 	buildScreen()
-	-- so a gun's meshes are there the first time it is taken out
+	-- so the meshes of a gun, knife or grenade are there the first time it is taken out
 	task.spawn(function()
-		local guns = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Guns")
-		ContentProvider:PreloadAsync({ guns })
+		local models = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Models")
+		ContentProvider:PreloadAsync({ models })
 	end)
 end
 

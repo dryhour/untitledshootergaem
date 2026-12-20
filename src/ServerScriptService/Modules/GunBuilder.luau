@@ -1,4 +1,4 @@
--- Turns the models in ReplicatedStorage.Assets.Guns into tools that the gun code can run.
+-- Turns the models in ReplicatedStorage.Assets.Models.Guns into tools that the gun code can run.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -7,6 +7,7 @@ local GunModels = require(Shared.GunModels)
 local GunConfig = require(Shared.GunConfig)
 local Reticles = require(Shared.Reticles)
 local Attachments = require(Shared.Attachments)
+local RackPose = require(Shared.RackPose)
 
 -- How the character holds the handle, and where the gun sits on it (at the right hand)
 local TOOL_GRIP = CFrame.new(-0.189, -0.1645, -0.0645) * CFrame.Angles(0, math.rad(-158.56), 0)
@@ -166,6 +167,30 @@ local function isNamed(part: BasePart, names: { string }, model: Model): boolean
 	return false
 end
 
+-- Whether a part is the one the hand pulls (GunModels' Rack).
+local function isRack(part: BasePart, rack: any, model: Model): boolean
+	return rack ~= nil
+		and (isNamed(part, { rack.Part }, model) or (part:IsA("MeshPart") and part.MeshId:match("%d+") == rack.Part))
+end
+
+-- Where the left hand takes hold of that part, in the space of a gun's body in the middle of `center`.
+local function rackGrip(part: BasePart, rack: any, center: Vector3): CFrame
+	local low, high = measure({ part })
+	local hand = RackPose.Hands[rack.Side]
+	local at = low:Lerp(high, 0.5) - center
+	local x = -at.Z
+	if rack.Side == "Right" then
+		x = center.Z - low.Z
+	elseif rack.Side == "Left" then
+		x = center.Z - high.Z
+	end
+	local y = low.Y + (high.Y - low.Y) * rack.At[2] - center.Y
+	local z = low.X + (high.X - low.X) * rack.At[1] - center.X
+	local up = hand.Wrist.Unit
+	local back = -(hand.Thumb - up * hand.Thumb:Dot(up)).Unit
+	return CFrame.fromMatrix(Vector3.new(x, y, z) + hand.At, up:Cross(back), up, back)
+end
+
 -- What a model comes with, in the form `build` takes.
 local function standard(gunType: string): { [string]: string }
 	local own = GunModels.Guns[gunType]
@@ -175,7 +200,7 @@ end
 -- Builds the tool for a model, by name. Returns nil when there is no such model. `fitted` is the name
 -- of the attachment in each slot; without it the gun has what it comes with.
 function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?): Tool?
-	local source = ReplicatedStorage.Assets.Guns:FindFirstChild(gunType, true)
+	local source = ReplicatedStorage.Assets.Models.Guns:FindFirstChild(gunType, true)
 	local cfg = GunConfig[gunType]
 	if not source or not source:IsA("Model") or not cfg then
 		warn(`Can't build the gun "{gunType}"`)
@@ -188,6 +213,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	local fore = own.Fore or category.Fore
 	local muzzleHeight = own.Muzzle or category.Muzzle
 	local foreRoll = own.ForeRoll or category.ForeRoll or 0
+	local rack = own.Rack or category.Rack
 	local foreSide = own.ForeSide or category.ForeSide or 0
 	local on = fitted or standard(gunType)
 	local sightOn = on.Sight and Attachments.All[on.Sight]
@@ -244,7 +270,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	addAttachment("RightGrip", RIGHT_HAND + gripPoint)
 	addAttachment("LeftGrip", CFrame.Angles(0, 0, math.rad(foreRoll)) * LEFT_HAND + point(fore) + Vector3.new(foreSide, drop, 0))
 
-	local function attach(part: BasePart, travel: number?)
+	local function attach(part: BasePart, travel: number?, byHand: boolean?)
 		part.Anchored = false
 		part.CanCollide = false
 		part.CanTouch = false
@@ -260,6 +286,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			weld.C0 = handle.CFrame:ToObjectSpace(part.CFrame)
 			weld:SetAttribute("Back", handle.CFrame:VectorToObjectSpace(body.CFrame.ZVector))
 			weld:SetAttribute("Travel", size.X * travel)
+			weld:SetAttribute("ByHand", byHand) -- goes back only when the hand pulls it, not on firing
 			weld.Parent = part
 			return
 		end
@@ -277,9 +304,9 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 
 	-- Puts an attachment's own model on the gun, at place(its size), which gives where its middle goes.
 	local function mount(attachment: any, place: (Vector3) -> Vector3): Vector3
-		local source = ReplicatedStorage.Assets.Guns.Attachments:FindFirstChild(attachment.Model)
+		local source = ReplicatedStorage.Assets.Models.Guns.Attachments:FindFirstChild(attachment.Model)
 		if not source then
-			warn(`No model called "{attachment.Model}" in Assets.Guns.Attachments`)
+			warn(`No model called "{attachment.Model}" in Assets.Models.Guns.Attachments`)
 			return Vector3.zero
 		end
 		local holder = Instance.new("Model")
@@ -344,6 +371,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 
 	local hasMagazine = false
 	local slides: { [BasePart]: number } = {} -- how far the parts that go back on firing do, as a share of the gun's length
+	local handles: { [BasePart]: number } = {} -- and those that only the hand moves
 	local boltAction = (cfg.FireInterval or 0) >= 0.8 -- worked by hand after every shot
 	tool:SetAttribute("SlideDelay", if boltAction then BOLT_ACTION_DELAY else nil)
 	local port = Vector3.new(0, size.Y * 0.25, gripPoint.Z - 0.4) -- where casings come out
@@ -353,6 +381,24 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			slides[part] = SLIDE_TRAVEL
 		elseif isNamed(part, BOLT_NAMES, model) or (HANDLE_MOVES[gunType] and isNamed(part, { "Charging Handle" }, model)) then
 			slides[part] = if boltAction then BOLT_ACTION_TRAVEL else BOLT_TRAVEL
+		end
+		if isRack(part, rack, model) then
+			if not slides[part] then
+				if rack.Side == "Slide" then
+					slides[part] = SLIDE_TRAVEL
+				elseif boltAction then
+					slides[part] = BOLT_ACTION_TRAVEL
+				else
+					handles[part] = BOLT_TRAVEL
+				end
+			end
+			if not body:FindFirstChild("Rack") then
+				addAttachment("Rack", rackGrip(part, rack, center))
+				local at = body:FindFirstChild("Rack") :: Attachment
+				at:SetAttribute("Travel", size.X * (slides[part] or handles[part]))
+				at:SetAttribute("Side", rack.Side)
+				tool:SetAttribute("RackTime", cfg.RackTime)
+			end
 		end
 		if part.Name == "Bolt" then
 			port = frame:PointToObjectSpace(part.Position)
@@ -367,7 +413,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		hasMagazine = hasMagazine or magazine
 	end
 	for _, part in parts do
-		attach(part, slides[part])
+		attach(part, slides[part] or handles[part], handles[part] ~= nil)
 	end
 
 	-- unseen too: only a template for the casings that fly out

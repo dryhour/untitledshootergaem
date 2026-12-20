@@ -16,6 +16,7 @@ local GrenadeConfig = require(Shared.GrenadeConfig)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local CoverBreak = require(Shared.CoverBreak)
 local DroneWalk = require(Shared.DroneWalk)
+local GadgetLooks = require(Shared.GadgetLooks)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local GrenadeService = require(script.Parent.GrenadeService)
@@ -393,11 +394,6 @@ end
 ---------------------------------------------------------------------
 -- Which gadgets are tools of this service's (the grenade and smoke are GrenadeService's).
 local GADGETS = { Flash = "Flashbang", Drone = "Drone", C4 = "C4" }
-local GADGET_LOOKS = {
-	Flash = { Vector3.new(0.6, 1, 0.6), Color3.fromRGB(230, 230, 235) },
-	Drone = { Vector3.new(1.4, 0.5, 1.4), Color3.fromRGB(60, 175, 120) },
-	C4 = { Vector3.new(1.2, 0.5, 0.9), Color3.fromRGB(200, 170, 90) },
-}
 
 function AbilityService.giveGadget(_self, player: Player, item: string)
 	if item == "Grenade" or item == "Smoke" or item == "Flash" then
@@ -412,13 +408,8 @@ function AbilityService.giveGadget(_self, player: Player, item: string)
 	local tool = Instance.new("Tool")
 	tool.Name = name
 	tool.CanBeDropped = false
-	local handle = Instance.new("Part")
+	local handle = GadgetLooks.part(item) :: Part
 	handle.Name = "Handle"
-	handle.Size = GADGET_LOOKS[item][1]
-	handle.Color = GADGET_LOOKS[item][2]
-	handle.Material = Enum.Material.Metal
-	handle.CanCollide = false
-	handle.Massless = true
 	handle.Parent = tool
 	tool:SetAttribute("Kind", item)
 	CollectionService:AddTag(tool, "Gadget")
@@ -567,6 +558,10 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 	if name and AgentAbilities.handlers[name] then
 		return -- those come through cast()
 	end
+	local current = player.Character
+	if current and current:GetAttribute("Rifting") then
+		return -- in the middle of a rift
+	end
 	local from = aim(self, player, origin, direction)
 	local ability = if name then abilities[name] else nil
 	local left = (player:GetAttribute("Charges" .. key) or 0) :: number
@@ -623,6 +618,10 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 	local _, _, root, head = living(player)
 	if not name or not root or not head then
 		return
+	end
+	local body = player.Character
+	if body and body:GetAttribute("Rifting") and phase ~= "cancel" then
+		return -- in the middle of a rift
 	end
 	if phase == "equip" then
 		if not ready(player, key) then

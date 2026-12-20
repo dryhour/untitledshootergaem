@@ -12,14 +12,15 @@ local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local MovementSimulation = require(Shared:WaitForChild("MovementSimulation"))
 local Volume = require(Shared:WaitForChild("Volume"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local FULL_SPEED = MovementConfig.RunSpeed * 2 / 3 -- what running gets to against friction; loudest from here on
 
 local rng = Random.new()
-local travelled: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any -- studs since the last step
+local travelled: { [Model]: number } = byInstance() -- studs since the last step
 -- Whether each character is off the ground, how fast it has fallen since, and how fast it went up last frame
 type Air = { off: boolean, fall: number, rise: number }
-local airs: { [Model]: Air } = setmetatable({}, { __mode = "k" }) :: any
+local airs: { [Model]: Air } = byInstance()
 local JUMP_SPEED = MovementSimulation.jumpSpeed()
 local DEFAULT_SOUNDS = { "Running", "Jumping", "Landing" } -- Roblox's own, on the root part
 local warned: { [string]: boolean } = {}
@@ -57,7 +58,7 @@ local function floorMaterial(character: Model, humanoid: Humanoid, root: BasePar
 	return result and result.Material
 end
 
-local function playFrom(root: BasePart, source: Sound, volume: number)
+local function playFrom(root: Instance, source: Sound, volume: number)
 	local sound = source:Clone()
 	sound.SoundGroup = Volume.group()
 	sound.Volume = source.Volume * volume
@@ -70,7 +71,7 @@ local function playFrom(root: BasePart, source: Sound, volume: number)
 	Debris:AddItem(sound, 2)
 end
 
-local function playStep(root: BasePart, material: Enum.Material, speed: number)
+local function playStep(root: Instance, material: Enum.Material, speed: number)
 	local source = findSound(Config.Surfaces[material] or Config.Default, "Footsteps")
 	if source then
 		playFrom(root, source, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
@@ -160,6 +161,69 @@ local function update(dt: number)
 			playStep(root, material, speed)
 		else
 			travelled[character] = step -- in the air: the next step is the landing
+		end
+	end
+end
+
+-- The steps, jumps and landings of someone in the kill cam, by how they moved when it was recorded. `walk` is theirs,
+-- an empty table to begin with.
+type Walk = { travelled: number?, off: boolean?, peak: number?, fall: number? }
+function FootstepController.replay(_self, walk: Walk, position: Vector3, velocity: Vector3, off: boolean, dt: number)
+	local far = (position - workspace.CurrentCamera.CFrame.Position).Magnitude > SoundConfig.Footstep.Far
+	local function heard(play: (at: Attachment) -> ())
+		if far then
+			return
+		end
+		local at = Instance.new("Attachment")
+		at.Position = position
+		at.Parent = workspace.Terrain
+		play(at)
+		Debris:AddItem(at, 2)
+	end
+	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+	if off then
+		if not walk.off and velocity.Y > JUMP_SPEED * 0.3 then
+			local source = findSound("Jump")
+			if source then
+				heard(function(at)
+					playFrom(at, source, Config.JumpVolume)
+				end)
+			end
+		end
+		walk.off = true
+		walk.peak = math.max(walk.peak or -math.huge, position.Y)
+		walk.fall = math.max(walk.fall or 0, -velocity.Y)
+		return
+	end
+	if walk.off then
+		local source = findSound("Land")
+		if source and (walk.peak or position.Y) - position.Y >= Config.LandHeight then
+			local volume = Config.LandVolume * math.clamp((walk.fall or 0) / JUMP_SPEED, 0.5, Config.LandLoudest)
+			heard(function(at)
+				playFrom(at, source, volume)
+			end)
+			walk.travelled = 0
+		end
+		walk.off, walk.peak, walk.fall = false, nil, nil
+	end
+	local step = stepLength(speed)
+	if speed < 1 then
+		walk.travelled = step / 2
+		return
+	end
+	walk.travelled = (walk.travelled or 0) + speed * dt
+	if walk.travelled >= step then
+		walk.travelled = 0
+		if speed > Config.SilentSpeed and not far then
+			local params = RaycastParams.new()
+			params.CollisionGroup = CharacterCollider.BulletGroup
+			params.RespectCanCollide = true
+			local floor = workspace:Raycast(position, Vector3.new(0, -5, 0), params)
+			if floor then
+				heard(function(at)
+					playStep(at, floor.Material, speed)
+				end)
+			end
 		end
 	end
 end

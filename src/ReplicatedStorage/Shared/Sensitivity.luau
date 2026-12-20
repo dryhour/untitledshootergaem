@@ -1,4 +1,5 @@
--- Mouse sensitivity, set in Settings (client only, and saved by SettingsService). `hip` multiplies turning all
+-- Mouse sensitivity, set in Settings (client only, and saved by SettingsService). It multiplies Roblox's own mouse
+-- sensitivity (Settings > Camera Mouse Sensitivity), it doesn't replace it. `hip` multiplies turning all
 -- the time; `aim` multiplies it again while aiming down sights, on top of the slower turning each gun already
 -- has there (GunConfig.AimSensitivity). `map` is how fast the cursor crosses a placement map (Fire Crackers).
 -- `scale` is what turning is multiplied by right now; SensitivityController applies it to the camera.
@@ -22,6 +23,11 @@ local Sensitivity = {
 -- aiming we are (0 to 1).
 function Sensitivity.mouse(gunAim: number, alpha: number): number
 	return Sensitivity.hip * (1 + (gunAim * Sensitivity.aim - 1) * alpha)
+end
+
+-- Turning for a drone or a camera we steer ourselves: Roblox's sensitivity times the hip one, as the normal camera.
+function Sensitivity.look(): number
+	return Sensitivity.hip * UserSettings():GetService("UserGameSettings").MouseSensitivity
 end
 
 -- Back to the hip sensitivity (when no gun is in hand to set it every frame).

@@ -14,7 +14,10 @@ local GunStats = require(Shared:WaitForChild("GunStats"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
+local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
+local RackPose = require(Shared:WaitForChild("RackPose"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
@@ -25,6 +28,7 @@ local Vignette = require(script.Parent.Parent:WaitForChild("Interface"):WaitForC
 local EffectsController = require(script.Parent.EffectsController)
 local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
+local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
 local MovementController = require(script.Parent.MovementController)
 local Movement = require(Shared:WaitForChild("MovementConfig"))
@@ -53,12 +57,14 @@ local reloadAction = action("Reload", Enum.KeyCode.R, Enum.KeyCode.ButtonX)
 context.Parent = script
 
 local BASE_FOV = CameraController.BaseFov
+local SHELL_TIME = 0.32 -- seconds the left hand takes to go to and from loading shells
 local FIRE_VOICES = 8 -- how many shots can ring out over each other
 local SCOPE_AT = 0.85 -- how far into aiming (0 to 1) a scope takes over the screen
 local rng = Random.new()
 
--- The gun in hand: { tool, cfg, viewmodel, muzzleFx, fireSounds, sounds, conns, springs, ammo, unsynced, reloading, reloadStart, reloadAnim }
+-- The gun in hand: { tool, cfg, viewmodel, muzzleFx, fireSounds, sounds, conns, springs, ammo, unsynced, reloading, reloadStart, reloadAnim, drawnAt }
 local gun = nil
+local awaited: Tool? = nil -- in our hand, but not all of it has reached us yet
 local character, humanoid, rootPart = nil, nil, nil
 
 local firing, aiming = false, false
@@ -82,9 +88,10 @@ end
 -- Gun controls only work while a gun is out and the mouse is locked (V unlocks it).
 local function refreshInput()
 	local free = MouseController.free
-	context.Enabled = gun ~= nil and not free
+	local away = BodyViewController.away -- looking out of a Dropcam or drone, with the gun still in our body's hands
+	context.Enabled = gun ~= nil and not free and not away
 	UserInputService.MouseIconEnabled = gun == nil or free
-	if free then
+	if free or away then
 		firing, aiming = false, false
 		burstLeft = 0
 	end
@@ -102,6 +109,7 @@ end
 -- `swapping` is for when the same gun comes right back: the input stays on, as turning it off would let
 -- go of the aim button.
 local function unequip(swapping: boolean?)
+	awaited = nil
 	if not gun then
 		return
 	end
@@ -133,6 +141,7 @@ local function play(kind: string)
 	if s then
 		s.TimePosition = 0
 		s:Play()
+		ReplayLog.sound(s, camera.CFrame.Position, nil, SoundConfig.Reload.Near, SoundConfig.Reload.Far)
 	end
 end
 
@@ -149,9 +158,29 @@ local function newSprings(cfg)
 	}
 end
 
-local equip: (Tool, boolean?) -> ()
-function equip(tool, swapping)
+-- `since` is when it was taken out, if that was before now.
+local equip: (Tool, boolean?, number?) -> ()
+function equip(tool, swapping, since)
+	local drawnAt = if since then since elseif not swapping then os.clock() elseif gun then gun.drawnAt else nil
 	unequip(swapping)
+	if not ViewmodelController:isReady(tool) then
+		-- the rest of it is still on its way: take it out as soon as it is here
+		awaited = tool
+		task.spawn(function()
+			local warnAt = os.clock() + 5
+			while awaited == tool and tool.Parent == character do
+				if ViewmodelController:isReady(tool) then
+					equip(tool, false, drawnAt)
+					return
+				elseif os.clock() > warnAt then
+					warnAt = math.huge
+					warn(`The parts of {tool.Name} have not arrived`)
+				end
+				task.wait()
+			end
+		end)
+		return
+	end
 	local cfg = GunStats.of(tool)
 	if not cfg or not tool:FindFirstChild("gun") then
 		return
@@ -166,7 +195,7 @@ function equip(tool, swapping)
 	end
 
 	local sounds = {}
-	for _, kind in { "Reload", "ReloadTactical", "Shell", "Cycle", "Equip" } do
+	for _, kind in { "Reload", "ReloadTactical", "Shell", "Cycle", "Equip", "Rack" } do
 		local s = GunSounds.new(cfg, kind)
 		if s then
 			s.Parent = viewmodel.muzzleFx -- in the world, so it comes from where the gun is
@@ -201,6 +230,10 @@ function equip(tool, swapping)
 		unsynced = false, -- fired since we last took the server's ammo count
 		reloading = false,
 		reloadStart = 0,
+		drawnAt = if tool:GetAttribute("RackTime") then drawnAt else nil, -- until its bolt or slide has been pulled back
+		racked = false, -- the hand has begun pulling it
+		wantsReload = false, -- asked for meanwhile
+		turned = cfg.ReloadTilt, -- which way the gun last turned toward the left hand
 	}
 	syncAmmo()
 	table.insert(gun.conns, tool:GetAttributeChangedSignal("Reloading"):Connect(function()
@@ -296,6 +329,10 @@ local function requestReload()
 	if gun.ammo >= gun.cfg.MagSize or (gun.tool:GetAttribute("Reserve") or 0) <= 0 then
 		return
 	end
+	if gun.drawnAt then
+		gun.wantsReload = true -- once it is out
+		return
+	end
 	gun.reloading = true
 	gun.reloadStart = os.clock()
 	if gun.cfg.ShellTime then
@@ -369,6 +406,7 @@ local function fireShot(now)
 		local voice = gun.fireSounds[gun.nextVoice]
 		Echo.apply(voice, origin, { character })
 		GunSounds.playShot(voice, cfg, gun.fireSpeed)
+		ReplayLog.sound(voice, origin, nil, SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far * cfg.Loudness, true)
 	end
 
 	-- recoil: strong first shots that settle, with a side-to-side drift
@@ -405,6 +443,10 @@ local function onRenderStep(dt)
 	if not gun then
 		return
 	end
+	if BodyViewController.away then
+		ViewmodelController:setVisible(gun.viewmodel, false)
+		return
+	end
 	local cfg = gun.cfg
 	local springs = gun.springs
 	local now = os.clock()
@@ -421,11 +463,24 @@ local function onRenderStep(dt)
 		syncAmmo()
 	end
 
+	-- just drawn: no shooting until the bolt or slide has been pulled back
+	local drawing = gun.drawnAt and (now - gun.drawnAt) / gun.tool:GetAttribute("RackTime")
+	if drawing and drawing >= 1 then
+		gun.drawnAt, drawing = nil, nil
+		nextShot = math.max(nextShot, now)
+		if gun.wantsReload then
+			requestReload()
+		end
+	elseif drawing and drawing >= RackPose.Pull and not gun.racked then
+		gun.racked = true
+		play("Rack")
+	end
+
 	-- automatic fire, independent of frame rate
 	if player:GetAttribute("UsingAbility") then
 		firing, burstLeft = false, 0
 	end
-	while (firing or burstLeft > 0) and not gun.reloading and now >= nextShot do
+	while (firing or burstLeft > 0) and not gun.reloading and not drawing and now >= nextShot do
 		if gun.ammo <= 0 then
 			burstLeft = 0
 			dryFire()
@@ -460,7 +515,7 @@ local function onRenderStep(dt)
 	end
 
 	-- aim down sights
-	local wantAim = aiming and not gun.reloading
+	local wantAim = aiming and not gun.reloading and not drawing
 	if wantAim ~= sentAim then
 		sentAim = wantAim
 		GunController.networker:fire("aim", wantAim)
@@ -491,10 +546,10 @@ local function onRenderStep(dt)
 	-- reload: the left hand swaps the magazine while the gun turns toward it
 	local tilt, reloadStep = 0, nil
 	if cfg.ShellTime then
-		gun.shellAlpha = approach(gun.shellAlpha, if gun.reloading then 1 else 0, dt, 0.25)
+		gun.shellAlpha = math.clamp(gun.shellAlpha + (if gun.reloading then dt else -dt) / SHELL_TIME, 0, 1)
 		tilt = gun.shellAlpha
 		local loading = math.max(now - gun.reloadStart - cfg.ShellStart, 0)
-		ViewmodelController:loadShells(gun.viewmodel, gun.shellAlpha, loading / cfg.ShellTime % 1)
+		ViewmodelController:loadShells(gun.viewmodel, gun.shellAlpha, if gun.reloading then loading / cfg.ShellTime % 1 else nil)
 	elseif gun.reloadAnim then
 		local progress = (now - gun.reloadAnim) / cfg.ReloadTime
 		if progress >= 1 then
@@ -504,9 +559,15 @@ local function onRenderStep(dt)
 			tilt, reloadStep = ViewmodelController:reload(gun.viewmodel, progress)
 		end
 	end
+	local pulling = ViewmodelController:pullBack(gun.viewmodel, drawing)
+	if drawing then
+		tilt, gun.turned = pulling, gun.viewmodel.rackTurn
+	elseif gun.reloading then
+		gun.turned = cfg.ReloadTilt
+	end
 	springs.reload.target = tilt
 	tilt = springs.reload:step(dt)
-	local dip = lowered * CFrame.identity:Lerp(cfg.ReloadTilt or CFrame.identity, tilt)
+	local dip = lowered * CFrame.identity:Lerp(gun.turned, tilt)
 	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
 	if reloadStep == "out" then
@@ -519,8 +580,8 @@ local function onRenderStep(dt)
 		EffectsController:dropMagazine(mag, ViewmodelController:toWorld(mag.CFrame), velocity)
 	elseif reloadStep == "in" then
 		-- seating the new one jolts the gun
-		springs.pos:kick(Vector3.new(0, 1.5, 0))
-		springs.rot:kick(Vector3.new(45, 0, rng:NextNumber(-20, 20)))
+		springs.pos:kick(Vector3.new(0, 1, 0))
+		springs.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
 	end
 
 	-- snipers: once the gun is up, swap it for the view through the scope
@@ -611,7 +672,7 @@ function GunController.start(_self)
 		end
 		firing = true
 		nextShot = math.max(nextShot, os.clock())
-		if gun.ammo <= 0 then
+		if gun.ammo <= 0 and not gun.drawnAt then
 			dryFire()
 			requestReload()
 		end
@@ -627,6 +688,24 @@ function GunController.start(_self)
 	end)
 	reloadAction.Pressed:Connect(requestReload)
 	MouseController:onChanged(refreshInput)
+	BodyViewController:onChanged(function(away)
+		refreshInput()
+		if not gun then
+			return
+		elseif away then
+			if sentAim then
+				sentAim = false
+				GunController.networker:fire("aim", false)
+			end
+			aimAlpha = 0
+			CameraController:setFov(BASE_FOV)
+			Sensitivity.apply()
+			GunHud:hide()
+		else
+			setToolHidden(gun.tool, true)
+			GunHud:show(gun.cfg.DisplayName, gun.cfg.Pellets ~= nil)
+		end
+	end)
 
 	-- after SensitivityController (Camera + 1), so recoil isn't made bigger or smaller by the sensitivity
 	RunService:BindToRenderStep("GunController", Enum.RenderPriority.Camera.Value + 2, onRenderStep)

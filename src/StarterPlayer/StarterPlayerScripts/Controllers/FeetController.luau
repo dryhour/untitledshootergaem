@@ -69,6 +69,7 @@ local function update()
 		and root ~= nil
 		and humanoid.Health > 0
 		and camera.CameraSubject == humanoid
+		and camera.CameraType == Enum.CameraType.Custom
 		and (camera.CFrame.Position - root.Position).Magnitude <= FIRST_PERSON
 	if not ours then
 		if shownFor then

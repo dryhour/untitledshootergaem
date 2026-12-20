@@ -13,6 +13,7 @@ local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local Volume = require(Shared:WaitForChild("Volume"))
 local RoundController = require(script.Parent.RoundController)
@@ -505,10 +506,12 @@ local function update(dt: number)
 end
 
 -- A streak that flies from `from` to `to` at bullet speed.
-function EffectsController.tracer(_self, from: Vector3, to: Vector3)
-	if EffectsController.muted then
+-- `by` is the name of whoever else fired it.
+function EffectsController.tracer(_self, from: Vector3, to: Vector3, by: string?)
+	if ReplayLog.ignoring() then
 		return -- nothing new shows during the kill cam
 	end
+	ReplayLog.event("tracer", by, { from = from, to = to })
 	local offset = to - from
 	local distance = offset.Magnitude
 	if distance < 1 then
@@ -785,6 +788,7 @@ local function flesh(result: RaycastResult): boolean
 		item.sound.PlaybackSpeed = item.speed * (1 + rng:NextNumber(-0.1, 0.1))
 		item.sound.TimePosition = 0
 		item.sound:Play()
+		ReplayLog.sound(item.sound, result.Position)
 	end
 	task.delay(use.longest + 1, function()
 		if use.token == token then
@@ -796,9 +800,10 @@ end
 
 -- Blood on `part` where a bullet did damage to a person (GunService says where).
 function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3)
-	if EffectsController.muted then
+	if ReplayLog.ignoring() then
 		return
 	end
+	ReplayLog.event("wound", nil, { position = position, normal = normal })
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
@@ -980,7 +985,7 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 	local traced = self:isTracer(cfg, tool:GetAttribute("Ammo") or 0)
 	for _, shot in shots do
 		if traced then
-			self:tracer(from, shot[1])
+			self:tracer(from, shot[1], tool.Parent.Name)
 		end
 		for i = 2, #shot, 2 do
 			local position, normal = shot[i], shot[i + 1]
@@ -1004,6 +1009,7 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 		s.Parent = body
 		Echo.apply(s, from, { tool.Parent })
 		GunSounds.playShot(s, cfg, s.PlaybackSpeed)
+		ReplayLog.sound(s, from, tool.Parent.Name, nil, nil, true)
 		Debris:AddItem(s, 4)
 	end
 end

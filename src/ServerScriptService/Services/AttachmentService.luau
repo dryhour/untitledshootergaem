@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Attachments = require(ReplicatedStorage:WaitForChild("Shared").Attachments)
 local GunBuilder = require(script.Parent.Parent.Modules.GunBuilder)
 local GunService = require(script.Parent.GunService)
+local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local AttachmentService = {}
 
@@ -77,7 +78,7 @@ local function watch(tool: Instance)
 end
 
 function AttachmentService.init(_self)
-	local watched: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+	local watched: { [Instance]: boolean } = byInstance()
 	local function once(tool: Instance)
 		if not watched[tool] then -- it is added again each time it changes hands
 			watched[tool] = true

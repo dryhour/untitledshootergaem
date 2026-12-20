@@ -1,5 +1,5 @@
--- The walking and running of a body that has no Animate script of its own (bots, the kill cam's dummy): the same
--- animations players have for each direction, blended the way Roblox's Animate does it by which way the body is
+-- The walking and running of a body (everyone's, by AnimationController, and the kill cam's dummy): Roblox's own
+-- animations for each direction, blended the way Roblox's Animate does it by which way the body is
 -- going compared with where it faces. Standing and falling are up to whoever uses it.
 type Gait = { id: string, velocity: Vector2, speed: number, track: AnimationTrack? }
 
@@ -30,7 +30,7 @@ local SET: { [string]: { id: string, velocity: Vector2 } } = {
 }
 
 local FADE = 0.2 -- seconds to change from one to another
-local INTERVAL = 0.1 -- between changes at least: bots' are sent to everyone
+local INTERVAL = 0.05 -- between changes at least
 local ANGLE_WEIGHT = 2 -- how much direction counts against speed
 local TINY = 0.0001
 

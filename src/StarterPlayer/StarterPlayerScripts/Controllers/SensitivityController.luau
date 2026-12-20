@@ -15,7 +15,6 @@ local MouseController = require(script.Parent.MouseController)
 local CameraController = require(script.Parent.CameraController)
 
 local MAX_PITCH = math.rad(80)
-local gameSettings = UserSettings():GetService("UserGameSettings")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -47,7 +46,8 @@ function SensitivityController.start(_self)
 	local function turn()
 		local start = before
 		before = nil
-		local scale = Sensitivity.scale / math.max(gameSettings.MouseSensitivity, 0.01)
+		-- Roblox's own camera has already turned by its MouseSensitivity; this multiplies that
+		local scale = Sensitivity.scale
 		if not start or math.abs(scale - 1) < 1e-3 or not ours() then
 			return
 		end
