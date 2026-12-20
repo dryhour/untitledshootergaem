@@ -27,6 +27,11 @@ return {
 	AirFollow = 0, -- 0 to 1: how much your momentum turns with the camera by itself, with or without a key held
 	MaxAirSpeed = 32, -- bunny hop speed limit
 
+	-- Falling (FallService): a drop of up to FallSafe studs, from the highest point, does nothing; each stud beyond
+	-- it takes FallDamage health (shields soak it up as they do any hit). A jump on the flat falls about 4.
+	FallSafe = 16,
+	FallDamage = 3.5,
+
 	-- Short slows
 	HitSlow = 0.45, -- speed multiplier just after taking damage
 	HitSlowTime = 0.35,

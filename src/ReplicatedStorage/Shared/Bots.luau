@@ -5,17 +5,22 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Bodies = require(script.Parent:WaitForChild("Bodies"))
+
+local isClient = RunService:IsClient()
 
 local Bots = {
 	CharacterTag = "BotCharacter",
 	FolderName = "Bots",
 }
 
--- The bodies of every bot that has one in the world.
+-- The bodies of every bot that has one in the world (on a client, their puppets: Shared/Bodies).
 function Bots.characters(): { Model }
 	local list = {}
 	for _, character in CollectionService:GetTagged(Bots.CharacterTag) do
-		if character:IsA("Model") and character:IsDescendantOf(workspace) then
+		if character:IsA("Model") and character:IsDescendantOf(workspace) and (not isClient or Bodies.isPuppet(character)) then
 			table.insert(list, character)
 		end
 	end
@@ -24,6 +29,9 @@ end
 
 -- Every player's body and every bot's.
 function Bots.allCharacters(): { Model }
+	if isClient then
+		return Bodies.all()
+	end
 	local list = Bots.characters()
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -56,8 +64,39 @@ function Bots.folders(): { Instance }
 	return if folder then folder:GetChildren() else {}
 end
 
+-- Everyone on a match squad (1 or 2), for the screens: the players, then the bots' folders. Read either one's attributes.
+function Bots.squad(squad: number): { Instance }
+	local list: { Instance } = {}
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("Squad") == squad then
+			table.insert(list, player)
+		end
+	end
+	table.sort(list, function(a, b)
+		return (a :: Player).UserId < (b :: Player).UserId
+	end)
+	local bots = {}
+	for _, folder in Bots.folders() do
+		if folder:GetAttribute("Squad") == squad then
+			table.insert(bots, folder)
+		end
+	end
+	table.sort(bots, function(a, b)
+		return a.Name < b.Name
+	end)
+	return table.move(bots, 1, #bots, #list + 1, list)
+end
+
+-- What to call someone from Bots.squad.
+function Bots.nameOf(who: Instance): string
+	return if who:IsA("Player") then who.DisplayName else (who:GetAttribute("DisplayName") or who.Name) :: string
+end
+
 -- A bot folder's body, or nil.
 function Bots.characterOf(folder: Instance): Model?
+	if isClient then
+		return Bodies.of(folder)
+	end
 	local value = folder:FindFirstChild("Character")
 	return if value and value:IsA("ObjectValue") then value.Value :: Model? else nil
 end

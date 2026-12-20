@@ -36,12 +36,12 @@ function Slide.step(self: any, dt: number, locked: boolean): number
 	return math.clamp(self.spring:step(dt), 0, 1)
 end
 
-local running: { [Tool]: any } = {}
+local running: { [Instance]: any } = {}
 local rests: { [Weld]: CFrame } = {}
 
 -- The slide of a gun that somebody else is holding, which moves from now until it is at rest; nil without one.
 local function run(tool: Instance?): any
-	if not tool or not tool:IsA("Tool") then
+	if not tool or not (tool:IsA("Tool") or tool.Name == "HeldLook") then -- a tool, or a copy of one in a hand (Held)
 		return nil
 	end
 	local active = running[tool]

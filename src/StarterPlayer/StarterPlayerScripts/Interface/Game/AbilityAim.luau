@@ -14,6 +14,8 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local Held = require(Shared:WaitForChild("Held"))
 local Config = require(Shared:WaitForChild("AbilityConfig"))
 local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
 local Aim = require(Shared:WaitForChild("AbilityAim"))
@@ -594,7 +596,7 @@ local function putAway(restore: boolean)
 	local _, humanoid = living()
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if restore and was and was.previous and humanoid and was.previous.Parent == backpack then
-		humanoid:EquipTool(was.previous)
+		Held.equip(player, was.previous)
 	end
 end
 
@@ -611,9 +613,9 @@ local function takeOut(key: string, name: string, previous: Tool?)
 		return
 	end
 	-- taken out while the weapon is away for a Rift: this one brings it back instead
-	held = { key = key, name = name, previous = previous or riftTool or character:FindFirstChildOfClass("Tool") }
+	held = { key = key, name = name, previous = previous or riftTool or Held.get(player) }
 	riftTool = nil
-	humanoid:UnequipTools()
+	Held.equip(player, nil)
 	-- our own orb, in front of the camera
 	local tool = Instance.new("Tool")
 	local handle = Instance.new("Part")
@@ -721,7 +723,7 @@ local function riftReturn(tool: Tool?)
 		local _, humanoid = living()
 		local backpack = player:FindFirstChildOfClass("Backpack")
 		if tool and humanoid and not held and tool.Parent == backpack then
-			humanoid:EquipTool(tool) -- GunController draws it, coming up from below
+			Held.equip(player, tool) -- GunController draws it, coming up from below
 		end
 	end)
 end
@@ -1687,7 +1689,7 @@ setViewing = function(on: boolean)
 	local character, humanoid, root = living()
 	if on then
 		cancel(false)
-		viewPrevious = character and character:FindFirstChildOfClass("Tool")
+		viewPrevious = if character then Held.get(player) else nil
 		BodyViewController:enter("Dropcam")
 		camera.CameraType = Enum.CameraType.Scriptable
 		if root then
@@ -1705,7 +1707,7 @@ setViewing = function(on: boolean)
 		end
 		local backpack = player:FindFirstChildOfClass("Backpack")
 		if humanoid and viewPrevious and viewPrevious.Parent == backpack then
-			humanoid:EquipTool(viewPrevious)
+			Held.equip(player, viewPrevious)
 		end
 		viewPrevious = nil
 	end
@@ -1829,7 +1831,8 @@ end
 -- Scan: someone it caught, and being caught
 ---------------------------------------------------------------------
 -- Called by AbilityService: our side's scan caught `character` moving. A live outline, through walls.
-function AbilityAim.scanned(_self, character: Model?, seconds: number)
+function AbilityAim.scanned(_self, id: number?, seconds: number)
+	local character = if id then Bodies.of(id) else nil
 	if not character or not character.Parent then
 		return
 	end
@@ -2175,6 +2178,8 @@ local function action(context: InputContext, name: string, keys: { Enum.KeyCode 
 	return new
 end
 
+local stopHeld: (() -> ())? = nil
+
 local function watch(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.Died:Connect(function()
@@ -2182,15 +2187,19 @@ local function watch(character: Model)
 		setViewing(false)
 	end)
 	-- taking out a weapon puts the ability away; looking away from the Dropcam too
-	character.ChildAdded:Connect(function(child)
-		if child:IsA("Tool") then
-			if held then
-				cancel(false)
-			end
-			if viewing then
-				viewPrevious = nil
-				setViewing(false)
-			end
+	if stopHeld then
+		stopHeld()
+	end
+	stopHeld = Held.onChanged(function(who, child)
+		if who ~= player or player.Character ~= character or not child then
+			return
+		end
+		if held then
+			cancel(false)
+		end
+		if viewing then
+			viewPrevious = nil
+			setViewing(false)
 		end
 	end)
 end
@@ -2377,11 +2386,11 @@ function AbilityAim.start(_self)
 			local character = player.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			local waited = os.clock() - wallSince
-			if held or not humanoid or (character and character:FindFirstChildOfClass("Tool")) then
+			if held or not humanoid or (character and Held.get(player)) then
 				wallTool = nil -- something else is out now
 			elseif (wallFree and waited >= wallWait) or (wallWait == TOSS_TIME and waited > 0.5 and not player:GetAttribute("FlameWallOut")) or waited > 8 then
 				if wallTool.Parent == player:FindFirstChildOfClass("Backpack") then
-					humanoid:EquipTool(wallTool)
+					Held.equip(player, wallTool)
 				end
 				wallTool = nil
 			end

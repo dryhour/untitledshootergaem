@@ -110,10 +110,8 @@ function BombService.giveToSomeone(self)
 	local choices = {}
 	for _, player in Roster.all() do
 		local backpack = player:FindFirstChildOfClass("Backpack")
-		local character = player.Character
-		-- once they have their guns, so it comes last on the hotbar. The one in hand has left the backpack, so
-		-- someone with a single gun (the second half starts everyone with one) has nothing in it.
-		local armed = (backpack ~= nil and #backpack:GetChildren() > 0) or (character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil)
+		-- once they have their guns, so it comes last on the hotbar (tools stay in the backpack, in hand too)
+		local armed = backpack ~= nil and #backpack:GetChildren() > 0
 		if TeamService:isOn(player, "Attackers") and living(player) and backpack and armed then
 			table.insert(choices, player)
 		end

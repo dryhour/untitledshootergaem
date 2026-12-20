@@ -5,6 +5,7 @@ local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Held = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Held"))
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -15,6 +16,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ab
 local ReplayLog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReplayLog"))
 local AbilityFx = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityFx"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
+local Bodies = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bodies"))
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
 local ViewmodelMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelMotion"))
 local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
@@ -92,12 +94,24 @@ local function putAway()
 	end
 end
 
+local stopHeld: (() -> ())? = nil
+
 local function watch(character: Model)
 	putAway()
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.Died:Connect(putAway)
-	character.ChildAdded:Connect(function(child)
-		if humanoid.Health <= 0 or not child:IsA("Tool") or not CollectionService:HasTag(child, "Gadget") then
+	if stopHeld then
+		stopHeld()
+	end
+	-- what we hold (Shared/Held): tools stay in the Backpack
+	stopHeld = Held.onChanged(function(who, child, was)
+		if who ~= player or player.Character ~= character then
+			return
+		end
+		if was and was == heldTool then
+			putAway()
+		end
+		if not child or humanoid.Health <= 0 or not CollectionService:HasTag(child, "Gadget") then
 			return
 		end
 		putAway()
@@ -106,11 +120,6 @@ local function watch(character: Model)
 		if handle and heldTool == child then
 			viewmodel = ViewmodelController:buildItem(child, handle, 0.6, RIGHT_HAND, LEFT_HAND)
 			motion = ViewmodelMotion.new(GunConfig.Base.Springs)
-		end
-	end)
-	character.ChildRemoved:Connect(function(child)
-		if child == heldTool then
-			putAway()
 		end
 	end)
 end
@@ -315,7 +324,7 @@ local function showAbilities(flying: string?)
 		states[key] = state
 		table.insert(words, doing)
 	end
-	local character = if watching then (if watching:IsA("Player") then watching.Character else Bots.characterOf(watching)) else living()
+	local character = if watching then Bodies.of(watching) else living()
 	local shield = character and character:GetAttribute("Shield")
 	if type(shield) == "number" and shield > 0 then
 		table.insert(words, `SHIELD {math.ceil(shield)}`)

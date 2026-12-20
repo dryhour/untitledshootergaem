@@ -8,6 +8,7 @@ local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"
 local RoundController = require(script.Parent.RoundController)
 local SmokeController = require(script.Parent.SmokeController)
 local KillCamController = require(script.Parent.KillCamController)
+local Bodies = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bodies"))
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
 local SightWalls = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SightWalls"))
 local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
@@ -175,7 +176,7 @@ local function update()
 	for _, other in Players:GetPlayers() do
 		if other ~= player then
 			live[other] = true
-			updateOne(other, other.Character)
+			updateOne(other, Bodies.of(other))
 		end
 	end
 	for _, folder in Bots.folders() do

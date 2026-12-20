@@ -16,6 +16,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local AbilityFx = require(Shared:WaitForChild("AbilityFx"))
 local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
@@ -1130,7 +1131,7 @@ local ARMOR_SEE = 0.5 -- how much of your flames shows: more see-through than ma
 -- Your Armor rig's ArmorAtt (its flames), put as made into every body part of theirs: the rig the game uses has
 -- more parts than yours, so each gets the same one. Our own head gets none, or it would fill our view.
 local function armorOn(character: Instance)
-	if not character:IsA("Model") or armored[character] then
+	if not character:IsA("Model") or armored[character] or Bodies.isConcealed(character) then
 		return
 	end
 	local template = AbilityLooks.get("FireArmor", "Armor")
@@ -1282,7 +1283,7 @@ local function riftTravel(from: Vector3, to: Vector3, seconds: number)
 end
 
 local function aimOn(character: Instance)
-	if not character:IsA("Model") or armSparks[character] then
+	if not character:IsA("Model") or armSparks[character] or Bodies.isConcealed(character) then
 		return
 	end
 	local list = {}
@@ -1477,6 +1478,9 @@ end
 
 local watched: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local function watch(character: Instance)
+	if Bodies.isConcealed(character) then
+		return -- its puppet is drawn instead (PuppetController)
+	end
 	refresh(character)
 	if character:IsA("Model") and not watched[character] then
 		watched[character] = true

@@ -1,0 +1,206 @@
+-- Moves bots' bodies with our own code instead of Roblox physics, so a body can later live where there is no physics
+-- (the server's Camera, which no client is sent). The root is anchored and the limbs follow it on their joints.
+--
+-- BotService says how fast it wants to go along the ground (want) and when to jump; every frame each body here walks
+-- that way, sliding along walls, walking up ledges and ramps up to STEP_UP, keeping to the floor down slopes and
+-- steps up to STEP_DOWN, and falling with gravity off anything higher. The root's AssemblyLinearVelocity is kept to
+-- what it really did, for whatever reads it (animations, aim, MotionService). Something that sets that velocity from
+-- outside (an ability) is taken up: it is where the next frame starts from.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CharacterCollider = require(Shared.CharacterCollider)
+local Config = require(Shared.MovementConfig)
+local Simulation = require(Shared.MovementSimulation)
+
+local STEP_UP = 1.5 -- studs of ledge walked straight up (curbs, ramps)
+local STEP_DOWN = 2 -- studs of drop it stays on the floor over, walking down
+local HEIGHT = 5.5 -- studs from the feet to the top of the head
+local SKIN = 0.05 -- studs kept off walls
+local FOOT = Config.ColliderRadius * 1.4 -- the square it stands on
+local WIDTH = Config.ColliderRadius * 2
+
+type Body = {
+	character: Model,
+	root: BasePart,
+	humanoid: Humanoid,
+	params: RaycastParams,
+	want: Vector3, -- along the ground, studs/second
+	jump: boolean,
+	grounded: boolean,
+	held: boolean, -- moved by someone else for now (a Rift trip)
+	sent: Vector3, -- the velocity written last frame, to spot one set from outside
+}
+
+local bodies: { [Model]: Body } = {}
+
+local BotMover = {}
+
+local function standHeight(body: Body): number
+	return body.root.Size.Y / 2 + body.humanoid.HipHeight
+end
+
+-- Takes `character` over: from now on only this moves it.
+function BotMover.attach(character: Model)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	params.CollisionGroup = CharacterCollider.Group
+	root.Anchored = true
+	bodies[character] = {
+		character = character,
+		root = root,
+		humanoid = humanoid,
+		params = params,
+		want = Vector3.zero,
+		jump = false,
+		grounded = false,
+		held = false,
+		sent = Vector3.zero,
+	}
+	character.Destroying:Connect(function()
+		bodies[character] = nil
+	end)
+end
+
+-- How fast it wants to go along the ground (studs/second); the up and down of it is ignored.
+function BotMover.want(character: Model, velocity: Vector3)
+	local body = bodies[character]
+	if body then
+		body.want = Vector3.new(velocity.X, 0, velocity.Z)
+	end
+end
+
+-- Jumps the next time it stands on something.
+function BotMover.jump(character: Model)
+	local body = bodies[character]
+	if body then
+		body.jump = true
+	end
+end
+
+-- Whether it stands on something (in place of Humanoid.FloorMaterial, which an anchored body never updates).
+function BotMover.grounded(character: Model): boolean
+	local body = bodies[character]
+	return body ~= nil and body.grounded
+end
+
+-- While `on`, it is left where whoever moves it puts it, and doesn't fall.
+function BotMover.hold(character: Model, on: boolean)
+	local body = bodies[character]
+	if body then
+		body.held = on
+		body.grounded = false
+		body.sent = Vector3.zero
+		body.root.AssemblyLinearVelocity = Vector3.zero
+	end
+end
+
+-- Moves `position` by `move` along the ground, sliding along whatever is in the way. Returns where it got to and
+-- the part of `velocity` that wasn't into a wall.
+local function slide(body: Body, position: Vector3, feet: number, move: Vector3, velocity: Vector3): (Vector3, Vector3)
+	local size = Vector3.new(WIDTH, HEIGHT - STEP_UP, WIDTH)
+	local middle = feet + STEP_UP + size.Y / 2
+	for _ = 1, 3 do
+		if move.Magnitude < 1e-4 then
+			break
+		end
+		local from = CFrame.lookAlong(Vector3.new(position.X, middle, position.Z), move.Unit)
+		local hit = workspace:Blockcast(from, size, move, body.params)
+		if not hit then
+			position += move
+			break
+		end
+		local free = math.max(hit.Distance - SKIN, 0)
+		position += move.Unit * free
+		local left = move - move.Unit * free
+		local normal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+		if normal.Magnitude < 1e-3 then
+			break
+		end
+		normal = normal.Unit
+		move = left - normal * left:Dot(normal)
+		local into = velocity:Dot(normal)
+		if into < 0 then
+			velocity -= normal * into
+		end
+	end
+	return position, velocity
+end
+
+local function step(body: Body, dt: number)
+	local root, humanoid = body.root, body.humanoid
+	local stand = standHeight(body)
+	local position = root.Position
+	local feet = position.Y - stand
+
+	-- a velocity set from outside since last frame is where this one starts
+	local actual = root.AssemblyLinearVelocity
+	local outside = (actual - body.sent).Magnitude > 0.01
+	local vy = actual.Y
+	local along = if outside then Vector3.new(actual.X, 0, actual.Z) else body.want
+	if not body.grounded and not outside then
+		along = Vector3.new(actual.X, 0, actual.Z):Lerp(body.want, math.min(dt * 2, 1)) -- a little steering in the air
+	end
+
+	position, along = slide(body, position, feet, along * dt, along)
+
+	if body.jump and body.grounded then
+		vy = Simulation.jumpSpeed()
+		body.grounded = false
+	end
+	body.jump = false
+
+	-- the floor: anything from STEP_UP above the feet down to STEP_DOWN below them (only falling distance in the air)
+	local reach = if body.grounded and vy <= 0 then STEP_DOWN else math.max(-vy * dt, 0)
+	local probe = CFrame.new(position.X, feet + STEP_UP + 0.1, position.Z)
+	local floor = if vy <= 0
+		then workspace:Blockcast(probe, Vector3.new(FOOT, 0.1, FOOT), Vector3.new(0, -(STEP_UP + 0.1 + reach), 0), body.params)
+		else nil
+	if floor then
+		position = Vector3.new(position.X, floor.Position.Y + stand, position.Z)
+		vy = 0
+		body.grounded = true
+	else
+		body.grounded = false
+		vy -= (workspace.Gravity + Config.ExtraGravity) * dt
+		local rise = vy * dt
+		if rise > 0 then
+			local head = CFrame.new(position.X, feet + HEIGHT - 0.1, position.Z)
+			local ceiling = workspace:Blockcast(head, Vector3.new(FOOT, 0.1, FOOT), Vector3.new(0, rise, 0), body.params)
+			if ceiling then
+				rise = math.max(ceiling.Distance - SKIN, 0)
+				vy = 0
+			end
+		end
+		position += Vector3.new(0, rise, 0)
+	end
+
+	if position.Y < workspace.FallenPartsDestroyHeight then
+		humanoid.Health = 0 -- fell out of the world
+		return
+	end
+	root.CFrame = CFrame.new(position) * root.CFrame.Rotation
+	local velocity = Vector3.new(along.X, vy, along.Z)
+	root.AssemblyLinearVelocity = velocity
+	body.sent = velocity
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	dt = math.min(dt, 0.1)
+	for character, body in bodies do
+		if body.held or body.humanoid.Health <= 0 or not character:IsDescendantOf(workspace) then
+			continue
+		end
+		step(body, dt)
+	end
+end)
+
+return BotMover

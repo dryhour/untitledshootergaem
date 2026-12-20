@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared.Held)
 local Config = require(Shared.AbilityConfig)
 local FLAGS = require(Shared.FLAGS)
 local GrenadeConfig = require(Shared.GrenadeConfig)
@@ -485,8 +486,7 @@ end
 -- Called by AbilityController: the left button with a gadget in hand.
 function AbilityService.gadget(self, player: Player, origin: any, direction: any)
 	local from = aim(self, player, origin, direction)
-	local character = player.Character
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not from or not tool or not CollectionService:HasTag(tool, "Gadget") or GrenadeService:isLocked() then
 		return
 	end
@@ -762,7 +762,7 @@ function AbilityService.testGadget(self, player: Player, item: any)
 	self:giveGadget(player, item)
 	for _, tool in backpack:GetChildren() do
 		if not before[tool] and tool:IsA("Tool") then
-			humanoid:EquipTool(tool)
+			Held.equip(player, tool)
 			break
 		end
 	end

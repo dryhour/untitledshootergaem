@@ -6,6 +6,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 local Config = require(script.Parent:WaitForChild("MovementConfig"))
 local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"))
 local GunStats = require(script.Parent:WaitForChild("GunStats"))
+local Held = require(script.Parent:WaitForChild("Held"))
 local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 
 local FEET_REACH = 0.4 -- studs the floor may be below the feet and still be jumped from
@@ -166,14 +167,14 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	local sneaking = held(player, "Walk")
 	local speed = if crouching then Config.CrouchSpeed elseif sneaking then Config.WalkSpeed else Config.RunSpeed
 	if not crouching and not sneaking then
-		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
+		local tool = Held.get(player)
 		if not tool or tool:HasTag("Knife") then
 			speed = Config.EmptyHandsSpeed -- no gun in hand: quicker
 		end
 	end
 
 	if held(player, "Aim") then
-		local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
+		local tool = Held.get(player)
 		local gun = tool and GunStats.of(tool)
 		if gun and not tool:GetAttribute("Reloading") then
 			-- sneaking slows aimed walking by as much as it slows running, so it stays silent

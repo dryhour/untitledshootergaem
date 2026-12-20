@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local Held = require(Shared:WaitForChild("Held"))
 local Config = require(Shared:WaitForChild("KnifeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
@@ -95,23 +97,24 @@ local function takeOut(tool: Tool)
 	refreshInput()
 end
 
+local stopHeld: (() -> ())? = nil
+
 local function watch(character: Model)
 	putAway()
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local function added(child: Instance)
-		if humanoid.Health > 0 and child:IsA("Tool") and CollectionService:HasTag(child, "Knife") then
-			takeOut(child)
-		end
+	if stopHeld then
+		stopHeld()
 	end
-	character.ChildAdded:Connect(added)
-	character.ChildRemoved:Connect(function(child)
-		if child == held then
-			for _, part in child:GetChildren() do
-				if part:IsA("BasePart") then
-					part.LocalTransparencyModifier = 0
-				end
-			end
+	-- what we hold (Shared/Held): tools stay in the Backpack
+	stopHeld = Held.onChanged(function(who, child, was)
+		if who ~= player or player.Character ~= character then
+			return
+		end
+		if was and was == held then
 			putAway()
+		end
+		if child and humanoid.Health > 0 and CollectionService:HasTag(child, "Knife") then
+			takeOut(child)
 		end
 	end)
 	humanoid.Died:Connect(putAway)
@@ -125,8 +128,8 @@ local function swing()
 end
 
 -- Called by KnifeService: someone else swung theirs.
-function KnifeController.swung(_self, position: Vector3, character: Model?)
-	CharacterPose.swingKnife(character)
+function KnifeController.swung(_self, position: Vector3, id: number)
+	CharacterPose.swingKnife(Bodies.of(id))
 	WorldSound.play(Config.SwingSound, position, 0.08, Config.SoundNear, Config.SoundFar, 0.7)
 end
 

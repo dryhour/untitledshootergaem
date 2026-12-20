@@ -23,6 +23,12 @@ local DEFAULTS = {
 	MAP = "", -- the name of the map to play (in Assets.Maps), or empty for a random one
 	AI_ENABLED = true, -- with TEAMS_ENABLED: bots fill every slot people haven't taken (five a side), for the
 	-- whole match: they buy, carry and plant the bomb, hold angles, defuse and use their abilities (BotService)
+	BLOCK_FAKE_SHOTS = false, -- shots fired without pulling the trigger do nothing (Modules/TriggerCheck); off, they are only noted
+	FOG_OF_WAR = true, -- each player is sent only the enemies their side could see (VisibilityService, Modules/Pvs); off, everyone
+	-- is sent everyone
+	CORRECT_SPREAD = true, -- shots said to be more accurate than they can be get the spread they should have (Modules/SpreadCheck)
+	PUNISH_CHEATERS = true, -- someone with enough hidden flags is banned for an hour and the match ends (PunishService); off, it
+	-- is only written in the server's log
 	AI_DIFFICULTY = 3, -- how good the bots are: 1 easy, 2 normal, 3 hard (read when the bots are made)
 }
 

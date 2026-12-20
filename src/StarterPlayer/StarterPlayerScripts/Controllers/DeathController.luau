@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
@@ -33,6 +34,7 @@ local function copyBody(character: Model): Model?
 		return nil
 	end
 	body.Name = "Body"
+	body:SetAttribute(Bodies.Attribute, nil) -- nobody's puppet: only a look-alike
 	for _, tag in CollectionService:GetTags(body) do
 		CollectionService:RemoveTag(body, tag)
 	end
@@ -43,7 +45,7 @@ local function copyBody(character: Model): Model?
 			item.LocalTransparencyModifier = 0
 		elseif item:IsA("Highlight") and item.Name == "EnemyOutline" then
 			item:Destroy() -- not the body's
-		elseif item:IsA("Tool") or item:IsA("Sound") or item:IsA("LuaSourceContainer") or item:IsA("Animator") then
+		elseif item:IsA("Tool") or item.Name == "HeldLook" or item:IsA("Sound") or item:IsA("LuaSourceContainer") or item:IsA("Animator") then
 			item:Destroy()
 		end
 	end
@@ -123,12 +125,13 @@ end
 -- Called by DeathService.
 function DeathController.died(
 	_self,
-	character: Model?,
+	who: any, -- an id (Shared/Bodies), or a dummy itself
 	velocity: Vector3,
 	partName: string?,
 	knock: Vector3?,
 	blown: Blown?
 )
+	local character: Model? = if type(who) == "number" then Bodies.of(who) else who
 	if not character or not character.Parent then
 		return -- too far away to be loaded here
 	end

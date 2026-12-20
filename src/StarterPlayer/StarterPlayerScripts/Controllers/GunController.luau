@@ -10,7 +10,10 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local Held = require(Shared:WaitForChild("Held"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
@@ -31,7 +34,6 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
 local MovementController = require(script.Parent.MovementController)
-local Movement = require(Shared:WaitForChild("MovementConfig"))
 
 -- Gun controls (Input Action System), built here so they travel with this script.
 -- The context is only enabled while a gun is out and the mouse is locked.
@@ -68,6 +70,7 @@ local awaited: Tool? = nil -- in our hand, but not all of it has reached us yet
 local character, humanoid, rootPart = nil, nil, nil
 
 local firing, aiming = false, false
+local held, pull, shotsFired = false, 0, 0 -- the trigger is down; how often it was pulled, and every shot so far (see letGo, fireShot)
 local sentAim = false -- what the server was last told (so spectators see it)
 local nextShot, lastShotTime, shotIndex = 0, 0, 0
 local burstLeft = 0 -- rounds still to come of a burst
@@ -85,6 +88,24 @@ local function syncAmmo()
 	end
 end
 
+-- The server is told of every pull of the trigger: it takes no shots without one (Modules/TriggerCheck).
+local function pullTrigger()
+	firing = true
+	if not held then
+		held = true
+		pull += 1
+		GunController.networker:fire("trigger", true, pull)
+	end
+end
+
+local function letGo()
+	firing = false
+	if held then
+		held = false
+		GunController.networker:fire("trigger", false, pull)
+	end
+end
+
 -- Gun controls only work while a gun is out and the mouse is locked (V unlocks it).
 local function refreshInput()
 	local free = MouseController.free
@@ -92,7 +113,8 @@ local function refreshInput()
 	context.Enabled = gun ~= nil and not free and not away
 	UserInputService.MouseIconEnabled = gun == nil or free
 	if free or away then
-		firing, aiming = false, false
+		letGo()
+		aiming = false
 		burstLeft = 0
 	end
 end
@@ -119,7 +141,8 @@ local function unequip(swapping: boolean?)
 	ViewmodelController:destroy(gun.viewmodel)
 	setToolHidden(gun.tool, false)
 	gun = nil
-	firing, aiming = false, false
+	letGo()
+	aiming = false
 	burstLeft = 0
 	aimAlpha = 0
 	if sentAim then
@@ -168,7 +191,7 @@ function equip(tool, swapping, since)
 		awaited = tool
 		task.spawn(function()
 			local warnAt = os.clock() + 5
-			while awaited == tool and tool.Parent == character do
+			while awaited == tool and Held.get(player) == tool do
 				if ViewmodelController:isReady(tool) then
 					equip(tool, false, drawnAt)
 					return
@@ -284,32 +307,19 @@ end
 -- Shooting
 ---------------------------------------------------------------------
 local lastAirTime = -math.huge -- os.clock() when last seen off the ground
-local function currentSpread()
-	local cfg = gun.cfg
-	local spread = cfg.HipSpread + (cfg.AimSpread - cfg.HipSpread) * aimAlpha
-	if rootPart then
-		local v = rootPart.AssemblyLinearVelocity
-		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
-		-- stopping (or counter-strafing) gets accuracy back before you are fully still
-		-- Aiming slows you below the hip-fire allowance, so it is judged against the aimed speed
-		local free = Movement.RunSpeed * Movement.AccurateSpeed
-		free += (Movement.AimAccurateSpeed - free) * aimAlpha
-		local full = Movement.RunSpeed + (cfg.AimWalkSpeed - Movement.RunSpeed) * aimAlpha
-		local moving = (speed - free) / math.max(full - free, 1)
-		local aimed = if cfg.Scope then 1 else 0.5
-		spread += cfg.MoveSpread * math.clamp(moving, 0, 1) * (1 - (1 - aimed) * aimAlpha)
-	end
+local function currentSpread(): number
+	local now = os.clock()
+	local velocity = if rootPart then rootPart.AssemblyLinearVelocity else Vector3.zero
 	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
-		lastAirTime = os.clock()
+		lastAirTime = now
 	end
-	spread += cfg.JumpSpread * math.clamp(1 - (os.clock() - lastAirTime) / cfg.LandRecoverTime, 0, 1)
-	if os.clock() - lastShotTime <= cfg.Recoil.ResetTime then -- the bloom of firing wears off
-		spread += math.min(shotIndex * cfg.HipBloomPerShot, cfg.HipBloomMax) * (1 - aimAlpha)
-	end
-	if MovementController:isCrouching() then
-		spread *= Movement.CrouchSpread
-	end
-	return spread
+	return GunSpread.amount(gun.cfg, {
+		aim = aimAlpha,
+		speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
+		landed = now - lastAirTime,
+		bloom = if now - lastShotTime <= gun.cfg.Recoil.ResetTime then shotIndex else 0, -- the bloom of firing wears off
+		crouched = MovementController:isCrouching(),
+	})
 end
 
 local lastDry = 0
@@ -368,17 +378,16 @@ local function fireShot(now)
 		shotIndex = 0
 	end
 
-	local cf = camera.CFrame
-	local radius = math.tan(math.rad(currentSpread())) * math.sqrt(rng:NextNumber())
-	local angle = rng:NextNumber() * math.pi * 2
-	local direction = (cf.LookVector + cf.RightVector * math.cos(angle) * radius + cf.UpVector * math.sin(angle) * radius).Unit
-	local origin = cf.Position
+	-- the server works out the same direction from these, and checks the spread (Modules/SpreadCheck)
+	shotsFired += 1
+	local origin, aim, spread = camera.CFrame.Position, camera.CFrame.LookVector, currentSpread()
+	local direction = GunSpread.direction(aim, spread, player:GetAttribute("SpreadSeed") or 0, shotsFired)
 
 	gun.ammo -= 1
 	gun.unsynced = true
 	shotIndex += 1
 	lastShotTime = now
-	GunController.networker:fire("fire", origin, direction)
+	GunController.networker:fire("fire", origin, aim, spread, pull, shotsFired)
 
 	-- what we see right away
 	local traced = EffectsController:isTracer(cfg, gun.ammo)
@@ -435,10 +444,6 @@ end
 ---------------------------------------------------------------------
 -- Every frame, right after the camera has moved
 ---------------------------------------------------------------------
-local function approach(value, target, dt, time)
-	return value + (target - value) * (1 - math.exp(-dt * 4 / time))
-end
-
 local function onRenderStep(dt)
 	if not gun then
 		return
@@ -478,7 +483,8 @@ local function onRenderStep(dt)
 
 	-- automatic fire, independent of frame rate
 	if player:GetAttribute("UsingAbility") then
-		firing, burstLeft = false, 0
+		letGo()
+		burstLeft = 0
 	end
 	while (firing or burstLeft > 0) and not gun.reloading and not drawing and now >= nextShot do
 		if gun.ammo <= 0 then
@@ -492,7 +498,7 @@ local function onRenderStep(dt)
 		if cfg.Burst then -- one burst for each pull of the trigger, which finishes by itself
 			if burstLeft == 0 then
 				burstLeft = cfg.Burst
-				firing = false
+				firing = false -- though the trigger is still down
 			end
 			burstLeft -= 1
 			if burstLeft > 0 then
@@ -520,7 +526,7 @@ local function onRenderStep(dt)
 		sentAim = wantAim
 		GunController.networker:fire("aim", wantAim)
 	end
-	aimAlpha = approach(aimAlpha, wantAim and 1 or 0, dt, cfg.AimTime)
+	aimAlpha = GunSpread.aiming(aimAlpha, wantAim, dt, cfg)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
 	Sensitivity.scale = Sensitivity.mouse(cfg.AimSensitivity, aimAlpha)
 
@@ -612,27 +618,33 @@ local function onCharacter(newCharacter)
 	character = newCharacter
 	humanoid = newCharacter:WaitForChild("Humanoid")
 	rootPart = newCharacter:WaitForChild("HumanoidRootPart")
-	newCharacter.ChildAdded:Connect(function(child)
-		if isGun(child) and humanoid.Health > 0 then
-			equip(child)
-		end
-	end)
-	newCharacter.ChildRemoved:Connect(function(child)
-		if gun and child == gun.tool then
-			unequip()
-		end
-	end)
 	humanoid.Died:Connect(unequip)
-	for _, child in newCharacter:GetChildren() do
-		if isGun(child) then
-			equip(child)
+	local tool = Held.get(player)
+	if tool and isGun(tool) then
+		equip(tool)
+	end
+end
+
+-- What we hold changed (Shared/Held: tools stay in the Backpack, so nothing comes into the body).
+local function onHeld(who: any, tool: Tool?, was: Tool?)
+	if who ~= player then
+		return
+	end
+	if tool and isGun(tool) then
+		if humanoid and humanoid.Health > 0 then
+			equip(tool)
 		end
+	elseif gun and was == gun.tool then
+		unequip()
+	elseif awaited and awaited == was then
+		awaited = nil
 	end
 end
 
 -- Called by GunService, on every client: a bullet hurt someone there.
-function GunController.wound(_self, part: any, position: any, normal: any)
-	if typeof(part) == "Instance" and part:IsA("BasePart") and typeof(position) == "Vector3" and typeof(normal) == "Vector3" then
+function GunController.wound(_self, ref: any, position: any, normal: any)
+	local part = Bodies.partFrom(ref) -- on someone's puppet, if it was a body part
+	if part and typeof(position) == "Vector3" and typeof(normal) == "Vector3" then
 		EffectsController:wound(part, position, normal)
 	end
 end
@@ -650,11 +662,17 @@ function GunController.headshotKill(_self)
 	Vignette:flash()
 end
 
--- Called by GunService.
-function GunController.shotFx(_self, tool: Instance?, shots: { { Vector3 } })
+-- Called by GunService: someone else (by id: Shared/Bodies) fired. What they hold is drawn on their puppet.
+function GunController.shotFx(_self, id: number, shots: { { Vector3 } })
+	local tool = Held.look(Bodies.of(id))
 	EffectsController:otherShot(tool, shots)
 	SpectateController:shot(tool)
 	Slide.kick(tool)
+end
+
+-- Called by GunService: someone we aren't shown fired; we only hear it.
+function GunController.heardShot(_self, from: Vector3, attrs: { [string]: any })
+	EffectsController:heardShot(from, attrs)
 end
 
 function GunController.init(self)
@@ -670,16 +688,14 @@ function GunController.start(_self)
 		if gun.reloading and gun.cfg.ShellTime and gun.ammo > 0 then
 			gun.reloading = false -- stop loading shells and shoot
 		end
-		firing = true
+		pullTrigger()
 		nextShot = math.max(nextShot, os.clock())
 		if gun.ammo <= 0 and not gun.drawnAt then
 			dryFire()
 			requestReload()
 		end
 	end)
-	fireAction.Released:Connect(function()
-		firing = false
-	end)
+	fireAction.Released:Connect(letGo)
 	aimAction.Pressed:Connect(function()
 		aiming = not MouseController.free
 	end)
@@ -710,6 +726,7 @@ function GunController.start(_self)
 	-- after SensitivityController (Camera + 1), so recoil isn't made bigger or smaller by the sensitivity
 	RunService:BindToRenderStep("GunController", Enum.RenderPriority.Camera.Value + 2, onRenderStep)
 
+	Held.onChanged(onHeld)
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then
 		onCharacter(player.Character)

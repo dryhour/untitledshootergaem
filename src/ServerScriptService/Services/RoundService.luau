@@ -18,6 +18,7 @@ local TeamService = require(script.Parent.TeamService)
 local AbilityService = require(script.Parent.AbilityService)
 local InventoryService = require(script.Parent.InventoryService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local Spawner = require(script.Parent.Parent.Modules.Spawner)
 
 -- In workspace:GetServerTimeNow(), which clients share, so a late message doesn't put their clock behind.
 local buyEnds = 0
@@ -52,7 +53,7 @@ end
 local function spawnPlayer(player: Player)
 	waitForTeam(player)
 	player.ReplicationFocus = nil
-	if not pcall(player.LoadCharacterAsync, player) then
+	if not pcall(Spawner.spawn, player) then
 		return -- they are leaving
 	end
 	local character = player.Character
@@ -234,7 +235,7 @@ function RoundService.init(self)
 		return
 	end
 	self.networker = Networker.server.new("RoundService", self, { self.ready, self.watch, self.watchBomb })
-	Players.CharacterAutoLoads = false -- one life; spawnPlayer does it
+	-- one life; spawnPlayer does it (Roblox makes no bodies at all: Modules/Spawner)
 	setWalls(true)
 	Players.PlayerAdded:Connect(function(player)
 		waitForTeam(player)

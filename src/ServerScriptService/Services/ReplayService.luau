@@ -10,7 +10,10 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
 local CharacterPose = require(ReplicatedStorage:WaitForChild("Shared").CharacterPose)
 local RackPose = require(ReplicatedStorage.Shared.RackPose)
+local Held = require(ReplicatedStorage.Shared.Held)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local BotMover = require(script.Parent.Parent.Modules.BotMover)
+local Spawner = require(script.Parent.Parent.Modules.Spawner)
 local DamageService = require(script.Parent.DamageService)
 local KillFeedService = require(script.Parent.KillFeedService)
 local GunService = require(script.Parent.GunService)
@@ -80,8 +83,17 @@ local function idOf(player: any, tool: Instance): number
 	return id
 end
 
+-- bots are moved by BotMover, which keeps their humanoid from ever seeing the floor
+local function inAir(character: Model, humanoid: Humanoid): boolean
+	if Roster.fromCharacter(character) and Roster.isBot(Roster.fromCharacter(character) :: any) then
+		return not BotMover.grounded(character)
+	end
+	return humanoid.FloorMaterial == Enum.Material.Air
+end
+
 local function heldTool(character: Model): Instance?
-	local tool = character:FindFirstChildOfClass("Tool")
+	local who = Roster.fromCharacter(character)
+	local tool = who and Held.get(who)
 	-- (a gun needs its body, to be shown)
 	return if tool and (tool:FindFirstChild("gun") or tool:FindFirstChild("Handle")) then tool else nil
 end
@@ -113,7 +125,7 @@ local function record()
 				if tool and tool:GetAttribute("Reloading") == true then 1 else 0,
 				if tool and tool:GetAttribute("Ammo") == 0 then 1 else 0,
 				root:GetAttribute("Drop") or 0,
-				if humanoid.FloorMaterial == Enum.Material.Air then 1 else 0,
+				if inAir(character :: Model, humanoid) then 1 else 0,
 				RackPose.progress(tool) or 1, -- how far through being drawn the gun is
 			})
 			while #frames > 0 and now - frames[1][1] > KEEP do
@@ -289,7 +301,7 @@ local function respawnAfter(player: Player, character: Model)
 		end
 		replaying[player] = nil
 		if player.Parent and (player.Character == character or player.Character == nil) then
-			pcall(player.LoadCharacterAsync, player)
+			pcall(Spawner.spawn, player)
 		end
 	end)
 end

@@ -29,6 +29,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared.Held)
 local Agents = require(Shared.Agents)
 local Bomb = require(Shared.Bomb)
 local CoverBreak = require(Shared.CoverBreak)
@@ -61,6 +62,7 @@ local KillFeedService = require(script.Parent.KillFeedService)
 local MatchService = require(script.Parent.MatchService)
 local PingService = require(script.Parent.PingService)
 local TeamService = require(script.Parent.TeamService)
+local BotMover = require(script.Parent.Parent.Modules.BotMover)
 
 -- Times in seconds, angles in degrees unless said otherwise. What is meant to be tweaked is in Modules/BotConfig.
 local LEVELS = BotConfig.Levels
@@ -203,8 +205,8 @@ local function spawnBot(bot: any)
 		local at = if sideOf(bot) == "Attackers" then layout.attackerSpawn else layout.defenderSpawn -- (SpawnService moves it)
 		character:PivotTo(CFrame.new(at + Vector3.yAxis * 3))
 	end
-	character.Parent = workspace
-	pcall(root.SetNetworkOwner, root, nil) -- the server moves it
+	character.Parent = workspace.CurrentCamera -- never sent to any client (Modules/Spawner)
+	BotMover.attach(character) -- moved by our code, not physics (Modules/BotMover)
 	CharacterCollider.fit(character)
 	local brain = brains[bot]
 	if brain then
@@ -484,7 +486,7 @@ local function drive(brain: Brain, wish: Vector3, dt: number, brake: boolean?)
 		wish = wish.Unit
 	end
 	local velocity: Vector3 = brain.velocity or Vector3.zero
-	if humanoid.FloorMaterial == Enum.Material.Air then
+	if not BotMover.grounded(brain.character :: Model) then
 		local moving = root.AssemblyLinearVelocity
 		velocity = Vector3.new(moving.X, 0, moving.Z) -- in the air it keeps what it had
 	else
@@ -530,7 +532,7 @@ local function drive(brain: Brain, wish: Vector3, dt: number, brake: boolean?)
 	brain.velocity = velocity
 	local speed = velocity.Magnitude
 	humanoid.WalkSpeed = speed
-	humanoid:Move(if speed > 0.05 then velocity.Unit else Vector3.zero, false)
+	BotMover.want(brain.character :: Model, velocity)
 end
 
 local function move(brain: Brain, dt: number)
@@ -613,7 +615,7 @@ local function move(brain: Brain, dt: number)
 	local now = os.clock()
 	if now >= brain.stuckCheck then
 		if (root.Position - brain.stuckFrom).Magnitude < 1.5 then
-			humanoid.Jump = true -- over whatever it is caught on, then a new path
+			BotMover.jump(brain.character :: Model) -- over whatever it is caught on, then a new path
 			brain.repathAt = 0
 			requestPath(brain, goal)
 		end
@@ -663,18 +665,18 @@ local function equipBest(brain: Brain)
 	end
 	local main, sidearm = gunsOf(brain.bot)
 	local want = if main and rounds(main) > 0 then main else sidearm or main
-	local held = brain.character:FindFirstChildOfClass("Tool")
+	local held = Held.get(brain.bot)
 	if want and held ~= want then
 		if held and held:GetAttribute("Reloading") then
 			return -- not in the middle of a reload
 		end
-		brain.humanoid:EquipTool(want)
+		Held.equip(brain.bot, want)
 		brain.equipAt = now + 1 -- never more than one switch a second, whatever is asking
 	end
 end
 
 local function heldGun(brain: Brain): (Tool?, any)
-	local tool = brain.character and brain.character:FindFirstChildOfClass("Tool")
+	local tool = brain.character and Held.get(brain.bot)
 	local cfg = tool and CollectionService:HasTag(tool, "Gun") and GunStats.of(tool)
 	if not tool or not cfg then
 		return nil, nil
@@ -740,7 +742,7 @@ local function shoot(brain: Brain, now: number)
 	if speed > MovementConfig.RunSpeed * 0.3 then
 		error += (cfg.MoveSpread or 3) * speed / MovementConfig.RunSpeed
 	end
-	if brain.humanoid.FloorMaterial == Enum.Material.Air then
+	if not BotMover.grounded(brain.character :: Model) then
 		error += (cfg.JumpSpread or 10) * 0.5
 	end
 	-- shots go where the crosshair is, which only comes onto them after it has swung round
@@ -949,7 +951,7 @@ local function throwAt(brain: Brain, found: Tool, kind: string, point: Vector3)
 		if not humanoid then
 			return
 		end
-		humanoid:EquipTool(found)
+		Held.equip(bot, found)
 		task.wait(0.35)
 		local _, _, _, head = living(bot)
 		if not head then
@@ -1212,10 +1214,10 @@ local function bomberRun(brain: Brain, now: number): boolean
 	brain.holdFire, brain.halt, brain.crouch, brain.walk = true, false, false, false
 	go(brain, run.position, 1)
 	brain.look = run.position + Vector3.yAxis * 1.5
-	local held = brain.character:FindFirstChildOfClass("Tool")
+	local held = Held.get(brain.bot)
 	if not run.cookedAt then
 		if grenade and held ~= grenade then
-			brain.humanoid:EquipTool(grenade)
+			Held.equip(brain.bot, grenade)
 		elseif held and held == grenade and flat(run.position - brain.root.Position).Magnitude <= MovementConfig.RunSpeed * GrenadeConfig.Fuse * BOMBER_REACH then
 			run.cookedAt = now
 			GrenadeService:cook(brain.bot)
@@ -1343,7 +1345,7 @@ local function sendDrone(brain: Brain, goal: Vector3, route: { Vector3 }?): bool
 	brain.busyUntil = os.clock() + 0.8
 	brain.droneGoal, brain.droneRoute = goal, route
 	task.spawn(function()
-		brain.humanoid:EquipTool(tool)
+		Held.equip(bot, tool)
 		task.wait(0.3)
 		local _, _, _, head = living(bot)
 		if head then
@@ -1367,7 +1369,7 @@ local function throwC4(brain: Brain, point: Vector3): boolean
 	brain.abilityAt = os.clock() + 4
 	brain.busyUntil = os.clock() + 1
 	task.spawn(function()
-		brain.humanoid:EquipTool(tool)
+		Held.equip(bot, tool)
 		task.wait(0.3)
 		local _, _, _, head = living(bot)
 		if head then
@@ -1426,7 +1428,7 @@ local function devices(brain: Brain, now: number): boolean
 	if charge and tool and now >= brain.busyUntil and enemiesNear(bot, charge.Position, 10) > 0 then
 		brain.busyUntil = now + 0.6
 		task.spawn(function()
-			brain.humanoid:EquipTool(tool)
+			Held.equip(bot, tool)
 			task.wait(0.15)
 			local _, _, _, head = living(bot)
 			if head then
@@ -2513,6 +2515,16 @@ local function afterWin(brain: Brain, now: number, bomb: any)
 	brain.spot, brain.tactic = nil, nil -- they know where the shots came from: somewhere else now
 end
 
+-- Whether a real player is on this bot's team.
+local function withPlayer(bot: any): boolean
+	for _, player in Players:GetPlayers() do
+		if player.Team ~= nil and player.Team == bot.Team then
+			return true
+		end
+	end
+	return false
+end
+
 local function think(brain: Brain, now: number)
 	local bot = brain.bot
 	local side = sideOf(bot)
@@ -2529,7 +2541,9 @@ local function think(brain: Brain, now: number)
 		if not brain.bought then
 			brain.bought = true
 			if FLAGS.MATCHES_ENABLED then
-				task.delay(rng:NextNumber(0.5, 3), function()
+				-- with a player on its team it holds on to its credits for a while, in case they ask it for a gun
+				local wait = if withPlayer(bot) then rng:NextNumber(14, 19) else rng:NextNumber(0.5, 3)
+				task.delay(wait, function()
 					if living(bot) then
 						MatchService:botBuy(bot)
 					end
@@ -2762,7 +2776,7 @@ end
 local WATCHED = { "Held", "Reloading", "BombUse", "Crouch" }
 local function watchFlips(brain: Brain, now: number)
 	local character = brain.character
-	local tool = character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(brain.bot)
 	local seen = {
 		Held = if tool then tool.Name else "",
 		Reloading = if tool then tostring(tool:GetAttribute("Reloading")) else "",

@@ -15,6 +15,7 @@ local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local Held = require(Shared:WaitForChild("Held"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
@@ -83,7 +84,7 @@ type Rig = {
 	pitch: number,
 	raised: number, -- 0 arms as animated, 1 on the gun
 	aimAlpha: number, -- 0 gun at the hip, 1 up at the eye, aiming
-	tool: Tool?,
+	tool: Instance?, -- the copy of the tool in its hand (Shared/Held)
 	hold: Hold?,
 	reloading: boolean,
 	reloadStart: number?, -- os.clock(); nil once the magazine is swapped
@@ -205,7 +206,7 @@ end
 
 -- Works out how to hold `tool`. All of it is relative to the upper torso, so it stays
 -- the same however the body tilts and only has to be done once per gun.
-local function holdGun(rig: Rig, tool: Tool): (Hold?, number)
+local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 	local cfg = GunConfig[tool:GetAttribute("GunType")]
 	local body = tool:FindFirstChild("gun") :: BasePart?
 	local right = body and body:FindFirstChild("RightGrip") :: Attachment?
@@ -429,7 +430,7 @@ local function poseLegs(rig: Rig)
 end
 
 local function pose(character: Model, rig: Rig, pitch: number, dt: number)
-	local tool = character:FindFirstChildOfClass("Tool")
+	local tool = Held.look(character)
 	if tool ~= rig.tool then
 		rig.tool = tool
 		rig.reloading, rig.reloadStart, rig.shellAlpha = false, nil, 0
@@ -451,7 +452,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local raised = rig.raised
 
 	local knife = rig.knife
-	local slashing = knife ~= nil and tool ~= nil and tool:HasTag("Knife") and os.clock() - knife.swungAt < KnifeSwing.Low
+	local slashing = knife ~= nil and Held.isA(tool, "Knife") and os.clock() - knife.swungAt < KnifeSwing.Low
 	rig.swinging = math.clamp(rig.swinging + (if slashing then dt / KNIFE_IN else -dt / KNIFE_OUT), 0, 1)
 	local slash: { [string]: CFrame }?, twist = nil, 0
 	if knife and rig.swinging > 0 then

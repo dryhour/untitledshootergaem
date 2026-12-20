@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared.Held)
 local FLAGS = require(Shared.FLAGS)
 local GunConfig = require(Shared.GunConfig)
 local GunModels = require(Shared.GunModels)
@@ -63,7 +64,7 @@ local function arm(player: any)
 	end
 	local tool = LoadoutService:give(player, gunType)
 	if tool then
-		humanoid:EquipTool(tool)
+		Held.equip(player, tool)
 	end
 end
 

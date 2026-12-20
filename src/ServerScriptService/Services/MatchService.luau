@@ -9,7 +9,8 @@
 -- plant pay too. Each player gets a receipt for what the round paid them.
 -- Whoever is alive when a round ends keeps what they have; the dead start again from their free gun, but keep
 -- the ability charges (and gadget) they hadn't used.
--- A player can ask for one of their guns (right click in the shop); a teammate can buy it for them.
+-- A player can ask for one of their guns (right click in the shop); a teammate can buy it for them,
+-- and a bot on their team does so by itself if it can afford it.
 -- The two teams are squads 1 and 2; which one is attacking changes, and player.Team follows it.
 -- What everyone can see is in player attributes: Squad, Agent, Locked, Credits, Guns (names, with commas) and
 -- Wants (the place in their agent's Guns of the one they have asked for).
@@ -75,6 +76,7 @@ type Member = {
 }
 
 local phase: Phase = "lobby"
+local BOT_GIFT_DELAY = 1 -- seconds after being asked for a gun before a bot buys it
 local AUTO_START_DELAY = 3 -- seconds after joining in Studio before the match starts by itself
 local members: { [Player]: Member } = {}
 local selectEnds = 0 -- workspace:GetServerTimeNow()
@@ -252,12 +254,12 @@ function MatchService.tellAll(self)
 	telling = true
 	task.defer(function()
 		telling = false
+		for _, bot in Roster.bots() do
+			publish(bot) -- what a player shows of themselves. First, so the screens "changed" updates can read it
+		end
 		for _, player in Players:GetPlayers() do
 			publish(player)
 			self.networker:fire(player, "changed", snapshot(player))
-		end
-		for _, bot in Roster.bots() do
-			publish(bot) -- what a player shows of themselves, for the scoreboard
 		end
 	end)
 end
@@ -783,6 +785,52 @@ function MatchService.sell(self, player: Player, item: any)
 	trade(self, player, item, true)
 end
 
+-- `payer` (a player or a bot) buys `other` the gun they have asked for. Returns why not, if it can't be.
+local function giveGun(self, payer: any, other: Player): string?
+	local buyer, member = members[payer], members[other]
+	local index = member.request
+	local entry = index and gunsOf(member)[index]
+	if not index or not entry or member.guns[index] then
+		return "THEY DON'T NEED IT ANY MORE"
+	end
+	local why = cantBuy(payer)
+	if why then
+		return why
+	end
+	if not other:GetAttribute("Alive") then
+		return "THEY CAN'T TAKE IT NOW"
+	end
+	if buyer.credits < entry.Price then
+		return "NOT ENOUGH CREDITS"
+	end
+	buyer.credits -= entry.Price
+	local replaced, back, owed = inSlot(other, member, GunConfig[entry.Gun].Slot)
+	member.credits += back -- what they had bought for that slot this round goes back to them
+	putGun(other, member, index, replaced, owed, payer)
+	self.networker:fire(other, "refused", `{string.upper(payer.DisplayName)} BOUGHT YOU THE {string.upper(entry.Gun)}`)
+	self:tellAll()
+	return nil
+end
+
+-- A moment after `player` asks for a gun, the richest bot on their team buys it for them, if it has the credits.
+local function askBots(self, player: Player, index: number)
+	task.wait(BOT_GIFT_DELAY)
+	local member = members[player]
+	if not member or member.request ~= index or cantBuy(player) then
+		return -- taken back, or someone else bought it
+	end
+	local richest, most = nil, -1
+	for _, bot in Roster.bots() do
+		local theirs = members[bot]
+		if theirs and theirs.squad == member.squad and theirs.credits > most and not cantBuy(bot) then
+			richest, most = bot, theirs.credits
+		end
+	end
+	if richest and giveGun(self, richest, player) then
+		self.networker:fire(player, "refused", "NO BOT ON YOUR TEAM CAN AFFORD IT")
+	end
+end
+
 -- Called by the Shop screen: right clicking a gun they don't have asks their team to buy it for them (gun
 -- `index` of their agent's). Asking again takes it back.
 function MatchService.request(self, player: Player, index: any)
@@ -804,6 +852,7 @@ function MatchService.request(self, player: Player, index: any)
 			return self.networker:fire(player, "refused", why)
 		end
 		member.request = index
+		task.spawn(askBots, self, player, index)
 	end
 	self:tellAll()
 end
@@ -816,30 +865,10 @@ function MatchService.gift(self, player: Player, userId: any)
 	if phase ~= "playing" or not buyer or not other or other == player or not member or member.squad ~= buyer.squad then
 		return
 	end
-	local function refuse(text: string)
-		self.networker:fire(player, "refused", text)
-	end
-	local index = member.request
-	local entry = index and gunsOf(member)[index]
-	if not index or not entry or member.guns[index] then
-		return refuse("THEY DON'T NEED IT ANY MORE")
-	end
-	local why = cantBuy(player)
+	local why = giveGun(self, player, other)
 	if why then
-		return refuse(why)
+		self.networker:fire(player, "refused", why)
 	end
-	if not other:GetAttribute("Alive") then
-		return refuse("THEY CAN'T TAKE IT NOW")
-	end
-	if buyer.credits < entry.Price then
-		return refuse("NOT ENOUGH CREDITS")
-	end
-	buyer.credits -= entry.Price
-	local replaced, back, owed = inSlot(other, member, GunConfig[entry.Gun].Slot)
-	member.credits += back -- what they had bought for that slot this round goes back to them
-	putGun(other, member, index, replaced, owed, player)
-	self.networker:fire(other, "refused", `{string.upper(player.DisplayName)} BOUGHT YOU THE {string.upper(entry.Gun)}`)
-	self:tellAll()
 end
 
 -- Called by BotService in each buy phase: spends a bot's credits as a sensible player would, going by what the

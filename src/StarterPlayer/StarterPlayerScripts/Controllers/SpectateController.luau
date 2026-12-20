@@ -3,12 +3,13 @@
 -- with the gun and arms they hold up, which fire, reload and move as theirs do. Click for the next one,
 -- right click for the last. With no teammates left it stays on your own body (DeathCameraController), unless you are
 -- attacking and the bomb is planted: then, a moment later, it looks down on the bomb until the next round.
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local Held = require(Shared:WaitForChild("Held"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
@@ -66,7 +67,7 @@ local function nameOf(other: Instance): string
 end
 
 local function bodyOf(other: Instance): Model?
-	return if other:IsA("Player") then other.Character else Bots.characterOf(other)
+	return Bodies.of(other)
 end
 
 -- Living teammates to watch: players first, then bots.
@@ -134,16 +135,13 @@ local function clearView()
 	end
 end
 
-local function heldGun(character: Model): Tool?
-	for _, child in character:GetChildren() do
-		if child:IsA("Tool") and CollectionService:HasTag(child, "Gun") then
-			return child
-		end
-	end
-	return nil
+-- The copy of the gun in their hand (Shared/Held), which has the gun's parts and attributes.
+local function heldGun(character: Model): Model?
+	local look = Held.look(character)
+	return if look and look:GetAttribute("GunType") then look else nil
 end
 
-local function newView(tool: Tool, character: Model)
+local function newView(tool: any, character: Model)
 	local cfg = GunStats.of(tool)
 	if not cfg then
 		return nil

@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
@@ -373,7 +374,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 
 	-- the killer's gun and hands, doing what they did
 	local who = Players:FindFirstChild(account or "")
-	local body: Model? = if who and who:IsA("Player") then who.Character else nil
+	local body: Model? = if who and who:IsA("Player") then Bodies.of(who) else nil
 	for _, bot in Bots.folders() do
 		if not who and bot.Name == account then
 			body = Bots.characterOf(bot)

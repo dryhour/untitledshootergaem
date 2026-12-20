@@ -1,10 +1,17 @@
--- Moves the bots' bodies on this client, every frame, from what MotionService sends about 30 times a second: between
--- updates each carries on the way it was going, and what that got wrong is made up for little by little.
--- Their speed is set here too, for whatever reads it (animations, footsteps, crouched legs).
+-- Moves everyone else's puppet (PuppetController) on this client, every frame, from what MotionService sends about
+-- 30 times a second: between updates each carries on the way it was going, and what that got wrong is made up for
+-- little by little. Their speed and where they look are set here too, for whatever reads them (animations,
+-- footsteps, crouched legs, the pose).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
+local Players = game:GetService("Players")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+
+local FootstepController = require(script.Parent.FootstepController)
 
 local MAX_AHEAD = 0.12 -- seconds a bot carries on for when no update comes
 local SETTLE = 0.07 -- seconds in which most of a wrong guess is made up for
@@ -43,26 +50,15 @@ local function guess(motion: Motion, now: number): (Vector3, number)
 	return motion.position + motion.velocity * ahead, motion.yaw + motion.turning * ahead
 end
 
-local function bodies(): { [number]: Model }
-	local found = {}
-	for _, folder in Bots.folders() do
-		local id = folder:GetAttribute("UserId")
-		local character = Bots.characterOf(folder)
-		if type(id) == "number" and character then
-			found[id] = character
-		end
-	end
-	return found
-end
-
 local function receive(stamp: number, list: { any })
 	local now = os.clock()
 	delay_ = if delay_ then math.min(delay_, now - stamp) else now - stamp
 	now = clock
-	local characters = bodies()
-	for index = 1, #list, 4 do
-		local id: number, position: Vector3, velocity: Vector3, yaw: number = list[index], list[index + 1], list[index + 2], list[index + 3]
-		local character = characters[id]
+	local mine = Players.LocalPlayer.UserId
+	for index = 1, #list, 5 do
+		local id: number, position: Vector3, velocity: Vector3, yaw: number, pitch: number =
+			list[index], list[index + 1], list[index + 2], list[index + 3], list[index + 4]
+		local character = if id ~= mine then Bodies.of(id) else nil
 		if not character then
 			motions[id] = nil
 			continue
@@ -73,6 +69,9 @@ local function receive(stamp: number, list: { any })
 		end
 		if old and stamp <= old.stamp then
 			continue -- overtaken on the way
+		end
+		if math.abs(((character:GetAttribute(CharacterPose.Attribute) or 0) :: number) - pitch) > 1e-3 then
+			character:SetAttribute(CharacterPose.Attribute, pitch)
 		end
 		local motion: Motion = {
 			character = character,
@@ -128,9 +127,33 @@ local function update(dt: number)
 	end
 end
 
+-- The steps of those we aren't shown but can hear (MotionService): they are only sounds, where they are.
+local UNSEEN_EVERY = 0.1 -- seconds between them
+local unseen: { [number]: { walk: any, heard: number } } = {}
+local function receiveSteps(list: { any })
+	local now = os.clock()
+	for index = 1, #list, 3 do
+		local id: number, position: Vector3, velocity: Vector3 = list[index], list[index + 1], list[index + 2]
+		if Bodies.of(id) then
+			unseen[id] = nil -- shown now: its puppet steps for itself
+			continue
+		end
+		local entry = unseen[id]
+		if not entry or now - entry.heard > 1 then
+			entry = { walk = {}, heard = now }
+			unseen[id] = entry
+		end
+		-- they come STEPS_EVERY updates apart (MotionService), however bunched up they arrive
+		FootstepController:replay(entry.walk, position, velocity, math.abs(velocity.Y) > 1, UNSEEN_EVERY)
+		entry.heard = now
+	end
+end
+
 function MotionController.start(_self)
 	local remote = ReplicatedStorage:WaitForChild("BotMotion") :: UnreliableRemoteEvent
 	remote.OnClientEvent:Connect(receive)
+	local steps = ReplicatedStorage:WaitForChild("UnseenSteps") :: UnreliableRemoteEvent
+	steps.OnClientEvent:Connect(receiveSteps)
 	-- before the cameras and everything else that looks at where they are
 	RunService:BindToRenderStep("MotionController", Enum.RenderPriority.First.Value, update)
 end

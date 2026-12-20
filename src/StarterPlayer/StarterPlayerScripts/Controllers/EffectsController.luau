@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
@@ -740,6 +741,9 @@ local function releaseFlesh(flesh: Flesh)
 		table.remove(fleshBusy, index)
 	end
 	flesh.token += 1 -- any wait still running for the last use no longer applies
+	if not flesh.effect.Parent then
+		return -- its body was destroyed (a puppet hidden, say), and it with it
+	end
 	local ok = pcall(function()
 		for _, emitter in flesh.emitters do
 			emitter:Clear()
@@ -913,7 +917,7 @@ function EffectsController.dropMagazine(_self, template: BasePart, from: CFrame,
 	throw(looseCopy(template), from, velocity, 3, MAG_LIFETIME)
 end
 
--- Did a bullet that ended at `finish` hit us? With some room, as the server saw us a moment ago.
+-- Did a bullet that hit something at `finish` hit us? With some room, as the server saw us a moment ago.
 local function hitUs(character: Model, finish: Vector3): boolean
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
@@ -942,8 +946,10 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 		if length < 1 then
 			continue
 		end
-		if hitUs(character, finish) then
-			return
+		for i = 2, #shot, 2 do -- it may have gone on through us
+			if hitUs(character, shot[i]) then
+				return
+			end
 		end
 		local along = math.clamp((ear - from):Dot(path / length), 0, length)
 		local point = from + path / length * along
@@ -996,7 +1002,8 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 		end
 	end
 
-	if RoundController:isMuted(Players:GetPlayerFromCharacter(tool.Parent)) then
+	local owner = Bodies.ownerOf(tool.Parent)
+	if RoundController:isMuted(if owner and owner:IsA("Player") then owner else nil) then
 		return
 	end
 	whizz(from, shots)
@@ -1012,6 +1019,34 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 		ReplayLog.sound(s, from, tool.Parent.Name, nil, nil, true)
 		Debris:AddItem(s, 4)
 	end
+end
+
+-- Called for a shot by someone we aren't shown (GunService): only its sound, from where it was fired. `attrs` are
+-- the gun's, which say what it sounds like.
+function EffectsController.heardShot(_self, from: Vector3, attrs: { [string]: any })
+	if EffectsController.muted or typeof(from) ~= "Vector3" or type(attrs) ~= "table" then
+		return
+	end
+	local standIn = Instance.new("Configuration")
+	for name, value in attrs do
+		standIn:SetAttribute(name, value)
+	end
+	local cfg = GunStats.of(standIn)
+	standIn:Destroy()
+	local s = cfg and GunSounds.new(cfg, "Fire")
+	if not s then
+		return
+	end
+	local holder = Instance.new("Attachment")
+	holder.Position = from
+	holder.Parent = workspace.Terrain
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance = SHOT_NEAR
+	s.RollOffMaxDistance = SHOT_FAR * cfg.Loudness
+	s.Parent = holder
+	Echo.apply(s, from, {})
+	GunSounds.playShot(s, cfg, s.PlaybackSpeed)
+	Debris:AddItem(holder, 4)
 end
 
 function EffectsController.init(_self)

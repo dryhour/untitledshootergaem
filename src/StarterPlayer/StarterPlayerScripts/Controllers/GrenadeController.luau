@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared:WaitForChild("Held"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
@@ -125,22 +126,24 @@ local function equip(tool: Tool)
 	refreshInput()
 end
 
+local stopHeld: (() -> ())? = nil
+
 local function watch(character: Model)
 	unequip()
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	character.ChildAdded:Connect(function(child)
-		if humanoid.Health > 0 and child:IsA("Tool") and (CollectionService:HasTag(child, "Grenade") or isSmoke(child)) then
-			equip(child)
+	if stopHeld then
+		stopHeld()
+	end
+	-- what we hold (Shared/Held): tools stay in the Backpack
+	stopHeld = Held.onChanged(function(who, child, was)
+		if who ~= player or player.Character ~= character then
+			return
 		end
-	end)
-	character.ChildRemoved:Connect(function(child)
-		if child == held then
-			for _, p in child:GetChildren() do
-				if p:IsA("BasePart") then
-					p.LocalTransparencyModifier = 0
-				end
-			end
+		if was and was == held then
 			unequip()
+		end
+		if child and humanoid.Health > 0 and (CollectionService:HasTag(child, "Grenade") or isSmoke(child)) then
+			equip(child)
 		end
 	end)
 	humanoid.Died:Connect(unequip)

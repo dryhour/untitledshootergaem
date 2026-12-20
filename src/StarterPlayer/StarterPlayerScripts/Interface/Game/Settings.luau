@@ -1,7 +1,9 @@
--- Settings: a button at the top right that opens a small panel with sliders for the volume and the mouse
+-- Settings: a button at the top right that opens a panel in the middle of the screen, over a darkened game as
+-- the shop is, with sliders for the volume and the mouse
 -- sensitivity (looking, aiming down sights, and the cursor on a placement map). Each value can also be typed
 -- in exactly: click the number. They are saved (SettingsService) and come back next time.
--- The mouse has to be free (V) to click it; locking it again closes the panel.
+-- The mouse has to be free (V) to click it; locking it again, or clicking outside the panel, closes it. It grows
+-- out sideways as it opens (Pop).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
@@ -16,10 +18,13 @@ local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitF
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
+local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 
 local WHITE = Color3.new(1, 1, 1)
 local DARK = Color3.fromRGB(35, 35, 35)
 local SAVE_AFTER = 1 -- seconds without a change before they are sent to be saved
+local WIDTH = 420 -- of the panel
+local MARGIN = 120 -- pixels kept free above and below it, on a short screen (it scrolls then)
 
 local Settings = {}
 
@@ -28,6 +33,8 @@ local saveId = 0
 local loaded = false -- the saved ones have come (or there were none): only then is anything saved
 
 local panel: ScrollingFrame
+local content = 0 -- how tall everything in the panel is
+local shade: ScreenGui
 local button: TextButton
 
 type Slider = {
@@ -230,9 +237,9 @@ function Settings.init(_self)
 	panel.ScrollingDirection = Enum.ScrollingDirection.Y
 	panel.AutomaticCanvasSize = Enum.AutomaticSize.None
 	panel.Name = "Panel"
-	panel.AnchorPoint = Vector2.new(1, 0)
-	panel.Position = UDim2.new(1, -10, 0, 52)
-	panel.Size = UDim2.fromOffset(240, 92) -- set once the sliders are in
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromOffset(WIDTH, 92) -- set once the sliders are in
 	panel.BackgroundColor3 = WHITE
 	panel.Visible = false
 	panel.Parent = gui
@@ -460,11 +467,48 @@ function Settings.init(_self)
 			return tonumber(text)
 		end,
 	})
-	local content = 40 + 52 * #sliders
+	content = 40 + 52 * #sliders
 	panel.CanvasSize = UDim2.fromOffset(0, content)
-	panel.Size = UDim2.new(0, 240, 0, math.min(content, workspace.CurrentCamera.ViewportSize.Y - 70)) -- scrolls when the screen is shorter
 
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	-- behind it, a screen of its own that darkens the whole game (as the shop's does); clicking it closes the panel
+	shade = Instance.new("ScreenGui")
+	shade.Name = "SettingsShade"
+	shade.ResetOnSpawn = false
+	shade.DisplayOrder = gui.DisplayOrder - 1
+	shade.ScreenInsets = Enum.ScreenInsets.None
+	shade.Enabled = false
+	local dark = Instance.new("TextButton")
+	dark.Name = "Background"
+	dark.Text = ""
+	dark.AutoButtonColor = false
+	dark.BackgroundColor3 = Color3.new(0, 0, 0)
+	dark.BackgroundTransparency = 0.5
+	dark.BorderSizePixel = 0
+	dark.Size = UDim2.fromScale(1, 1)
+	dark.Parent = shade
+	local blur = Instance.new("UIBlur")
+	blur.Strength = Enum.UIBlurStrength.Medium
+	blur.Parent = dark
+	dark.Activated:Connect(function()
+		Settings:setOpen(false)
+	end)
+
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	shade.Parent = playerGui
+	gui.Parent = playerGui
+end
+
+-- Opens or closes the panel.
+function Settings.setOpen(_self, open: boolean)
+	dragging = nil
+	shade.Enabled = open
+	if open then
+		-- all of it, or as much as the screen has room for, and it scrolls
+		local room = workspace.CurrentCamera.ViewportSize.Y - MARGIN * 2
+		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, math.min(content, 150), content)))
+	else
+		Pop.close(panel)
+	end
 end
 
 -- Called by SettingsService: what they saved last time (nil for each one they never changed).
@@ -486,8 +530,7 @@ function Settings.start(self)
 		networker:fire("ready")
 	end)
 	button.Activated:Connect(function()
-		panel.Visible = not panel.Visible
-		dragging = nil
+		self:setOpen(not Pop.isOpen(panel))
 	end)
 	for _, slider in sliders do
 		slider.hitbox.InputBegan:Connect(function(input)
@@ -510,8 +553,7 @@ function Settings.start(self)
 	end)
 	MouseController:onChanged(function(free)
 		if not free then
-			panel.Visible = false
-			dragging = nil
+			self:setOpen(false)
 		end
 	end)
 

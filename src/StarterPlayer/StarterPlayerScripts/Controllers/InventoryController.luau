@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared:WaitForChild("Held"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local Items = require(Shared:WaitForChild("Items"))
@@ -66,7 +67,7 @@ end
 
 local function held(): Tool?
 	local character = living()
-	return character and character:FindFirstChildOfClass("Tool")
+	return if character then Held.get(player) else nil
 end
 
 -- Takes out what is in `slot`; again, the next thing in it.
@@ -83,7 +84,7 @@ function InventoryController.select(_self, slot: number)
 	local index = current and table.find(tools, current)
 	local tool = tools[if index then index % #tools + 1 else 1]
 	if tool ~= current then
-		humanoid:EquipTool(tool)
+		Held.equip(player, tool)
 	end
 end
 
@@ -106,7 +107,7 @@ function InventoryController.cycle(_self, step: number)
 	local index = current and table.find(all, current)
 	local nextIndex = if index then (index - 1 + step) % #all + 1 elseif step > 0 then 1 else #all
 	if all[nextIndex] ~= current then
-		humanoid:EquipTool(all[nextIndex])
+		Held.equip(player, all[nextIndex])
 	end
 end
 
@@ -150,7 +151,7 @@ local function update()
 	local on = usable()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 	if humanoid and not on and held() then
-		humanoid:UnequipTools()
+		Held.equip(player, nil)
 	end
 	if not character or not on then
 		offered = nil
@@ -190,6 +191,19 @@ end
 
 function InventoryController.init(self)
 	self.networker = Networker.client.new("InventoryService", self)
+	-- what we take out is ours at once, and the server hears of it (Shared/Held)
+	Held.send = function(who, tool)
+		if who == player then
+			self.networker:fire("equip", tool)
+		end
+	end
+end
+
+-- Called by InventoryService: the server put this in our hand (a pickup, a new gun, a gadget), or emptied it.
+function InventoryController.hold(_self, tool: Tool?)
+	if tool == nil or (typeof(tool) == "Instance" and tool:IsA("Tool")) then
+		Held.set(player, tool)
+	end
 end
 
 function InventoryController.start(self)

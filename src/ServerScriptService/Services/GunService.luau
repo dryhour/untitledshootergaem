@@ -1,9 +1,13 @@
 -- Server side of the guns: owns ammo, checks every shot and deals the damage.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FLAGS = require(Shared.FLAGS)
 local GunStats = require(Shared.GunStats)
+local Bodies = require(Shared.Bodies)
+local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
 local RackPose = require(Shared.RackPose)
 local Networker = require(ReplicatedStorage.Packages.Networker)
@@ -12,9 +16,13 @@ local BombService = require(script.Parent.BombService)
 local DeathService = require(script.Parent.DeathService)
 local DamageService = require(script.Parent.DamageService)
 local AbilityService = require(script.Parent.AbilityService)
+local VisibilityService = require(script.Parent.VisibilityService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local CheatFlags = require(script.Parent.Parent.Modules.CheatFlags)
+local SpreadCheck = require(script.Parent.Parent.Modules.SpreadCheck)
+local TriggerCheck = require(script.Parent.Parent.Modules.TriggerCheck)
 
 local MAX_ORIGIN_DISTANCE = 8 -- how far from the head a shot may claim to start
 -- How hard the killing shot knocks the body over, studs/second: this much, plus some for its damage
@@ -27,6 +35,8 @@ local GunService = {
 	onHit = nil :: ((any, boolean, boolean) -> ())?, -- set by ReplayService: a shot hit someone, with a hitmarker
 	onShot = nil :: ((any, Vector3) -> ())?, -- set by BotService: someone fired from there, for bots to hear
 	onFire = nil :: ((any, Instance) -> ())?, -- set by ReplayService: someone fired this gun, for the kill cam
+	onAimed = nil :: ((Player, Vector3, Vector3, number, number) -> ())?, -- set by CheatWatchService: a player's shot: where from, where
+	-- they aimed, which shot of the pull it was and when that was pulled
 }
 
 function GunService.cancelReload(_self, tool: Tool)
@@ -51,24 +61,18 @@ local function setup(tool)
 	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") or cfg.MagSize)
 	tool:SetAttribute("Reserve", tool:GetAttribute("Reserve") or cfg.MagSize * cfg.Magazines) -- in rounds
 	tool:SetAttribute("Reloading", false)
-	-- its bolt or slide is pulled back first (RackPose)
-	local function drawn()
-		local takes = tool:GetAttribute("RackTime")
-		if takes and state[tool] then
-			state[tool].readyAt = os.clock() + takes - DRAW_SLACK
-			tool:SetAttribute("DrawnAt", workspace:GetServerTimeNow())
-		end
-	end
-	tool.Equipped:Connect(drawn)
-	if tool.Parent and tool.Parent:FindFirstChildOfClass("Humanoid") then
-		drawn()
-	end
-	tool.Unequipped:Connect(function()
-		GunService:cancelReload(tool) -- when it is put away
-	end)
 	tool.Destroying:Connect(function()
 		state[tool] = nil
 	end)
+end
+
+-- Taken out: its bolt or slide is pulled back first (RackPose).
+local function drawn(tool: Tool)
+	local takes = tool:GetAttribute("RackTime")
+	if takes and state[tool] then
+		state[tool].readyAt = os.clock() + takes - DRAW_SLACK
+		tool:SetAttribute("DrawnAt", workspace:GetServerTimeNow())
+	end
 end
 
 -- The gun the player is holding, if they are alive.
@@ -78,7 +82,7 @@ local function equippedGun(player)
 	if not humanoid or humanoid.Health <= 0 then
 		return nil
 	end
-	local tool = character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not tool or not state[tool] then
 		return nil
 	end
@@ -89,21 +93,54 @@ local function isVector(v)
 	return typeof(v) == "Vector3" and v == v and v.Magnitude < 1e6
 end
 
--- Called by GunController.
-function GunService.fire(self, player: Player, origin: Vector3, direction: Vector3)
-	if not isVector(origin) or not isVector(direction) or math.abs(direction.Magnitude - 1) > 0.01 then
+-- Called by GunController: the trigger was pulled or let go.
+function GunService.trigger(_self, player: Player, down: boolean, pull: number)
+	TriggerCheck.trigger(player, down, pull)
+end
+
+local function refused(player: Player)
+	if not Roster.isBot(player) then
+		SpreadCheck.wasted(player)
+	end
+end
+
+-- Called by GunController, with where the camera points and how much spread the shot had (GunSpread), which pull of
+-- the trigger it is from and the number of the shot. BotService calls it too, with just the way the bullet goes.
+function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, spread: number?, pull: number?, shotNumber: number?)
+	local bot = Roster.isBot(player)
+	local roll, skipped = 0, nil :: string?
+	if not bot then
+		roll, skipped = SpreadCheck.count(player, shotNumber) -- every one, or we lose count
+	end
+	if not isVector(origin) or not isVector(aim) or math.abs(aim.Magnitude - 1) > 0.01 then
+		refused(player)
 		return
 	end
 	local tool, cfg, character = equippedGun(player)
 	if not tool then
+		refused(player)
 		return
+	end
+	local nth: number?, pulledAt = nil, 0
+	if not bot then
+		nth, pulledAt = TriggerCheck.shot(player, cfg, pull)
+		if not nth then
+			CheatFlags.raise(player, "fake shot", `with the {cfg.DisplayName}`)
+			if FLAGS.BLOCK_FAKE_SHOTS then
+				return
+			end
+		elseif skipped then
+			CheatFlags.raise(player, "skipped roll", skipped)
+		end
 	end
 	local st = state[tool]
 	if tool:GetAttribute("Ammo") <= 0 or os.clock() < st.readyAt then
+		refused(player)
 		return
 	end
 	if tool:GetAttribute("Reloading") then
 		if not cfg.ShellTime then
+			refused(player)
 			return
 		end
 		-- loading shell by shell can be cut short to shoot
@@ -118,13 +155,20 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 	local burst = cfg.Burst or 1
 	local each = (cfg.FireInterval + (burst - 1) * (cfg.BurstInterval or 0)) / burst
 	if st.nextShot > now + 0.05 + (burst - 1) * (each - (cfg.BurstInterval or 0)) then
+		refused(player)
 		return
 	end
 	st.nextShot += each
 
 	local head = character:FindFirstChild("Head")
 	if not head or (origin - head.Position).Magnitude > MAX_ORIGIN_DISTANCE then
+		refused(player)
 		return
+	end
+
+	local direction = if bot then aim else SpreadCheck.direction(player, cfg, aim, spread, roll)
+	if nth and self.onAimed then
+		self.onAimed(player, origin, aim, nth, pulledAt)
 	end
 
 	BombService:stopUse(player) -- no defusing while shooting
@@ -150,19 +194,21 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 			GrenadeService:shootCover(hit.result.Instance, hit.result.Position, cfg.Damage.Body, player)
 		end
 
-		local last = path.hits[#path.hits] -- people stop bullets, so only the last can be one
-		local result = last and last.result
-		local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
-		local victim = humanoid and Roster.fromCharacter(humanoid.Parent)
-		if result and humanoid and humanoid.Health > 0 and not TeamService:areTeammates(player, victim) then
+		for _, struck in path.hits do -- everyone it went through
+			local result = struck.result
+			local humanoid = Ballistics.humanoidFromPart(result.Instance)
+			local victim = humanoid and Roster.fromCharacter(humanoid.Parent)
+			if not humanoid or humanoid.Health <= 0 or TeamService:areTeammates(player, victim) then
+				continue
+			end
 			local zone = Ballistics.zone(result.Instance)
 			local hit = hits[humanoid] or { damage = 0, seen = false, head = false, part = result.Instance, position = result.Position, normal = result.Normal, direction = pellet }
 			hits[humanoid] = hit
 			-- the marker is for shots that went straight to them: not through a wall, nor through smoke
-			if #path.hits == 1 and not GrenadeService:smokeBetween(origin, result.Position) then
+			if not struck.walled and not GrenadeService:smokeBetween(origin, result.Position) then
 				hit.seen = true
 			end
-			hit.damage += cfg.Damage[zone] * Ballistics.falloff(last.distance, cfg) * last.kept
+			hit.damage += cfg.Damage[zone] * Ballistics.falloff(struck.distance, cfg) * struck.kept
 			if zone == "Head" then
 				hit.head = true
 				hit.position = result.Position
@@ -170,6 +216,7 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 			end
 		end
 	end
+	local markers = {} -- hitmarkers for the shooter
 	for humanoid, hit in hits do
 		local damage = math.round(hit.damage)
 		DamageService:damage(humanoid, damage, player)
@@ -185,12 +232,19 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 				self.networker:fire(player, "headshotKill")
 			end
 		end
-		self.networker:fireAll("wound", hit.part, hit.position, hit.normal) -- blood: only where it did damage
+		self.networker:fireAll("wound", Bodies.partRef(hit.part), hit.position, hit.normal) -- blood: only where it did damage
 		if hit.seen then
-			self.networker:fire(player, "hitConfirm", hit.head, humanoid.Health <= 0, hit.position)
-			if self.onHit then
-				self.onHit(player, hit.head, humanoid.Health <= 0) -- ReplayService: for the kill cam
-			end
+			table.insert(markers, { head = hit.head, killed = humanoid.Health <= 0, position = hit.position })
+		end
+	end
+	-- one shot can hit several people: each marker takes the last one's place, so the kills come last
+	table.sort(markers, function(a, b)
+		return not a.killed and b.killed
+	end)
+	for _, marker in markers do
+		self.networker:fire(player, "hitConfirm", marker.head, marker.killed, marker.position)
+		if self.onHit then
+			self.onHit(player, marker.head, marker.killed) -- ReplayService: for the kill cam
 		end
 	end
 
@@ -200,8 +254,19 @@ function GunService.fire(self, player: Player, origin: Vector3, direction: Vecto
 	if self.onFire then
 		self.onFire(player, tool)
 	end
-	-- Everyone else sees the tracers and hears the shot.
-	self.networker:fireAllExcept(player, "shotFx", tool, shots)
+	-- Everyone else shown them sees the tracers and hears the shot, from the copy of the gun in their puppet's hand
+	-- (Shared/Held, Shared/Bodies); the rest only hear it, from where it was fired (the gun's attributes say how)
+	local heard: { [string]: any }? = nil
+	for _, other in Players:GetPlayers() do
+		if other == player then
+			continue
+		elseif VisibilityService:sees(other, player.UserId) then
+			self.networker:fire(other, "shotFx", player.UserId, shots)
+		else
+			heard = heard or tool:GetAttributes()
+			self.networker:fire(other, "heardShot", origin, heard)
+		end
+	end
 end
 
 -- Puts shells in one at a time until the gun is full, the reserve is empty or something cancels it.
@@ -263,13 +328,27 @@ function GunService.aim(_self, player: Player, aiming: boolean)
 end
 
 function GunService.init(self)
+	SpreadCheck.start()
+	Players.PlayerRemoving:Connect(function(player)
+		SpreadCheck.forget(player)
+		TriggerCheck.forget(player)
+	end)
 	CollectionService:GetInstanceAddedSignal("Gun"):Connect(setup)
 	for _, tool in CollectionService:GetTagged("Gun") do
 		setup(tool)
 	end
+	Held.onChanged(function(_who, tool, was)
+		if was and state[was] then
+			GunService:cancelReload(was) -- put away
+		end
+		if tool and state[tool] then
+			drawn(tool)
+		end
+	end)
 
 	self.networker = Networker.server.new("GunService", self, {
 		self.fire,
+		self.trigger,
 		self.reload,
 		self.aim,
 	})

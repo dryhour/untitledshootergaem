@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Volume = require(Shared:WaitForChild("Volume"))
@@ -97,7 +98,7 @@ local function squadPlayers(squad: number): { Instance }
 end
 
 local function characterOf(other: Instance): Model?
-	return if other:IsA("Player") then other.Character else Bots.characterOf(other)
+	return Bodies.of(other)
 end
 
 -- `health`: whether the icons show how hurt each one is (their own squad's only; the enemy's is not to be seen)

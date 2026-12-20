@@ -8,6 +8,8 @@ local Ballistics = {}
 -- straight on. A slanted shot has more wall to cross and also bites less, so it gets through less.
 local MAX_ANGLE = 70 -- degrees from straight on; beyond this bullets never go through
 local KEPT_AT_BEST, KEPT_AT_WORST = 0.9, 0.6 -- share of the damage left after a wall: thin, or nearly too thick
+local KEPT_PER_PERSON = 0.75 -- and after going through somebody
+local MOST_HITS = 12 -- walls and people one bullet can go into
 -- How hard materials are next to ordinary wall (1): 2 stops bullets in half the thickness
 local HARDNESS: { [Enum.Material]: number } = {
 	[Enum.Material.Metal] = 2,
@@ -82,17 +84,20 @@ local function through(entry: RaycastResult, direction: Vector3, power: number, 
 	return nil, 0
 end
 
-export type Hit = { result: RaycastResult, distance: number, kept: number } -- kept: share of the damage left
+-- kept: share of the damage left; walled: it went through a wall on the way
+export type Hit = { result: RaycastResult, distance: number, kept: number, walled: boolean }
 export type Path = { hits: { Hit }, exits: { RaycastResult }, finish: Vector3 }
 
--- Follows a bullet through every wall it can get through, until it is stuck, hits someone or runs out
--- of range.
+-- Follows a bullet through everyone in its way and every wall it can get through, until it is stuck or runs
+-- out of range. Somebody it went through is hit once, not once for each of their limbs.
 function Ballistics.trace(origin: Vector3, direction: Vector3, cfg: any, ignore: { Instance }): Path
 	local path: Path = { hits = {}, exits = {}, finish = origin + direction * cfg.Range }
 	local full: number = cfg.Penetration
 	local power, from = full, origin
-	for _ = 1, 6 do
-		local result = Ballistics.cast(from, direction, cfg.Range - (from - origin).Magnitude, ignore)
+	local people = 1 -- share of the damage left after the people so far
+	local passed = table.clone(ignore)
+	for _ = 1, MOST_HITS do
+		local result = Ballistics.cast(from, direction, cfg.Range - (from - origin).Magnitude, passed)
 		if not result then
 			path.finish = origin + direction * cfg.Range
 			return path
@@ -101,12 +106,20 @@ function Ballistics.trace(origin: Vector3, direction: Vector3, cfg: any, ignore:
 		table.insert(path.hits, {
 			result = result,
 			distance = (result.Position - origin).Magnitude,
-			kept = if from == origin then 1 else KEPT_AT_WORST + (KEPT_AT_BEST - KEPT_AT_WORST) * power / full,
+			kept = people * (if #path.exits == 0 then 1 else KEPT_AT_WORST + (KEPT_AT_BEST - KEPT_AT_WORST) * power / full),
+			walled = #path.exits > 0,
 		})
-		if power <= 0 or Ballistics.humanoidFromPart(result.Instance) then
+		local _, body = Ballistics.humanoidFromPart(result.Instance)
+		if body then
+			table.insert(passed, body)
+			people *= KEPT_PER_PERSON
+			from = result.Position
+			continue
+		end
+		if power <= 0 then
 			return path
 		end
-		local exit, left = through(result, direction, power, ignore)
+		local exit, left = through(result, direction, power, passed)
 		if not exit then
 			return path
 		end

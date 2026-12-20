@@ -5,6 +5,8 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bodies = require(Shared.Bodies)
+local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
 local Config = require(Shared.KnifeConfig)
 local byInstance = require(Shared.Utils.byInstance)
@@ -101,7 +103,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local head = character and character:FindFirstChild("Head") :: BasePart?
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not character or not humanoid or humanoid.Health <= 0 or not head or not tool or not tool:HasTag("Knife") then
 		return
 	end
@@ -114,7 +116,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	end
 	nextSwing[player] = math.max(now, nextSwing[player] or 0) + Config.Interval
 	BombService:stopUse(player) -- no defusing meanwhile
-	self.networker:fireAllExcept(player, "swung", head.Position, character)
+	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId)
 	if GunService.onFire then
 		GunService.onFire(player, tool) -- for the kill cam
 	end
@@ -136,7 +138,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 		DeathService:die(body, result.Instance, direction * Config.Knock, nil, { killer = player, weapon = "KNIFE" })
 	end
 	-- blood, and the hitmarker, as from a bullet
-	GunService.networker:fireAll("wound", result.Instance, result.Position, result.Normal)
+	GunService.networker:fireAll("wound", Bodies.partRef(result.Instance), result.Position, result.Normal)
 	GunService.networker:fire(player, "hitConfirm", false, killed, result.Position)
 	if GunService.onHit then
 		GunService.onHit(player, false, killed)

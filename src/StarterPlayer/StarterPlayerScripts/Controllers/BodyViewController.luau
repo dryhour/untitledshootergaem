@@ -3,6 +3,7 @@
 -- and leave() when the view is ours again (with CameraType back to Custom).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local Held = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Held"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -38,9 +39,9 @@ function BodyViewController.enter(self, reason: string)
 		return
 	end
 	-- a gun stays in its hands (GunController puts ours away on screen), anything else goes
-	local tool = character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if tool and not tool:HasTag("Gun") then
-		humanoid:UnequipTools()
+		Held.equip(player, nil)
 	end
 	look = camera.CFrame.LookVector
 	self.pitch = math.asin(math.clamp(look.Y, -1, 1))

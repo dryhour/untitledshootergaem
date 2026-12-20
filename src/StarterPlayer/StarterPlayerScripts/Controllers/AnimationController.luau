@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared:WaitForChild("Held"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Locomotion = require(Shared:WaitForChild("Locomotion"))
@@ -130,7 +131,7 @@ local function animate(character: Model, body: Body, root: BasePart, now: number
 		body.steps:stop()
 	end
 
-	local tool = character:FindFirstChildOfClass("Tool")
+	local tool = Held.look(character) -- a copy of what is in its hand (Shared/Held)
 	local holding = tool ~= nil and tool:GetAttribute("GunType") == nil
 	if holding ~= body.holding then
 		body.holding = holding

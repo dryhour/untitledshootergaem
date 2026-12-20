@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared:WaitForChild("Held"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Bomb = require(Shared:WaitForChild("Bomb"))
 local Config = require(Shared:WaitForChild("BombConfig"))
@@ -77,7 +78,7 @@ local function livingRoot(): BasePart?
 end
 
 local function findBombTool(): Tool?
-	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
+	for _, place in { player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
 		for _, item in if place then place:GetChildren() else {} do
 			if item:IsA("Tool") and CollectionService:HasTag(item, "Bomb") then
 				return item
@@ -134,7 +135,7 @@ local function begin(input: InputAction)
 	local tool = findBombTool()
 	local humanoid = (root.Parent :: Model):FindFirstChildOfClass("Humanoid")
 	if kind == "plant" and tool and humanoid and not heldTool then
-		humanoid:EquipTool(tool)
+		Held.equip(player, tool)
 	end
 	root:SetAttribute("Busy", true) -- MovementSimulation stands still
 	using = { kind = kind, since = os.clock(), root = root, input = input }
@@ -231,13 +232,25 @@ local function putAway()
 	end
 end
 
+local stopHeld: (() -> ())? = nil
+
 local function watch(character: Model)
 	putAway()
 	release()
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.Died:Connect(putAway)
-	character.ChildAdded:Connect(function(child)
-		if humanoid.Health <= 0 or not child:IsA("Tool") or not CollectionService:HasTag(child, "Bomb") then
+	if stopHeld then
+		stopHeld()
+	end
+	-- what we hold (Shared/Held): tools stay in the Backpack
+	stopHeld = Held.onChanged(function(who, child, was)
+		if who ~= player or player.Character ~= character then
+			return
+		end
+		if was and was == heldTool then
+			putAway()
+		end
+		if not child or humanoid.Health <= 0 or not CollectionService:HasTag(child, "Bomb") then
 			return
 		end
 		putAway()
@@ -248,11 +261,6 @@ local function watch(character: Model)
 		end
 		viewmodel = ViewmodelController:buildItem(child, handle, HELD_SCALE, RIGHT_HAND, LEFT_HAND)
 		motion = ViewmodelMotion.new(GunConfig.Base.Springs)
-	end)
-	character.ChildRemoved:Connect(function(child)
-		if child == heldTool then
-			putAway()
-		end
 	end)
 end
 

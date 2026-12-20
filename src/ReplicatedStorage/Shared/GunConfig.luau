@@ -195,6 +195,7 @@ local Categories: { [string]: any } = {
 	},
 	["SMGs"] = {
 		Loudness = 1.0, -- heavier guns carry further
+		Sounds = { Fire = "SMGFire" },
 		FireInterval = 0.075,
 		Damage = { Head = 100, Body = 26, Legs = 9 },
 		AimFov = 52,

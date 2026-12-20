@@ -2,7 +2,7 @@
 -- the first one free; attachments for each gun you have; your gadget, abilities and armor; and your team's
 -- credits and best guns. Click something to buy it, and right click it to sell it back, in the round it was bought.
 -- Right click a gun you don't have to ask your team for it; a teammate's request shows on their card, with a
--- button to buy it for them. Under it: your credits, and the least you will have next round.
+-- button to buy it for them. A bot buys it for you if it has the credits. Under it: your credits, and the least you will have next round.
 -- Only in the buy phase; MatchService decides everything.
 --
 -- What it looks like is in Interface/Components/Shop. The cards are made once and only told what changed.
@@ -13,6 +13,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
+local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Pieces = script.Parent.Parent:WaitForChild("Components"):WaitForChild("Shop")
@@ -84,16 +85,7 @@ end
 -- Filling in the cards
 ---------------------------------------------------------------------
 local function fillTeam()
-	local squad = MatchController:squad()
-	local list = {}
-	for _, other in Players:GetPlayers() do
-		if other:GetAttribute("Squad") == squad then
-			table.insert(list, other)
-		end
-	end
-	table.sort(list, function(a, b)
-		return a.UserId < b.UserId
-	end)
+	local list = Bots.squad(MatchController:squad())
 	for index, card in team do
 		local other = list[index]
 		card.frame.Visible = other ~= nil
@@ -105,7 +97,7 @@ local function fillTeam()
 		local owned = string.split((other:GetAttribute("Guns") or "") :: string, ",")
 		local best = owned[#owned]
 		card.set({
-			name = other.DisplayName,
+			name = Bots.nameOf(other),
 			credits = "$" .. UI.credits((other:GetAttribute("Credits") or 0) :: number),
 			agent = if agent then agent.Name else "",
 			gun = best,
@@ -120,7 +112,9 @@ local function fillTeam()
 			card.ask(nil)
 		end
 		card.onGift = function()
-			MatchController:send("gift", other.UserId)
+			if other:IsA("Player") then -- bots never ask
+				MatchController:send("gift", other.UserId)
+			end
 		end
 	end
 end

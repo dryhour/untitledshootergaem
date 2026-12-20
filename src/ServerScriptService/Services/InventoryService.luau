@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Attachments = require(Shared.Attachments)
+local Held = require(Shared.Held)
 local Items = require(Shared.Items)
 local FLAGS = require(Shared.FLAGS)
 local GrenadeFlight = require(Shared.GrenadeFlight)
@@ -16,6 +17,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local BombService = require(script.Parent.BombService)
 local DeathService = require(script.Parent.DeathService)
+local GunBuilder = require(script.Parent.Parent.Modules.GunBuilder)
 local LoadoutService = require(script.Parent.LoadoutService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
@@ -119,29 +121,31 @@ local function makePickup(tool: Tool, fallback: CFrame, velocity: Vector3)
 		spin = if velocity.Magnitude > 12 then TUMBLE else 0,
 		yaw = CFrame.Angles(0, math.atan2(-velocity.X, -velocity.Z), 0), -- the way it is thrown; flat when it lands
 	}
-	if not Players.CharacterAutoLoads then
+	if FLAGS.TEAMS_ENABLED then
 		return -- rounds clear them
 	end
 	task.delay(LIFETIME, model.Destroy, model)
 end
 
-local function inHand(tool: Tool, root: BasePart): CFrame
-	local main = (tool:FindFirstChild("gun") or tool:FindFirstChild("Handle")) :: any
-	return if main and tool.Parent ~= nil and tool.Parent:IsA("Model") then main.CFrame else root.CFrame * CFrame.new(0, 0, -2)
+-- Where a tool is: the copy in the hand of whoever holds it (Shared/Held), if it is the one in hand.
+local function inHand(tool: Tool, root: BasePart): CFrame?
+	local who = Roster.fromCharacter(root.Parent :: any)
+	local look = who and Held.get(who) == tool and Held.look(root.Parent)
+	local main = look and (look:FindFirstChild("gun") or look:FindFirstChild("Handle")) :: any
+	return if main then main.CFrame else nil
 end
 
 local THROW_SPEED = 55 -- studs/second a dropped gun leaves the hand at (our own physics, in an arc: it goes 30 to 35 studs)
 
 local function drop(tool: Tool, root: BasePart, forward: number, velocity: Vector3?)
-	local cframe = inHand(tool, root)
+	local cframe = inHand(tool, root) or root.CFrame * CFrame.new(0, 0.5, -2)
 	-- which squad it first belonged to; a gun taken from the other team isn't kept for the next round
 	local dropper = Roster.fromCharacter(root.Parent :: any)
 	if dropper and tool:GetAttribute("Origin") == nil then
 		tool:SetAttribute("Origin", dropper:GetAttribute("Squad"))
 	end
-	if not (tool.Parent and tool.Parent:IsA("Model")) then
-		tool.Parent = folder -- into the world (not the character, which would equip it)
-		cframe = root.CFrame * CFrame.new(0, 0.5, -2)
+	do
+		tool.Parent = folder -- into the world, where the copy in the hand was
 		for _, item in tool:GetChildren() do
 			if item:IsA("BasePart") and (item.Name == "gun" or item.Name == "Handle") then
 				item.CFrame = cframe
@@ -166,7 +170,7 @@ function InventoryService.drop(_self, player: Player, look: any)
 		return
 	end
 	local character, _, root = living(player)
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not character or not root or not tool or CollectionService:HasTag(tool, "Knife") then
 		return -- the knife always stays
 	end
@@ -178,6 +182,18 @@ function InventoryService.drop(_self, player: Player, look: any)
 	local aim = if typeof(look) == "Vector3" and look.Magnitude > 0.1 then look.Unit else root.CFrame.LookVector
 	drop(tool, root, 18, (aim + Vector3.yAxis * 0.3).Unit * THROW_SPEED + root.AssemblyLinearVelocity)
 	changed(player)
+end
+
+-- Called by InventoryController: what they now have in hand (one of their own, or nothing).
+function InventoryService.equip(_self, player: Player, tool: any)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if tool ~= nil and (typeof(tool) ~= "Instance" or not tool:IsA("Tool") or tool.Parent ~= backpack) then
+		return
+	end
+	if tool and not living(player) then
+		return
+	end
+	Held.set(player, tool) -- not passed back: it came from them
 end
 
 -- Called by InventoryController (F).
@@ -243,7 +259,7 @@ function InventoryService.pickup(_self, player: Player, model: any)
 	end
 	model:Destroy()
 	if tool then
-		humanoid:EquipTool(tool)
+		Held.equip(player, tool)
 	end
 	changed(player)
 end
@@ -269,7 +285,7 @@ local function publishLoadouts()
 				table.insert(tools, tool)
 			end
 		end
-		local held = character and character:FindFirstChildOfClass("Tool")
+		local held = Held.get(who)
 		local names, active = {}, 0
 		for slot, list in Items.layout(tools) do
 			local parts = {}
@@ -329,7 +345,25 @@ function InventoryService.init(self)
 	folder = Instance.new("Folder")
 	folder.Name = "Pickups"
 	folder.Parent = workspace
-	self.networker = Networker.server.new("InventoryService", self, { self.drop, self.pickup })
+	self.networker = Networker.server.new("InventoryService", self, { self.drop, self.pickup, self.equip })
+
+	-- what each one holds: the owner hears of what the server puts in their hand, and the body shows a copy of it
+	Held.send = function(who, tool)
+		if typeof(who) == "Instance" and who:IsA("Player") then
+			self.networker:fire(who, "hold", tool)
+		end
+	end
+	Held.onChanged(function(who, tool)
+		local character = who.Character
+		if not character then
+			return
+		end
+		if tool and tool:GetAttribute("GunType") then
+			GunBuilder:fitToHand(tool, character)
+		end
+		Held.dress(character, tool)
+	end)
+	Players.PlayerRemoving:Connect(Held.forget)
 	-- the dying drop the gun in hand, or else their best one
 	DeathService.onDie = function(character: Model)
 		if not FLAGS.GUNS_DROP then
@@ -340,7 +374,7 @@ function InventoryService.init(self)
 		if not player or not root then
 			return
 		end
-		local best: Tool? = character:FindFirstChildOfClass("Tool")
+		local best: Tool? = Held.get(player)
 		if not best or not CollectionService:HasTag(best, "Gun") then
 			best = nil
 			local backpack = player:FindFirstChildOfClass("Backpack")

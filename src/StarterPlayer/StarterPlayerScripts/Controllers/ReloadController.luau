@@ -1,8 +1,8 @@
 -- Other players' reloads: the sounds, from their gun, and the magazine or shell in their hand. Also the slide or bolt of
 -- a gun they have just drawn.
 -- Their arms are posed by CharacterPose; our own reload is GunController's and ViewmodelController's.
--- It all goes by the Reloading and Ammo attributes that GunService keeps on every gun.
-local CollectionService = game:GetService("CollectionService")
+-- It all goes by the Reloading and Ammo attributes that GunService keeps on every gun, which the copy of it in their
+-- hand (Shared/Held) keeps too: that copy is what is watched here, and what "tool" means in this file.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local Held = require(Shared:WaitForChild("Held"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
@@ -24,14 +26,14 @@ local NEAR, FAR = SoundConfig.Reload.Near, SoundConfig.Reload.Far
 local ReloadController = {}
 
 -- Whoever else is holding the gun, or nil.
-local function holder(tool: Tool): Model?
+local function holder(tool: Instance): Model?
 	local character = tool.Parent
-	local owner = character and Players:GetPlayerFromCharacter(character)
-	return if owner and owner ~= Players.LocalPlayer then character :: Model else nil
+	return if character and Bodies.isPuppet(character) then character :: Model else nil -- (a puppet: Shared/Bodies)
 end
 
-local function play(tool: Tool, kind: string): Sound?
-	if RoundController:isMuted(Players:GetPlayerFromCharacter(tool.Parent)) then
+local function play(tool: Instance, kind: string): Sound?
+	local owner = Bodies.ownerOf(tool.Parent)
+	if RoundController:isMuted(if owner and owner:IsA("Player") then owner else nil) then
 		return nil
 	end
 	local cfg = GunStats.of(tool)
@@ -73,7 +75,7 @@ local function waitUntil(when: number, going: () -> boolean): boolean
 end
 
 -- The gun's own magazine goes out of sight while a copy of it is in the hand.
-local function swapMagazine(tool: Tool, cfg: any, hand: BasePart, going: () -> boolean)
+local function swapMagazine(tool: Instance, cfg: any, hand: BasePart, going: () -> boolean)
 	local body, mag = tool:FindFirstChild("gun") :: BasePart?, tool:FindFirstChild("Mag") :: BasePart?
 	local left = body and body:FindFirstChild("LeftGrip")
 	if not body or not mag or not left or not left:IsA("Attachment") then
@@ -112,7 +114,7 @@ local function swapMagazine(tool: Tool, cfg: any, hand: BasePart, going: () -> b
 	mag.LocalTransparencyModifier = 0
 end
 
-local function loadShells(tool: Tool, cfg: any, hand: BasePart, going: () -> boolean)
+local function loadShells(tool: Instance, cfg: any, hand: BasePart, going: () -> boolean)
 	local body = tool:FindFirstChild("gun")
 	local left, right = body and body:FindFirstChild("LeftGrip"), body and body:FindFirstChild("RightGrip")
 	if not left or not right or not left:IsA("Attachment") or not right:IsA("Attachment") then
@@ -130,9 +132,9 @@ local function loadShells(tool: Tool, cfg: any, hand: BasePart, going: () -> boo
 	shell:Destroy()
 end
 
-local reloads: { [Tool]: number } = byInstance() -- counts them, so a new one ends the last
+local reloads: { [Instance]: number } = byInstance() -- counts them, so a new one ends the last
 
-local function reloading(tool: Tool)
+local function reloading(tool: Instance)
 	local character = holder(tool)
 	local cfg = GunStats.of(tool)
 	local hand = character and character:FindFirstChild("LeftHand")
@@ -155,7 +157,7 @@ local function reloading(tool: Tool)
 end
 
 local function watch(tool: Instance)
-	if not tool:IsA("Tool") then
+	if tool.Name ~= Held.LOOK or not tool:IsA("Model") or not tool:GetAttribute("GunType") then
 		return
 	end
 	tool:GetAttributeChangedSignal("Reloading"):Connect(function()
@@ -182,9 +184,9 @@ local function watch(tool: Instance)
 end
 
 function ReloadController.start(_self)
-	CollectionService:GetInstanceAddedSignal("Gun"):Connect(watch)
-	for _, tool in CollectionService:GetTagged("Gun") do
-		watch(tool)
+	workspace.DescendantAdded:Connect(watch)
+	for _, item in workspace:GetDescendants() do
+		watch(item)
 	end
 end
 

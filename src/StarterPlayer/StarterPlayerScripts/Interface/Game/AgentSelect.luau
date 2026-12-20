@@ -1,10 +1,12 @@
 -- The agent select screen at the start of a match (MatchService's "select" phase): click an agent to see its
--- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom.
+-- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom, with
+-- its bots, who pick once every player has.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
+local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
@@ -24,22 +26,8 @@ local looking: string? = nil -- the agent we have clicked
 local shownKit: string? = nil -- the agent whose kit is showing
 local showing = false
 
-local function teammates(): { Player }
-	local squad = MatchController:squad()
-	local list = {}
-	for _, other in Players:GetPlayers() do
-		if other:GetAttribute("Squad") == squad then
-			table.insert(list, other)
-		end
-	end
-	table.sort(list, function(a, b)
-		return a.UserId < b.UserId
-	end)
-	return list
-end
-
-local function takenBy(agent: string): Player?
-	for _, other in teammates() do
+local function takenBy(agent: string): Instance?
+	for _, other in Bots.squad(MatchController:squad()) do
 		if other ~= player and other:GetAttribute("Locked") and other:GetAttribute("Agent") == agent then
 			return other
 		end
@@ -128,7 +116,7 @@ local function refresh()
 			child:Destroy()
 		end
 	end
-	for index, other in teammates() do
+	for index, other in Bots.squad(MatchController:squad()) do
 		local agentId = other:GetAttribute("Agent")
 		local agent = agentId and Agents.All[agentId]
 		local card = UI.panel(teamRow, { LayoutOrder = index, Size = UDim2.fromOffset(170, 52) })
@@ -138,7 +126,7 @@ local function refresh()
 		stripe.BackgroundColor3 = if agent then agent.Color else UI.Line
 		stripe.Parent = card
 		UI.corner(stripe, 3)
-		UI.text(card, other.DisplayName, 14, { Position = UDim2.fromOffset(16, 7), Size = UDim2.new(1, -20, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd })
+		UI.text(card, Bots.nameOf(other), 14, { Position = UDim2.fromOffset(16, 7), Size = UDim2.new(1, -20, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd })
 		local status = if other:GetAttribute("Locked") and agent then string.upper(agent.Name)
 			elseif agent then `{agent.Name}?`
 			else "Picking..."

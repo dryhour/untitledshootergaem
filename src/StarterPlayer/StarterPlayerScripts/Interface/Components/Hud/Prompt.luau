@@ -1,5 +1,6 @@
 -- A line of text in a dark box with a bar down each side: the pickup, bomb and mouse hints.
 --   prompt.set(text): nil hides it.
+-- MatchScreens' toast and receipt are built from it too, and grow in with Pop, which keeps `inside` whole meanwhile.
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 
@@ -33,20 +34,21 @@ function Prompt.new(color: Color3, spec: { [any]: any })
 	spec.BackgroundTransparency = 0.5
 	spec.Visible = false
 	local frame: Frame = New "Frame" (spec)
+	local inside: Frame = New "Frame" {
+		Name = "Inside",
+		BackgroundTransparency = 1,
+		Size = scale(1, 1),
+		New "UIPadding" {
+			PaddingBottom = UDim.new(0, 5),
+			PaddingLeft = UDim.new(0.1, 0),
+			PaddingRight = UDim.new(0.1, 0),
+			PaddingTop = UDim.new(0, 5),
+		},
+		label,
+	}
 	for _, part in {
 		side(0),
-		New "Frame" {
-			Name = "Inside",
-			BackgroundTransparency = 1,
-			Size = scale(1, 1),
-			New "UIPadding" {
-				PaddingBottom = UDim.new(0, 5),
-				PaddingLeft = UDim.new(0.1, 0),
-				PaddingRight = UDim.new(0.1, 0),
-				PaddingTop = UDim.new(0, 5),
-			},
-			label,
-		},
+		inside,
 		side(1),
 		New "UIBlur" {},
 	} do
@@ -58,7 +60,7 @@ function Prompt.new(color: Color3, spec: { [any]: any })
 			label.Text = text
 		end
 	end
-	return { frame = frame, label = label, set = set }
+	return { frame = frame, inside = inside, label = label, set = set }
 end
 
 return Prompt

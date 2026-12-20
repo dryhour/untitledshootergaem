@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared.Held)
 local Config = require(Shared.GrenadeConfig)
 local CharacterCollider = require(Shared.CharacterCollider)
 local CoverBreak = require(Shared.CoverBreak)
@@ -426,7 +427,7 @@ function GrenadeService.cook(self, player: Player)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not humanoid or humanoid.Health <= 0 or not root or not tool or not CollectionService:HasTag(tool, "Grenade") then
 		return
 	end
@@ -441,11 +442,14 @@ function GrenadeService.cook(self, player: Player)
 	local function drop()
 		self:launch(grenade, { position = root.Position, velocity = root.AssemblyLinearVelocity * 0.5, resting = false })
 	end
-	table.insert(grenade.conns, tool.AncestryChanged:Connect(function()
-		if tool.Parent ~= character then
-			drop()
+	local stopHeld = Held.onChanged(function(who, _now, was)
+		if who == player and was == tool then
+			drop() -- put away (Shared/Held)
 		end
-	end))
+	end)
+	table.insert(grenade.conns, { Disconnect = function()
+		stopHeld()
+	end } :: any)
 	table.insert(grenade.conns, humanoid.Died:Connect(drop))
 
 	local fuse = if grenade.flash then Config.FlashFuse else Config.Fuse
@@ -461,7 +465,7 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3, lob
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local head = character and character:FindFirstChild("Head") :: BasePart?
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	local tool = Held.get(player)
 	if not humanoid or humanoid.Health <= 0 or not root or not head or not tool then
 		return
 	end

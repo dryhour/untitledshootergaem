@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.AbilityConfig)
+local Bodies = require(Shared.Bodies)
 local Aim = require(Shared.AbilityAim)
 local Lightning = require(Shared.Lightning)
 local CurrentMap = require(Shared.CurrentMap)
@@ -22,7 +23,9 @@ local DamageService = require(Services.DamageService)
 local DeathService = require(Services.DeathService)
 local GrenadeService = require(Services.GrenadeService)
 local TeamService = require(Services.TeamService)
+local SelfService = require(Services.SelfService)
 local Roster = require(script.Parent.Roster)
+local BotMover = require(script.Parent.BotMover)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -347,7 +350,7 @@ local function warp(player: Player, to: Vector3, seconds: number, look: Vector3,
 	character:SetAttribute("Phased", true)
 	root:SetAttribute("Busy", true)
 	if not own then
-		root.Anchored = true
+		BotMover.hold(character, true) -- moved along the route below instead
 	end
 	local start = root.Position
 	setVisible(character, false)
@@ -383,10 +386,13 @@ local function warp(player: Player, to: Vector3, seconds: number, look: Vector3,
 	-- land still, as if it had not fallen at all
 	if root.Parent then
 		root.AssemblyLinearVelocity = Vector3.zero
+		if own then
+			SelfService:push(player, Vector3.zero) -- they move themselves (SelfController)
+		end
 		root:SetAttribute("Velocity", Vector3.zero)
 		root:SetAttribute("Airborne", false)
 		if not own then
-			root.Anchored = false
+			BotMover.hold(character, false)
 		end
 		root:SetAttribute("Busy", nil)
 	end
@@ -494,6 +500,9 @@ handlers.Rift = function(phase: string, cast: Cast)
 		-- they stand still from the cast until they come out the other side (warp lets go)
 		root:SetAttribute("Busy", true)
 		root.AssemblyLinearVelocity = Vector3.yAxis * root.AssemblyLinearVelocity.Y
+		if not Roster.isBot(player) then
+			SelfService:push(player, Vector3.yAxis * root.AssemblyLinearVelocity.Y) -- (SelfController)
+		end
 		task.spawn(rift, player, root, feet, landing)
 	end
 end
@@ -1452,7 +1461,7 @@ local function reveal(caster: Player, target: Target)
 	-- the caster's team sees a live outline through walls; whoever was caught is told
 	for _, other in Players:GetPlayers() do
 		if other == caster or TeamService:areTeammates(caster, other) then
-			kit.networker:fire(other, "scanned", target.character, info.Reveal)
+			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), info.Reveal)
 		end
 	end
 	if target.player then

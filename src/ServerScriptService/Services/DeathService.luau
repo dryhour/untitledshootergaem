@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Ragdoll = require(ReplicatedStorage:WaitForChild("Shared").Utils.Ragdoll)
+local Bodies = require(ReplicatedStorage:WaitForChild("Shared").Bodies)
 
 local KillFeedService = require(script.Parent.KillFeedService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
@@ -33,7 +34,7 @@ function DeathService.die(self, character: Model, part: BasePart?, knock: Vector
 	local player = Roster.fromCharacter(character)
 	local backpack = player and player:FindFirstChildOfClass("Backpack")
 	if backpack then
-		backpack:ClearAllChildren() -- nothing left to take out; what is in hand stays, to be dropped
+		backpack:ClearAllChildren() -- nothing left to take out (onDie dropped the gun in hand first)
 	end
 	local velocity = root.AssemblyLinearVelocity
 	for _, child in character:GetChildren() do
@@ -43,7 +44,8 @@ function DeathService.die(self, character: Model, part: BasePart?, knock: Vector
 			child.CollisionGroup = Ragdoll.CollisionGroup -- out of the way of people and bullets
 		end
 	end
-	self.networker:fireAll("died", character, velocity, part and part.Name, knock, blown)
+	-- by id (Shared/Bodies); a dummy, nobody's, is sent itself
+	self.networker:fireAll("died", Bodies.idOfBody(character) or character, velocity, part and part.Name, knock, blown)
 	KillFeedService:report(character, kill)
 end
 

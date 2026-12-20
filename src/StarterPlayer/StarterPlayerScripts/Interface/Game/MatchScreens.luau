@@ -1,20 +1,44 @@
 -- The match's full-screen pieces, told what to show by MatchController: waiting for players, who won, what
--- the last round paid (the receipt), and the short message near the bottom.
+-- the last round paid (the receipt), and the short message near the bottom. Those two are HUD prompts (the dark
+-- box with a bar down each side, as the pickup prompt) and grow out sideways (Pop).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("MatchConfig"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
+local Components = script.Parent.Parent:WaitForChild("Components")
+local Pop = require(Components:WaitForChild("Pop"))
+local Prompt = require(Components:WaitForChild("Hud"):WaitForChild("Prompt"))
+local Parts = require(Components:WaitForChild("Parts"))
 
 local MatchScreens = {}
 
 local lobby: Frame, lobbyCount: TextLabel
 local ending: Frame, endTitle: TextLabel, endScore: TextLabel
-local toast: TextLabel
+local toast: Frame, toastInside: Frame, toastText: TextLabel
 local toastId = 0
-local receipt: TextLabel
+local receipt: Frame, receiptInside: Frame, receiptText: TextLabel
 local receiptId = 0
+
+local HEIGHT = 34 -- pixels; the text is this less the prompt's padding (5 above and below)
+local LINE = HEIGHT - 10
+local SIDES = 0.1 -- of the width, the prompt's padding either side of its text
+
+-- A HUD prompt for a line of text, hidden: the box grows (Pop), the text in it doesn't. `position` is of its top
+-- middle.
+local function popup(gui: ScreenGui, name: string, color: Color3, position: UDim2): (Frame, Frame, TextLabel)
+	local prompt = Prompt.new(color, { Name = name, Position = position, Size = UDim2.fromOffset(0, HEIGHT) })
+	prompt.frame.Parent = gui
+	return prompt.frame, prompt.inside, prompt.label
+end
+
+-- A prompt is as wide as its line.
+local function sizeFor(text: string): UDim2
+	local bounds = TextService:GetTextSize(text, LINE, Enum.Font.GothamBold, Vector2.new(10000, LINE))
+	return UDim2.fromOffset(math.ceil(bounds.X / (1 - SIDES * 2)), HEIGHT)
+end
 
 local built = false
 local function build()
@@ -58,38 +82,8 @@ local function build()
 	endScore = UI.text(ending, "", 30, { Position = UDim2.fromOffset(0, 96), TextXAlignment = Enum.TextXAlignment.Center })
 	UI.text(ending, "BACK TO THE LOBBY SOON", 13, { Position = UDim2.fromOffset(0, 146), TextColor3 = UI.Muted, TextXAlignment = Enum.TextXAlignment.Center })
 
-	toast = UI.text(gui, "", 15, {
-		Name = "Toast",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -150),
-		Size = UDim2.fromOffset(520, 34),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = UI.White,
-		TextColor3 = UI.Theirs,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Visible = false,
-	})
-	UI.corner(toast, 6)
-	UI.stroke(toast)
-
-	receipt = UI.text(gui, "", 15, {
-		Name = "Receipt",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 96),
-		Size = UDim2.fromOffset(0, 34),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 0,
-		BackgroundColor3 = UI.White,
-		TextColor3 = UI.Text,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Visible = false,
-	})
-	UI.corner(receipt, 6)
-	UI.stroke(receipt)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 16)
-	pad.PaddingRight = UDim.new(0, 16)
-	pad.Parent = receipt
+	toast, toastInside, toastText = popup(gui, "Toast", UI.Theirs, UDim2.new(0.5, 0, 1, -150 - HEIGHT))
+	receipt, receiptInside, receiptText = popup(gui, "Receipt", Parts.White, UDim2.new(0.5, 0, 0, 96))
 end
 
 -- The waiting screen; `players` nil hides it.
@@ -116,17 +110,19 @@ function MatchScreens.receipt(text: string?, seconds: number?)
 	build()
 	if not text then
 		receiptId += 1
-		receipt.Visible = false
+		Pop.close(receipt)
 		return
 	end
-	receipt.Text = text
+	if seconds or Pop.isOpen(receipt) then
+		receiptText.Text = text
+		Pop.open(receipt, sizeFor(text), receiptInside)
+	end
 	if seconds then
 		receiptId += 1
 		local id = receiptId
-		receipt.Visible = true
 		task.delay(seconds, function()
 			if receiptId == id then
-				receipt.Visible = false
+				Pop.close(receipt)
 			end
 		end)
 	end
@@ -137,11 +133,11 @@ function MatchScreens.say(message: string)
 	build()
 	toastId += 1
 	local id = toastId
-	toast.Text = message
-	toast.Visible = true
+	toastText.Text = message
+	Pop.open(toast, sizeFor(message), toastInside)
 	task.delay(2.5, function()
 		if toastId == id then
-			toast.Visible = false
+			Pop.close(toast)
 		end
 	end)
 end
