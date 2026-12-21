@@ -1,6 +1,7 @@
--- With FLAGS.TEAMS_ENABLED, the one bomb in the game: a random attacker carries it, drops it when they
--- die, and plants it on a site, where it explodes unless a defender defuses it. RoundService gives out
--- a new one each round. BombController shows it and asks to plant and defuse; everything is decided here.
+-- With FLAGS.TEAMS_ENABLED, the one bomb in the game: it starts each round floating at the front of the attackers'
+-- spawn for one of them to pick up (F; bots walk over it), is dropped when its carrier dies, and is planted on a
+-- site, where it explodes unless a defender defuses it. RoundService puts out a new one each round.
+-- BombController shows it and asks to plant and defuse; everything is decided here.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -36,6 +37,7 @@ local carrier: Player? = nil
 local planter: Player? = nil
 local tool: Tool? = nil -- the carrier's
 local part: Part? = nil -- on the ground
+local waiting = false -- dropped where it starts the round, nobody having had it yet
 local use: Use? = nil
 
 local BombService = {}
@@ -57,6 +59,7 @@ local function snapshot(): { [string]: any }
 		result = result,
 		ends = workspace:GetServerTimeNow() + at - os.clock(), -- a clock clients share
 		carrierId = if carrier and not Roster.isBot(carrier) then carrier.UserId else nil,
+		waiting = waiting,
 		carrier = carrier and carrier.DisplayName,
 	}
 end
@@ -74,10 +77,16 @@ function BombService.enter(self, next: Phase)
 	end
 	carrier = nil
 	use = nil
+	waiting = false
 	if next == "dropped" or next == "planted" then
 		local new = Bomb.part()
 		new.Anchored = true
-		new.Position = position + Vector3.new(0, new.Size.Y / 2, 0)
+		-- a dropped one floats (and clients bob it and show it to attackers through walls: BombController)
+		local lift = if next == "dropped" then Config.Float else 0
+		new.Position = position + Vector3.new(0, new.Size.Y / 2 + lift, 0)
+		if next == "dropped" then
+			CollectionService:AddTag(new, "DroppedBomb")
+		end
 		new.Parent = workspace
 		part = new
 	end
@@ -121,6 +130,45 @@ function BombService.giveToSomeone(self)
 	end
 end
 
+-- At the start of a round: on the ground at the front of the attackers' spawn (toward the defenders'), in front
+-- of all of them, for one of them to pick up. Nil when the map has no spawns.
+local function startSpot(): Vector3?
+	local map = CurrentMap.get()
+	local spawns = map and map:FindFirstChild("Spawns")
+	local own = spawns and spawns:FindFirstChild("AttackerSpawn") :: BasePart?
+	local other = spawns and spawns:FindFirstChild("DefenderSpawn") :: BasePart?
+	if not own or not other then
+		return nil
+	end
+	local toward = own.CFrame:VectorToObjectSpace((other.Position - own.Position) * Vector3.new(1, 0, 1))
+	toward = Vector3.new(toward.X, 0, toward.Z)
+	if toward.Magnitude < 1e-3 then
+		return nil
+	end
+	toward = toward.Unit
+	-- how far the pad reaches that way, from its middle
+	local reach = math.min(
+		if math.abs(toward.X) > 1e-3 then own.Size.X / 2 / math.abs(toward.X) else math.huge,
+		if math.abs(toward.Z) > 1e-3 then own.Size.Z / 2 / math.abs(toward.Z) else math.huge
+	)
+	local along = math.max(reach - Config.StartInset, 0)
+	local spot = own.CFrame:PointToWorldSpace(toward * along + Vector3.new(0, own.Size.Y / 2 + 3, 0))
+	return Bomb.ground(spot, 20) or spot - Vector3.new(0, 3, 0)
+end
+
+function BombService.putOut(self)
+	local spot = startSpot()
+	if not spot then
+		self:giveToSomeone() -- nowhere to put it: as before, a random attacker has it (tried again until one can)
+		return
+	end
+	at = math.huge
+	position = spot
+	self:enter("dropped")
+	waiting = true
+	self:tellAll()
+end
+
 function BombService.drop(self)
 	local ground = Bomb.ground(position, 500)
 	if not ground then -- fell out of the map: back to where attackers start
@@ -134,6 +182,19 @@ function BombService.drop(self)
 end
 
 local dropped: { [Player]: number } = {} -- os.clock() until when they won't pick it straight back up
+
+-- Called by BombController: an attacker pressed F beside it.
+function BombService.pickUp(self, player: Player)
+	local root = living(player)
+	if
+		phase == "dropped"
+		and root
+		and TeamService:isOn(player, "Attackers")
+		and (root.Position - position).Magnitude < Config.PressRange + 2 -- they may see themselves a little closer
+	then
+		self:give(player)
+	end
+end
 
 -- Its carrier throws it down in front of them (InventoryService).
 function BombService.dropBy(self, player: Player)
@@ -179,8 +240,7 @@ function BombService.clear(self)
 	self:tellAll()
 end
 
--- Called by RoundService: gives a random attacker a new one after `delay` seconds, or as soon as there
--- is an attacker alive.
+-- Called by RoundService: puts a new one out at the attackers' spawn after `delay` seconds.
 function BombService.handOut(_self, delay: number)
 	at = os.clock() + delay
 end
@@ -321,7 +381,7 @@ function BombService.update(self)
 	syncCrouch()
 	if phase == "none" then
 		if now >= at then
-			self:giveToSomeone()
+			self:putOut()
 		end
 	elseif phase == "carried" then
 		local holder = carrier :: Player
@@ -332,8 +392,8 @@ function BombService.update(self)
 			self:drop()
 		end
 	elseif phase == "dropped" then
-		for _, player in Roster.all() do
-			local root = TeamService:isOn(player, "Attackers") and living(player)
+		for _, player in Roster.all() do -- bots walk over it; players press F (pickUp)
+			local root = Roster.isBot(player) and TeamService:isOn(player, "Attackers") and living(player)
 			if root and (root.Position - position).Magnitude < Config.PickupRange and os.clock() >= (dropped[player] or 0) then
 				self:give(player)
 				break
@@ -357,6 +417,7 @@ function BombService.init(self)
 		self.startUse,
 		self.stopUse,
 		self.ready,
+		self.pickUp,
 	})
 	local waiting = 0
 	RunService.Heartbeat:Connect(function(dt)

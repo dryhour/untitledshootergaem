@@ -8,4 +8,12 @@ return {
 	Smoke = GRENADE,
 	Rift = "rbxassetid://118429735166893",
 	Shock = "rbxassetid://105975406626491",
+	FlameWall = "rbxassetid://108414518793482",
+	FlameArmor = "rbxassetid://88097655286555",
+	Mud = "rbxassetid://120927259798700", -- the Earthquake
+	Scan = "rbxassetid://85072487564499",
+	WaterWall = "rbxassetid://85871140671991",
+	Soothe = "rbxassetid://96526397917242",
+	Crackers = "rbxassetid://116805110189510",
+	Dropcam = "rbxassetid://75949520017511",
 } :: { [string]: string }

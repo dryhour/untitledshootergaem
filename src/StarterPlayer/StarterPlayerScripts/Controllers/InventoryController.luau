@@ -169,7 +169,11 @@ local function update()
 		shown[slot] = { name = table.concat(names, " + "), active = active }
 	end
 	offered = if MouseController.free then nil else nearest()
-	InventoryHud.set(shown, if offered then `F  PICK UP {string.upper(tostring(offered:GetAttribute("Label") or offered.Name))}` else nil)
+	local prompt = if offered then `F  PICK UP {string.upper(tostring(offered:GetAttribute("Label") or offered.Name))}` else nil
+	if not prompt and not MouseController.free and BombController:canPickUp() then
+		prompt = "F  PICK UP BOMB" -- a dropped bomb, for an attacker (BombController)
+	end
+	InventoryHud.set(shown, prompt)
 end
 
 local function action(context: InputContext, name: string, keys: { Enum.KeyCode }, pressed: () -> ())
@@ -227,6 +231,8 @@ function InventoryController.start(self)
 	action(context, "PickUp", { Enum.KeyCode.F }, function()
 		if usable() and offered then
 			self.networker:fire("pickup", offered)
+		elseif usable() then
+			BombController:pickUp()
 		end
 	end)
 	local scroll = Instance.new("InputAction")

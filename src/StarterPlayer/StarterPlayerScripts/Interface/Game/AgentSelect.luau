@@ -188,7 +188,19 @@ local function build()
 			BackgroundColor3 = agent.Color,
 		})
 		local stroke = UI.stroke(button)
-		UI.text(button, agent.Short, 34, { Position = UDim2.fromOffset(0, 18), TextColor3 = UI.White, Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
+		if agent.Icon then -- their picture, above their name
+			local picture = Instance.new("ImageLabel")
+			picture.Name = "AgentIcon"
+			picture.BackgroundTransparency = 1
+			picture.Image = agent.Icon
+			picture.ScaleType = Enum.ScaleType.Fit
+			picture.AnchorPoint = Vector2.new(0.5, 0)
+			picture.Position = UDim2.new(0.5, 0, 0, 8)
+			picture.Size = UDim2.fromOffset(TILE - 36, TILE - 36)
+			picture.Parent = button
+		else
+			UI.text(button, agent.Short, 34, { Position = UDim2.fromOffset(0, 18), TextColor3 = UI.White, Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
+		end
 		UI.text(button, string.upper(agent.Name), 12, { Position = UDim2.new(0, 0, 1, -24), TextColor3 = UI.White, TextXAlignment = Enum.TextXAlignment.Center })
 		local taken = UI.text(button, "TAKEN", 14, {
 			AnchorPoint = Vector2.new(0.5, 0.5),

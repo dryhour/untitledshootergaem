@@ -112,6 +112,7 @@ local function fillAgents(ours: boolean, squad: number, health: boolean)
 		local humanoid = body and body:FindFirstChildOfClass("Humanoid")
 		table.insert(states, {
 			short = if agent then agent.Short else "?",
+			icon = if agent then agent.Icon else nil,
 			color = if agent then agent.Color else nil,
 			alive = alive,
 			health = if not health
