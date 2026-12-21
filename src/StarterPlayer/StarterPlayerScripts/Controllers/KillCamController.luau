@@ -13,6 +13,7 @@ local GunStats = require(Shared:WaitForChild("GunStats"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
+local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local Locomotion = require(Shared:WaitForChild("Locomotion"))
 local Slide = require(Shared:WaitForChild("Slide"))
@@ -403,7 +404,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			and {
 				vm = vm,
 				item = held,
-				swinger = if knife then KnifeSwing.new() else nil,
+				swinger = if knife then KnifeSwing.new(KnifeConfig.skin(tool:GetAttribute(KnifeConfig.SkinAttribute)).Style) else nil,
 				motion = ViewmodelMotion.new(GunConfig.Base.Springs),
 			}
 	end
@@ -512,7 +513,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			local lowered, moved = now.motion:step(dt, mover, 0)
 			GunHud:watchScope(false)
 			if now.swinger then
-				local knife, hand = now.item.Place(KnifeSwing.step(now.swinger, false))
+				local knife, hand = now.item.Place(KnifeSwing.step(now.swinger, false), now.swinger.style)
 				local grip = now.vm.body:FindFirstChild("RightGrip")
 				if grip then
 					grip.CFrame = hand

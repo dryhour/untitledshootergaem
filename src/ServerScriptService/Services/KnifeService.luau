@@ -19,58 +19,84 @@ local DeathService = require(script.Parent.DeathService)
 local GunService = require(script.Parent.GunService)
 local TeamService = require(script.Parent.TeamService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local SettingsService = require(script.Parent.SettingsService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local MAX_ORIGIN_DISTANCE = 6 -- how far from the head a swing may say it started
 
 local nextSwing: { [Player]: number } = byInstance()
+local forced: { [any]: string } = byInstance() -- skins given by the setknife command, until they choose their own
 
-local KnifeService = {}
+local KnifeService = {
+	force = nil :: any, -- (who, skin name): gives them that knife until they choose one in Settings (the setknife command)
+}
 
-local function build(): Tool?
-	local source = ReplicatedStorage.Assets.Models.Knives:FindFirstChild(Config.Model)
+-- A knife tool of that skin (KnifeConfig.Skins): its meshes ("Blade") welded to an unseen "Handle" in the middle of the
+-- handle, which has the blade along -X with its edge down and its flat to the side, whichever way the model was made.
+local function build(skin: any): Tool?
+	local source = ReplicatedStorage.Assets.Models.Knives:FindFirstChild(skin.Model)
 	if not source then
-		warn(`No knife called "{Config.Model}" in Assets.Models.Knives`)
+		warn(`No knife called "{skin.Model}" in Assets.Models.Knives`)
 		return nil
 	end
 	local model = source:Clone()
-	model:ScaleTo(model:GetScale() * Config.Scale)
-	-- held by the handle: the part furthest from the tip
+	model:ScaleTo(model:GetScale() * Config.Scale * (skin.Size or 1))
 	local parts: { BasePart } = {}
 	for _, item in model:GetDescendants() do
 		if item:IsA("BasePart") then
 			table.insert(parts, item)
 		end
 	end
+	if #parts == 0 then
+		warn(`The knife "{skin.Model}" has no parts`)
+		return nil
+	end
+	-- stood on its edge, as the first one is made
+	local middle = model:GetBoundingBox().Position
+	model:PivotTo(CFrame.new(middle) * CFrame.Angles(math.rad(skin.Turn or 0), 0, 0) * CFrame.new(-middle) * model:GetPivot())
+	-- held by the part furthest from the tip
 	table.sort(parts, function(a, b)
 		return a.Position.X > b.Position.X
 	end)
-	local handle = parts[1]
-	if not handle then
-		warn(`The knife "{Config.Model}" has no parts`)
-		return nil
-	end
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.2, 0.2, 0.2)
+	handle.Transparency = 1
+	handle.CFrame = CFrame.new(parts[1].Position)
 	local tool = Instance.new("Tool")
 	tool.Name = "Knife"
 	tool.CanBeDropped = false
 	tool.Grip = CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.rad(30), 0, 0) -- upright in the fist, leaning forward
+	tool:SetAttribute(Config.SkinAttribute, skin.Name)
+	table.insert(parts, handle)
 	for _, part in parts do
-		part.Name = if part == handle then "Handle" else "Blade"
+		if part ~= handle then
+			part.Name = "Blade"
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = handle, part
+			weld.Parent = part
+		end
 		part.Anchored = false
 		part.CanCollide = false
 		part.CanQuery = false
 		part.CanTouch = false
 		part.Massless = true
-		if part ~= handle then
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0, weld.Part1 = handle, part
-			weld.Parent = part
-		end
 		part.Parent = tool
 	end
 	model:Destroy()
 	CollectionService:AddTag(tool, "Knife")
 	return tool
+end
+
+-- Which knife they carry: the one chosen in Settings; a bot's goes by who it is.
+local function skinOf(who: any): any
+	if forced[who] then
+		return Config.skin(forced[who])
+	end
+	local index = if who:IsA("Player")
+		then SettingsService:get(who, "knife")
+		else math.abs(tonumber(who:GetAttribute("UserId")) or 0) % #Config.Skins + 1
+	return Config.Skins[math.round(index or 1)] or Config.Skins[1]
 end
 
 -- Whoever a swing hits, or something of theirs that can be broken: straight ahead first, then to the sides.
@@ -116,7 +142,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	end
 	nextSwing[player] = math.max(now, nextSwing[player] or 0) + Config.Interval
 	BombService:stopUse(player) -- no defusing meanwhile
-	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId)
+	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style)
 	if GunService.onFire then
 		GunService.onFire(player, tool) -- for the kill cam
 	end
@@ -147,13 +173,42 @@ end
 
 function KnifeService.init(self)
 	self.networker = Networker.server.new("KnifeService", self, { self.swing })
-	local made: Tool? = nil
-	LoadoutService.knife = function(player: any)
-		made = made or build()
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		if made and backpack and not backpack:FindFirstChild("Knife") then
-			made:Clone().Parent = backpack
+	local made: { [string]: Tool } = {} -- one of each, to be copied
+	local function give(who: any)
+		local backpack = who:FindFirstChildOfClass("Backpack")
+		if not backpack then
+			return
 		end
+		local skin = skinOf(who)
+		local old = backpack:FindFirstChild("Knife")
+		if old and old:GetAttribute(Config.SkinAttribute) == skin.Name then
+			return
+		end
+		local knife = made[skin.Name] or build(skin)
+		if not knife then
+			return
+		end
+		made[skin.Name] = knife
+		local new = knife:Clone()
+		new.Parent = backpack
+		if old then -- another was chosen: swapped, in hand if the old one was
+			local inHand = Held.get(who) == old
+			old:Destroy()
+			if inHand then
+				Held.equip(who, new)
+			end
+		end
+	end
+	LoadoutService.knife = give
+	SettingsService.changed = function(player, name)
+		if name == "knife" then
+			forced[player] = nil -- their own choice again
+			give(player)
+		end
+	end
+	KnifeService.force = function(who: any, skin: string)
+		forced[who] = skin
+		give(who)
 	end
 end
 

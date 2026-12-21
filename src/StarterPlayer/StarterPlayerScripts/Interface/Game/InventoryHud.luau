@@ -59,7 +59,11 @@ local function modelFor(name: string): Instance?
 	local models = ReplicatedStorage.Assets:FindFirstChild("Models")
 	if name == "Knife" then
 		local knives = models and models:FindFirstChild("Knives")
-		return knives and knives:FindFirstChild(KnifeConfig.Model)
+		-- theirs, as chosen in Settings
+		local backpack = Players.LocalPlayer:FindFirstChildOfClass("Backpack")
+		local theirs = backpack and backpack:FindFirstChild("Knife")
+		local skin = KnifeConfig.skin(theirs and theirs:GetAttribute(KnifeConfig.SkinAttribute))
+		return knives and knives:FindFirstChild(skin.Model)
 	elseif name == "Grenade" or name == "Flashbang" or name == "Smoke" then
 		return models and models:FindFirstChild("Grenade")
 	elseif name == "Bomb" then
@@ -76,10 +80,16 @@ end
 -- The picture of what is in a slot (the first of them, if there are several) in place of its name, when there is a
 -- model for it; otherwise the name stays as text.
 local function setIcon(row: any, name: string)
-	if row.iconOf == name then
+	local key = name
+	if name == "Knife" then -- and which one
+		local backpack = Players.LocalPlayer:FindFirstChildOfClass("Backpack")
+		local knife = backpack and backpack:FindFirstChild("Knife")
+		key ..= "|" .. tostring(knife and knife:GetAttribute(KnifeConfig.SkinAttribute))
+	end
+	if row.iconOf == key then
 		return
 	end
-	row.iconOf = name
+	row.iconOf = key
 	if row.icon then
 		row.icon:Destroy()
 		row.icon = nil

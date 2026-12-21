@@ -1,5 +1,6 @@
--- The knife's two slashes, the same for your own arms (KnifeController) and for how other people see you
--- (CharacterPose): where the knife is at every moment of them, as seen from the eyes.
+-- How each kind of knife is swung (KnifeConfig.Skins says which), the same for your own arms (KnifeController) and for
+-- how other people see you (CharacterPose): where the knife is at every moment of a swing, as seen from the eyes. Each
+-- style has two swings, the second coming right after the first, and back again.
 local KnifeSwing = {}
 
 local FORWARD = CFrame.Angles(0, -math.pi / 2, 0) -- the models' blades point along -X
@@ -9,13 +10,23 @@ local FORWARD = CFrame.Angles(0, -math.pi / 2, 0) -- the models' blades point al
 -- (a little more shows you its side, which would otherwise be edge-on).
 export type Pose = { number }
 export type Swinger = {
+	style: Style,
 	swungAt: number, -- os.clock() of the last swing
-	backhand: boolean,
+	which: number, -- which of the style's swings this is
+	backhand: boolean, -- it is an even one, going back the other way
 	pose: Pose, -- where the knife is now
 	startPose: Pose, -- and where it was as this swing began
 	turning: boolean?, -- this swing is over and the hand is turning for the next; nil until that is known
 }
 type Path = { { at: number, pose: Pose } }
+export type Style = {
+	Rest: Pose,
+	Swings: { Path }, -- in turn, each one soon after the last
+	Low: number, -- seconds a swing stays low for, before the knife comes back up
+	Lean: Vector3, -- how far the view goes with the first swing: down, across and over (degrees); the second mirrors it
+	Turn: CFrame?, -- the knife, from where a pose puts the plain knife; none: just where the pose has it
+	Hold: CFrame?, -- the hand on the knife, in the knife's space, for a style whose poses are the fist's
+}
 
 local REST: Pose = { 0.62, -0.62, -1.75, 62, 24, 0 }
 
@@ -40,26 +51,126 @@ local BACKHAND: Path = { -- and left to right
 	{ at = 0.54, pose = { 0.92, -0.62, -1.66, 14, 26, 94 } },
 	{ at = 0.88, pose = REST },
 }
-local COMBO = 1 -- a swing this soon (seconds) after the last comes back the other way
+-- The T-dagger, held in the fist with the blade out between the fingers: punched straight out, then a hook from the
+-- right. The blade lies nearly flat, as the bar across the palm does.
+local STAB_REST: Pose = { 0.5, -0.5, -1.75, 12, 28, 70 } -- turned in a little, so the blade shows past the fist
+local JAB: Path = {
+	{ at = 0.07, pose = { 0.62, -0.55, -1.4, 14, 30, 70 } }, -- drawn back
+	{ at = 0.13, pose = { 0.18, -0.42, -2.55, 6, 14, 80 } }, -- and in
+	{ at = 0.22, pose = { 0.19, -0.43, -2.48, 7, 15, 80 } },
+	{ at = 0.4, pose = { 0.42, -0.52, -1.85, 10, 24, 72 } },
+	{ at = 0.54, pose = { 0.48, -0.52, -1.78, 11, 26, 70 } },
+	{ at = 0.8, pose = STAB_REST },
+}
+local HOOK_STAB: Path = {
+	{ at = 0.07, pose = { 0.85, -0.45, -1.45, 14, 48, 55 } },
+	{ at = 0.13, pose = { 0.02, -0.36, -2.45, 6, 4, 75 } },
+	{ at = 0.22, pose = { -0.02, -0.38, -2.4, 7, 2, 78 } },
+	{ at = 0.4, pose = { 0.3, -0.5, -1.85, 10, 18, 70 } },
+	{ at = 0.54, pose = { 0.46, -0.52, -1.78, 11, 24, 70 } },
+	{ at = 0.8, pose = STAB_REST },
+}
+
+-- The karambit, held in the fist with the index finger through the ring and the hooked blade out below the little
+-- finger, curving the way the knuckles face. Its poses are the fist's, not the blade's: at no turn the fist punches
+-- straight ahead with the thumb up; pitch raises the knuckles, yaw turns them left and roll turns the thumb to the left.
+-- Its slashes cut with the hook. Across from the right with the palm to the floor, the blade out below the little
+-- finger and its edge to the front; coming back a rising hook, the blade turned out ahead and the knuckles leading.
+local HOOK_REST: Pose = { 0.52, -0.4, -1.75, 20, 25, -50 }
+local DOWN_SLASH: Path = {
+	{ at = 0.12, pose = { 0.95, -0.3, -1.55, 7, -29, 59 } },
+	{ at = 0.17, pose = { 0.6, -0.38, -1.95, 0, -14, 73 } },
+	{ at = 0.215, pose = { 0.05, -0.45, -2.15, 0, 11, 76 } },
+	{ at = 0.275, pose = { -0.45, -0.55, -1.95, 0, 31, 76 } },
+	{ at = 0.37, pose = { -0.6, -0.62, -1.75, -3, 55, 76 } },
+	{ at = 0.54, pose = { -0.55, -0.64, -1.7, 0, 53, 71 } },
+	{ at = 0.88, pose = HOOK_REST },
+}
+local ACROSS_SLASH: Path = { -- back the other way, palm still down, the blade pointing the way it goes
+	{ at = 0.13, pose = { -0.42, -0.62, -1.65, 6, 61, 71 } },
+	{ at = 0.18, pose = { -0.2, -0.53, -2.0, 0, 27, 73 } },
+	{ at = 0.225, pose = { 0.25, -0.45, -2.15, 0, 0, 73 } },
+	{ at = 0.28, pose = { 0.7, -0.35, -1.95, 3, -22, 73 } },
+	{ at = 0.38, pose = { 0.95, -0.3, -1.75, 3, -29, 71 } },
+	{ at = 0.56, pose = { 0.9, -0.32, -1.72, 0, -27, 68 } },
+	{ at = 0.88, pose = HOOK_REST },
+}
+local UP_SLASH: Path = {
+	{ at = 0.1, pose = { 0.75, -0.85, -1.55, 21, 11, 4 } },
+	{ at = 0.155, pose = { 0.35, -0.55, -2.0, 50, 27, 27 } },
+	{ at = 0.2, pose = { 0, -0.25, -2.1, 66, 63, 92 } },
+	{ at = 0.26, pose = { -0.3, 0.0, -1.95, 45, 98, 132 } },
+	{ at = 0.36, pose = { -0.4, 0.05, -1.8, 38, 105, 133 } },
+	{ at = 0.54, pose = { -0.35, 0.0, -1.78, 38, 105, 133 } },
+	{ at = 0.88, pose = HOOK_REST },
+}
+-- The fist at no turn, in camera space: the wrist (its +Y) back toward the eyes and the thumb (its -Z) up.
+local FIST = CFrame.fromMatrix(Vector3.zero, Vector3.xAxis, Vector3.zAxis, -Vector3.yAxis)
+local RING_GRIP = 0.08 -- how far from the middle of the handle toward the ring the fist closes (studs)
+-- The karambit in the fist (in the fist's space): toward the ring is toward the thumb, its spine toward the wrist.
+local HOOK_IN_FIST = CFrame.fromMatrix(Vector3.new(0, 0, RING_GRIP), -Vector3.zAxis, Vector3.yAxis)
+
+KnifeSwing.Styles = {
+	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
+	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
+	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
+} :: { [string]: Style }
+
+local COMBO = 1 -- a swing this soon (seconds) after the last is the next one
 
 KnifeSwing.Rest = REST
-KnifeSwing.Low = 0.54 -- seconds a swing stays low for, before the knife comes back up
+KnifeSwing.Low = 0.54
 
--- Where a pose has the knife, seen from the eyes.
-function KnifeSwing.blade(pose: Pose): CFrame
-	return CFrame.new(pose[1], pose[2], pose[3])
-		* CFrame.fromEulerAnglesYXZ(math.rad(pose[4]), math.rad(pose[5]), math.rad(pose[6]))
-		* FORWARD
+-- The style of that name, or the plain slashes.
+function KnifeSwing.style(name: any): Style
+	return KnifeSwing.Styles[name] or KnifeSwing.Styles.Slash
 end
 
-function KnifeSwing.new(): Swinger
-	return { swungAt = -math.huge, backhand = false, pose = REST, startPose = REST, turning = nil }
+-- Taking out a knife that spins (KnifeConfig: Spin), driven by the hand: the wrist cocks back, whips round (the knife
+-- going with it, about the finger) and lets it fly on round the finger while it comes back. Returns how far in it is
+-- (0 to 1, eased, for coming up from low), the angle the knife has turned and the angle the hand has (radians, about
+-- the side of the blade). `turns` below 0: the other way round.
+KnifeSwing.DrawTime = 0.7
+local COCK, WHIP = math.rad(30), math.rad(60) -- how far the wrist cocks back and whips through
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+function KnifeSwing.spin(elapsed: number, turns: number): (number, number, number)
+	local x = math.clamp(elapsed / KnifeSwing.DrawTime, 0, 1)
+	local way = -math.sign(turns)
+	local hand = if x < 0.18
+		then -COCK * smooth(x / 0.18)
+		elseif x < 0.36 then -COCK + (COCK + WHIP) * smooth((x - 0.18) / 0.18)
+		else WHIP * (1 - smooth((x - 0.36) / 0.64))
+	local flight = math.clamp((x - 0.3) / 0.7, 0, 1) -- the knife going on round by itself, slowing as it is caught
+	local spun = 2 * math.pi * math.abs(turns) * (1 - (1 - flight) ^ 2)
+	return 1 - (1 - x) ^ 3, way * (hand + spun), way * hand
+end
+
+-- Where a pose has the knife, seen from the eyes. With `style`, as that style turns it in the hand (Turn).
+function KnifeSwing.blade(pose: Pose, style: Style?): CFrame
+	local place = CFrame.new(pose[1], pose[2], pose[3])
+		* CFrame.fromEulerAnglesYXZ(math.rad(pose[4]), math.rad(pose[5]), math.rad(pose[6]))
+		* FORWARD
+	return if style and style.Turn then place * style.Turn else place
+end
+
+KnifeSwing.Styles.Hook.Turn = FORWARD:Inverse() * FIST * HOOK_IN_FIST
+KnifeSwing.Styles.Hook.Hold = HOOK_IN_FIST:Inverse()
+
+-- `style`: a name from KnifeSwing.Styles (KnifeConfig skins' Style).
+function KnifeSwing.new(style: string?): Swinger
+	local chosen = KnifeSwing.style(style)
+	return { style = chosen, swungAt = -math.huge, which = 1, backhand = false, pose = chosen.Rest, startPose = chosen.Rest, turning = nil }
 end
 
 -- Starts a swing, from wherever the knife is.
 function KnifeSwing.swing(swinger: Swinger)
 	local now = os.clock()
-	swinger.backhand = not swinger.backhand and now - swinger.swungAt < COMBO
+	-- one soon after the last is the next of the style's swings, in turn; otherwise the first again
+	swinger.which = if now - swinger.swungAt < COMBO then swinger.which % #swinger.style.Swings + 1 else 1
+	swinger.backhand = swinger.which % 2 == 0
 	swinger.swungAt = now
 	swinger.startPose = swinger.pose
 	swinger.turning = nil
@@ -69,18 +180,20 @@ end
 -- swing is coming right after this one.
 function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	local elapsed = os.clock() - swinger.swungAt
-	local path = if swinger.backhand then BACKHAND else FOREHAND
+	local swings = swinger.style.Swings
+	local rest = swinger.style.Rest
+	local path = swings[swinger.which] or swings[1]
 	local last = #path
 	if elapsed >= path[last].at then
-		swinger.pose = REST
-		return REST
+		swinger.pose = rest
+		return rest
 	end
 	local function at(index: number): (number, Pose)
 		if index < 1 then
 			return 0, swinger.startPose
 		end
 		if index == last - 1 and swinger.turning then
-			return path[index].at, (if swinger.backhand then FOREHAND else BACKHAND)[1].pose
+			return path[index].at, swings[swinger.which % #swings + 1][1].pose
 		end
 		return path[index].at, path[index].pose
 	end
@@ -89,14 +202,14 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 		index += 1
 	end
 	if index == last - 1 and swinger.turning == nil then
-		swinger.turning = again -- the hand turns over now, ready to come back the other way
+		swinger.turning = again -- the hand turns now, ready for the next swing
 	end
 	local t1, from = at(index - 1)
 	local t2, to = at(index)
 	local span = t2 - t1
 	local x = (elapsed - t1) / span
 	local result = {}
-	for i = 1, #REST do
+	for i = 1, #rest do
 		-- how fast it goes through each end; still at the very start and end
 		local v1, v2 = 0, 0
 		if index > 1 then

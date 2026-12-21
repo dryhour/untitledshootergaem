@@ -452,7 +452,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local raised = rig.raised
 
 	local knife = rig.knife
-	local slashing = knife ~= nil and Held.isA(tool, "Knife") and os.clock() - knife.swungAt < KnifeSwing.Low
+	local slashing = knife ~= nil and Held.isA(tool, "Knife") and os.clock() - knife.swungAt < knife.style.Low
 	rig.swinging = math.clamp(rig.swinging + (if slashing then dt / KNIFE_IN else -dt / KNIFE_OUT), 0, 1)
 	local slash: { [string]: CFrame }?, twist = nil, 0
 	if knife and rig.swinging > 0 then
@@ -495,11 +495,14 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	poseLegs(rig)
 end
 
--- Client: someone swings their knife (KnifeController).
-function CharacterPose.swingKnife(character: Model?)
+-- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).
+function CharacterPose.swingKnife(character: Model?, style: string?)
 	local rig = character and rigs[character]
 	if rig then
-		local knife = rig.knife or KnifeSwing.new()
+		local knife = rig.knife
+		if not knife or knife.style ~= KnifeSwing.style(style) then
+			knife = KnifeSwing.new(style)
+		end
 		rig.knife = knife
 		KnifeSwing.swing(knife)
 	end

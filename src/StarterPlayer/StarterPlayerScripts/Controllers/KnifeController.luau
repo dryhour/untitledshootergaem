@@ -26,19 +26,40 @@ local HELD_SCALE = 0.95 -- how big it is drawn, next to the one in the world
 local ELBOW = Vector3.new(1.2, -1.25, -0.2) -- about where the forearm comes from, in camera space
 local HANDLE = Vector3.new(0.2, -0.03, 0) -- where on the knife the hand is
 
+-- How each style is held (KnifeSwing.Styles): where on the knife the hand is, and which way the thumb points, as the
+-- knife sees it. A knife is held by the handle with the thumb toward the blade; the T-dagger in the fist by its bar,
+-- the blade out between the fingers.
+type Grip = { handle: Vector3, thumb: Vector3, wrist: Vector3? }
+local GRIPS: { [any]: Grip } = {
+	[KnifeSwing.Styles.Stab] = { handle = Vector3.new(0.24, 0, 0), thumb = Vector3.yAxis },
+	-- (the karambit's hand is fixed on it: KnifeSwing's Hold)
+}
+local KNIFE_GRIP: Grip = { handle = HANDLE, thumb = -Vector3.xAxis }
+
 -- Which way the forearm leaves the hand at rest, as the knife sees it.
-local WRIST = KnifeSwing.blade(KnifeSwing.Rest):VectorToObjectSpace((ELBOW - KnifeSwing.blade(KnifeSwing.Rest).Position).Unit)
+local function restWrist(style: KnifeSwing.Style): Vector3
+	local rest = KnifeSwing.blade(style.Rest, style)
+	return rest:VectorToObjectSpace((ELBOW - rest.Position).Unit)
+end
 
 -- Where a pose has the knife in camera space, and the hand on it. The hand keeps its hold on the handle; only the wrist
--- gives a little, half the way to where the forearm is.
-local function place(pose: KnifeSwing.Pose): (CFrame, CFrame)
-	local knife = KnifeSwing.blade(pose)
+-- gives a little, half the way to where the forearm is. `style` is the knife's (the plain slashes' without it).
+local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, CFrame)
+	local chosen = style or KnifeSwing.Styles.Slash
+	local knife = KnifeSwing.blade(pose, chosen)
+	if chosen.Hold then -- the fist's pose: the hand fixed on it, drawn HELD_SCALE times the size
+		return knife, chosen.Hold + chosen.Hold.Position * (HELD_SCALE - 1)
+	end
+	local grip = GRIPS[chosen] or KNIFE_GRIP
+	if not grip.wrist then
+		grip.wrist = restWrist(chosen)
+	end
 	local forearm = knife:VectorToObjectSpace((ELBOW - knife.Position).Unit)
-	return knife, ViewmodelController.gripPose(HANDLE, WRIST + forearm, -Vector3.xAxis)
+	return knife, ViewmodelController.gripPose(grip.handle, (grip.wrist :: Vector3) + forearm, grip.thumb)
 end
 local _, RIGHT_HAND = place(KnifeSwing.Rest)
 
-local LEAN = Vector3.new(-0.35, 0.7, 1.1) -- how far the view goes with a forehand: down, across and over (degrees)
+local DRAW_DROP = 0.5 -- how far below where it is held a spinning knife comes up from
 local LEAN_PEAK = 0.2 -- when it is furthest
 local LEAN_TIME = 0.5
 
@@ -60,6 +81,8 @@ local held: Tool? = nil
 local viewmodel: any = nil
 local motion: any = nil
 local swinger = KnifeSwing.new() -- how it is being swung
+local skin: any = Config.Skins[1] -- of the one in hand
+local drawnAt = -math.huge -- os.clock() it was taken out
 local leaned = Vector3.zero -- how far the view is leaning by now
 local wanted = false -- the button is down
 
@@ -92,7 +115,9 @@ local function takeOut(tool: Tool)
 		return
 	end
 	viewmodel = ViewmodelController:buildItem(tool, handle, HELD_SCALE, RIGHT_HAND)
-	swinger = KnifeSwing.new()
+	skin = Config.skin(tool:GetAttribute(Config.SkinAttribute))
+	swinger = KnifeSwing.new(skin.Style)
+	drawnAt = os.clock()
 	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
 	refreshInput()
 end
@@ -122,14 +147,15 @@ end
 
 local function swing()
 	KnifeSwing.swing(swinger)
+	drawnAt = -math.huge -- a swing cuts a spin short
 	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector)
 	WorldSound.play(Config.SwingSound, camera.CFrame.Position, 0.08, Config.SoundNear, Config.SoundFar, 0.7)
-	CharacterPose.swingKnife(player.Character)
+	CharacterPose.swingKnife(player.Character, skin.Style)
 end
 
--- Called by KnifeService: someone else swung theirs.
-function KnifeController.swung(_self, position: Vector3, id: number)
-	CharacterPose.swingKnife(Bodies.of(id))
+-- Called by KnifeService: someone else swung theirs, in that style (KnifeSwing.Styles).
+function KnifeController.swung(_self, position: Vector3, id: number, style: any)
+	CharacterPose.swingKnife(Bodies.of(id), if type(style) == "string" then style else nil)
 	WorldSound.play(Config.SwingSound, position, 0.08, Config.SoundNear, Config.SoundFar, 0.7)
 end
 
@@ -143,7 +169,8 @@ local function lean(elapsed: number)
 		amount = math.cos((elapsed - LEAN_PEAK) / (LEAN_TIME - LEAN_PEAK) * math.pi / 2) ^ 2
 	end
 	local side = if swinger.backhand then -1 else 1
-	local goal = Vector3.new(LEAN.X, LEAN.Y * side, LEAN.Z * side) * amount
+	local lean = swinger.style.Lean
+	local goal = Vector3.new(lean.X, lean.Y * side, lean.Z * side) * amount
 	local change = goal - leaned
 	leaned = goal
 	if goal ~= Vector3.zero or change ~= Vector3.zero then
@@ -163,8 +190,19 @@ local function update(dt: number)
 	local lowered, moved = motion:step(dt, root, 0)
 	local pose = KnifeSwing.step(swinger, wanted)
 	lean(os.clock() - swinger.swungAt)
-	local knife, hand = place(pose)
+	local knife, hand = place(pose, swinger.style)
 	local grip = viewmodel.body:FindFirstChild("RightGrip")
+	if skin.Spin then
+		-- taken out with a spin about the finger at its pivot, which the hand drives (KnifeSwing.spin)
+		local x, angle, turn = KnifeSwing.spin(os.clock() - drawnAt, skin.Spin)
+		local pivot = skin.Pivot * HELD_SCALE
+		local function about(by: number): CFrame
+			return CFrame.new(pivot) * CFrame.Angles(0, 0, by) * CFrame.new(-pivot)
+		end
+		local push = math.sin(math.pi * math.clamp(x * 1.6, 0, 1)) * 0.12 -- the hand thrown forward with the whip
+		knife = CFrame.new(0, (x - 1) * DRAW_DROP + push * 0.5, -push) * knife * about(angle)
+		hand = about(angle):Inverse() * about(turn) * hand
+	end
 	if grip then
 		grip.CFrame = hand
 	end
