@@ -7,6 +7,7 @@ local scale = UDim2.fromScale
 local MIDDLE = Vector2.new(0.5, 0.5)
 local GREEN = Color3.fromRGB(0, 170, 0)
 local PALE_GREEN = Color3.fromRGB(170, 255, 127)
+local EDGE = Color3.fromRGB(185, 185, 185)
 
 local Minimap = {}
 
@@ -84,14 +85,14 @@ function Minimap.new()
 	local scan: Frame = New "Frame" {
 		Name = "ScanLine",
 		BackgroundColor3 = PALE_GREEN,
-		BackgroundTransparency = 0.7,
+		BackgroundTransparency = 0.9,
 		Size = scale(1, 0.3),
 		ZIndex = 3,
 		New "Frame" {
 			Name = "ScanEdge",
 			AnchorPoint = Vector2.new(0, 1),
 			BackgroundColor3 = Color3.fromRGB(0, 204, 0),
-			BackgroundTransparency = 0.7,
+			BackgroundTransparency = 0.95,
 			Position = scale(0, 1),
 			Size = UDim2.new(1, 0, 0, 2),
 		},
@@ -104,12 +105,12 @@ function Minimap.new()
 		ClipsDescendants = true,
 		Size = scale(0.1846, 0.2764),
 		Visible = false,
-		Parts.outline(0.02, { Color = GREEN, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.2052, 0, 0.4993, 0, 0.7989, 0, 1, 1) } }),
+		Parts.outline(0.02, { Color = EDGE, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.2052, 0, 0.4993, 0, 0.7989, 0, 1, 1) } }),
 		New "ImageLabel" {
 			Name = "Texture",
 			Image = "rbxassetid://123310848",
 			ImageColor3 = GREEN,
-			ImageTransparency = 0.9, -- faint, so the map shows
+			ImageTransparency = 0.6, -- the grid, under the map picture
 			ScaleType = Enum.ScaleType.Tile,
 			TileSize = scale(0.16, 0.16),
 			Size = scale(1, 1),

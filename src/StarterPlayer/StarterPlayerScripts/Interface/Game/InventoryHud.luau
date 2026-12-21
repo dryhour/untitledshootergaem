@@ -1,4 +1,4 @@
--- The inventory's slots down the right (the first four always, 5 to 7 only with something in them), the ability bar with
+-- The inventory's slots down the right (the first three always, 4 only with the bomb in it; gadgets go on the ability bar), the ability bar with
 -- the abilities and the gadget, the line above it, the pickup prompt and the white of a flashbang. InventoryController
 -- and AbilityController fill it in.
 local Players = game:GetService("Players")
@@ -17,7 +17,7 @@ local HudSway = require(script.Parent.HudSway)
 
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- of a slot dimming or lighting up
 local GADGET_SLOT = 4 -- and up: gadgets and the bomb
-local ALWAYS = 4 -- slots up to this one are shown even when empty
+local ALWAYS = 3 -- slots up to this one are shown even when empty; after them only the bomb's is
 local STROKE_SHRINK = 0.35 -- the stroke gradient's Scale of the slot in hand, times its normal one (as a hovered button's)
 
 local InventoryHud = {}
@@ -149,7 +149,7 @@ function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup:
 	end
 	for slot, info in slots do
 		local row = rows[slot]
-		local visible = slot <= ALWAYS or info.name ~= ""
+		local visible = slot <= ALWAYS or (string.split(info.name, " + "))[1] == "Bomb"
 		row.frame.Visible = visible
 		if not visible then
 			row.shown, row.active = false, false

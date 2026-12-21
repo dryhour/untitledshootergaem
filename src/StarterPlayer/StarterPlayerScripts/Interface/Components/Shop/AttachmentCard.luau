@@ -11,8 +11,10 @@ local AttachmentCard = {}
 function AttachmentCard.new(order: number)
 	local itemName: TextLabel = Parts.shopText(12, {
 		Name = "ItemName",
+		TextScaled = true,
 		Position = UDim2.fromScale(0.2959, 0.0882),
 		Size = UDim2.fromScale(0.6735, 0.4118),
+		New "UITextSizeConstraint" { MaxTextSize = 10 },
 	})
 	local price: TextLabel = Parts.shopText(11, {
 		Name = "Price",
@@ -42,7 +44,7 @@ function AttachmentCard.new(order: number)
 			Parts.scale(1.58),
 		},
 	}
-	local stroke = Parts.cardStroke(0.5, New "UIGradient" { Transparency = Parts.Middle })
+	local stroke = Parts.cardStroke(0.51, New "UIGradient" { Transparency = Parts.Middle })
 	local button: TextButton = New "TextButton" {
 		Name = "Attachment",
 		Text = "",

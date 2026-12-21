@@ -20,6 +20,7 @@ local LIMITS = {
 	map = { Sensitivity.MinMap, Sensitivity.MaxMap },
 	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
 	mapmode = { 0, 1 }, -- 1 zoomed, 0 fixed
+	mapsize = { MinimapSettings.MinSize, MinimapSettings.MaxSize },
 	xlength = { CrosshairSettings.MinLength, CrosshairSettings.MaxLength },
 	xthick = { CrosshairSettings.MinThickness, CrosshairSettings.MaxThickness },
 	xgap = { CrosshairSettings.MinGap, CrosshairSettings.MaxGap },

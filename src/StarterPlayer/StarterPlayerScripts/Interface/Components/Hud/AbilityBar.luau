@@ -117,9 +117,10 @@ function AbilityBar.new()
 		rotation = -318,
 		strokeFade = Parts.fade(0, 0, 0.4912, 0, 0.6352, 1, 1, 1),
 		fade = Parts.fade(0, 0, 0.5951, 0, 0.8518, 1, 1, 1),
-		icon = scale(0.5, 0.367),
+		icon = scale(0.5, 0.5),
 		iconScale = 1,
 		key = scale(0.4935, 1.294),
+		-- (the icon in the middle of the diamond, so it stays inside it)
 	})
 	local q = box("SideAbility", {
 		position = scale(0.25, 0.825),
@@ -131,7 +132,7 @@ function AbilityBar.new()
 		strokeFade = Parts.fade(0, 0, 0.6352, 1, 1, 1),
 		fade = Parts.fade(0, 0, 0.1948, 0, 1, 1),
 		icon = scale(0.5, 0.5),
-		iconScale = 0.8,
+		iconScale = 1,
 		key = scale(-0.022, 1.051),
 	})
 	local gadget = box("Gadget", {

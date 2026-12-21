@@ -602,7 +602,7 @@ local function onRenderStep(dt)
 		gun.ammo,
 		gun.tool:GetAttribute("Reserve") or 0,
 		gun.ammo <= cfg.MagSize * 0.25,
-		gun.reloading and "RELOADING" or cfg.DisplayName
+		if gun.reloading then "RELOADING" else ""
 	)
 end
 

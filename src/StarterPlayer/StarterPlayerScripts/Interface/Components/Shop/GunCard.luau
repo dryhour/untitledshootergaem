@@ -15,9 +15,12 @@ function GunCard.new()
 		all.Size = UDim2.fromScale(0.8776, height)
 		return Parts.shopText(size, all)
 	end
-	local category = line("Category", 11, 0.0615, 0.1077)
-	local gunName = line("GunName", 12, 0.6615, 0.1231, { TextTruncate = Enum.TextTruncate.AtEnd })
-	local price = line("Price", 14, 0.8154, 0.1385, { TextXAlignment = Enum.TextXAlignment.Right })
+	local function small(): UITextSizeConstraint
+		return New "UITextSizeConstraint" { MaxTextSize = 10 }
+	end
+	local category = line("Category", 11, 0.0615, 0.1077, { TextScaled = true, small() })
+	local gunName = line("GunName", 12, 0.6615, 0.1231, { TextScaled = true, TextTruncate = Enum.TextTruncate.AtEnd, small() })
+	local price = line("Price", 14, 0.8154, 0.1385, { TextScaled = true, TextXAlignment = Enum.TextXAlignment.Right })
 	local view = ModelView.new(131 / 35, {
 		Name = "GunView",
 		ImageTransparency = 0.55,

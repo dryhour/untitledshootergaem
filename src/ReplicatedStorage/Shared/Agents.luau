@@ -1,5 +1,6 @@
 -- The agents everyone picks from at the start of a match (MatchService). A team can't have the same one twice.
---   Short = what their icon says
+--   Short = their initials, shown where there is no room for (or no) Icon
+--   Icon = their picture, for agent select and the top bar
 --   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
@@ -9,8 +10,9 @@ return {
 
 	All = {
 		Fragger1 = {
-			Name = "Fragger 1",
-			Short = "F1",
+			Name = "El Ripoff",
+			Short = "ER",
+			Icon = "rbxassetid://87153268113733",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
@@ -20,12 +22,13 @@ return {
 				{ Gun = "U-100 MK II", Kind = "LMG", Price = 1000 },
 			},
 			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
-			Ability = { Name = "Shock", Item = "Shock", Price = 200 }, -- Q
-			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 150 }, -- E, the signature
+			Ability = { Name = "Shock", Item = "Shock", Price = 150 }, -- Q
+			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 300 }, -- E, the signature
 		},
 		Fragger2 = {
-			Name = "Fragger 2",
-			Short = "F2",
+			Name = "Immortal Bird",
+			Short = "IB",
+			Icon = "rbxassetid://97407063786212",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
@@ -35,12 +38,13 @@ return {
 				{ Gun = "Forge Tac SCAR H", Kind = "Heavy Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Flashbang", Item = "Flash", Price = 125 },
-			Ability = { Name = "Flame Wall", Item = "FlameWall", Price = 100 }, -- Q
+			Ability = { Name = "Flame Wall", Item = "FlameWall", Price = 150 }, -- Q
 			Expensive = { Name = "Flame Armor", Item = "FlameArmor", Price = 300 }, -- E
 		},
 		Scanner1 = {
-			Name = "Scanner 1",
-			Short = "S1",
+			Name = "Charge",
+			Short = "CH",
+			Icon = "rbxassetid://115764120555136",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
@@ -50,12 +54,13 @@ return {
 				{ Gun = "Kalash-200", Kind = "Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Shootable Drone", Item = "Drone", Price = 200 },
-			Ability = { Name = "Mud Puddle", Item = "Mud", Price = 100 }, -- Q
-			Expensive = { Name = "Scan", Item = "Scan", Price = 250 }, -- E
+			Ability = { Name = "Earthquake", Item = "Mud", Price = 150 }, -- Q
+			Expensive = { Name = "Scan", Item = "Scan", Price = 300 }, -- E
 		},
 		Smokes1 = {
-			Name = "Smokes 1",
-			Short = "C1",
+			Name = "Ocean Witch",
+			Short = "OW",
+			Icon = "rbxassetid://140656555754624",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
@@ -69,8 +74,9 @@ return {
 			Expensive = { Name = "Soothe", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
-			Name = "Anchor 1",
-			Short = "A1",
+			Name = "Reze ;)",
+			Short = "RZ",
+			Icon = "rbxassetid://81984832106307",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),
@@ -80,7 +86,7 @@ return {
 				{ Gun = "AWPer", Kind = "Sniper", Price = 1400 },
 			},
 			Gadget = { Name = "C4", Item = "C4", Price = 200 },
-			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 100 }, -- Q
+			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 150 }, -- Q
 			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
 	} :: { [string]: any },

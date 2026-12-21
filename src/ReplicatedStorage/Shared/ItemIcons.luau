@@ -4,8 +4,18 @@ local GRENADE = "rbxassetid://108189168274282"
 
 return {
 	Grenade = GRENADE,
-	Flash = GRENADE, -- these two look the same in the hand too
-	Smoke = GRENADE,
+	Flash = "rbxassetid://87086217868649",
+	Smoke = "rbxassetid://94190643344077",
+	C4 = "rbxassetid://73194724215359",
+	Drone = "rbxassetid://79866017472967",
 	Rift = "rbxassetid://118429735166893",
 	Shock = "rbxassetid://105975406626491",
+	FlameWall = "rbxassetid://108414518793482",
+	FlameArmor = "rbxassetid://88097655286555",
+	Mud = "rbxassetid://120927259798700", -- the Earthquake
+	Scan = "rbxassetid://85072487564499",
+	WaterWall = "rbxassetid://85871140671991",
+	Soothe = "rbxassetid://96526397917242",
+	Crackers = "rbxassetid://116805110189510",
+	Dropcam = "rbxassetid://75949520017511",
 } :: { [string]: string }

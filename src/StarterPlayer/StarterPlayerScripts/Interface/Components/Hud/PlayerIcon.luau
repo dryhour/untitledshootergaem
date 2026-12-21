@@ -1,5 +1,5 @@
--- One player in the top bar: their agent's colour and letters, faded when dead, with their health under it.
---   icon.set({ short, color, alive, health })   health is 0 to 1, or nil to keep it secret
+-- One player in the top bar: their agent's picture (or colour and letters), faded when dead, with their health under it.
+--   icon.set({ short, icon, color, alive, health })   health is 0 to 1, or nil to keep it secret
 local TweenService = game:GetService("TweenService")
 
 local New = require(script.Parent.Parent.New)
@@ -10,7 +10,7 @@ local DEAD = Color3.fromRGB(55, 58, 64)
 local MUTED = Color3.fromRGB(150, 154, 162)
 local SLIDE = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-export type State = { short: string, color: Color3?, alive: boolean, health: number? }
+export type State = { short: string, icon: string?, color: Color3?, alive: boolean, health: number? }
 
 local PlayerIcon = {}
 
@@ -21,6 +21,13 @@ function PlayerIcon.new(order: number, rotation: number)
 		Font = Enum.Font.GothamBlack,
 		TextScaled = true,
 		Size = scale(1, 1),
+	}
+	local picture: ImageLabel = New "ImageLabel" {
+		Name = "AgentIcon",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Size = scale(1, 1),
+		Visible = false,
 	}
 	local fill: Frame = New "Frame" { Name = "HealthFill", Size = scale(1, 1) }
 	local health: Frame = New "Frame" {
@@ -42,6 +49,7 @@ function PlayerIcon.new(order: number, rotation: number)
 		LayoutOrder = order,
 		Parts.aspect(),
 		letters,
+		picture,
 		health,
 		Parts.outline(0.08, {
 			New "UIGradient" {
@@ -53,6 +61,11 @@ function PlayerIcon.new(order: number, rotation: number)
 	local goal = 1
 	local function set(state: State)
 		letters.Text = state.short
+		letters.Visible = state.icon == nil
+		picture.Visible = state.icon ~= nil
+		picture.Image = state.icon or ""
+		picture.ImageColor3 = if state.alive then Color3.new(1, 1, 1) else MUTED
+		picture.ImageTransparency = if state.alive then 0 else 0.4
 		letters.TextColor3 = if state.alive then Parts.White else MUTED
 		frame.BackgroundColor3 = if state.alive and state.color then state.color else DEAD
 		health.Visible = state.health ~= nil

@@ -44,6 +44,7 @@ type Snapshot = {
 	ends: number, -- workspace:GetServerTimeNow() when it explodes
 	carrierId: number?,
 	carrier: string?,
+	waiting: boolean?, -- dropped where it starts the round
 }
 local bomb: Snapshot? = nil
 local endsAt = 0 -- os.clock() when it explodes
@@ -56,6 +57,10 @@ local heldTool: Tool? = nil -- the bomb in our own hand
 local viewmodel: any = nil -- from ViewmodelController
 local motion: any = nil -- how it sways, from ViewmodelMotion
 local notice, noticeColor, noticeUntil = "", WHITE, 0
+
+-- Dropped ones on the ground (tagged DroppedBomb by BombService): where the server put them, and the outline
+-- attackers see them by through walls.
+local floating: { [BasePart]: { base: CFrame, highlight: Highlight } } = {}
 
 
 local BombController = { networker = nil :: any }
@@ -104,6 +109,24 @@ local function available(root: BasePart?): ("plant" | "defuse")?
 		return "defuse"
 	end
 	return nil
+end
+
+-- Whether we are an attacker standing beside a dropped one, so F picks it up (InventoryController asks).
+function BombController.canPickUp(_self): boolean
+	local now = bomb
+	local root = livingRoot()
+	return now ~= nil
+		and now.phase == "dropped"
+		and root ~= nil
+		and isOn("Attackers")
+		and (root.Position - now.position).Magnitude < Config.PressRange
+end
+
+-- Called by InventoryController when F is pressed with nothing else on offer.
+function BombController.pickUp(self)
+	if self:canPickUp() then
+		self.networker:fire("pickUp")
+	end
 end
 
 -- Whether pressing 4 here plants or defuses (so InventoryController leaves it to us).
@@ -173,7 +196,7 @@ function BombController.changed(_self, now: Snapshot)
 		end
 	elseif now.phase == "dropped" then
 		if isOn("Attackers") then
-			notify("THE BOMB WAS DROPPED  ·  WALK OVER IT TO PICK IT UP", RED)
+			notify(if now.waiting then "THE BOMB IS AT SPAWN  ·  PRESS F BESIDE IT TO PICK IT UP" else "THE BOMB WAS DROPPED  ·  PRESS F BESIDE IT TO PICK IT UP", RED)
 		end
 	elseif now.phase == "planted" then
 		endsAt = os.clock() + now.ends - workspace:GetServerTimeNow()
@@ -276,11 +299,42 @@ local function updateTick(now: Snapshot?, time: number)
 	WorldSound.play("BombTick", now.position, 0, SoundConfig.BombTick.Near, SoundConfig.BombTick.Far)
 end
 
+-- A dropped one floats, bobbing and turning, and attackers see it through walls.
+local function addFloating(part: Instance)
+	if not part:IsA("BasePart") or floating[part] then
+		return
+	end
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "SeeBomb"
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.FillColor = RED
+	highlight.FillTransparency = 0.55
+	highlight.OutlineColor = Color3.new(1, 1, 1)
+	highlight.OutlineTransparency = 0
+	highlight.Enabled = isOn("Attackers")
+	highlight.Parent = part
+	floating[part] = { base = part.CFrame, highlight = highlight }
+end
+
+local function updateFloating(time: number)
+	local attacker = isOn("Attackers")
+	for part, info in floating do
+		if not part.Parent then
+			floating[part] = nil
+			continue
+		end
+		info.highlight.Enabled = attacker
+		local bob = math.sin(time * 2.2) * Config.Bob
+		part.CFrame = info.base * CFrame.new(0, bob, 0) * CFrame.Angles(0, (time * Config.Spin) % (2 * math.pi), 0)
+	end
+end
+
 local function update(dt: number)
 	local time = os.clock()
 	local now = bomb
 	watchUse()
 	updateTick(now, time)
+	updateFloating(time)
 
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -357,6 +411,11 @@ function BombController.start(self)
 			letGo()
 		end
 	end)
+
+	CollectionService:GetInstanceAddedSignal("DroppedBomb"):Connect(addFloating)
+	for _, part in CollectionService:GetTagged("DroppedBomb") do
+		addFloating(part)
+	end
 
 	welcome()
 	player:GetPropertyChangedSignal("Team"):Connect(welcome)
