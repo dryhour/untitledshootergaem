@@ -125,7 +125,7 @@ function Window.new(name: string)
 		},
 	})
 	local columns = { column(1), column(2), column(3) }
-	local items = holder("Gadgets", { LayoutOrder = 2, Size = scale(1, 0.3), row() })
+	local items = holder("Gadgets", { LayoutOrder = 2, Size = scale(1, 0.251), row() })
 	local armor = holder("Armor", {
 		Position = UDim2.new(1, 20, 0, 0),
 		Size = scale(0.23, 1),
@@ -192,18 +192,29 @@ function Window.new(name: string)
 					Position = scale(0.0227, 0.0571),
 					Size = scale(0.2273, 0.8822),
 					New "UIListLayout" { Padding = UDim.new(0.025, 0), SortOrder = Enum.SortOrder.LayoutOrder },
-					Parts.shopText(12, { Name = "Title", Text = "YOUR TEAM", Size = scale(1, 0.0391) }),
+					Parts.shopText(12, {
+						Name = "Title",
+						Text = "YOUR TEAM",
+						TextScaled = true,
+						Size = scale(1, 0.0391),
+						New "Frame" { -- the short line under it
+							Name = "Underline",
+							AnchorPoint = Vector2.new(0, 1),
+							Position = UDim2.new(0, 0, 1, 2),
+							Size = UDim2.new(0.3, 0, 0, 2),
+						},
+					}),
 					team,
 				}),
 				holder("Catalog", {
 					Position = scale(0.273, 0),
 					Size = scale(0.705, 1),
 					New "UIListLayout" {
-						VerticalFlex = Enum.UIFlexAlignment.SpaceAround,
+						VerticalFlex = Enum.UIFlexAlignment.SpaceEvenly,
 						VerticalAlignment = Enum.VerticalAlignment.Center,
 						SortOrder = Enum.SortOrder.LayoutOrder,
 					},
-					holder("Weapons", { LayoutOrder = 1, Size = scale(1, 0.384), row(), columns[1], columns[2], columns[3] }),
+					holder("Weapons", { LayoutOrder = 1, Size = scale(1, 0.602), row(), columns[1], columns[2], columns[3] }),
 					items,
 				}),
 				armor,

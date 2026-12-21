@@ -109,6 +109,22 @@ local round = 0
 local rng = Random.new()
 type Drawing = { steer: Vector3, steering: boolean }
 local drawing: { [Player]: Drawing } = {} -- each one's Flame Wall flame, while it is still running out
+-- What the minimap shows of abilities that last a while and are not kept anywhere else (see mapMarks):
+-- `alive` says whether it is still there and `where` (if any) where it is now.
+type MapMark = { id: string, kind: string, owner: Player, position: Vector3, radius: number?, points: { Vector3 }?, alive: () -> boolean, where: (() -> Vector3)? }
+local mapMarks: { [string]: MapMark } = {}
+
+-- At most `most` of `points`, spread evenly from the first to the last (a line for the minimap).
+local function thin(points: { Vector3 }, most: number): { Vector3 }
+	if #points <= most then
+		return points
+	end
+	local out = {}
+	for n = 0, most - 1 do
+		table.insert(out, points[1 + math.round(n * (#points - 1) / (most - 1))])
+	end
+	return out
+end
 
 ---------------------------------------------------------------------
 -- Helpers
@@ -292,6 +308,7 @@ type Portal = {
 	travel: number?,
 	caster: Player?,
 	closes: number?,
+	owner: Player?, -- whose it is (both ends), for the minimap
 }
 
 local portals: { Portal } = {}
@@ -419,14 +436,16 @@ local function riftRun(player: Player, root: BasePart, feet: Vector3, landing: V
 		return
 	end
 	local door = openPortal(entrance, 0.15)
-	door.exit, door.travel, door.caster = toRoot, travel, player
+	door.exit, door.travel, door.caster, door.owner = toRoot, travel, player, player
 	door.closes = os.clock() + 0.15 + info.Open
 	task.wait(0.2)
 	-- 0.40 into it
 	local door2: Portal? = nil
 	task.delay(travel, function()
 		if round == this then
-			door2 = openPortal(exit, 0.1) -- opens as the lightning strikes it
+			local made = openPortal(exit, 0.1) -- opens as the lightning strikes it
+			made.owner = player
+			door2 = made
 		end
 	end)
 	warp(player, toRoot, travel, look, true)
@@ -889,6 +908,19 @@ local function crackers(player: Player, floor: RaycastResult)
 	crackCount += 1
 	local id = tostring(crackCount)
 	fx("crackersOn", id, floor.Position, platform)
+	mapMarks["crackers" .. id] = {
+		id = "crackers" .. id,
+		kind = "Crackers",
+		owner = player,
+		position = center,
+		radius = info.Radius,
+		alive = function()
+			return round == this and ringAnchor.Parent ~= nil
+		end,
+		where = function()
+			return center
+		end,
+	}
 	sound(landing, "GrenadeBounce", 0.8, 1.3) -- a soft clack
 	local function place(): Vector3
 		if platform.Parent then
@@ -1817,6 +1849,17 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	end
 	fx("flameIgnite", id, info.Delay, info.Rise)
 	local middle = points[math.max(math.ceil(#points / 2), 1)]
+	local burning = lit + info.Time
+	mapMarks["flame" .. id] = {
+		id = "flame" .. id,
+		kind = "FlameWall",
+		owner = player,
+		position = middle,
+		points = thin(points, 12),
+		alive = function()
+			return round == this and os.clock() < burning
+		end,
+	}
 	task.delay(info.Delay, function()
 		if round == this then
 			sound(middle, "Explostion 2", 0.6, 0.5, 140) -- the roar
@@ -2150,6 +2193,45 @@ function AgentAbilities.update(dt: number)
 			shocked[player] = nil
 		end
 	end
+end
+
+-- For the minimap (AbilityService:markers): the abilities out on the map that last a while, as
+-- { id, kind, owner, position, radius?, points? }: zones have a radius, walls are a line of points.
+function AgentAbilities.mapMarks(): { any }
+	local list = {}
+	for key, found in mapMarks do
+		if found.alive() then
+			if found.where then
+				found.position = found.where()
+			end
+			table.insert(list, found)
+		else
+			mapMarks[key] = nil
+		end
+	end
+	for _, puddle in puddles do
+		if puddle.round == round and os.clock() < puddle.ends then
+			table.insert(list, { id = "mud" .. puddle.id, kind = "Mud", owner = puddle.owner, position = puddle.center, radius = Config.Mud.Radius })
+		end
+	end
+	for owner, water in waters do
+		local points = {}
+		for _, piece in water.pieces do
+			if piece.body.Parent then
+				table.insert(points, piece.body.Position)
+			end
+		end
+		if #points > 0 then
+			local kind = if water.up then "WaterWall" else "WaterWallDown"
+			table.insert(list, { id = "water" .. water.id, kind = kind, owner = owner, position = points[math.ceil(#points / 2)], points = thin(points, 12) })
+		end
+	end
+	for _, portal in portals do
+		if portal.owner then
+			table.insert(list, { id = "rift" .. portal.id, kind = "Rift", owner = portal.owner, position = portal.frame.Position })
+		end
+	end
+	return list
 end
 
 function AgentAbilities.reset()

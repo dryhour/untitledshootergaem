@@ -377,6 +377,17 @@ function GrenadeService.blowAwaySmokes(self, position: Vector3)
 	end
 end
 
+-- For the minimap: each smoke cloud still up, as { id, position, radius }.
+function GrenadeService.smokeSpots(_self): { { id: any, position: Vector3, radius: number } }
+	local list = {}
+	for id, smoke in smokes do
+		if os.clock() < smoke.ends then
+			table.insert(list, { id = id, position = smoke.position, radius = Config.SmokeRadius })
+		end
+	end
+	return list
+end
+
 -- Whether a smoke cloud is between two points.
 function GrenadeService.smokeBetween(_self, from: Vector3, to: Vector3): boolean
 	local line = to - from

@@ -10,7 +10,17 @@ local ItemCard = {}
 
 function ItemCard.new(order: number)
 	local footer = Footer.new()
-	local icon = ItemIcon.new(UDim2.fromScale(0.5, 0.367), 1, 0.54)
+	local icon = ItemIcon.new(UDim2.fromScale(0.5, 0.5), 1, 0.56)
+	icon.frame.ScaleType = Enum.ScaleType.Fit -- the pictures are square
+	local iconArea = New "Frame" { -- the card above the footer
+		Name = "IconArea",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromScale(1, 0.8),
+		Parts.padding(0.05, 0.05, 0.05, 0.05),
+		icon,
+	}
 	local stroke = Parts.cardStroke(0.49, New "UIGradient" { Rotation = -43, Transparency = Parts.fade(0, 1, 0.5021, 0.377, 1, 1) })
 	local button: TextButton = New "TextButton" {
 		Name = "Item",
@@ -22,7 +32,7 @@ function ItemCard.new(order: number)
 		stroke,
 		footer,
 		Parts.cardGlow(2.15),
-		icon,
+		iconArea,
 	}
 	local card = Card.new(button, stroke, footer.price) :: any
 	local state = card.state

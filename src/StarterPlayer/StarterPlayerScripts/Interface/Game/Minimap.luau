@@ -1,12 +1,18 @@
 -- The map in the top left, seen from above, with a dot for everyone our side can see and a square for the
--- bomb (MinimapService decides what that is). The picture is the server's copy of the map, in a viewport;
--- cover that has been blown up shows as what is left of it on this client (CoverController).
+-- bomb (MinimapService decides what that is). The picture is a see-through floor plan drawn from the server's
+-- copy of the map (see drawPlan), with the cover (crates and breakable walls) on it; cover that has been blown
+-- up shows as what is left of it on this client (CoverController). Abilities that cover ground for a while
+-- (smoke, mud, crackers, the Flame and Water Walls) show as a ring or a line (see zones).
 -- The map is turned round when our side starts at its top, so our side is always at the bottom. Teammates show
 -- the way they look, in a cone like our own, and our side's drones, cameras and charges show as lettered
 -- squares (the other side's, while one of us can see them).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local AssetService = game:GetService("AssetService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local Hud = require(script.Parent.Hud)
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
@@ -15,11 +21,51 @@ local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 
 local FOV = 8 -- narrow and far away, so there is next to no perspective
 local STALE = 1 -- seconds without news and the dots go
-local MAP_TRANSPARENCY = 0.85 -- of the map picture, so the design shows through
+-- The map is drawn as a floor plan you can see through, like a callout map: where you can walk is dark, with a
+-- line round all of its edges, and there is nothing at all where the walls are or outside the map. The bomb sites
+-- are khaki ("A Site" on them), and the spawns, the map's named areas (its Callouts) and signs are written on it.
+local PLAN_STUDS = 1 -- studs to a pixel of the floor plan
+local PLAN_MOST = 1024 -- pixels across it, at most
+local GROUND = { 52, 53, 56, 0.72 } -- red, green, blue, and how solid
+local SITE_GROUND = { 112, 108, 82, 0.85 }
+-- Raised ground (catwalks, ramps, anything in Ramps) is a darker grey the higher it is: RAISED_LOW just above
+-- the ground, down to RAISED_HIGH at RAISED_SPAN studs or more. Slopes go from one to the other.
+local RAISED_LOW = { 44, 45, 48, 0.8 }
+local RAISED_HIGH = { 24, 25, 28, 0.88 }
+local RAISED_SPAN = 12
+local EDGE = { 235, 235, 235, 1 }
+-- A wall part only stands in the way where it starts at most WALL_FROM studs above the ground under it (else it is
+-- a roof, and the path under it shows) and rises more than STEP_UP above it (else it is under a catwalk).
+local WALL_FROM = 5
+local STEP_UP = 2
+-- How far up a player can get from where they stand (a 4 stud jump, or a hop up off a crate). A "wall" no taller
+-- than this over the ground is somewhere to stand, and ground that can't be got to from a spawn this way (a step
+-- up of at most LEDGE at a time, any drop down) is left off the map.
+local LEDGE = 6.5
+-- Cover (crates and breakable walls), drawn on the plan: a line round it like the walls' (EDGE), light grey inside.
+local COVER_EDGE = { 118, 119, 124, 0.9 }
+local COVER_INSIDE = { 80, 81, 86, 0.9 }
+local COVER = Color3.fromRGB(80, 81, 86) -- without a floor plan: crates; breakable walls are HALF_COVER
+local HALF_COVER = Color3.fromRGB(80, 81, 86)
+-- Without a floor plan (an EditableImage could not be had) the parts are drawn instead, by folder.
+local SHADES = {
+	Floor = Color3.fromRGB(52, 53, 56),
+	Spawns = Color3.fromRGB(52, 53, 56),
+	Ramps = Color3.fromRGB(66, 67, 70),
+	Walls = Color3.fromRGB(200, 200, 200),
+}
+local SITE = Color3.fromRGB(112, 108, 82)
+-- Every name on the map (sites, spawns, named areas, signs) is written the same way: light grey with a dark edge so
+-- it reads over any floor, NAME_HEIGHT of the map's height.
+local NAME_COLOR = Color3.fromRGB(190, 191, 195)
+local NAME_HEIGHT = 0.032
+local NAME_FADE = 0.1
+local NAME_EDGE = 0.45 -- how see-through the dark edge round each letter is
 local SCAN_TIME = 3 -- seconds for the scan line to go from the top to the bottom
 local SCAN_PAUSE = 0.6 -- and the wait before it starts again
 local GLIDE = 14 -- how fast the dots catch up with the news (per second; higher is snappier)
 local MARK_ZOOM = 110 -- the picture width (studs) at which marks are their normal size; closer than that they grow
+local OWN_Z = 4 -- our own dot is drawn over everybody else's (3)
 local OTHERS_CONE = 0.5 -- how big the cones of other players and bots are, next to ours
 
 local player = Players.LocalPlayer
@@ -38,6 +84,20 @@ local hidden: { [BasePart]: number } = {} -- picture blocks hidden for being bro
 local remains: { [string]: { Instance } } = {} -- what is drawn instead of each
 local broken: Model? = nil -- where those go
 local early: { { any } } = {} -- breaks from before the picture was drawn
+type Grid = { width: number, height: number, origin: Vector2, step: number }
+-- The floor plan's pixels without the cover, and the cover to draw on them again whenever some of it breaks.
+local planCover: {
+	editable: EditableImage,
+	grid: Grid,
+	kinds: buffer,
+	tops: buffer, -- how high the floor you can walk on is, at each pixel
+	blocks: buffer, -- 1 where cover you can't see over is (crates; not the low breakable walls), for sight
+	base: buffer,
+	pixels: buffer,
+	parts: { [string]: BasePart }, -- the map's cover, by where it is (keyOf)
+	remains: { [string]: { { cframe: CFrame, size: Vector3 } } }, -- what is left of the broken ones
+}? = nil
+local paintCover: () -> () -- draws it (below)
 
 -- Where on the map picture a spot in the world is. North (-Z) is at the top, unless the map is turned round.
 local flipped = false -- our side is at the top of the map, so the picture is turned round: our side is at the bottom
@@ -62,9 +122,15 @@ type Mark = {
 }
 local marks: { [string]: Mark } = {} -- what is drawn, by who it is (or "bomb"); they glide to each new spot
 local cone: GuiObject -- our view cone, on our own dot
-local sites: { { part: BasePart, label: TextLabel } } = {} -- a letter on each bomb site
+local conesShown = true -- the cones, until the sight is drawn instead (see drawSight)
 
 local pings: { { frame: Frame, scale: UIScale, position: Vector3, expires: number } } = {} -- see Minimap.ping
+-- Where people died: a cross, red for theirs and blue for ours, by the server's number for that death. Drawn under
+-- the dots and pings (2: over the floor plan, which was there first, and under them at 3 and 4).
+local crosses: { [string]: { frame: Frame, scale: UIScale, position: Vector3 } } = {}
+local CROSS_SIZE = 10
+local CROSS_OURS = Color3.fromRGB(70, 150, 255)
+local CROSS_THEIRS = Color3.fromRGB(235, 60, 60)
 local PING_COLOR = Color3.fromRGB(255, 225, 90)
 local PING_SIZE = 16
 
@@ -109,6 +175,29 @@ local function dot(character: boolean): Frame
 	return new
 end
 
+-- A cross where somebody died.
+local function cross(ally: boolean): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = "Death"
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Size = UDim2.fromOffset(CROSS_SIZE, CROSS_SIZE)
+	frame.BackgroundTransparency = 1
+	frame.ZIndex = 2
+	for _, turn in { 45, -45 } do
+		local bar = Instance.new("Frame")
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Position = UDim2.fromScale(0.5, 0.5)
+		bar.Size = UDim2.new(1.3, 0, 0, 3)
+		bar.Rotation = turn
+		bar.BackgroundColor3 = if ally then CROSS_OURS else CROSS_THEIRS
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 2
+		bar.Parent = frame
+	end
+	frame.Parent = holder
+	return frame
+end
+
 -- A teammate's cone is a smaller copy of ours.
 local function teammateCone(): GuiObject
 	local made = cone:Clone()
@@ -119,6 +208,114 @@ local function teammateCone(): GuiObject
 	made.Visible = false
 	made.Parent = holder
 	return made
+end
+
+-- The open map (M, MinimapController): the minimap made big in the middle of the screen, showing all of the map,
+-- where a point can be pinged (Z, PingController). It is moved into a screen of its own, over every other one, with
+-- the rest of the screen dimmed behind it.
+local OPEN_SIZE = 0.82 -- of the screen's height
+local OPEN_ORDER = 100 -- over every other screen (the highest of the rest is 40)
+local DIM = 0.45 -- how see-through the dark over the rest of the screen is
+local opened = false
+local overlay: ScreenGui? = nil
+local closedLook: { any } = {}
+local openListeners: { (boolean) -> () } = {}
+
+function Minimap.isOpen(): boolean
+	return opened
+end
+
+-- Whether the map can be opened: it is showing (in a match, with news from the server).
+function Minimap.canOpen(): boolean
+	return holder ~= nil and holder.Visible
+end
+
+function Minimap.setOpen(open: boolean)
+	if not holder or opened == open then
+		return
+	end
+	opened = open
+	if open then
+		local screen = overlay
+		if not screen then
+			local made = Instance.new("ScreenGui")
+			made.Name = "OpenMap"
+			made.DisplayOrder = OPEN_ORDER
+			made.IgnoreGuiInset = true
+			made.ResetOnSpawn = false
+			made.ZIndexBehavior = Enum.ZIndexBehavior.Global
+			local dim = Instance.new("Frame")
+			dim.Name = "Dim"
+			dim.Size = UDim2.fromScale(1, 1)
+			dim.BackgroundColor3 = Color3.new(0, 0, 0)
+			dim.BackgroundTransparency = DIM
+			dim.BorderSizePixel = 0
+			dim.Active = true -- clicks stop here, not on what is behind
+			dim.ZIndex = 0
+			dim.Parent = made
+			made.Parent = player:WaitForChild("PlayerGui")
+			overlay = made
+			screen = made
+		end
+		closedLook = { holder.AnchorPoint, holder.Position, holder.Size, holder.Parent }
+		holder.AnchorPoint = Vector2.new(0.5, 0.5)
+		holder.Position = UDim2.fromScale(0.5, 0.5)
+		holder.Size = UDim2.fromScale(OPEN_SIZE, OPEN_SIZE)
+		holder.Parent = screen
+		screen.Enabled = true
+	else
+		holder.AnchorPoint, holder.Position, holder.Size = closedLook[1], closedLook[2], closedLook[3]
+		holder.Parent = closedLook[4]
+		local screen = overlay
+		if screen then
+			screen.Enabled = false
+		end
+	end
+	for _, listener in openListeners do
+		task.spawn(listener, open)
+	end
+end
+
+-- Calls `listener(open)` whenever the map is opened or closed.
+function Minimap.onOpenChanged(listener: (boolean) -> ())
+	table.insert(openListeners, listener)
+end
+
+-- Where in the world the mouse is pointing on the open map: on the floor you can walk on there (under any roof),
+-- or nil when the map is closed or the mouse is off it.
+function Minimap.pointed(): Vector3?
+	if not opened or not holder then
+		return nil
+	end
+	local size = holder.AbsoluteSize
+	if size.X < 1 or size.Y < 1 then
+		return nil
+	end
+	-- the mouse is measured from the top of the screen, the map from under Roblox's bar at the top
+	local mouse = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+	local at = (mouse - holder.AbsolutePosition) / size - Vector2.new(0.5, 0.5)
+	if math.abs(at.X) > 0.5 or math.abs(at.Y) > 0.5 then
+		return nil
+	end
+	if flipped then
+		at = -at
+	end
+	local x, z = focus.X + at.X * ZOOM, focus.Z + at.Y * ZOOM
+	local y = mapMiddle.Y
+	local state = planCover
+	if state then
+		local grid = state.grid
+		local i, j = math.floor((x - grid.origin.X) / grid.step), math.floor((z - grid.origin.Y) / grid.step)
+		if i < 0 or j < 0 or i >= grid.width or j >= grid.height then
+			return nil
+		end
+		local spot = j * grid.width + i
+		if buffer.readu8(state.kinds, spot) == 0 then
+			return nil -- a wall, or off the map
+		end
+		y = buffer.readf32(state.tops, spot * 4)
+	end
+	return Vector3.new(x, y, z)
 end
 
 -- A ring on the map at `position` for `seconds`: somebody on our side pinged there.
@@ -263,11 +460,119 @@ local function drawPreview()
 	tip.Position = UDim2.fromOffset(to.X, to.Y)
 end
 
-function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilities: { any }?)
+-- Abilities that cover ground for a while (MinimapService): a ring for a zone (smoke, mud, crackers) and a line
+-- for a wall (the Flame and Water Walls), in the ability's colour, kept where they are each frame as the map
+-- moves. A zone's ring is our side's colour or theirs (smoke: its own).
+local ZONE_LOOKS = { -- colour, and how see-through
+	Smoke = { Color3.fromRGB(215, 218, 224), 0.35 },
+	Mud = { Color3.fromRGB(150, 112, 74), 0.45 },
+	Crackers = { Color3.fromRGB(255, 125, 60), 0.55 },
+	FlameWall = { Color3.fromRGB(255, 125, 40), 0 },
+	WaterWall = { Color3.fromRGB(70, 165, 255), 0 },
+	WaterWallDown = { Color3.fromRGB(70, 165, 255), 0.6 },
+}
+type Zone = { ring: Frame?, lines: { Frame }, color: Color3, fade: number, position: Vector3, radius: number?, points: { Vector3 }? }
+local zones: { [string]: Zone } = {}
+
+local function zoneFor(key: string, thing: any)
+	local look = ZONE_LOOKS[thing.kind] or { Color3.new(1, 1, 1), 0.5 }
+	local zone = zones[key]
+	if not zone then
+		zone = { lines = {}, color = look[1], fade = look[2], position = thing.position }
+		zones[key] = zone
+	end
+	local made = zone :: Zone
+	made.color, made.fade = look[1], look[2]
+	made.position, made.radius, made.points = thing.position, thing.radius, thing.points
+	if thing.radius and not made.ring then
+		local ring = Instance.new("Frame")
+		ring.Name = "AbilityZone"
+		ring.AnchorPoint = Vector2.new(0.5, 0.5)
+		ring.BorderSizePixel = 0
+		ring.ZIndex = 3
+		ring.Parent = holder
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = ring
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1.5
+		stroke.Parent = ring
+		made.ring = ring
+	end
+	local ring = made.ring
+	if ring then
+		ring.BackgroundColor3 = made.color
+		ring.BackgroundTransparency = math.max(made.fade, 0.35)
+		local stroke = ring:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = if thing.ally == nil then made.color elseif thing.ally then UI.Ours else UI.Theirs
+	end
+end
+
+local function dropZone(zone: Zone)
+	if zone.ring then
+		zone.ring:Destroy()
+	end
+	for _, line in zone.lines do
+		line:Destroy()
+	end
+end
+
+local function drawZones()
+	local size = holder.AbsoluteSize
+	for _, zone in zones do
+		local ring = zone.ring
+		if ring and zone.radius then
+			ring.Position = place(zone.position)
+			ring.Size = UDim2.fromScale(zone.radius * 2 / ZOOM, zone.radius * 2 / ZOOM)
+		end
+		local points = zone.points or {}
+		for i = #zone.lines + 1, #points - 1 do
+			local line = Instance.new("Frame")
+			line.Name = "AbilityWall"
+			line.AnchorPoint = Vector2.new(0.5, 0.5)
+			line.BorderSizePixel = 0
+			line.ZIndex = 3
+			line.Parent = holder
+			zone.lines[i] = line
+		end
+		for i, line in zone.lines do
+			local a, b = points[i], points[i + 1]
+			line.Visible = a ~= nil and b ~= nil
+			if a and b then
+				local pa, pb = place(a), place(b)
+				local from = Vector2.new(pa.X.Scale * size.X, pa.Y.Scale * size.Y)
+				local to = Vector2.new(pb.X.Scale * size.X, pb.Y.Scale * size.Y)
+				local middle, span = (from + to) / 2, to - from
+				line.Position = UDim2.fromOffset(middle.X, middle.Y)
+				line.Size = UDim2.fromOffset(span.Magnitude + 3, 3)
+				line.Rotation = math.deg(math.atan2(span.Y, span.X))
+				line.BackgroundColor3 = zone.color
+				line.BackgroundTransparency = zone.fade
+			end
+		end
+	end
+end
+
+function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilities: { any }?, deaths: { any }?)
 	if not holder then
 		return
 	end
 	heard = os.clock()
+	local dead: { [string]: boolean } = {}
+	for _, death in deaths or {} do
+		local key = tostring(death.id)
+		dead[key] = true
+		if not crosses[key] then
+			local frame = cross(death.ally == true)
+			crosses[key] = { frame = frame, scale = scaled(frame), position = death.position }
+		end
+	end
+	for key, made in crosses do
+		if not dead[key] then
+			made.frame:Destroy()
+			crosses[key] = nil
+		end
+	end
 	local seen: { [string]: boolean } = {}
 	local function add(key: string, position: Vector3, color: Color3, size: number, square: boolean?, letter: string?): Mark
 		seen[key] = true
@@ -314,6 +619,15 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 	end
 	for _, ally in allies do
 		local made = add("a" .. ally.id, ally.position, if ally.id == player.UserId then UI.White else UI.Ours, if ally.id == player.UserId then 10 else 8)
+		if ally.id == player.UserId and made.frame.ZIndex ~= OWN_Z then
+			-- our own dot over our teammates' (theirs are at 3)
+			made.frame.ZIndex = OWN_Z
+			for _, part in made.frame:GetDescendants() do
+				if part:IsA("GuiObject") then
+					part.ZIndex = OWN_Z
+				end
+			end
+		end
 		if ally.id ~= player.UserId and ally.look then
 			-- where a teammate is looking: a cone like ours
 			if not made.cone then
@@ -326,9 +640,21 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 	for _, enemy in enemies do
 		add("e" .. enemy.id, enemy.position, UI.Theirs, 8)
 	end
+	local zoned: { [string]: boolean } = {}
 	for _, thing in abilities or {} do
-		local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" else "X"
-		add("m" .. thing.id, thing.position, if thing.ally then UI.Ours else UI.Theirs, 11, true, letter)
+		if thing.radius or thing.points then
+			zoned["z" .. thing.id] = true
+			zoneFor("z" .. thing.id, thing)
+		else
+			local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" elseif thing.kind == "Rift" then "R" else "X"
+			add("m" .. thing.id, thing.position, if thing.ally then UI.Ours else UI.Theirs, 11, true, letter)
+		end
+	end
+	for key, zone in zones do
+		if not zoned[key] then
+			dropZone(zone)
+			zones[key] = nil
+		end
 	end
 	if bomb then
 		add("bomb", bomb, Color3.fromRGB(255, 200, 40), 9, true)
@@ -343,12 +669,6 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 		end
 	end
 end
-
--- Each bomb site (a part in the map's Floor named ...Site) gets its letter on the map, as a label in the minimap's
--- own frame: a copy of the design's SiteLabel when it has one. Looked at again each second until there are some,
--- and when the map changes.
-local sitesOf: Instance? = nil
-local nextSites = 0
 
 -- Which way up the map goes: our side at the bottom, so if our spawn is at the top (north), it is turned round.
 local nextFlip = 0
@@ -371,53 +691,9 @@ local function updateFlip()
 	end
 end
 
-local function updateSites()
-	if os.clock() < nextSites then
-		return
-	end
-	nextSites = os.clock() + 1
-	local map = CurrentMap.get()
-	if not map or map == sitesOf then
-		return
-	end
-	local floor = map:FindFirstChild("Floor")
-	if not floor then
-		return
-	end
-	for _, site in sites do
-		site.label:Destroy()
-	end
-	table.clear(sites)
-	local parts: { Instance } = floor:GetChildren()
-	for _, part in parts do
-		local letter = part.Name:match("^(.-)%s*Site$")
-		if part:IsA("BasePart") and letter and letter ~= "" then
-			local label = Instance.new("TextLabel")
-			label.AnchorPoint = Vector2.new(0.5, 0.5)
-			label.Size = UDim2.fromOffset(40, 40)
-			label.BackgroundTransparency = 1
-			label.Font = Enum.Font.GothamBlack
-			label.TextSize = 22
-			label.TextColor3 = Color3.new(1, 1, 1)
-			label.TextStrokeTransparency = 0.3
-			label.Name = "SiteLabel"
-			label.Text = letter:upper()
-			label.ZIndex = 5
-			label.Visible = false
-			label.Parent = holder
-			table.insert(sites, { part = part, label = label })
-		end
-	end
-	-- the parts may not have streamed in yet: it looks again next second until there are some
-	if #sites > 0 then
-		sitesOf = map
-	end
-end
-
 -- Every frame: the dots glide to where they were last said to be (we are always exactly where we are), and the
 -- view cone follows where we look.
 local function glide(dt: number)
-	updateSites()
 	updateFlip()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ours = "a" .. player.UserId
@@ -439,7 +715,7 @@ local function glide(dt: number)
 		if teammate and mark.aim then
 			local look = (mark.look or mark.aim):Lerp(mark.aim, ease)
 			mark.look = look
-			teammate.Visible = mark.frame.Visible and Vector2.new(look.X, look.Z).Magnitude > 0.01
+			teammate.Visible = conesShown and mark.frame.Visible and Vector2.new(look.X, look.Z).Magnitude > 0.01
 			if teammate.Visible then
 				teammate.Position = at
 				teammate.Rotation = math.deg(math.atan2(look.Z, look.X)) + (if flipped then 180 else 0)
@@ -458,16 +734,10 @@ local function glide(dt: number)
 			ping.frame.Visible = at.X.Scale > 0.02 and at.X.Scale < 0.98 and at.Y.Scale > 0.02 and at.Y.Scale < 0.98
 		end
 	end
-	for _, site in sites do
-		local at = place(site.part.Position)
-		site.label.Position = at
-		site.label.Visible = at.X.Scale > 0.02 and at.X.Scale < 0.98 and at.Y.Scale > 0.02 and at.Y.Scale < 0.98
-		site.label.TextSize = math.round(22 * markScale() + 4)
-	end
 	local shown = cone
 	if shown then
 		local camera = workspace.CurrentCamera
-		shown.Visible = mine ~= nil and mine.frame.Visible and camera ~= nil
+		shown.Visible = conesShown and mine ~= nil and mine.frame.Visible and camera ~= nil
 		if shown.Visible and camera then
 			shown.Position = mine.frame.Position
 			local look = camera.CFrame.LookVector
@@ -480,6 +750,20 @@ local function glide(dt: number)
 	end
 end
 
+-- Draws a part of the picture flat, in the shade for its kind, so its shape reads from above.
+local function paint(part: BasePart, kind: string?)
+	if kind == "Floor" and string.match(part.Name, "Site$") then
+		part.Color = SITE
+	elseif kind == "Cover" then
+		part.Color = if string.find(part.Name, "Half") then HALF_COVER else COVER
+	else
+		part.Color = SHADES[kind or ""] or COVER
+	end
+	part.Material = Enum.Material.SmoothPlastic
+	part.Reflectance = 0
+	part.CastShadow = false
+end
+
 local function keyOf(part: BasePart): string
 	local p, s = part.Position, part.Size
 	return string.format("%.1f %.1f %.1f %.1f %.1f %.1f", p.X, p.Y, p.Z, s.X, s.Y, s.Z)
@@ -488,6 +772,22 @@ end
 -- Called by MinimapController for CoverController: `block` was broken and `standing` is what is left of it,
 -- or with nil every block is whole again.
 function Minimap.cover(block: BasePart?, standing: { BasePart }?)
+	local state = planCover
+	if state then -- drawn on the floor plan
+		if not block then
+			table.clear(state.remains)
+		elseif state.parts[keyOf(block)] then
+			local pieces = {}
+			for _, piece in standing or {} do
+				if piece.Parent then
+					table.insert(pieces, { cframe = piece.CFrame, size = piece.Size })
+				end
+			end
+			state.remains[keyOf(block)] = pieces
+		end
+		paintCover()
+		return
+	end
 	local into = broken
 	if not into then
 		table.insert(early, { block, standing })
@@ -522,6 +822,7 @@ function Minimap.cover(block: BasePart?, standing: { BasePart }?)
 			local copy = piece:Clone()
 			copy:ClearAllChildren()
 			copy.Anchored = true
+			paint(copy, "Cover")
 			copy.Parent = into
 			table.insert(drawn, copy)
 		end
@@ -529,19 +830,579 @@ function Minimap.cover(block: BasePart?, standing: { BasePart }?)
 	remains[key] = drawn
 end
 
+-- The names written on the map (see NAME_COLOR), and where in the world each goes.
+local names: { { label: TextLabel, position: Vector3 } } = {}
+
+-- Where to write each name, near where it was put, so that in the whole-map view it lies on the map (not over its
+-- lines or off its edge) and not on another name: the nearest spot within 60 studs that does best at both.
+local NAME_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
+local function fitNames(list: { { text: string, at: Vector3 } }): { Vector3 }
+	local state = planCover
+	local spots: { Vector3 } = {}
+	if not state then
+		for k, item in list do
+			spots[k] = item.at
+		end
+		return spots
+	end
+	local grid, kinds, base, pixels = state.grid, state.kinds, state.base, state.pixels
+	local tall = NAME_HEIGHT * mapSpan -- studs, in the whole-map view
+	-- open floor: walkable, and no cover drawn there (where the painted pixels differ from the plan without cover)
+	local function onGround(x: number, z: number): boolean
+		local i, j = math.floor((x - grid.origin.X) / grid.step), math.floor((z - grid.origin.Y) / grid.step)
+		if i < 0 or j < 0 or i >= grid.width or j >= grid.height then
+			return false
+		end
+		local at = j * grid.width + i
+		return buffer.readu8(kinds, at) ~= 0 and buffer.readu32(pixels, at * 4) == buffer.readu32(base, at * 4)
+	end
+	local params = Instance.new("GetTextBoundsParams")
+	params.Font = NAME_FONT
+	params.Size = 100
+	params.Width = 100000
+	local taken: { { x: number, z: number, w: number, h: number } } = {}
+	-- the longest first: they have the fewest places to go
+	local order = {}
+	for k in list do
+		table.insert(order, k)
+	end
+	table.sort(order, function(a, b)
+		return #list[a].text > #list[b].text
+	end)
+	for _, k in order do
+		local item = list[k]
+		params.Text = item.text
+		local ok, bounds = pcall(TextService.GetTextBoundsAsync, TextService, params)
+		local wide = (if ok then bounds.X / 100 else #item.text * 0.62) * tall + 2 * grid.step
+		local high = tall + 2 * grid.step
+		local function score(x: number, z: number): number
+			local count = 0
+			for across = -4, 4 do
+				for down = -1, 1 do
+					if onGround(x + across / 4 * wide / 2, z + down * high / 2) then
+						count += 1
+					end
+				end
+			end
+			for _, box in taken do
+				if math.abs(x - box.x) * 2 < wide + box.w and math.abs(z - box.z) * 2 < high + box.h then
+					count -= 30
+				end
+			end
+			-- every pixel under the name, for cover: a thin breakable wall slips between the samples above
+			local i0, i1 = math.floor((x - wide / 2 - grid.origin.X) / grid.step), math.floor((x + wide / 2 - grid.origin.X) / grid.step)
+			local j0, j1 = math.floor((z - high / 2 - grid.origin.Y) / grid.step), math.floor((z + high / 2 - grid.origin.Y) / grid.step)
+			for j = math.max(j0, 0), math.min(j1, grid.height - 1) do
+				for i = math.max(i0, 0), math.min(i1, grid.width - 1) do
+					local at = j * grid.width + i
+					if buffer.readu32(pixels, at * 4) ~= buffer.readu32(base, at * 4) then
+						return count - 30
+					end
+				end
+			end
+			return count
+		end
+		local best, most = item.at, score(item.at.X, item.at.Z)
+		for reach = 3, 60, 3 do
+			if most == 27 then
+				break
+			end
+			for turn = 0, 23 do
+				local angle = turn / 24 * 2 * math.pi
+				local x, z = item.at.X + math.cos(angle) * reach, item.at.Z + math.sin(angle) * reach
+				local count = score(x, z)
+				if count > most then
+					best, most = Vector3.new(x, item.at.Y, z), count
+				end
+			end
+		end
+		spots[k] = best
+		table.insert(taken, { x = best.X, z = best.Z, w = wide, h = high })
+	end
+	return spots
+end
+
+local function writeNames(model: Model)
+	local folder = model:FindFirstChild("Labels")
+	local list = {}
+	for _, value in if folder then folder:GetChildren() else {} do
+		if value:IsA("Vector3Value") then
+			table.insert(list, { text = value.Name, at = value.Value })
+		end
+	end
+	local spots = fitNames(list)
+	for k, item in list do
+		local label = Instance.new("TextLabel")
+		label.Name = "Name"
+		label.BackgroundTransparency = 1
+		label.AnchorPoint = Vector2.new(0.5, 0.5)
+		label.Size = UDim2.fromScale(0.8, NAME_HEIGHT)
+		label.ZIndex = 3
+		label.Text = item.text
+		label.TextScaled = true
+		label.TextColor3 = NAME_COLOR
+		label.TextTransparency = NAME_FADE
+		label.TextStrokeColor3 = Color3.new(0, 0, 0)
+		label.TextStrokeTransparency = NAME_EDGE
+		label.FontFace = NAME_FONT
+		label.Parent = holder
+		table.insert(names, { label = label, position = spots[k] })
+	end
+end
+
+-- The floor plan, and the middle and size (studs) of the ground it covers.
+local plan: ImageLabel? = nil
+local planMiddle = Vector3.zero
+local planSize = Vector2.zero
+local walkMiddle: Vector3? = nil -- the middle and size (studs, the longer way) of where you can walk on it
+local walkSpan = 0
+
+-- Calls `each(i, j, spot)` for every pixel of the plan the box covers seen from above, `spot` being the middle of
+-- that pixel in the box's own space (at the box's height).
+local function footprint(cframe: CFrame, size: Vector3, grid: Grid, each: (number, number, Vector3) -> ())
+	local half = size / 2
+	local right, up, look = cframe.RightVector, cframe.UpVector, cframe.LookVector
+	local reachX = math.abs(right.X) * half.X + math.abs(up.X) * half.Y + math.abs(look.X) * half.Z
+	local reachZ = math.abs(right.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(look.Z) * half.Z
+	local x, z, step, origin = cframe.Position.X, cframe.Position.Z, grid.step, grid.origin
+	local fromI = math.max(0, math.floor((x - reachX - origin.X) / step))
+	local toI = math.min(grid.width - 1, math.floor((x + reachX - origin.X) / step))
+	local fromJ = math.max(0, math.floor((z - reachZ - origin.Y) / step))
+	local toJ = math.min(grid.height - 1, math.floor((z + reachZ - origin.Y) / step))
+	for j = fromJ, toJ do
+		for i = fromI, toI do
+			local spot = cframe:PointToObjectSpace(Vector3.new(origin.X + (i + 0.5) * step, cframe.Position.Y, origin.Y + (j + 0.5) * step))
+			if math.abs(spot.X) <= half.X and math.abs(spot.Z) <= half.Z then
+				each(i, j, spot)
+			end
+		end
+	end
+end
+
+local function write(pixels: buffer, at: number, look: { number })
+	buffer.writeu8(pixels, at, look[1])
+	buffer.writeu8(pixels, at + 1, look[2])
+	buffer.writeu8(pixels, at + 2, look[3])
+	buffer.writeu8(pixels, at + 3, math.round(look[4] * 255))
+end
+
+-- Draws the cover on the plan again, from the plain floor: whole blocks, and what is left of broken ones.
+function paintCover()
+	local state = planCover
+	if not state then
+		return
+	end
+	local grid, pixels, kinds = state.grid, state.pixels, state.kinds
+	buffer.copy(pixels, 0, state.base, 0)
+	local blocks = state.blocks
+	buffer.fill(blocks, 0, 0)
+	for key, part in state.parts do
+		local boxes = state.remains[key] or { { cframe = part.CFrame, size = part.Size } }
+		local tall = not string.find(part.Name, "Half")
+		for _, box in boxes do
+			local half = box.size / 2
+			footprint(box.cframe, box.size, grid, function(i, j, spot)
+				local at = j * grid.width + i
+				if tall then
+					buffer.writeu8(blocks, at, 1)
+				end
+				if buffer.readu8(kinds, at) ~= 0 then
+					local rim = math.abs(spot.X) > half.X - grid.step or math.abs(spot.Z) > half.Z - grid.step
+					write(pixels, at * 4, if rim then COVER_EDGE else COVER_INSIDE)
+				end
+			end)
+		end
+	end
+	state.editable:WritePixelsBuffer(Vector2.zero, Vector2.new(grid.width, grid.height), pixels)
+end
+
+-- How high the top of `part` is over the plan's pixel at `spot` (in its own space): a wedge slopes up to its back.
+local function topAt(part: BasePart, spot: Vector3): number
+	local half = part.Size / 2
+	if part:IsA("WedgePart") then
+		local y = -half.Y + part.Size.Y * (spot.Z + half.Z) / part.Size.Z
+		return part.CFrame:PointToWorldSpace(Vector3.new(spot.X, y, spot.Z)).Y
+	end
+	return part.Position.Y + part.ExtentsSize.Y / 2
+end
+
+-- Calls `each(i, j, top)` for every pixel of the plan the part covers seen from above, with how high its top is
+-- there. Blocks and wedges are worked out from their shape; anything else (unions, meshes: Heaven's catwalk, a
+-- wall with a window) by a ray down onto a copy of it at the middle of each pixel, in `probe`.
+local function traceTops(part: BasePart, grid: Grid, probe: WorldModel, each: (number, number, number) -> ())
+	if part:IsA("WedgePart") or (part:IsA("Part") and part.Shape == Enum.PartType.Block) then
+		footprint(part.CFrame, part.Size, grid, function(i, j, spot)
+			each(i, j, topAt(part, spot))
+		end)
+		return
+	end
+	local copy = part:Clone()
+	copy.CanQuery = true
+	copy.Parent = probe
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { copy }
+	local middle, extent, step, origin = part.Position, part.ExtentsSize, grid.step, grid.origin
+	local above, down = middle.Y + extent.Y / 2 + 1, Vector3.new(0, -(extent.Y + 2), 0)
+	local fromI = math.max(0, math.floor((middle.X - extent.X / 2 - origin.X) / step))
+	local toI = math.min(grid.width - 1, math.floor((middle.X + extent.X / 2 - origin.X) / step))
+	local fromJ = math.max(0, math.floor((middle.Z - extent.Z / 2 - origin.Y) / step))
+	local toJ = math.min(grid.height - 1, math.floor((middle.Z + extent.Z / 2 - origin.Y) / step))
+	for j = fromJ, toJ do
+		for i = fromI, toI do
+			local hit = probe:Raycast(Vector3.new(origin.X + (i + 0.5) * step, above, origin.Y + (j + 0.5) * step), down, params)
+			if hit then
+				each(i, j, hit.Position.Y)
+			end
+		end
+	end
+	copy:Destroy()
+end
+
+-- Draws the floor plan of the server's copy of the map (MinimapService): ground where there is floor or a spawn,
+-- raised ground (Ramps) over it, shaded by its height, and walls taken out of both. A wall is only a wall where it
+-- stands on the ground under it: roofs, high up, don't count, so the paths under them show, nor do walls under a
+-- catwalk. The edge line only goes where the map stops (a wall, or the outside), so it is all one map, and the
+-- cover is drawn on it (paintCover). Nil if it can't be drawn.
+local function drawPlan(model: Model): ImageLabel?
+	local cframe, size = model:GetBoundingBox()
+	local step = math.max(PLAN_STUDS, math.max(size.X, size.Z) / (PLAN_MOST - 4))
+	local width, height = math.ceil(size.X / step) + 4, math.ceil(size.Z / step) + 4 -- room for the edge line
+	local origin = Vector2.new(cframe.Position.X - size.X / 2 - 2 * step, cframe.Position.Z - size.Z / 2 - 2 * step)
+	local grid: Grid = { width = width, height = height, origin = origin, step = step }
+	local ok, editable = pcall(function()
+		return AssetService:CreateEditableImage({ Size = Vector2.new(width, height) })
+	end)
+	if not ok or not editable then
+		return nil
+	end
+	local kinds = buffer.create(width * height) -- 0 nothing, 1 ground, 2 a bomb site, 3 raised
+	local tops = buffer.create(width * height * 4) -- how high the ground is there
+	buffer.fill(tops, 0, 0) -- (written before it is read: every pixel with a kind has its height)
+	-- the ground's height is that of the biggest floor: higher than that is raised
+	local ground, most = 0, -1
+	local floors, sites, walls, raised, cover = {}, {}, {}, {}, {}
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			local folder = part:GetAttribute("Folder")
+			if folder == "Floor" and string.match(part.Name, "Site$") then
+				table.insert(sites, part)
+			elseif folder == "Floor" or folder == "Spawns" then
+				table.insert(floors, part)
+				if folder == "Floor" and part.Size.X * part.Size.Z > most then
+					ground, most = part.Position.Y + part.ExtentsSize.Y / 2, part.Size.X * part.Size.Z
+				end
+			elseif folder == "Walls" then
+				table.insert(walls, part)
+			elseif folder == "Ramps" then
+				table.insert(raised, part)
+			elseif folder == "Cover" then
+				table.insert(cover, part)
+			end
+		end
+	end
+	-- what isn't a block is traced with rays (see traceTops), in a world of its own for the moment
+	local probe = Instance.new("WorldModel")
+	probe.Name = "MinimapProbe"
+	probe.Parent = ReplicatedStorage
+	local function lay(part: BasePart, kind: number, higherOnly: boolean)
+		traceTops(part, grid, probe, function(i, j, top)
+			local at = j * width + i
+			if not higherOnly or buffer.readu8(kinds, at) == 0 or top > buffer.readf32(tops, at * 4) then
+				buffer.writeu8(kinds, at, kind)
+				buffer.writef32(tops, at * 4, top)
+			end
+		end)
+	end
+	for _, part in floors do
+		lay(part, 1, false)
+	end
+	for _, part in sites do
+		lay(part, 2, false)
+	end
+	local standing = {} -- walls low enough to stand on (LEDGE) are raised ground; the rest stand in the way
+	for i = #walls, 1, -1 do
+		local part = walls[i]
+		if part.Position.Y + part.ExtentsSize.Y / 2 <= ground + LEDGE then
+			table.insert(standing, table.remove(walls, i))
+		end
+	end
+	for _, part in raised do
+		lay(part, 3, true)
+	end
+	for _, part in standing do
+		lay(part, 3, true)
+	end
+	for _, part in walls do
+		local bottom, top = part.Position.Y - part.ExtentsSize.Y / 2, part.Position.Y + part.ExtentsSize.Y / 2
+		traceTops(part, grid, probe, function(i, j)
+			local at = j * width + i
+			if buffer.readu8(kinds, at) ~= 0 then
+				local under = buffer.readf32(tops, at * 4)
+				if bottom <= under + WALL_FROM and top > under + STEP_UP then
+					buffer.writeu8(kinds, at, 0)
+				end
+			end
+		end)
+	end
+	probe:Destroy()
+	-- only what can be got to from a spawn stays: out from them a pixel at a time, up at most LEDGE, down any way
+	local reached = buffer.create(width * height)
+	local queue = {}
+	for _, part in floors do
+		if part:GetAttribute("Folder") == "Spawns" then
+			footprint(part.CFrame, part.Size, grid, function(i, j)
+				local at = j * width + i
+				if buffer.readu8(kinds, at) ~= 0 and buffer.readu8(reached, at) == 0 then
+					buffer.writeu8(reached, at, 1)
+					table.insert(queue, at)
+				end
+			end)
+		end
+	end
+	if #queue > 0 then
+		local head = 1
+		while head <= #queue do
+			local at = queue[head]
+			head += 1
+			local i, j = at % width, at // width
+			local top = buffer.readf32(tops, at * 4)
+			for _, next in { if i > 0 then at - 1 else -1, if i < width - 1 then at + 1 else -1, at - width, at + width } do
+				if next >= 0 and next < width * height and buffer.readu8(reached, next) == 0 and buffer.readu8(kinds, next) ~= 0 then
+					if buffer.readf32(tops, next * 4) - top <= LEDGE then
+						buffer.writeu8(reached, next, 1)
+						table.insert(queue, next)
+					end
+				end
+			end
+		end
+		for at = 0, width * height - 1 do
+			if buffer.readu8(reached, at) == 0 then
+				buffer.writeu8(kinds, at, 0)
+			end
+		end
+	end
+	local pixels = buffer.create(width * height * 4)
+	local function kindAt(i: number, j: number): number
+		if i < 0 or j < 0 or i >= width or j >= height then
+			return 0
+		end
+		return buffer.readu8(kinds, j * width + i)
+	end
+	local shade = { 0, 0, 0, 0 }
+	local minI, maxI, minJ, maxJ = math.huge, -math.huge, math.huge, -math.huge
+	for j = 0, height - 1 do
+		for i = 0, width - 1 do
+			local kind = kindAt(i, j)
+			if kind ~= 0 then
+				minI, maxI, minJ, maxJ = math.min(minI, i), math.max(maxI, i), math.min(minJ, j), math.max(maxJ, j)
+				local look = if kind == 2 then SITE_GROUND else GROUND
+				local up = buffer.readf32(tops, (j * width + i) * 4) - ground
+				if kind ~= 2 and up > 0.75 then
+					local t = math.clamp(up / RAISED_SPAN, 0, 1)
+					for n = 1, 4 do
+						shade[n] = RAISED_LOW[n] + (RAISED_HIGH[n] - RAISED_LOW[n]) * t
+					end
+					shade[1], shade[2], shade[3] = math.round(shade[1]), math.round(shade[2]), math.round(shade[3])
+					look = shade
+				end
+				for dj = -1, 1 do
+					for di = -1, 1 do
+						if kindAt(i + di, j + dj) == 0 then
+							look = EDGE
+						end
+					end
+				end
+				write(pixels, (j * width + i) * 4, look)
+			end
+		end
+	end
+	local parts = {}
+	for _, part in cover do
+		parts[keyOf(part)] = part
+	end
+	planCover = { editable = editable, grid = grid, kinds = kinds, tops = tops, blocks = buffer.create(width * height), base = pixels, pixels = buffer.create(width * height * 4), parts = parts, remains = {} }
+	paintCover()
+	planMiddle = Vector3.new(origin.X + width * step / 2, 0, origin.Y + height * step / 2)
+	if maxI >= minI then
+		walkMiddle = Vector3.new(origin.X + (minI + maxI + 1) * step / 2, 0, origin.Y + (minJ + maxJ + 1) * step / 2)
+		walkSpan = math.max(maxI - minI + 1, maxJ - minJ + 1) * step
+	end
+	planSize = Vector2.new(width * step, height * step)
+	local image = Instance.new("ImageLabel")
+	image.Name = "FloorPlan"
+	image.BackgroundTransparency = 1
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.ZIndex = 1 -- with the grid (made after it, so over it), under the crosses (2)
+	image.ImageContent = Content.fromObject(editable)
+	return image
+end
+
+-- What we and our teammates can see: from each, a wedge SIGHT_ANGLE wide the way they look, out to the first wall
+-- or crate (low breakable walls are seen over), up to SIGHT_REACH. Painted, a little see-through, on a picture of
+-- its own over the floor plan (SIGHT_STEP of its pixels to one of these), every SIGHT_EVERY seconds.
+local SIGHT_ANGLE = 110 -- degrees: what MinimapService counts as in view
+local SIGHT_REACH = 320 -- studs, as MinimapService
+local SIGHT_RAYS = 120
+local SIGHT_STEP = 2
+local SIGHT_EVERY = 0.1
+local SIGHT_COLOR = { 225, 235, 255, 72 } -- red, green, blue, how solid (of 255)
+local sight: { editable: EditableImage, image: ImageLabel, width: number, height: number, pixels: buffer }? = nil
+local nextSight = 0
+
+local function makeSight()
+	local state = planCover
+	if sight or not state or not holder then
+		return
+	end
+	local grid = state.grid
+	local width, height = math.ceil(grid.width / SIGHT_STEP), math.ceil(grid.height / SIGHT_STEP)
+	local ok, editable = pcall(function()
+		return AssetService:CreateEditableImage({ Size = Vector2.new(width, height) })
+	end)
+	if not ok or not editable then
+		return
+	end
+	local image = Instance.new("ImageLabel")
+	image.Name = "Sight"
+	image.BackgroundTransparency = 1
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.ZIndex = 1 -- over the floor plan (made after it), under the crosses
+	image.ImageContent = Content.fromObject(editable)
+	image.ResampleMode = Enum.ResamplerMode.Default
+	image.Parent = holder
+	sight = { editable = editable, image = image, width = width, height = height, pixels = buffer.create(width * height * 4) }
+	conesShown = false
+end
+
+local function drawSight()
+	local state, made = planCover, sight
+	if not state or not made then
+		return
+	end
+	local grid = state.grid
+	local kinds, blocks = state.kinds, state.blocks
+	local pixels = made.pixels
+	buffer.fill(pixels, 0, 0)
+	local color = SIGHT_COLOR[1] + SIGHT_COLOR[2] * 256 + SIGHT_COLOR[3] * 65536 + SIGHT_COLOR[4] * 16777216
+	local half = math.rad(SIGHT_ANGLE) / 2
+	local reach = SIGHT_REACH / grid.step
+	local far = table.create(SIGHT_RAYS, 0)
+	-- who: us (where the camera looks) and each teammate (where the server last said they look)
+	local viewers: { { Vector3 } } = {}
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local camera = workspace.CurrentCamera
+	if root and camera then
+		table.insert(viewers, { root.Position, camera.CFrame.LookVector })
+	end
+	for key, mark in marks do
+		if mark.cone and mark.look and string.sub(key, 1, 1) == "a" then
+			table.insert(viewers, { mark.position, mark.look })
+		end
+	end
+	for _, viewer in viewers do
+		local look = viewer[2]
+		if Vector2.new(look.X, look.Z).Magnitude < 0.01 then
+			continue
+		end
+		local ox, oy = (viewer[1].X - grid.origin.X) / grid.step, (viewer[1].Z - grid.origin.Y) / grid.step
+		local facing = math.atan2(look.Z, look.X)
+		-- each ray goes until something is in the way
+		local minX, maxX, minY, maxY = ox, ox, oy, oy
+		for k = 1, SIGHT_RAYS do
+			local angle = facing - half + (k - 1) / (SIGHT_RAYS - 1) * half * 2
+			local dx, dy = math.cos(angle), math.sin(angle)
+			local d = 0
+			while d < reach do
+				local i, j = math.floor(ox + dx * d), math.floor(oy + dy * d)
+				if i < 0 or j < 0 or i >= grid.width or j >= grid.height then
+					break
+				end
+				local at = j * grid.width + i
+				if d > 1.5 and (buffer.readu8(kinds, at) == 0 or buffer.readu8(blocks, at) == 1) then
+					break
+				end
+				d += 1
+			end
+			far[k] = d
+			local ex, ey = ox + dx * d, oy + dy * d
+			minX, maxX, minY, maxY = math.min(minX, ex), math.max(maxX, ex), math.min(minY, ey), math.max(maxY, ey)
+		end
+		-- then every cell inside: within the wedge, and nearer than the ray its way
+		local c0, c1 = math.max(0, math.floor(minX / SIGHT_STEP)), math.min(made.width - 1, math.floor(maxX / SIGHT_STEP))
+		local r0, r1 = math.max(0, math.floor(minY / SIGHT_STEP)), math.min(made.height - 1, math.floor(maxY / SIGHT_STEP))
+		for r = r0, r1 do
+			local py = (r + 0.5) * SIGHT_STEP - oy
+			for c = c0, c1 do
+				local px = (c + 0.5) * SIGHT_STEP - ox
+				local d = math.sqrt(px * px + py * py)
+				local inside = d < 1
+				if not inside then
+					local turn = (math.atan2(py, px) - facing + math.pi) % (2 * math.pi) - math.pi
+					if math.abs(turn) <= half then
+						local k = math.floor((turn + half) / (half * 2) * (SIGHT_RAYS - 1) + 0.5) + 1
+						inside = d <= far[k]
+					end
+				end
+				if inside then
+					buffer.writeu32(pixels, (r * made.width + c) * 4, color)
+				end
+			end
+		end
+	end
+	made.editable:WritePixelsBuffer(Vector2.zero, Vector2.new(made.width, made.height), pixels)
+end
+
+local function placeNames()
+	for _, made in crosses do
+		made.frame.Position = place(made.position)
+		made.scale.Scale = markScale()
+	end
+	for _, name in names do
+		name.label.Position = place(name.position)
+		name.label.Visible = opened -- the names are only written on the open map (M), not the small one
+	end
+	local image = plan
+	if image then
+		image.Position = place(planMiddle)
+		image.Size = UDim2.fromScale(planSize.X / ZOOM, planSize.Y / ZOOM)
+		image.Rotation = if flipped then 180 else 0
+	end
+	local seen = sight
+	local state = planCover
+	if seen and state then
+		-- its cells cover a little more than the plan when the plan's size isn't a multiple of SIGHT_STEP
+		local grid = state.grid
+		local wide, high = seen.width * SIGHT_STEP * grid.step, seen.height * SIGHT_STEP * grid.step
+		local middle = Vector3.new(grid.origin.X + wide / 2, 0, grid.origin.Y + high / 2)
+		seen.image.Position = place(middle)
+		seen.image.Size = UDim2.fromScale(wide / ZOOM, high / ZOOM)
+		seen.image.Rotation = if flipped then 180 else 0
+	end
+end
+
 local function draw(model: Model)
+	local image = drawPlan(model)
+	if image then
+		image.Parent = holder
+		plan = image
+		makeSight()
+	end
 	local viewport = Instance.new("ViewportFrame")
 	viewport.BackgroundTransparency = 1
-	viewport.ZIndex = 2
-	viewport.ImageTransparency = MAP_TRANSPARENCY
-	viewport.ImageColor3 = Color3.fromRGB(40, 255, 140) -- the green of the drop camera's tint
+	viewport.ZIndex = 1
 	viewport.Size = UDim2.fromScale(1, 1)
-	viewport.Ambient = Color3.fromRGB(190, 190, 190)
-	viewport.LightColor = Color3.fromRGB(120, 120, 120)
+	viewport.Ambient = Color3.new(1, 1, 1) -- lit all over, so every part is just its colour
+	viewport.LightColor = Color3.new(0, 0, 0)
 	viewport.LightDirection = Vector3.new(-0.4, -1, -0.3)
 	local copy = model:Clone()
 	copy.Parent = viewport
 	for _, item in copy:GetDescendants() do
+		if item:IsA("BasePart") and image then
+			item:Destroy() -- the floor plan has it, cover and all
+		elseif item:IsA("BasePart") then
+			paint(item, item:GetAttribute("Folder"))
+		end
 		if item:IsA("BasePart") and item:GetAttribute("Folder") == "Cover" then
 			local key = keyOf(item)
 			covers[key] = covers[key] or {}
@@ -556,9 +1417,16 @@ local function draw(model: Model)
 		Minimap.cover(change[1], change[2])
 	end
 	table.clear(early)
+	-- the whole-map view frames where you can walk (from the floor plan), else all of the map's parts
 	local cframe, size = model:GetBoundingBox()
-	mapMiddle = cframe.Position
-	mapSpan = math.max(size.X, size.Z) * 1.04
+	local walk = walkMiddle
+	if walk then
+		mapMiddle = Vector3.new(walk.X, cframe.Position.Y, walk.Z)
+		mapSpan = walkSpan * 1.04
+	else
+		mapMiddle = cframe.Position
+		mapSpan = math.max(size.X, size.Z) * 1.04
+	end
 	focus = mapMiddle
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = FOV
@@ -568,14 +1436,18 @@ local function draw(model: Model)
 	view = camera
 	viewport.CurrentCamera = camera
 	viewport.Parent = holder
+	writeNames(model)
+	placeNames()
 end
 
 function Minimap.start(_self)
 	local map = Hud.parts().minimap
 	cone, markerTemplate = map.cone, map.marker
 	holder = map.frame
+	local designed = holder.Size -- the corner minimap at size 1 (MinimapSettings.size)
 	RunService.RenderStepped:Connect(glide)
 	RunService.RenderStepped:Connect(drawPreview)
+	RunService.RenderStepped:Connect(drawZones)
 	local model = ReplicatedStorage:WaitForChild("MinimapMap", 30)
 	if model then
 		draw(model :: Model)
@@ -585,7 +1457,7 @@ function Minimap.start(_self)
 		local camera = view
 		if camera then
 			-- zoomed: around us, as far as they set it; fixed: all of the map, held still
-			if MinimapSettings.zoomed and root then
+			if MinimapSettings.zoomed and root and not opened then
 				ZOOM = MinimapSettings.zoom
 				focus = Vector3.new(root.Position.X, mapMiddle.Y, root.Position.Z)
 			else
@@ -594,6 +1466,15 @@ function Minimap.start(_self)
 			end
 			local height = ZOOM / 2 / math.tan(math.rad(FOV / 2))
 			camera.CFrame = CFrame.lookAt(focus + Vector3.yAxis * height, focus, if flipped then Vector3.zAxis else -Vector3.zAxis)
+			if not opened then
+				local size = MinimapSettings.size
+				holder.Size = UDim2.new(designed.X.Scale * size, designed.X.Offset * size, designed.Y.Scale * size, designed.Y.Offset * size)
+			end
+			if os.clock() >= nextSight and holder.Visible then
+				nextSight = os.clock() + SIGHT_EVERY
+				drawSight()
+			end
+			placeNames()
 		end
 	end)
 	-- the scan line (a band with its line along the bottom) goes down the map, over and over
@@ -608,6 +1489,9 @@ function Minimap.start(_self)
 	end)
 	while true do
 		holder.Visible = os.clock() - heard < STALE and Hud.picked()
+		if opened and not holder.Visible then
+			Minimap.setOpen(false)
+		end
 		task.wait(0.2)
 	end
 end

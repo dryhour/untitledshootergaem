@@ -1,4 +1,5 @@
--- Press Z to ping where the camera is looking. Your teammates see it too (PingService passes it on),
+-- Press Z to ping where the camera is looking, or, with the map open (M), click a spot on it (Z does nothing
+-- there). Your teammates see it too (PingService passes it on),
 -- and nobody else does. Without teams (1v1s, practice) there is nobody to ping for, so it is off. It plays Assets.Effects.Ping and a sound, and goes away after a few seconds.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -40,16 +41,23 @@ end
 local function ping()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not character or not humanoid or humanoid.Health <= 0 or MouseController.free then
+	if not character or not humanoid or humanoid.Health <= 0 then
 		return
+	end
+	-- on the open map, where the mouse is; otherwise where the camera looks (not while the mouse is freed)
+	local position: Vector3? = nil
+	if Minimap.isOpen() then
+		position = Minimap.pointed()
+	elseif not MouseController.free then
+		local hit = Ballistics.cast(camera.CFrame.Position, camera.CFrame.LookVector, Config.Range, { character })
+		position = hit and hit.Position
+	end
+	if not position then
+		return -- off the map, or looking at the sky
 	end
 	local now = os.clock()
 	if now < lockedUntil then
 		return
-	end
-	local hit = Ballistics.cast(camera.CFrame.Position, camera.CFrame.LookVector, Config.Range, { character })
-	if not hit then
-		return -- looking at the sky
 	end
 
 	if now - last > Config.ResetAfter then
@@ -62,8 +70,8 @@ local function ping()
 		lockedUntil = now + Config.Lockout
 	end
 
-	show(hit.Position)
-	PingController.networker:fire("ping", hit.Position)
+	show(position)
+	PingController.networker:fire("ping", position)
 end
 
 function PingController.init(self)
@@ -85,7 +93,26 @@ function PingController.start(_self)
 		binding.Parent = action
 	end
 	action.Parent = context
-	action.Pressed:Connect(ping)
+	action.Pressed:Connect(function()
+		if not Minimap.isOpen() then -- on the open map it is a click instead
+			ping()
+		end
+	end)
+	-- on the open map a click pings
+	local click = Instance.new("InputAction")
+	click.Name = "MapPing"
+	for _, key in { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonA } do
+		local binding = Instance.new("InputBinding")
+		binding.Name = key.Name
+		binding.KeyCode = key
+		binding.Parent = click
+	end
+	click.Parent = context
+	click.Pressed:Connect(function()
+		if Minimap.isOpen() then
+			ping()
+		end
+	end)
 	context.Parent = script
 end
 

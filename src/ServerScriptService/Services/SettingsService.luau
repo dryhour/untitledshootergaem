@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
+local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local STORE = "PlayerSettings"
@@ -19,6 +20,7 @@ local LIMITS = {
 	map = { Sensitivity.MinMap, Sensitivity.MaxMap },
 	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
 	mapmode = { 0, 1 }, -- 1 zoomed, 0 fixed
+	mapsize = { MinimapSettings.MinSize, MinimapSettings.MaxSize },
 	xlength = { CrosshairSettings.MinLength, CrosshairSettings.MaxLength },
 	xthick = { CrosshairSettings.MinThickness, CrosshairSettings.MaxThickness },
 	xgap = { CrosshairSettings.MinGap, CrosshairSettings.MaxGap },
@@ -26,9 +28,13 @@ local LIMITS = {
 	xdot = { 0, 1 },
 	vignette = { 0, 1 }, -- 1 on
 	xcolor = { 1, #CrosshairSettings.COLORS },
+	knife = { 1, #KnifeConfig.Skins }, -- which of KnifeConfig.Skins
 }
 
-local SettingsService = {}
+local SettingsService = {
+	networker = nil :: any,
+	changed = nil :: ((player: Player, name: string) -> ())?, -- called when one of their settings changes or is loaded
+}
 
 local store: DataStore? = nil
 local values: { [Player]: { [string]: number } } = {} -- once loaded
@@ -83,6 +89,11 @@ local function load(player: Player)
 		end
 	end
 	values[player] = clean
+	if SettingsService.changed then
+		for name in clean do
+			task.spawn(SettingsService.changed :: any, player, name)
+		end
+	end
 	if waiting[player] then
 		waiting[player] = nil
 		SettingsService.networker:fire(player, "loaded", clean)
@@ -107,7 +118,11 @@ function SettingsService.save(_self, player: Player, sent: any)
 	for name, range in LIMITS do
 		local value = sent[name]
 		if type(value) == "number" and value == value then
+			local was = mine[name]
 			mine[name] = math.clamp(value, range[1], range[2])
+			if mine[name] ~= was and SettingsService.changed then
+				task.spawn(SettingsService.changed :: any, player, name)
+			end
 		end
 	end
 	local count = (dirty[player] or 0) + 1
@@ -118,6 +133,12 @@ function SettingsService.save(_self, player: Player, sent: any)
 			write(player, player.UserId, table.clone(values[player]))
 		end
 	end)
+end
+
+-- One of their settings, if they have it and it has been loaded.
+function SettingsService.get(_self, player: Player, name: string): number?
+	local mine = values[player]
+	return mine and mine[name]
 end
 
 function SettingsService.init(self)

@@ -17,6 +17,7 @@ local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
+local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 
@@ -340,11 +341,29 @@ function Settings.init(_self)
 			return tonumber(text)
 		end,
 	})
+	addSlider("Map size", 6, { -- how big the minimap in the corner is
+		key = "mapsize",
+		min = MinimapSettings.MinSize,
+		max = MinimapSettings.MaxSize,
+		read = function()
+			return MinimapSettings.size
+		end,
+		write = function(value)
+			MinimapSettings.size = value
+		end,
+		show = function(value)
+			return `{math.round(value * 100)}%`
+		end,
+		parse = function(text)
+			local number = tonumber((string.gsub(text, "%%", "")))
+			return if number and number > 3 then number / 100 else number
+		end,
+	})
 	-- the crosshair editor
 	local function whole(value: number): string
 		return tostring(math.round(value))
 	end
-	addSlider("Crosshair length", 6, {
+	addSlider("Crosshair length", 7, {
 		key = "xlength",
 		min = CrosshairSettings.MinLength,
 		max = CrosshairSettings.MaxLength,
@@ -356,7 +375,7 @@ function Settings.init(_self)
 		end,
 		show = whole,
 	})
-	addSlider("Crosshair thickness", 7, {
+	addSlider("Crosshair thickness", 8, {
 		key = "xthick",
 		min = CrosshairSettings.MinThickness,
 		max = CrosshairSettings.MaxThickness,
@@ -368,7 +387,7 @@ function Settings.init(_self)
 		end,
 		show = whole,
 	})
-	addSlider("Crosshair gap", 8, {
+	addSlider("Crosshair gap", 9, {
 		key = "xgap",
 		min = CrosshairSettings.MinGap,
 		max = CrosshairSettings.MaxGap,
@@ -380,7 +399,7 @@ function Settings.init(_self)
 		end,
 		show = whole,
 	})
-	addSlider("Crosshair opacity", 9, {
+	addSlider("Crosshair opacity", 10, {
 		key = "xalpha",
 		min = 0,
 		max = 1,
@@ -398,7 +417,7 @@ function Settings.init(_self)
 			return if number then number / 100 else nil
 		end,
 	})
-	addSlider("Crosshair color", 10, {
+	addSlider("Crosshair color", 11, {
 		key = "xcolor",
 		min = 1,
 		max = #CrosshairSettings.COLORS,
@@ -421,7 +440,7 @@ function Settings.init(_self)
 			return tonumber(text)
 		end,
 	})
-	addSlider("Crosshair dot", 11, {
+	addSlider("Crosshair dot", 12, {
 		key = "xdot",
 		min = 0,
 		max = 1,
@@ -444,7 +463,7 @@ function Settings.init(_self)
 			return tonumber(text)
 		end,
 	})
-	addSlider("Vignette", 12, {
+	addSlider("Vignette", 13, {
 		key = "vignette",
 		min = 0,
 		max = 1,
@@ -463,6 +482,30 @@ function Settings.init(_self)
 				return 1
 			elseif word == "off" then
 				return 0
+			end
+			return tonumber(text)
+		end,
+	})
+	local knife = 1 -- which of KnifeConfig.Skins; the server (KnifeService) gives it once it is saved
+	addSlider("Knife", 14, {
+		key = "knife",
+		min = 1,
+		max = #KnifeConfig.Skins,
+		read = function()
+			return knife
+		end,
+		write = function(value)
+			knife = math.round(value)
+		end,
+		show = function(value)
+			return string.upper(KnifeConfig.Skins[math.round(value)].Name)
+		end,
+		parse = function(text)
+			local word = string.lower((string.gsub(text, "[%s%-]", "")))
+			for index, skin in KnifeConfig.Skins do
+				if string.lower((string.gsub(skin.Name, "[%s%-]", ""))) == word then
+					return index
+				end
 			end
 			return tonumber(text)
 		end,

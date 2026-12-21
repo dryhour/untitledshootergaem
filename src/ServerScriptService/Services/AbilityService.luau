@@ -681,7 +681,9 @@ function AbilityService.observers(_self, team: Team?): ({ CFrame }, { [number]: 
 	return list, reach
 end
 
--- For MinimapService: the drones, cameras and charges that are out, as { kind, position, team, owner }.
+-- For MinimapService: the drones, cameras and charges that are out, as { kind, position, team, owner }, and the
+-- abilities that cover ground for a while (with an id, and a radius or a line of points). Smoke clouds have
+-- `everyone`: everybody sees them on the map.
 function AbilityService.markers(_self): { { kind: string, position: Vector3, team: Team?, owner: any } }
 	local list = {}
 	for part, found in devices do
@@ -695,6 +697,13 @@ function AbilityService.markers(_self): { { kind: string, position: Vector3, tea
 		if owner and placed.Parent then
 			table.insert(list, { kind = "C4", position = placed.Position, team = owner.Team, owner = owner })
 		end
+	end
+	for _, found in AgentAbilities.mapMarks() do
+		local owner = found.owner
+		table.insert(list, { id = found.id, kind = found.kind, position = found.position, team = owner.Team, owner = owner, radius = found.radius, points = found.points })
+	end
+	for _, smoke in GrenadeService:smokeSpots() do
+		table.insert(list, { id = "smoke" .. tostring(smoke.id), kind = "Smoke", position = smoke.position, radius = smoke.radius, everyone = true })
 	end
 	return list
 end

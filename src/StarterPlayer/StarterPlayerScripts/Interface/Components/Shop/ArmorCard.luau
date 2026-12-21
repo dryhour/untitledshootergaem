@@ -36,7 +36,7 @@ function ArmorCard.new(order: number)
 			Size = UDim2.fromScale(1, 1),
 			amount,
 			Parts.aspect(),
-			Parts.scale(1.47),
+			Parts.scale(1.24),
 			Parts.cardGlow(),
 		},
 		Parts.innerShadow(40, 0.5),

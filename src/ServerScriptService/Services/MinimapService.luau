@@ -1,6 +1,7 @@
 -- Works out what each side can see, and tells their minimaps (the Minimap screen). Teammates and the
 -- attackers' bomb always show; enemies, and the bomb to defenders, only while a teammate has them in view.
--- Enemy positions that shouldn't show are never sent.
+-- Enemy positions that shouldn't show are never sent. Where anyone died shows to everyone (the kill feed already
+-- says who), as a cross until that player is back (the next round) or, for a dummy, a while.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,14 +16,37 @@ local FLAGS = require(Shared.FLAGS)
 local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
 local GrenadeService = require(script.Parent.GrenadeService)
+local KillFeedService = require(script.Parent.KillFeedService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local EVERY = 0.15
 local HALF_VIEW = math.cos(math.rad(55)) -- how far to the side of where they face they see
 local REACH = 320
-local MAP_FOLDERS = { "Floor", "Walls", "Cover", "Ramps" }
+local MAP_FOLDERS = { "Floor", "Walls", "Cover", "Ramps", "Spawns" }
+local SPAWN_NAMES = { AttackerSpawn = "Attacker Spawn", DefenderSpawn = "Defender Spawn" }
+
+local DUMMY_DEATH = 30 -- seconds a dummy's cross stays (it never comes back)
 
 local MinimapService = {}
+
+type Death = { id: number, victim: any, body: Model, position: Vector3, team: Team?, at: number }
+local deaths: { Death } = {}
+local lastDeath = 0
+
+-- The crosses still up: a player's goes once they have a new character.
+local function liveDeaths(): { Death }
+	for i = #deaths, 1, -1 do
+		local death = deaths[i]
+		local victim = death.victim
+		local back = victim ~= nil and victim.Character ~= nil and victim.Character ~= death.body
+		local gone = victim ~= nil and victim.Parent == nil
+		local old = victim == nil and os.clock() - death.at > DUMMY_DEATH
+		if back or gone or old then
+			table.remove(deaths, i)
+		end
+	end
+	return deaths
+end
 
 local function eye(player: Player): (CFrame?, BasePart?)
 	local character = player.Character
@@ -33,6 +57,58 @@ local function eye(player: Player): (CFrame?, BasePart?)
 		return nil
 	end
 	return CFrame.lookAlong(head.Position, root.CFrame.LookVector), root
+end
+
+-- The names written on the minimap, in a folder of Vector3Values (named what they say, at where they go, with
+-- the attribute Kind): each bomb site's letter, the two spawns, and the map's signs ("Sign CATWALK") as callouts.
+local function labels(map: Instance): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = "Labels"
+	local said: { [string]: boolean } = {}
+	local function add(text: string, position: Vector3, kind: string)
+		if said[string.lower(text)] then
+			return
+		end
+		said[string.lower(text)] = true
+		local value = Instance.new("Vector3Value")
+		value.Name = text
+		value.Value = position
+		value:SetAttribute("Kind", kind)
+		value.Parent = folder
+	end
+	local floor = map:FindFirstChild("Floor")
+	for _, part in if floor then floor:GetDescendants() else {} do
+		local letter = string.match(part.Name, "^(%w+)Site$")
+		if letter and part:IsA("BasePart") then
+			add(`{string.upper(letter)} Site`, part.Position, "Site")
+		end
+	end
+	local spawns = map:FindFirstChild("Spawns")
+	for name, text in SPAWN_NAMES do
+		local pad = spawns and spawns:FindFirstChild(name)
+		if pad and pad:IsA("BasePart") then
+			add(text, pad.Position, name)
+		end
+	end
+	-- the map's named areas ("A Main", "Mid"): each part in its Callouts folder, named for the area it is in
+	local callouts = map:FindFirstChild("Callouts")
+	for _, spot in if callouts then callouts:GetChildren() else {} do
+		if spot:IsA("BasePart") then
+			add(spot.Name, spot.Position, "Callout")
+		end
+	end
+	for _, sign in map:GetDescendants() do
+		local text = string.match(sign.Name, "^Sign%s+(.+)$")
+		-- (a sign that only names a site, "Sign A", is already written: "A Site")
+		if text and not said[string.lower(text)] and not said[string.lower(`{text} Site`)] and (sign:IsA("BasePart") or sign:IsA("Model")) then
+			-- written like the other names: "CATWALK" is "Catwalk"
+			local words = string.gsub(string.lower(text), "(%a)([%w']*)", function(first, rest)
+				return string.upper(first) .. rest
+			end)
+			add(words, if sign:IsA("Model") then sign:GetPivot().Position else sign.Position, "Callout")
+		end
+	end
+	return folder
 end
 
 -- `reaches`: for eyes that see less far than REACH (a drone), how far, by index.
@@ -61,6 +137,10 @@ local function tellEach(self: any)
 	for _, player in Players:GetPlayers() do
 		local from, root = eye(player)
 		local allies, enemies = {}, {}
+		local crosses = {}
+		for _, death in liveDeaths() do
+			table.insert(crosses, { id = death.id, position = death.position, ally = death.victim == player })
+		end
 		local eyes = {}
 		if from and root then
 			table.insert(eyes, from)
@@ -77,7 +157,7 @@ local function tellEach(self: any)
 				end
 			end
 		end
-		self.networker:fire(player, "seen", allies, enemies, nil, {})
+		self.networker:fire(player, "seen", allies, enemies, nil, {}, crosses)
 	end
 end
 
@@ -96,7 +176,12 @@ local function tell(self: any)
 			bySide[player.Team] = list
 		end
 	end
+	local live = liveDeaths()
 	for team, members in bySide do
+		local crosses = {}
+		for _, death in live do
+			table.insert(crosses, { id = death.id, position = death.position, ally = death.team == team })
+		end
 		local eyes, reaches = AbilityService:observers(team)
 		local allies = {}
 		for _, player in members do
@@ -120,12 +205,19 @@ local function tell(self: any)
 				end
 			end
 		end
-		-- our side's drones, cameras and charges always; theirs only while one of ours has them in view
+		-- our side's abilities always; theirs only while one of ours has them in view; smoke clouds for everyone
 		local abilities = {}
 		for _, found in AbilityService:markers() do
 			local ours = found.team == team
-			if ours or inView(eyes, found.position, params, reaches) then
-				table.insert(abilities, { id = `{found.owner.UserId}{found.kind}`, kind = found.kind, position = found.position, ally = ours })
+			if found.everyone or ours or inView(eyes, found.position, params, reaches) then
+				table.insert(abilities, {
+					id = found.id or `{found.owner.UserId}{found.kind}`,
+					kind = found.kind,
+					position = found.position,
+					ally = if found.everyone then nil else ours,
+					radius = found.radius,
+					points = found.points,
+				})
 			end
 		end
 		local shown: Vector3? = nil
@@ -133,7 +225,7 @@ local function tell(self: any)
 			shown = bomb
 		end
 		for _, player in members do
-			self.networker:fire(player, "seen", allies, enemies, shown, abilities)
+			self.networker:fire(player, "seen", allies, enemies, shown, abilities, crosses)
 		end
 	end
 end
@@ -155,9 +247,24 @@ function MinimapService.init(self)
 			end
 		end
 	end
+	if map then
+		labels(map).Parent = copy
+	end
 	copy.Parent = ReplicatedStorage
 
 	self.networker = Networker.server.new("MinimapService", self, {})
+	KillFeedService:onKilled(function(victim: any, _killer: any, body: Model)
+		local root = body:FindFirstChild("HumanoidRootPart") :: BasePart?
+		lastDeath += 1
+		table.insert(deaths, {
+			id = lastDeath,
+			victim = victim,
+			body = body,
+			position = if root then root.Position else body:GetPivot().Position,
+			team = victim and victim.Team,
+			at = os.clock(),
+		})
+	end)
 	local waiting = 0
 	RunService.Heartbeat:Connect(function(dt)
 		waiting += dt
