@@ -10,6 +10,7 @@ local CollectionService = game:GetService("CollectionService")
 local Held = {}
 
 Held.LOOK = "HeldLook"
+Held.REFITS = "Refits" -- on a gun, counting the times its parts were made again (GunBuilder.refit)
 
 type Listener = (who: any, tool: Tool?, was: Tool?) -> ()
 
@@ -154,6 +155,15 @@ function Held.dress(character: Model, tool: Tool?)
 	look:SetAttribute("Tags", table.concat(CollectionService:GetTags(tool), ","))
 	look:SetAttribute("Tool", tool.Name)
 	mirrors[look] = tool.AttributeChanged:Connect(function(name)
+		if name == Held.REFITS then
+			-- its parts were made again (a sight put on, say): so is the copy
+			task.defer(function()
+				if Held.look(character) == look then
+					Held.dress(character, tool)
+				end
+			end)
+			return
+		end
 		look:SetAttribute(name, tool:GetAttribute(name))
 	end)
 	look.Destroying:Connect(function()

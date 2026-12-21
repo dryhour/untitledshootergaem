@@ -3,7 +3,7 @@
 -- Shared/Attachments.
 --
 --	AttachmentService:attach(tool, "ACR Suppressor")
---	AttachmentService:attach(tool, "Dot Holo") -- instead of the sight that was on it
+--	AttachmentService:attach(tool, "EOTech") -- instead of the sight that was on it
 --	AttachmentService:detach(tool, "Sight") -- back to the gun's own iron sights or scope
 --
 -- They only set the tool's attributes, so setting those on the server does the same:

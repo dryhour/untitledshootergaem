@@ -8,7 +8,7 @@ local Shop = {}
 
 -- In the order the shop shows them. Slot is the gun's slot it goes in (see Attachments).
 Shop.Attachments = {
-	{ Key = "Holo", Name = "Holo Sight", Slot = "Sight", Price = 150 },
+	{ Key = "Holo", Name = "Red Dot", Slot = "Sight", Price = 150 },
 	{ Key = "Scope", Name = "Scope", Slot = "Sight", Price = 350 },
 	{ Key = "Suppressor", Name = "Suppressor", Slot = "Muzzle", Price = 250 },
 }
@@ -45,7 +45,11 @@ function Shop.attachmentFor(gun: string, key: string): string?
 	local kind = category(gun)
 	if key == "Holo" then
 		local own = GunModels.Guns[gun]
-		return own and own.Sight or "Dot Holo" -- the one it is meant to have, or else a plain dot
+		local meant = own and own.Sight
+		if meant and Attachments.All[meant] and Attachments.All[meant].Optic then
+			return meant -- the one it is meant to have
+		end
+		return if kind == "Pistols" then "RMR" else "Aimpoint T2"
 	elseif key == "Scope" then
 		return if cfg.Scope or cfg.Pellets or kind == "Pistols" then nil else "RC Scope"
 	elseif key == "Suppressor" then
@@ -54,8 +58,8 @@ function Shop.attachmentFor(gun: string, key: string): string?
 	return nil
 end
 
--- The model in Assets.Models.Guns to show for a gun, or for an attachment (by its name in Attachments). Holo sights
--- have none: they are built onto the gun.
+-- The model in Assets.Models.Guns to show for a gun, or for an attachment (by its name in Attachments): its model in
+-- Assets.Models.Attachments, or its optic in Assets.Models.Optics.
 function Shop.modelOf(name: string): Instance?
 	local guns = GunModels.folder()
 	if not guns then
@@ -63,7 +67,12 @@ function Shop.modelOf(name: string): Instance?
 	end
 	local attachment = Attachments.All[name]
 	if attachment then
-		local folder = guns:FindFirstChild("Attachments")
+		local models = guns.Parent :: Instance
+		if attachment.Optic then
+			local optics = models:FindFirstChild("Optics")
+			return optics and optics:FindFirstChild(attachment.Optic)
+		end
+		local folder = models:FindFirstChild("Attachments") or guns:FindFirstChild("Attachments")
 		return if attachment.Model and folder then folder:FindFirstChild(attachment.Model) else nil
 	end
 	return guns:FindFirstChild(name, true)

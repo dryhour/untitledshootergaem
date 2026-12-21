@@ -347,8 +347,57 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		armsModel.Parent = model
 	end
 
+	-- red dots' reticles (GunBuilder): drawn over the ViewportFrame, which can only draw them lit like the gun, dim
+	viewmodel.reticles = {}
+	for _, part in gunModel:GetChildren() do
+		local decal = part.Name == "ProjectorSight" and part:FindFirstChildOfClass("Decal")
+		if decal then
+			decal.Transparency = 1
+			local label = Instance.new("ImageLabel")
+			label.Name = "Reticle"
+			label.BackgroundTransparency = 1
+			label.Image = decal.Texture
+			label.ImageColor3 = decal.Color3
+			label.AnchorPoint = Vector2.new(0.5, 0.5)
+			label.ZIndex = 2
+			label.Visible = false
+			label.Parent = screen
+			table.insert(viewmodel.reticles, { part = part, face = decal.Face, label = label })
+		end
+	end
+
 	model.Parent = screenWorld
 	return viewmodel
+end
+
+local RETICLE_SEEN = math.cos(math.rad(1.5)) -- the eye this near the sight's line sees all of its reticle
+local RETICLE_GONE = math.cos(math.rad(5)) -- and none of it this far off
+
+-- Puts each red dot's reticle where its sight shows it on screen: seen through the sight only, so it fades in as the
+-- eye comes onto the sight's line.
+local function placeReticles(viewmodel)
+	local size = screen.AbsoluteSize
+	local view = screenCamera.CFrame
+	local perStud = size.Y / 2 / math.tan(math.rad(screenCamera.FieldOfView / 2))
+	for _, reticle in viewmodel.reticles do
+		local part, label = reticle.part, reticle.label
+		local normal = part.CFrame:VectorToWorldSpace(Vector3.FromNormalId(reticle.face))
+		local face = part.Position + normal * (part.Size.Z / 2)
+		local toEye = view.Position - face
+		local seen = view:PointToObjectSpace(face)
+		local depth = -seen.Z
+		local along = toEye.Unit:Dot(normal)
+		if depth <= 0 or along <= RETICLE_GONE or not viewmodel.model.Parent then
+			label.Visible = false
+			continue
+		end
+		-- (by hand: a camera of a ViewportFrame's can't say where things are on screen)
+		label.Position = UDim2.fromOffset(size.X / 2 + seen.X * perStud / depth, size.Y / 2 - seen.Y * perStud / depth)
+		local across = part.Size.X * perStud / depth
+		label.Size = UDim2.fromOffset(across, across)
+		label.ImageTransparency = 1 - math.clamp((along - RETICLE_GONE) / (RETICLE_SEEN - RETICLE_GONE), 0, 1)
+		label.Visible = true
+	end
 end
 
 -- Where something on the viewmodel has to be in the world to show up at the same spot and size on
@@ -381,6 +430,9 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	end
 	if viewmodel.muzzle then
 		viewmodel.anchor.CFrame = ViewmodelController:toWorld(viewmodel.muzzle.WorldCFrame)
+	end
+	if viewmodel.reticles then
+		placeReticles(viewmodel)
 	end
 end
 
@@ -467,6 +519,9 @@ end
 
 function ViewmodelController.setVisible(_self, viewmodel, visible: boolean)
 	viewmodel.model.Parent = if visible then screenWorld else nil
+	for _, reticle in viewmodel.reticles or {} do
+		reticle.label.Visible = reticle.label.Visible and visible
+	end
 end
 
 -- Everything in our hands at once: hidden while the shop is open.
@@ -477,6 +532,9 @@ end
 function ViewmodelController.destroy(_self, viewmodel)
 	viewmodel.model:Destroy()
 	viewmodel.anchor:Destroy()
+	for _, reticle in viewmodel.reticles or {} do
+		reticle.label:Destroy()
+	end
 end
 
 function ViewmodelController.init(_self)

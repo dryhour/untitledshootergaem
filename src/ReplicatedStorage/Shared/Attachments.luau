@@ -2,14 +2,14 @@
 -- these. What is on one is written on its tool, in the attributes MuzzleAttachment and SightAttachment;
 -- AttachmentService (server) puts them on, and GunStats works out what they do to the gun.
 --   Slot = which slot it takes
---   Model = its model in Assets.Models.Guns.Attachments, pointing the way the guns do (along -X)
---   Reticle = it is a holo sight, built by GunBuilder, showing this entry of Reticles
+--   Model = its model in Assets.Models.Attachments, pointing the way the guns do (along -X)
+--   Optic = its folder of parts in Assets.Models.Optics instead, pointing along -Z: a red dot, whose reticle is on its
+--     ProjectorSight part's back face, which aiming looks through. Mount = a part of Assets.Models.Optics.Mounts it
+--     stands on; Size = how much bigger or smaller than the others its model is made
 --   Config = what it changes in the gun's GunConfig entry
 --   ScopedConfig = the same for guns that already look through a scope, instead of Config
 --   Scale = numbers of the GunConfig entry it multiplies
 -- With nothing in the Sight slot a gun has its own iron sights or scope.
-local Reticles = require(script.Parent:WaitForChild("Reticles"))
-
 local Attachments = {
 	Slots = { "Muzzle", "Sight" },
 	All = {} :: { [string]: any },
@@ -40,16 +40,20 @@ Attachments.All["RC Scope"] = {
 	ScopedConfig = {},
 }
 
--- One holo sight for each reticle: "Dot Holo", "Cross Holo" and so on
-for name in Reticles do
-	if name ~= "LineWidth" then
-		Attachments.All[name .. " Holo"] = {
-			Slot = "Sight",
-			Reticle = name,
-			ScopedConfig = { Scope = false, AimFov = 45, AimSensitivity = 0.6, AimTime = 0.25 },
-		}
-	end
+-- Red dots: no zoom, and on a gun with a scope of its own they take its place
+local function redDot(optic: string, mount: string?, size: number?): any
+	return {
+		Slot = "Sight",
+		Optic = optic,
+		Mount = mount,
+		Size = size,
+		ScopedConfig = { Scope = false, AimFov = 45, AimSensitivity = 0.6, AimTime = 0.25 },
+	}
 end
+Attachments.All["EOTech"] = redDot("EOtech")
+Attachments.All["Aimpoint T2"] = redDot("Aim point micro T2", "MeshPart")
+Attachments.All["Holosun"] = redDot("Bruh forgot what this is called", nil, 0.75) -- (its model is made big)
+Attachments.All["RMR"] = redDot("RMR")
 
 -- The tool attribute that says what is in a slot.
 function Attachments.attribute(slot: string): string
