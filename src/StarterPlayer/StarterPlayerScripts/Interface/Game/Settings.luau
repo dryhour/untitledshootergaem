@@ -6,6 +6,7 @@
 -- out sideways as it opens (Pop).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -20,6 +21,7 @@ local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitFor
 local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
+local Hud = require(script.Parent.Hud)
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -37,6 +39,7 @@ local loaded = false -- the saved ones have come (or there were none): only then
 local panel: ScrollingFrame
 local content = 0 -- how tall everything in the panel is
 local shade: ScreenGui
+local gui: ScreenGui
 local button: TextButton
 
 type Slider = {
@@ -210,7 +213,7 @@ local function addSlider(name: string, row: number, spec: any)
 end
 
 function Settings.init(_self)
-	local gui = Instance.new("ScreenGui")
+	gui = Instance.new("ScreenGui")
 	gui.Name = "SettingsGui"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 20 -- over the HUD and the mouse hint
@@ -596,6 +599,16 @@ function Settings.start(self)
 	MouseController:onChanged(function(free)
 		if not free then
 			self:setOpen(false)
+		end
+	end)
+	-- gone while the shop (or agent select) covers the HUD, so it doesn't show over it
+	RunService.Heartbeat:Connect(function()
+		local covered = Hud.covered == true
+		if gui.Enabled == covered then
+			gui.Enabled = not covered
+			if covered then
+				self:setOpen(false)
+			end
 		end
 	end)
 

@@ -4,8 +4,10 @@ local GRENADE = "rbxassetid://108189168274282"
 
 return {
 	Grenade = GRENADE,
-	Flash = GRENADE, -- these two look the same in the hand too
-	Smoke = GRENADE,
+	Flash = "rbxassetid://87086217868649",
+	Smoke = "rbxassetid://94190643344077",
+	C4 = "rbxassetid://73194724215359",
+	Drone = "rbxassetid://79866017472967",
 	Rift = "rbxassetid://118429735166893",
 	Shock = "rbxassetid://105975406626491",
 	FlameWall = "rbxassetid://108414518793482",
