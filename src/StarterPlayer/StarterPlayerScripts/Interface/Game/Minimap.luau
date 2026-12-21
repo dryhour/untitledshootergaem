@@ -65,6 +65,7 @@ local SCAN_TIME = 3 -- seconds for the scan line to go from the top to the botto
 local SCAN_PAUSE = 0.6 -- and the wait before it starts again
 local GLIDE = 14 -- how fast the dots catch up with the news (per second; higher is snappier)
 local MARK_ZOOM = 110 -- the picture width (studs) at which marks are their normal size; closer than that they grow
+local BELOW_TOP_BAR = 10 -- pixels the corner minimap keeps under Roblox's top bar (its buttons)
 local OWN_Z = 4 -- our own dot is drawn over everybody else's (3)
 local OTHERS_CONE = 0.5 -- how big the cones of other players and bots are, next to ours
 
@@ -281,10 +282,17 @@ function Minimap.onOpenChanged(listener: (boolean) -> ())
 	table.insert(openListeners, listener)
 end
 
--- Where in the world the mouse is pointing on the open map: on the floor you can walk on there (under any roof),
--- or nil when the map is closed or the mouse is off it.
+-- Calls `listener` when the map is clicked (or tapped): the open map, or the minimap in the corner with the mouse
+-- free. Where, is Minimap.pointed().
+local clickListeners: { () -> () } = {}
+function Minimap.onClicked(listener: () -> ())
+	table.insert(clickListeners, listener)
+end
+
+-- Where in the world the mouse is pointing on the map (open, or the one in the corner): on the floor you can walk on
+-- there (under any roof), or nil when the mouse is off it.
 function Minimap.pointed(): Vector3?
-	if not opened or not holder then
+	if not holder or not holder.Visible then
 		return nil
 	end
 	local size = holder.AbsoluteSize
@@ -1445,6 +1453,22 @@ function Minimap.start(_self)
 	cone, markerTemplate = map.cone, map.marker
 	holder = map.frame
 	local designed = holder.Size -- the corner minimap at size 1 (MinimapSettings.size)
+	local designedAt = holder.Position
+	-- clicks on the map: a button over all of it, which sees nothing (a GUI click, so it can't be missed)
+	local clicks = Instance.new("TextButton")
+	clicks.Name = "ClickToPing"
+	clicks.BackgroundTransparency = 1
+	clicks.Text = ""
+	clicks.AutoButtonColor = false
+	clicks.Size = UDim2.fromScale(1, 1)
+	clicks.ZIndex = 6 -- over everything drawn on it
+	clicks.Parent = holder
+	clicks.Activated:Connect(function()
+		for _, listener in clickListeners do
+			task.spawn(listener)
+		end
+	end)
+	local pushed = 0 -- pixels it is moved down by, to be below Roblox's own buttons at the top
 	RunService.RenderStepped:Connect(glide)
 	RunService.RenderStepped:Connect(drawPreview)
 	RunService.RenderStepped:Connect(drawZones)
@@ -1469,6 +1493,10 @@ function Minimap.start(_self)
 			if not opened then
 				local size = MinimapSettings.size
 				holder.Size = UDim2.new(designed.X.Scale * size, designed.X.Offset * size, designed.Y.Scale * size, designed.Y.Offset * size)
+				-- (where things are is counted from under Roblox's top bar: 0 is its bottom edge)
+				local top = holder.AbsolutePosition.Y - pushed
+				pushed = math.max(0, math.ceil(BELOW_TOP_BAR - top))
+				holder.Position = designedAt + UDim2.fromOffset(0, pushed)
 			end
 			if os.clock() >= nextSight and holder.Visible then
 				nextSight = os.clock() + SIGHT_EVERY

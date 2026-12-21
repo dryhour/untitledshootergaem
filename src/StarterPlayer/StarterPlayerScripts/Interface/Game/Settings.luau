@@ -22,7 +22,8 @@ local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseCon
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 
 local WHITE = Color3.new(1, 1, 1)
-local DARK = Color3.fromRGB(35, 35, 35)
+local BLACK = Color3.new(0, 0, 0)
+local SHEER = 0.4 -- how see-through the black boxes are (the panel, and the Settings button)
 local SAVE_AFTER = 1 -- seconds without a change before they are sent to be saved
 local WIDTH = 420 -- of the panel
 local MARGIN = 120 -- pixels kept free above and below it, on a short screen (it scrolls then)
@@ -55,19 +56,13 @@ type Slider = {
 local sliders: { Slider } = {}
 local dragging: Slider? = nil
 
-local function corner(object: GuiObject, radius: UDim)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = radius
-	c.Parent = object
-end
-
 local function label(name: string, text: string, size: number, font: Enum.Font): TextLabel
 	local l = Instance.new("TextLabel")
 	l.Name = name
 	l.BackgroundTransparency = 1
 	l.Font = font
 	l.TextSize = size
-	l.TextColor3 = DARK
+	l.TextColor3 = WHITE
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.Text = text
 	l.Parent = panel
@@ -142,39 +137,42 @@ local function addSlider(name: string, row: number, spec: any)
 	value.AnchorPoint = Vector2.new(1, 0)
 	value.Position = UDim2.new(1, -12, 0, top - 2)
 	value.Size = UDim2.fromOffset(64, 22)
-	value.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+	value.BackgroundColor3 = BLACK
+	value.BackgroundTransparency = 0.5
+	value.BorderSizePixel = 0
 	value.Font = Enum.Font.GothamBold
 	value.TextSize = 14
-	value.TextColor3 = DARK
+	value.TextColor3 = WHITE
+	value.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
 	value.TextXAlignment = Enum.TextXAlignment.Center
 	value.ClearTextOnFocus = true
 	value.PlaceholderText = "type"
 	value.Text = ""
 	value.Parent = panel
-	corner(value, UDim.new(0, 4))
 
 	local track = Instance.new("Frame")
 	track.Name = name .. "Slider"
 	track.Position = UDim2.fromOffset(12, top + 28)
 	track.Size = UDim2.new(1, -24, 0, 8)
-	track.BackgroundColor3 = Color3.fromRGB(215, 215, 215)
+	track.BackgroundColor3 = WHITE
+	track.BackgroundTransparency = 0.75
+	track.BorderSizePixel = 0
 	track.Parent = panel
-	corner(track, UDim.new(1, 0))
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
-	fill.BackgroundColor3 = DARK
+	fill.BackgroundColor3 = WHITE
+	fill.BorderSizePixel = 0
 	fill.Parent = track
-	corner(fill, UDim.new(1, 0))
 	local knob = Instance.new("Frame")
 	knob.Name = "Knob"
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Size = UDim2.fromOffset(16, 16)
 	knob.BackgroundColor3 = WHITE
+	knob.BorderSizePixel = 0
 	knob.ZIndex = 2
 	knob.Parent = track
-	corner(knob, UDim.new(1, 0))
 	local rim = Instance.new("UIStroke")
-	rim.Color = DARK
+	rim.Color = BLACK
 	rim.Thickness = 2
 	rim.Parent = knob
 	-- a taller invisible strip over the slider, so it is easy to grab
@@ -222,29 +220,30 @@ function Settings.init(_self)
 	button.AnchorPoint = Vector2.new(1, 0)
 	button.Position = UDim2.new(1, -10, 0, 10)
 	button.Size = UDim2.fromOffset(100, 34)
-	button.BackgroundColor3 = WHITE
+	button.BackgroundColor3 = BLACK -- a see-through black box, as the kill feed's rows under it
+	button.BackgroundTransparency = SHEER
+	button.BorderSizePixel = 0
 	button.Font = Enum.Font.GothamBold
 	button.TextSize = 16
-	button.TextColor3 = DARK
+	button.TextColor3 = WHITE
 	button.Text = "Settings"
 	button.Parent = gui
-	corner(button, UDim.new(0, 6))
 	Button.animate(button)
 
 	panel = Instance.new("ScrollingFrame")
 	panel.BorderSizePixel = 0
 	panel.ScrollBarThickness = 5
-	panel.ScrollBarImageColor3 = DARK
+	panel.ScrollBarImageColor3 = WHITE
 	panel.ScrollingDirection = Enum.ScrollingDirection.Y
 	panel.AutomaticCanvasSize = Enum.AutomaticSize.None
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.Size = UDim2.fromOffset(WIDTH, 92) -- set once the sliders are in
-	panel.BackgroundColor3 = WHITE
+	panel.BackgroundColor3 = BLACK
+	panel.BackgroundTransparency = SHEER
 	panel.Visible = false
 	panel.Parent = gui
-	corner(panel, UDim.new(0, 6))
 
 	local title = label("Title", "Settings", 18, Enum.Font.GothamBold)
 	title.Position = UDim2.fromOffset(12, 8)

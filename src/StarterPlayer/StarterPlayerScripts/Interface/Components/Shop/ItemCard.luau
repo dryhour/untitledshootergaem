@@ -10,8 +10,7 @@ local ItemCard = {}
 
 function ItemCard.new(order: number)
 	local footer = Footer.new()
-	local icon = ItemIcon.new(UDim2.fromScale(0.5, 0.5), 1, 0.56)
-	icon.frame.ScaleType = Enum.ScaleType.Fit -- the pictures are square
+	local icon = ItemIcon.new(UDim2.fromScale(0.5, 0.5), 1, 0.56, 0.62)
 	local iconArea = New "Frame" { -- the card above the footer
 		Name = "IconArea",
 		BackgroundTransparency = 1,

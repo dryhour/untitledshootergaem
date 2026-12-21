@@ -165,10 +165,12 @@ function GunHud.init(_self)
 
 	ammoLabel, statusLabel = Hud.parts().ammo, Hud.parts().gunStatus
 	HudSway.add(ammoLabel, 0.8)
+	HudSway.add(statusLabel, 0.8) -- "RELOADING", by the ammo
+	HudSway.add(Hud.parts().abilityBar.frame, 0.3) -- the abilities, only a little
 end
 
 -- `circle` picks the round crosshair.
-function GunHud.show(_self, title: string, circle: boolean?)
+function GunHud.show(_self, _title: string, circle: boolean?)
 	setOn(true)
 	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
@@ -176,7 +178,7 @@ function GunHud.show(_self, title: string, circle: boolean?)
 	for _, entry in crossLines do
 		entry[1].Visible = not round
 	end
-	statusLabel.Text = title
+	statusLabel.Text = "" -- no gun name; it says when it reloads (update)
 end
 
 -- Only the hitmarker, for the kill cam (hide() puts it away again).

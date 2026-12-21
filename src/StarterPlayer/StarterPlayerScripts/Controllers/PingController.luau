@@ -1,5 +1,5 @@
--- Press Z to ping where the camera is looking, or, with the map open (M), click a spot on it (Z does nothing
--- there). Your teammates see it too (PingService passes it on),
+-- Press Z to ping where the camera is looking, or click a spot on the map (open with M, or the one in the corner
+-- with the mouse free) to ping there; Z does nothing while the map is open. Your teammates see it too (PingService passes it on),
 -- and nobody else does. Without teams (1v1s, practice) there is nobody to ping for, so it is off. It plays Assets.Effects.Ping and a sound, and goes away after a few seconds.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -38,15 +38,16 @@ function PingController.pinged(_self, position: Vector3)
 	show(position)
 end
 
-local function ping()
+-- `onMap`: the map was clicked, so where the mouse is on it.
+local function ping(onMap: boolean?)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	-- on the open map, where the mouse is; otherwise where the camera looks (not while the mouse is freed)
+	-- on the map, where the mouse is; otherwise where the camera looks (not while the mouse is freed)
 	local position: Vector3? = nil
-	if Minimap.isOpen() then
+	if onMap then
 		position = Minimap.pointed()
 	elseif not MouseController.free then
 		local hit = Ballistics.cast(camera.CFrame.Position, camera.CFrame.LookVector, Config.Range, { character })
@@ -98,10 +99,13 @@ function PingController.start(_self)
 			ping()
 		end
 	end)
-	-- on the open map a click pings
+	-- a click on the map (Minimap's button over it); A on a controller, on the open map
+	Minimap.onClicked(function()
+		ping(true)
+	end)
 	local click = Instance.new("InputAction")
 	click.Name = "MapPing"
-	for _, key in { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonA } do
+	for _, key in { Enum.KeyCode.ButtonA } do
 		local binding = Instance.new("InputBinding")
 		binding.Name = key.Name
 		binding.KeyCode = key
@@ -110,7 +114,7 @@ function PingController.start(_self)
 	click.Parent = context
 	click.Pressed:Connect(function()
 		if Minimap.isOpen() then
-			ping()
+			ping(true)
 		end
 	end)
 	context.Parent = script
