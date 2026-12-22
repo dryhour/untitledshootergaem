@@ -63,7 +63,12 @@ local NAME_FADE = 0.1
 local NAME_EDGE = 0.45 -- how see-through the dark edge round each letter is
 local SCAN_TIME = 3 -- seconds for the scan line to go from the top to the bottom
 local SCAN_PAUSE = 0.6 -- and the wait before it starts again
-local GLIDE = 14 -- how fast the dots catch up with the news (per second; higher is snappier)
+local GLIDE = 14 -- how fast teammates' cones turn to where they were last said to look (per second)
+-- The dots go in a straight line from where they are drawn to where they were last said to be, taking as long as
+-- the news takes to come (newsGap, about MinimapService.EVERY), so they keep moving between news rather than
+-- rushing there and stopping. Further than SNAP studs is a jump, made at once.
+local SNAP = 40
+local newsGap = 0.15
 local MARK_ZOOM = 110 -- the picture width (studs) at which marks are their normal size; closer than that they grow
 local BELOW_TOP_BAR = 10 -- pixels the corner minimap keeps under Roblox's top bar (its buttons)
 local OWN_Z = 4 -- our own dot is drawn over everybody else's (3)
@@ -92,13 +97,19 @@ local planCover: {
 	grid: Grid,
 	kinds: buffer,
 	tops: buffer, -- how high the floor you can walk on is, at each pixel
-	blocks: buffer, -- 1 where cover you can't see over is (crates; not the low breakable walls), for sight
+	-- 1 where sight stops: walls and off the map (`walls`), and cover you can't see over (crates; not the low
+	-- breakable walls). One byte to read per step of a sight ray.
+	blocks: buffer,
+	walls: buffer,
 	base: buffer,
 	pixels: buffer,
 	parts: { [string]: BasePart }, -- the map's cover, by where it is (keyOf)
 	remains: { [string]: { { cframe: CFrame, size: Vector3 } } }, -- what is left of the broken ones
 }? = nil
 local paintCover: () -> () -- draws it (below)
+-- Cover breaks come in bursts (a grenade breaks several blocks at once): each marks the plan to be drawn again,
+-- and it is drawn once, on the next frame, however many there were.
+local coverChanged = false
 
 -- Where on the map picture a spot in the world is. North (-Z) is at the top, unless the map is turned round.
 local flipped = false -- our side is at the top of the map, so the picture is turned round: our side is at the bottom
@@ -115,6 +126,8 @@ type Mark = {
 	scale: UIScale,
 	position: Vector3,
 	target: Vector3,
+	from: Vector3, -- where it was when the news of `target` came
+	since: number, -- and when (os.clock)
 	size: number,
 	square: boolean,
 	cone: GuiObject?, -- a teammate's view cone
@@ -565,7 +578,11 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 	if not holder then
 		return
 	end
-	heard = os.clock()
+	local now = os.clock()
+	if now - heard < 1 then -- (not the first news after a gap)
+		newsGap = math.clamp(newsGap + (now - heard - newsGap) * 0.25, 0.05, 0.5)
+	end
+	heard = now
 	local dead: { [string]: boolean } = {}
 	for _, death in deaths or {} do
 		local key = tostring(death.id)
@@ -587,10 +604,14 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 		local mark = marks[key]
 		if not mark then
 			local made = dot(square ~= true)
-			mark = { frame = made, scale = scaled(made), position = position, target = position, size = size, square = square == true }
+			mark = { frame = made, scale = scaled(made), position = position, target = position, from = position, since = now, size = size, square = square == true }
 			marks[key] = mark
 		end
 		local made = mark :: Mark
+		-- from where it is drawn now to the new spot, over the time until the next news; a jump (a respawn) is made
+		-- at once
+		made.from = if (position - made.position).Magnitude > SNAP then position else made.position
+		made.since = now
 		made.target = position
 		made.size = size
 		made.square = square == true
@@ -707,16 +728,18 @@ local function glide(dt: number)
 	local ours = "a" .. player.UserId
 	local mine = marks[ours]
 	local ease = 1 - math.exp(-dt * GLIDE)
+	local now = os.clock()
+	local scale = markScale()
 	for key, mark in marks do
 		if key == ours and root then
 			mark.target = root.Position
 			mark.position = root.Position
 		else
-			mark.position = mark.position:Lerp(mark.target, ease)
+			mark.position = mark.from:Lerp(mark.target, math.min((now - mark.since) / newsGap, 1))
 		end
 		local at = place(mark.position)
 		mark.frame.Position = at
-		mark.scale.Scale = markScale()
+		mark.scale.Scale = scale
 		-- off the picture is out of sight
 		mark.frame.Visible = at.X.Scale > 0.02 and at.X.Scale < 0.98 and at.Y.Scale > 0.02 and at.Y.Scale < 0.98
 		local teammate = mark.cone
@@ -738,7 +761,7 @@ local function glide(dt: number)
 		else
 			local at = place(ping.position)
 			ping.frame.Position = at
-			ping.scale.Scale = markScale()
+			ping.scale.Scale = scale
 			ping.frame.Visible = at.X.Scale > 0.02 and at.X.Scale < 0.98 and at.Y.Scale > 0.02 and at.Y.Scale < 0.98
 		end
 	end
@@ -793,7 +816,7 @@ function Minimap.cover(block: BasePart?, standing: { BasePart }?)
 			end
 			state.remains[keyOf(block)] = pieces
 		end
-		paintCover()
+		coverChanged = true
 		return
 	end
 	local into = broken
@@ -1000,10 +1023,11 @@ function paintCover()
 	if not state then
 		return
 	end
+	coverChanged = false
 	local grid, pixels, kinds = state.grid, state.pixels, state.kinds
 	buffer.copy(pixels, 0, state.base, 0)
 	local blocks = state.blocks
-	buffer.fill(blocks, 0, 0)
+	buffer.copy(blocks, 0, state.walls, 0)
 	for key, part in state.parts do
 		local boxes = state.remains[key] or { { cframe = part.CFrame, size = part.Size } }
 		local tall = not string.find(part.Name, "Half")
@@ -1169,20 +1193,30 @@ local function drawPlan(model: Model): ImageLabel?
 		end
 	end
 	if #queue > 0 then
-		local head = 1
-		while head <= #queue do
-			local at = queue[head]
-			head += 1
-			local i, j = at % width, at // width
-			local top = buffer.readf32(tops, at * 4)
-			for _, next in { if i > 0 then at - 1 else -1, if i < width - 1 then at + 1 else -1, at - width, at + width } do
-				if next >= 0 and next < width * height and buffer.readu8(reached, next) == 0 and buffer.readu8(kinds, next) ~= 0 then
-					if buffer.readf32(tops, next * 4) - top <= LEDGE then
-						buffer.writeu8(reached, next, 1)
-						table.insert(queue, next)
-					end
+		local head, count, last = 1, #queue, width * height - 1
+		-- (each neighbour in turn, without a table for them: this runs for every pixel of the map)
+		local function try(next: number, top: number)
+			if next >= 0 and next <= last and buffer.readu8(reached, next) == 0 and buffer.readu8(kinds, next) ~= 0 then
+				if buffer.readf32(tops, next * 4) - top <= LEDGE then
+					buffer.writeu8(reached, next, 1)
+					count += 1
+					queue[count] = next
 				end
 			end
+		end
+		while head <= count do
+			local at = queue[head]
+			head += 1
+			local i = at % width
+			local top = buffer.readf32(tops, at * 4)
+			if i > 0 then
+				try(at - 1, top)
+			end
+			if i < width - 1 then
+				try(at + 1, top)
+			end
+			try(at - width, top)
+			try(at + width, top)
 		end
 		for at = 0, width * height - 1 do
 			if buffer.readu8(reached, at) == 0 then
@@ -1229,7 +1263,24 @@ local function drawPlan(model: Model): ImageLabel?
 	for _, part in cover do
 		parts[keyOf(part)] = part
 	end
-	planCover = { editable = editable, grid = grid, kinds = kinds, tops = tops, blocks = buffer.create(width * height), base = pixels, pixels = buffer.create(width * height * 4), parts = parts, remains = {} }
+	local wallMask = buffer.create(width * height) -- where sight stops whatever the cover: no floor there
+	for at = 0, width * height - 1 do
+		if buffer.readu8(kinds, at) == 0 then
+			buffer.writeu8(wallMask, at, 1)
+		end
+	end
+	planCover = {
+		editable = editable,
+		grid = grid,
+		kinds = kinds,
+		tops = tops,
+		blocks = buffer.create(width * height),
+		walls = wallMask,
+		base = pixels,
+		pixels = buffer.create(width * height * 4),
+		parts = parts,
+		remains = {},
+	}
 	paintCover()
 	planMiddle = Vector3.new(origin.X + width * step / 2, 0, origin.Y + height * step / 2)
 	if maxI >= minI then
@@ -1249,14 +1300,31 @@ end
 -- What we and our teammates can see: from each, a wedge SIGHT_ANGLE wide the way they look, out to the first wall
 -- or crate (low breakable walls are seen over), up to SIGHT_REACH. Painted, a little see-through, on a picture of
 -- its own over the floor plan (SIGHT_STEP of its pixels to one of these), every SIGHT_EVERY seconds.
+-- Each viewer's wedge is a fan of rays (see march), kept between drawings: ours is worked out again for each
+-- drawing, and our teammates' one a frame, in turn, so no frame has all of them to do. The fan is filled in a
+-- row at a time (see fillFan).
 local SIGHT_ANGLE = 110 -- degrees: what MinimapService counts as in view
 local SIGHT_REACH = 320 -- studs, as MinimapService
 local SIGHT_RAYS = 120
 local SIGHT_STEP = 2
 local SIGHT_EVERY = 0.1
 local SIGHT_COLOR = { 225, 235, 255, 72 } -- red, green, blue, how solid (of 255)
-local sight: { editable: EditableImage, image: ImageLabel, width: number, height: number, pixels: buffer }? = nil
+local sight: {
+	editable: EditableImage,
+	image: ImageLabel,
+	width: number,
+	height: number,
+	pixels: buffer,
+	row: buffer, -- one row of the picture all in SIGHT_COLOR, copied from to fill
+	crossings: { { number } }, -- for each row of the picture, where the edges of the fan being filled cross it
+}? = nil
 local nextSight = 0
+
+-- A viewer's fan: where they were (in plan pixels) and where each ray stopped, as x1, y1, x2, y2...
+type Fan = { x: number, y: number, ends: { number } }
+local fans: { [string]: Fan } = {}
+local fanTurn = 0 -- which teammate's fan is worked out next
+local OWN_FAN = "self"
 
 local function makeSight()
 	local state = planCover
@@ -1279,86 +1347,181 @@ local function makeSight()
 	image.ImageContent = Content.fromObject(editable)
 	image.ResampleMode = Enum.ResamplerMode.Default
 	image.Parent = holder
-	sight = { editable = editable, image = image, width = width, height = height, pixels = buffer.create(width * height * 4) }
+	local color = SIGHT_COLOR[1] + SIGHT_COLOR[2] * 256 + SIGHT_COLOR[3] * 65536 + SIGHT_COLOR[4] * 16777216
+	local row = buffer.create(width * 4)
+	for c = 0, width - 1 do
+		buffer.writeu32(row, c * 4, color)
+	end
+	local crossings = table.create(height)
+	for r = 1, height do
+		crossings[r] = {}
+	end
+	sight = {
+		editable = editable,
+		image = image,
+		width = width,
+		height = height,
+		pixels = buffer.create(width * height * 4),
+		row = row,
+		crossings = crossings,
+	}
 	conesShown = false
 end
 
-local function drawSight()
-	local state, made = planCover, sight
-	if not state or not made then
+-- Works out `key`'s fan, from `position` looking along `look`: each ray goes a pixel of the plan at a time until
+-- sight stops (state.blocks). Nil (and no fan) when they look straight up or down.
+@native
+local function march(key: string, position: Vector3, look: Vector3)
+	local state = planCover
+	if not state or Vector2.new(look.X, look.Z).Magnitude < 0.01 then
+		fans[key] = nil
 		return
 	end
-	local grid = state.grid
-	local kinds, blocks = state.kinds, state.blocks
-	local pixels = made.pixels
-	buffer.fill(pixels, 0, 0)
-	local color = SIGHT_COLOR[1] + SIGHT_COLOR[2] * 256 + SIGHT_COLOR[3] * 65536 + SIGHT_COLOR[4] * 16777216
+	local grid, blocks = state.grid, state.blocks
+	local width, height = grid.width, grid.height
+	local fan = fans[key]
+	if not fan then
+		fan = { x = 0, y = 0, ends = table.create(SIGHT_RAYS * 2, 0) }
+		fans[key] = fan
+	end
+	local made = fan :: Fan
+	local ox, oy = (position.X - grid.origin.X) / grid.step, (position.Z - grid.origin.Y) / grid.step
+	made.x, made.y = ox, oy
+	local ends = made.ends
+	local facing = math.atan2(look.Z, look.X)
 	local half = math.rad(SIGHT_ANGLE) / 2
 	local reach = SIGHT_REACH / grid.step
-	local far = table.create(SIGHT_RAYS, 0)
-	-- who: us (where the camera looks) and each teammate (where the server last said they look)
-	local viewers: { { Vector3 } } = {}
+	for k = 1, SIGHT_RAYS do
+		local angle = facing - half + (k - 1) / (SIGHT_RAYS - 1) * half * 2
+		local dx, dy = math.cos(angle), math.sin(angle)
+		local x, y, d = ox, oy, 0
+		while d < reach do
+			if x < 0 or y < 0 or x >= width or y >= height then
+				break
+			end
+			-- (not the first step or two: standing right by a wall or crate, we still see past it)
+			if d > 1.5 and buffer.readu8(blocks, (y // 1) * width + x // 1) == 1 then
+				break
+			end
+			x += dx
+			y += dy
+			d += 1
+		end
+		ends[k * 2 - 1], ends[k * 2] = ox + dx * d, oy + dy * d
+	end
+end
+
+-- Paints a fan onto the sight picture: the shape from the viewer round every ray's end, a row at a time (each
+-- cell whose middle is inside it). The shape's edges are listed by the rows they cross, then each row is filled
+-- between pairs of crossings with one copy from the coloured row.
+@native
+local function fillFan(fan: Fan)
+	local made = sight
+	if not made then
+		return
+	end
+	local width, height, pixels, row, crossings = made.width, made.height, made.pixels, made.row, made.crossings
+	local ends = fan.ends
+	local count = SIGHT_RAYS + 1 -- the viewer, then the ends of the rays
+	local lowest, highest = height, -1
+	for a = 1, count do
+		local b = if a == count then 1 else a + 1
+		local ax = if a == 1 then fan.x else ends[(a - 1) * 2 - 1]
+		local ay = if a == 1 then fan.y else ends[(a - 1) * 2]
+		local bx = if b == 1 then fan.x else ends[(b - 1) * 2 - 1]
+		local by = if b == 1 then fan.y else ends[(b - 1) * 2]
+		ax, ay, bx, by = ax / SIGHT_STEP, ay / SIGHT_STEP, bx / SIGHT_STEP, by / SIGHT_STEP
+		if ay ~= by then
+			if ay > by then
+				ax, ay, bx, by = bx, by, ax, ay
+			end
+			local r0 = math.max(0, math.ceil(ay - 0.5))
+			local r1 = math.min(height - 1, math.ceil(by - 0.5) - 1)
+			local slope = (bx - ax) / (by - ay)
+			for r = r0, r1 do
+				local list = crossings[r + 1]
+				list[#list + 1] = ax + (r + 0.5 - ay) * slope
+			end
+			if r0 < lowest then
+				lowest = r0
+			end
+			if r1 > highest then
+				highest = r1
+			end
+		end
+	end
+	for r = lowest, highest do
+		local list = crossings[r + 1]
+		local n = #list
+		if n > 1 then
+			table.sort(list)
+			for p = 1, n - 1, 2 do
+				local c0 = math.max(0, math.ceil(list[p] - 0.5))
+				local c1 = math.min(width, math.ceil(list[p + 1] - 0.5))
+				if c1 > c0 then
+					buffer.copy(pixels, (r * width + c0) * 4, row, 0, (c1 - c0) * 4)
+				end
+			end
+		end
+		table.clear(list)
+	end
+end
+
+-- Our teammates who show a cone: by their mark's key, where they are and where they look.
+local function teammates(): { { any } }
+	local list = {}
+	for key, mark in marks do
+		if mark.cone and mark.look and string.sub(key, 1, 1) == "a" then
+			table.insert(list, { key, mark.position, mark.look })
+		end
+	end
+	table.sort(list, function(a, b)
+		return a[1] < b[1]
+	end)
+	return list
+end
+
+-- Every frame: one teammate's fan, in turn.
+local function marchNext()
+	if not sight then
+		return
+	end
+	local list = teammates()
+	if #list == 0 then
+		return
+	end
+	fanTurn = fanTurn % #list + 1
+	local next = list[fanTurn]
+	march(next[1], next[2], next[3])
+end
+
+local function drawSight()
+	local made = sight
+	if not planCover or not made then
+		return
+	end
+	-- ours, fresh: it moves with the camera
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local camera = workspace.CurrentCamera
 	if root and camera then
-		table.insert(viewers, { root.Position, camera.CFrame.LookVector })
+		march(OWN_FAN, root.Position, camera.CFrame.LookVector)
+	else
+		fans[OWN_FAN] = nil
 	end
-	for key, mark in marks do
-		if mark.cone and mark.look and string.sub(key, 1, 1) == "a" then
-			table.insert(viewers, { mark.position, mark.look })
-		end
+	-- only the fans of teammates still here
+	local here: { [string]: boolean } = { [OWN_FAN] = true }
+	for _, mate in teammates() do
+		here[mate[1]] = true
 	end
-	for _, viewer in viewers do
-		local look = viewer[2]
-		if Vector2.new(look.X, look.Z).Magnitude < 0.01 then
-			continue
-		end
-		local ox, oy = (viewer[1].X - grid.origin.X) / grid.step, (viewer[1].Z - grid.origin.Y) / grid.step
-		local facing = math.atan2(look.Z, look.X)
-		-- each ray goes until something is in the way
-		local minX, maxX, minY, maxY = ox, ox, oy, oy
-		for k = 1, SIGHT_RAYS do
-			local angle = facing - half + (k - 1) / (SIGHT_RAYS - 1) * half * 2
-			local dx, dy = math.cos(angle), math.sin(angle)
-			local d = 0
-			while d < reach do
-				local i, j = math.floor(ox + dx * d), math.floor(oy + dy * d)
-				if i < 0 or j < 0 or i >= grid.width or j >= grid.height then
-					break
-				end
-				local at = j * grid.width + i
-				if d > 1.5 and (buffer.readu8(kinds, at) == 0 or buffer.readu8(blocks, at) == 1) then
-					break
-				end
-				d += 1
-			end
-			far[k] = d
-			local ex, ey = ox + dx * d, oy + dy * d
-			minX, maxX, minY, maxY = math.min(minX, ex), math.max(maxX, ex), math.min(minY, ey), math.max(maxY, ey)
-		end
-		-- then every cell inside: within the wedge, and nearer than the ray its way
-		local c0, c1 = math.max(0, math.floor(minX / SIGHT_STEP)), math.min(made.width - 1, math.floor(maxX / SIGHT_STEP))
-		local r0, r1 = math.max(0, math.floor(minY / SIGHT_STEP)), math.min(made.height - 1, math.floor(maxY / SIGHT_STEP))
-		for r = r0, r1 do
-			local py = (r + 0.5) * SIGHT_STEP - oy
-			for c = c0, c1 do
-				local px = (c + 0.5) * SIGHT_STEP - ox
-				local d = math.sqrt(px * px + py * py)
-				local inside = d < 1
-				if not inside then
-					local turn = (math.atan2(py, px) - facing + math.pi) % (2 * math.pi) - math.pi
-					if math.abs(turn) <= half then
-						local k = math.floor((turn + half) / (half * 2) * (SIGHT_RAYS - 1) + 0.5) + 1
-						inside = d <= far[k]
-					end
-				end
-				if inside then
-					buffer.writeu32(pixels, (r * made.width + c) * 4, color)
-				end
-			end
+	buffer.fill(made.pixels, 0, 0)
+	for key, fan in fans do
+		if here[key] then
+			fillFan(fan)
+		else
+			fans[key] = nil
 		end
 	end
-	made.editable:WritePixelsBuffer(Vector2.zero, Vector2.new(made.width, made.height), pixels)
+	made.editable:WritePixelsBuffer(Vector2.zero, Vector2.new(made.width, made.height), made.pixels)
 end
 
 local function placeNames()
@@ -1498,9 +1661,16 @@ function Minimap.start(_self)
 				pushed = math.max(0, math.ceil(BELOW_TOP_BAR - top))
 				holder.Position = designedAt + UDim2.fromOffset(0, pushed)
 			end
-			if os.clock() >= nextSight and holder.Visible then
-				nextSight = os.clock() + SIGHT_EVERY
-				drawSight()
+			if coverChanged then
+				paintCover()
+			end
+			if holder.Visible then
+				if os.clock() >= nextSight then
+					nextSight = os.clock() + SIGHT_EVERY
+					drawSight()
+				else
+					marchNext() -- (not on the frames that draw: they have ours to do)
+				end
 			end
 			placeNames()
 		end
