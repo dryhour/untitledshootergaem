@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+local Held = require(Shared:WaitForChild("Held"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local New = require(script.Parent.Parent.New)
 
@@ -168,8 +169,10 @@ function PlayerPreview.new()
 			toolOf = nil -- not all here yet: looked at again
 			return
 		end
-		-- CharacterPose only needs to see it in the character. Nothing of it may hang off the hand
+		-- CharacterPose only needs to see it in the character, by the name of what a body holds (Shared/Held). Nothing of
+		-- it may hang off the hand
 		local copy = source:Clone()
+		copy.Name = Held.LOOK
 		for _, item in copy:GetDescendants() do
 			if item:IsA("BasePart") then
 				item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch = true, false, false, false

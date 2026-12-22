@@ -11,6 +11,7 @@ local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
 local CharacterPose = require(ReplicatedStorage:WaitForChild("Shared").CharacterPose)
 local RackPose = require(ReplicatedStorage.Shared.RackPose)
 local Held = require(ReplicatedStorage.Shared.Held)
+local MovementConfig = require(ReplicatedStorage.Shared.MovementConfig)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 local BotMover = require(script.Parent.Parent.Modules.BotMover)
 local Spawner = require(script.Parent.Parent.Modules.Spawner)
@@ -30,7 +31,8 @@ local PING_TIME = 2 -- seconds between looks at everyone's ping
 
 local ReplayService = {}
 
--- [player] = frames, oldest first: { time, x, y, z, yaw, pitch, gun (an id, 0 for none), aiming (1/0), reloading (1/0), empty (1/0), how far crouched down (studs), in the air (1/0) }
+-- [player] = frames, oldest first: { time, x, y, z, yaw, pitch, gun (an id, 0 for none), aiming (1/0), reloading (1/0), empty (1/0), how far crouched down (studs), in the air (1/0), how far through being drawn the gun is (0 to 1) }
+local VALUES = 13 -- in each
 local tracks: { [any]: { { number } } } = {}
 -- [player] = the hitmarkers they got lately: { time, head (1 or 0), killed (1 or 0) }
 local marks: { [any]: { { number } } } = {}
@@ -98,6 +100,16 @@ local function heldTool(character: Model): Instance?
 	return if tool and (tool:FindFirstChild("gun") or tool:FindFirstChild("Handle")) then tool else nil
 end
 
+-- How far crouching has lowered them. Only whoever moves a body knows it exactly, which may be their own client.
+local function dropOf(player: any, character: Model, root: BasePart): number
+	local known = root:GetAttribute("Drop")
+	if type(known) == "number" then
+		return known
+	end
+	local crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true and not Roster.isBot(player)
+	return if crouched then MovementConfig.CrouchDrop else 0
+end
+
 local function record()
 	local now = os.clock()
 	for _, player in Roster.all() do
@@ -124,7 +136,7 @@ local function record()
 				if (character :: Model):GetAttribute("Aiming") == true then 1 else 0,
 				if tool and tool:GetAttribute("Reloading") == true then 1 else 0,
 				if tool and tool:GetAttribute("Ammo") == 0 then 1 else 0,
-				root:GetAttribute("Drop") or 0,
+				dropOf(player, character :: Model, root),
 				if inAir(character :: Model, humanoid) then 1 else 0,
 				RackPose.progress(tool) or 1, -- how far through being drawn the gun is
 			})
@@ -150,28 +162,29 @@ local function recent(player: any, now: number): { { number } }
 end
 
 -- The same for someone who is only to be seen in the replay, packed small (KillCamController.unpackFrames): every other
--- frame, with its time, place, yaw, how far crouched and whether in the air.
+-- frame.
 local function pack(frames: { { number } }): buffer
 	local kept = {}
 	for index = #frames, 1, -2 do
 		table.insert(kept, 1, frames[index])
 	end
-	local packed = buffer.create(#kept * 28)
+	local packed = buffer.create(#kept * VALUES * 4)
 	for index, frame in kept do
-		for place, value in { frame[1], frame[2], frame[3], frame[4], frame[5], frame[11], frame[12] } do
-			buffer.writef32(packed, (index - 1) * 28 + (place - 1) * 4, value)
+		for place = 1, VALUES do
+			buffer.writef32(packed, ((index - 1) * VALUES + place - 1) * 4, frame[place])
 		end
 	end
 	return packed
 end
 
--- Everyone else who was alive in the last REPLAY seconds: their names and frames.
-local function recentOthers(killer: any, victim: any, now: number): { { name: string, frames: buffer } }
+-- Everyone else who was alive in the last REPLAY seconds: their names and frames, which go in `seen` too.
+local function recentOthers(killer: any, victim: any, now: number, seen: { [any]: { { number } } }): { { name: string, frames: buffer } }
 	local out = {}
 	for _, other in Roster.all() do
 		if other ~= killer and other ~= victim then
 			local frames = recent(other, now)
 			if #frames > 0 then
+				seen[other] = frames
 				table.insert(out, { name = other.Name, frames = pack(frames) })
 			end
 		end
@@ -204,19 +217,21 @@ local function recentShots(player: any, now: number): { { number } }
 end
 
 local shared = 0
--- Copies of what `player` held in the last moments (named by id), in a folder the clients can see. Returns its name,
--- which no other kill cam's has.
-local function shareGuns(player: any, frames: { { number } }): string
+-- Copies of what everyone in `seen` held in the frames there (named by id), in a folder the clients can see. Returns
+-- its name, which no other kill cam's has.
+local function shareGuns(seen: { [any]: { { number } } }): string
 	shared += 1
 	local folder = Instance.new("Folder")
 	folder.Name = `KillCamGuns{shared}`
-	local mine = owned[player] or {}
-	local done: { [number]: boolean } = {}
-	for _, frame in frames do
-		local id = frame[7]
-		if id and id > 0 and not done[id] and mine[id] then
-			done[id] = true
-			mine[id].copy:Clone().Parent = folder
+	for player, frames in seen do
+		local mine = owned[player] or {}
+		local done: { [number]: boolean } = {}
+		for _, frame in frames do
+			local id = frame[7]
+			if id and id > 0 and not done[id] and mine[id] then
+				done[id] = true
+				mine[id].copy:Clone().Parent = folder
+			end
 		end
 	end
 	folder.Parent = ReplicatedStorage
@@ -418,8 +433,10 @@ function ReplayService.init(self)
 				local later = os.clock()
 				if victim.Parent then
 					local theirs = recent(killer, later)
-					local guns = shareGuns(killer, theirs)
-					self.networker:fire(victim, "play", name, theirs, recent(victim, later), recentMarks(killer, later), recentShots(killer, later), guns, account, recentOthers(killer, victim, later))
+					local ours = recent(victim, later)
+					local seen: { [any]: { { number } } } = { [killer] = theirs, [victim] = ours }
+					local others = recentOthers(killer, victim, later, seen)
+					self.networker:fire(victim, "play", name, theirs, ours, recentMarks(killer, later), recentShots(killer, later), shareGuns(seen), account, others)
 				end
 			end)
 		end

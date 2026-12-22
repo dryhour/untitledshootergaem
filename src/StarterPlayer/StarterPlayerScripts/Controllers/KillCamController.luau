@@ -1,5 +1,5 @@
 -- The kill cam (FLAGS.KILL_CAM, 1v1s): after you are killed, a replay of the last few seconds through your killer's
--- eyes, with everyone who was alive drawn as plain figures moving the way they did. ReplayService sends what was recorded.
+-- eyes, with everyone who was alive drawn as plain figures moving, crouching and holding their guns the way they did. ReplayService sends what was recorded.
 -- Then the view goes back to the normal one for your body (DeathCameraController).
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -12,6 +12,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+local Held = require(Shared:WaitForChild("Held"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
@@ -40,7 +42,7 @@ local camera = workspace.CurrentCamera
 local EYE = 1.6 -- studs above the root's middle (the root sits at about hip height)
 local FALL_TIME = 0.6 -- seconds a body takes to be knocked to the floor
 local HOLD = 2 -- seconds it stays lying there before the kill cam ends
-local CROUCH_DROP = 1.3 -- studs the body comes down crouching (MovementConfig.CrouchDrop)
+local VALUES = 13 -- in each frame (ReplayService says which)
 local SPEED = 1 -- how fast the replay plays
 local SKIP_AFTER = 1 -- seconds before space skips it
 local ALIVE_GAP = 0.3 -- seconds without a frame that mean they were dead
@@ -54,6 +56,7 @@ local ANIMATIONS = {
 	idle = "rbxassetid://507766388",
 	jump = "rbxassetid://507765000",
 	fall = "rbxassetid://507767968",
+	hold = "rbxassetid://507768375", -- an arm out for anything that isn't a gun, as AnimationController's
 }
 local WALK_SPEED = 1.5 -- studs/second from which it walks or runs
 
@@ -160,8 +163,9 @@ type Figure = {
 	tracks: { [string]: AnimationTrack },
 	playing: string?,
 	steps: any, -- from Locomotion, once the model is loaded
-	joints: { [string]: Motor6D }, -- the legs' joints, bent for crouching
-	crouch: number, -- 0 to 1
+	hip: number, -- its HipHeight standing up
+	pitch: number, -- how far up it looks
+	holding: number, -- the id of what is in its hand, 0 for nothing
 	walk: any, -- for its footsteps (FootstepController.replay)
 }
 
@@ -171,8 +175,9 @@ local function newFigure(folder: Instance, color: Color3): Figure
 		tracks = {},
 		playing = nil,
 		steps = nil,
-		joints = {},
-		crouch = 0,
+		hip = 2,
+		pitch = 0,
+		holding = 0,
 		walk = {},
 	}
 	new.model.Parent = folder
@@ -222,12 +227,11 @@ local function newFigure(folder: Instance, color: Color3): Figure
 				end
 			end
 		end
-		for _, name in { "LeftHip", "RightHip", "LeftKnee", "RightKnee" } do
-			local joint = model:FindFirstChild(name, true)
-			if joint and joint:IsA("Motor6D") then
-				new.joints[name] = joint
-			end
-		end
+		-- the arms on the gun, the tilt of the body and the crouched legs, over the animations as on everyone's body
+		new.hip = if humanoid then humanoid.HipHeight else new.hip
+		CharacterPose.add(model, function()
+			return new.pitch
+		end)
 		if not shown then
 			model.Parent = nil
 		end
@@ -256,8 +260,44 @@ local function playAgain(sound: Sound, position: Vector3, echo: boolean?)
 	Debris:AddItem(at, 8)
 end
 
--- What it was doing at `clock`, where it was `at` and frame `index`: how fast, up or down, and how far crouched.
-local function animateFigure(of: Figure, frames: Frames, index: number, clock: number, at: Vector3, yaw: number, dt: number)
+-- Puts in its hand what it held in `frame`, doing what it did. `gunOf` finds the copy of it, once that is here.
+local function holdFigure(of: Figure, frame: { number }, gunOf: (number) -> Tool?)
+	local model = of.model
+	if not model:GetAttribute("Avatar") then
+		return -- its real model isn't made yet
+	end
+	local id = frame[7] or 0
+	if id ~= of.holding then
+		local tool = if id > 0 then gunOf(id) else nil
+		if tool or of.holding ~= 0 then
+			Held.dress(model, tool)
+			of.holding = if tool then id else 0
+			local look = Held.look(model)
+			local takes = look and look:GetAttribute("RackTime")
+			if look and type(takes) == "number" and (frame[13] or 1) < 1 then
+				look:SetAttribute("DrawnAt", workspace:GetServerTimeNow() - frame[13] * takes)
+			end
+			local hold = of.tracks.hold
+			if hold then
+				if look and not look:GetAttribute("GunType") then
+					hold:Play(0.1)
+				else
+					hold:Stop(0.1)
+				end
+			end
+		end
+	end
+	model:SetAttribute("Aiming", frame[8] == 1)
+	local look = Held.look(model)
+	if look and look:GetAttribute("GunType") then
+		look:SetAttribute("Ammo", if frame[10] == 1 then 0 else 1) -- (an empty one's slide stays back)
+		look:SetAttribute("Reloading", frame[9] == 1)
+	end
+end
+
+-- What it was doing at `clock`, where it was `at` and frame `index`: how fast, up or down, how far crouched and
+-- looking how far up, with what in its hand.
+local function animateFigure(of: Figure, frames: Frames, index: number, clock: number, at: Vector3, yaw: number, pitch: number, dt: number, gunOf: (number) -> Tool?)
 	local frame = frames[math.clamp(index, 1, #frames)]
 	local before = sample(frames, clock - 0.15)
 	local velocity, rise = Vector3.zero, 0
@@ -288,25 +328,31 @@ local function animateFigure(of: Figure, frames: Frames, index: number, clock: n
 		end
 		of.playing = want
 	end
-	-- crouched: the hips and knees bend to bring the legs up under the lowered body
-	of.crouch = approach(of.crouch, math.clamp((frame[11] or 0) / CROUCH_DROP, 0, 1), dt, 0.15)
-	if of.crouch > 0.01 then
-		local hip, knee = CFrame.Angles(1.2 * of.crouch, 0, 0), CFrame.Angles(-2.2 * of.crouch, 0, 0)
-		for name, joint in of.joints do
-			joint.Transform = if string.find(name, "Hip") then hip else knee
-		end
+	-- crouched: CharacterPose bends the legs for as far as the body has come down, blended as its height is (sample)
+	local drop, after = frame[11] or 0, frames[index + 1]
+	if after and after[1] > frame[1] then
+		drop += ((after[11] or 0) - drop) * math.clamp((clock - frame[1]) / (after[1] - frame[1]), 0, 1)
 	end
+	of.pitch = pitch
+	local root = of.model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = of.model:FindFirstChildOfClass("Humanoid")
+	if root and humanoid then
+		root:SetAttribute("Drop", drop)
+		humanoid.HipHeight = of.hip - drop
+		root.AssemblyLinearVelocity = velocity -- held in place, but the crouched stance goes by it
+	end
+	holdFigure(of, frame, gunOf)
 end
 
--- The others' frames come packed (ReplayService.pack): time, place, yaw, how far crouched and whether in the air.
+-- The others' frames come packed (ReplayService.pack).
 local function unpackFrames(packed: buffer): Frames
 	local frames: Frames = {}
-	for at = 0, buffer.len(packed) - 28, 28 do
-		local v = {}
-		for i = 0, 6 do
-			v[i + 1] = buffer.readf32(packed, at + i * 4)
+	for at = 0, buffer.len(packed) - VALUES * 4, VALUES * 4 do
+		local frame = {}
+		for i = 1, VALUES do
+			frame[i] = buffer.readf32(packed, at + (i - 1) * 4)
 		end
-		table.insert(frames, { v[1], v[2], v[3], v[4], v[5], 0, 0, 0, 0, 0, v[6], v[7] })
+		table.insert(frames, frame)
 	end
 	return frames
 end
@@ -346,6 +392,9 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			return false
 		end
 		return if tool:GetAttribute("GunType") then ViewmodelController:isReady(tool) else tool:FindFirstChild("Handle") ~= nil
+	end
+	local function gunOf(id: number): Tool?
+		return if guns and arrived(id) then guns:FindFirstChild(tostring(id)) :: Tool else nil
 	end
 	local waitEnds = os.clock() + 1.5
 	for _, frame in theirs do
@@ -680,7 +729,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	local function bodyAt(position: Vector3): BasePart
 		local best, nearest = workspace.Terrain :: BasePart, 4
 		for _, item in folder:GetDescendants() do
-			if item:IsA("BasePart") and item.Name ~= "HumanoidRootPart" then
+			if item:IsA("BasePart") and item.Name ~= "HumanoidRootPart" and not item:FindFirstAncestor(Held.LOOK) then
 				local away = (item.Position - position).Magnitude
 				if away < nearest then
 					best, nearest = item, away
@@ -726,6 +775,10 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		skipping:Disconnect()
 		RunService:UnbindFromRenderStep("KillCam")
 		clearGun()
+		CharacterPose.remove(victim.model)
+		for _, other in crowd do
+			CharacterPose.remove(other.figure.model)
+		end
 		gui:Destroy()
 		folder:Destroy()
 		GunHud:hide()
@@ -798,22 +851,22 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			complained = true
 			warn(`KillCam: the gun failed: {gunProblem}`)
 		end
-		local at, ourYaw, _, ourIndex = sample(ours, clock)
+		local at, ourYaw, ourPitch, ourIndex = sample(ours, clock)
 		if at and not ourBody then
 			victim.model.Parent = folder
 			place(victim.model, CFrame.new(at) * CFrame.Angles(0, ourYaw, 0) * CFrame.Angles(flinch:step(dt), 0, 0))
-			animateFigure(victim, ours, ourIndex, clock, at, ourYaw, dt)
+			animateFigure(victim, ours, ourIndex, clock, at, ourYaw, ourPitch, dt, gunOf)
 		else
 			victim.model.Parent = nil
 		end
 		for _, other in crowd do
-			local where, facing, _, frameIndex = sample(other.frames, clock)
+			local where, facing, up, frameIndex = sample(other.frames, clock)
 			-- (down until what was recorded is from their next life)
 			local back = not other.diedAt or (other.frames[frameIndex] and other.frames[frameIndex][1] > other.diedAt + ALIVE_GAP)
 			if where and back and aliveAt(other.frames, frameIndex, clock) then
 				other.figure.model.Parent = folder
 				place(other.figure.model, CFrame.new(where) * CFrame.Angles(0, facing, 0))
-				animateFigure(other.figure, other.frames, frameIndex, clock, where, facing, dt)
+				animateFigure(other.figure, other.frames, frameIndex, clock, where, facing, up, dt, gunOf)
 			else
 				other.figure.model.Parent = nil
 			end

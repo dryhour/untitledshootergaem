@@ -31,6 +31,20 @@ local SelfController = {}
 local body: Model? = nil
 local seq = 0 -- the latest "place" done
 
+-- The gun in our body's hand is out of sight: we look out of its eyes, and see ViewmodelController's instead. Roblox
+-- hides the body in first person, but not what is put in its hand later. (BodyViewController shows it when we look
+-- out of something else.)
+local function hideLook(item: Instance)
+	if item.Name ~= Held.LOOK then
+		return
+	end
+	for _, part in item:GetDescendants() do
+		if part:IsA("BasePart") or part:IsA("Decal") then
+			(part :: any).LocalTransparencyModifier = 1
+		end
+	end
+end
+
 local function build(cframe: CFrame, snapshot: Snapshot): Model?
 	local source = StarterPlayer:WaitForChild("StarterCharacter") :: Model
 	local made = source:Clone()
@@ -60,6 +74,7 @@ local function build(cframe: CFrame, snapshot: Snapshot): Model?
 		root:SetAttribute(name, value)
 	end
 	made:PivotTo(cframe)
+	made.ChildAdded:Connect(hideLook) -- also when Held puts the same one there again, with a sight on it, say
 	made.Parent = workspace
 	CharacterCollider.fit(made)
 	return made
