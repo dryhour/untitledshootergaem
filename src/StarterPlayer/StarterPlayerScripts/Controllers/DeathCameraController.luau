@@ -86,8 +86,9 @@ end
 
 local function showHead(body: Model, shown: boolean)
 	local hidden = if shown then 0 else 1
+	local head = body:FindFirstChild("Head")
 	for _, item in body:GetDescendants() do
-		local onHead = item.Parent and (item.Parent.Name == "Head" or item.Parent:IsA("Accessory"))
+		local onHead = item.Parent and (item.Parent.Name == "Head" or item.Parent:IsA("Accessory") or (head ~= nil and item:IsDescendantOf(head)))
 		if item:IsA("BasePart") and (item.Name == "Head" or onHead) then
 			item.LocalTransparencyModifier = hidden
 		elseif item:IsA("Decal") and onHead then

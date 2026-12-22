@@ -97,6 +97,11 @@ local function headParts(body: Model): { [Instance]: boolean }
 		return parts
 	end
 	parts[head] = true
+	for _, item in head:GetDescendants() do
+		if item:IsA("BasePart") then
+			parts[item] = true -- the agent's looks (Shared/AgentLooks)
+		end
+	end
 	for _, item in body:GetChildren() do
 		local handle = item:IsA("Accessory") and item:FindFirstChild("Handle")
 		local worn = handle and handle:FindFirstChildOfClass("Attachment")

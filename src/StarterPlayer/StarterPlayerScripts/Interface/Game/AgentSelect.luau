@@ -2,7 +2,7 @@
 -- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom, with
 -- its bots, who pick once every player has.
 -- The game is seen through it from Workspace.CharacterSelect.Camera, looking at its Character, which takes on a
--- little of the colour of the agent we are looking at. Nobody stands there until an agent is clicked; then it comes on
+-- little of the colour of the agent we are looking at and wears what they do. Nobody stands there until an agent is clicked; then it comes on
 -- flossing with one of that agent's abilities (EMOTES), slows to a stop on the last frame and holds it.
 -- Clicking the Character does it again. The camera drifts in slowly and round it all the while, and keeps its head in
 -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AbilityFx = require(Shared:WaitForChild("AbilityFx")) :: any -- with what AbilityLooksController adds to it
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Agents = require(Shared:WaitForChild("Agents"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
@@ -160,7 +161,7 @@ type Actor = {
 	model: Model,
 	root: BasePart,
 	head: BasePart,
-	parts: { BasePart },
+	parts: { BasePart | Decal }, -- everything of it that can be seen
 	home: CFrame,
 	headHeight: number,
 	floor: number,
@@ -215,6 +216,15 @@ local function view(): CFrame
 	return if mark and mark:IsA("BasePart") then mark.CFrame else FALLBACK_VIEW
 end
 
+local function findParts(body: Actor)
+	table.clear(body.parts)
+	for _, item in body.model:GetDescendants() do
+		if item:IsA("BasePart") or item:IsA("Decal") then
+			table.insert(body.parts, item)
+		end
+	end
+end
+
 -- How see-through the Character is: 1 is not there.
 local function setGone(body: Actor, gone: number)
 	for _, part in body.parts do
@@ -242,6 +252,9 @@ local function dropActor()
 	if was then
 		if was.track then
 			was.track:Destroy()
+		end
+		if AgentLooks.dress(was.model, nil) then
+			findParts(was)
 		end
 		setGone(was, 0)
 		if was.root.Parent then
@@ -286,11 +299,7 @@ local function getActor(): Actor?
 		anchored = root.Anchored,
 		track = nil,
 	}
-	for _, part in body:GetDescendants() do
-		if part:IsA("BasePart") then
-			table.insert(made.parts, part)
-		end
-	end
+	findParts(made)
 	-- Now, so that it doesn't have to be waited for when an agent is clicked.
 	local animation = Instance.new("Animation")
 	animation.AnimationId = FLOSS
@@ -339,6 +348,9 @@ local function stepEmote(body: Actor, dt: number)
 		return
 	end
 	local info = EMOTES[now.id]
+	if AgentLooks.dress(body.model, now.id) then
+		findParts(body)
+	end
 	if not now.track then
 		track:Play(0, 1, 0) -- we say where it is (below), so it stops just where it should whatever the frame rate
 		now.track = track

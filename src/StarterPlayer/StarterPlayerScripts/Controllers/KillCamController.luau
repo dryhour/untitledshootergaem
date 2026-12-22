@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
@@ -165,7 +166,8 @@ type Figure = {
 	walk: any, -- for its footsteps (FootstepController.replay)
 }
 
-local function newFigure(folder: Instance, color: Color3): Figure
+-- `agent` is whose looks it has.
+local function newFigure(folder: Instance, color: Color3, agent: string?): Figure
 	local new: Figure = {
 		model = figure(color), -- until the real model is made
 		tracks = {},
@@ -202,6 +204,7 @@ local function newFigure(folder: Instance, color: Color3): Figure
 				item.CanTouch = false
 			end
 		end
+		AgentLooks.dress(model, agent)
 		model:SetAttribute("Avatar", true)
 		local shown = new.model.Parent ~= nil
 		new.model:Destroy()
@@ -358,10 +361,10 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	folder.Parent = workspace
 	local flinch = Springs.new(0, 22, 0.35) -- a jolt backwards when the killer's bullets land
 	local ourBody = false -- whether we have gone down
-	local victim = newFigure(folder, Color3.fromRGB(70, 130, 255))
+	local victim = newFigure(folder, Color3.fromRGB(70, 130, 255), AgentLooks.agentNamed(Players.LocalPlayer.Name))
 	local crowd: { { name: string, figure: Figure, frames: Frames, diedAt: number? } } = {} -- everyone else who was alive
 	for _, other in (others or {}) :: { { name: string, frames: buffer } } do
-		local figure = newFigure(folder, Color3.fromRGB(200, 200, 205))
+		local figure = newFigure(folder, Color3.fromRGB(200, 200, 205), AgentLooks.agentNamed(other.name))
 		table.insert(crowd, { name = other.name, figure = figure, frames = unpackFrames(other.frames) })
 	end
 	local gui: any = nil
