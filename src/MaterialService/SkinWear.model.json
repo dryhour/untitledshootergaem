@@ -1,0 +1,877 @@
+{
+	"className": "Folder",
+	"children": [
+		{
+			"name": "GreenCamo Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://128904746257003",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "BlackCamo Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://109332329071235",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "RedCamo Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://133186357811158",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "HexCamo Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://93960399246036",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Black Ice Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://119869564222439",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Obsidian Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://94491558899110",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Hardened Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://119956303271875",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Carbon Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://132906710007759",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "WhiteArctic Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://74234859065492",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "JadeScales Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://129208834460378",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "RoyalNight Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://110272581397227",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "CrimsonCircut Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://114994012403285",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "VioletNebula Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://71803847398471",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "ToxicVenom Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://117317201257118",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "NeonGlitch Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://76629635143078",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "MoltenLava Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://131468307002700",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Sapphire Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://125101038675781",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Red Lava Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://83685288183802",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Amber Hardened Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://77751362946566",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Nuclear Rocks Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://91772144092753",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Red Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://79236674470704",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Blue Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://81092274781620",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Green Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://129079497309393",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Purple Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://107773244041943",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Yellow Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://115726097230329",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Orange Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://91549997335808",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Pink Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://70862705515642",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Cyan Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://92674120466147",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "White Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://115052054896462",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Black Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://122613511795915",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Classic Walnut Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://108084690016368",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Dark Oak Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://131830668723029",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Scarlet Mahogany Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://100138982669007",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Golden Maple Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://80646037313731",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Royal Burl Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://90901891403003",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Arctic Spill Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://116419096289465",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Sunset Burst Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://83558229549597",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Acid Splash Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://120509744469968",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Neon Drip Worn",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://96285826314860",
+				"NormalMap": "rbxassetid://98381772860772",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "GreenCamo Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://128904746257003",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "BlackCamo Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://109332329071235",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "RedCamo Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://133186357811158",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "HexCamo Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://93960399246036",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Black Ice Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://119869564222439",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Obsidian Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://94491558899110",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Hardened Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://119956303271875",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Carbon Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://132906710007759",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "WhiteArctic Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://74234859065492",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "JadeScales Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://129208834460378",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "RoyalNight Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://110272581397227",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "CrimsonCircut Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://114994012403285",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "VioletNebula Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://71803847398471",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "ToxicVenom Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://117317201257118",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "NeonGlitch Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://76629635143078",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "MoltenLava Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://131468307002700",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Sapphire Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://125101038675781",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Red Lava Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://83685288183802",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Amber Hardened Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://77751362946566",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Nuclear Rocks Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://91772144092753",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19,
+				"MetalnessMap": "rbxassetid://89223304735688"
+			}
+		},
+		{
+			"name": "Red Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://79236674470704",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Blue Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://81092274781620",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Green Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://129079497309393",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Purple Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://107773244041943",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Yellow Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://115726097230329",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Orange Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://91549997335808",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Pink Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://70862705515642",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Cyan Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://92674120466147",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "White Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://115052054896462",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Black Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://122613511795915",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Classic Walnut Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://108084690016368",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Dark Oak Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://131830668723029",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Scarlet Mahogany Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://100138982669007",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Golden Maple Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://80646037313731",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Royal Burl Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://90901891403003",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Arctic Spill Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://116419096289465",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Sunset Burst Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://83558229549597",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Acid Splash Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://120509744469968",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		},
+		{
+			"name": "Neon Drip Damaged",
+			"className": "MaterialVariant",
+			"properties": {
+				"BaseMaterial": "Metal",
+				"ColorMap": "rbxassetid://96285826314860",
+				"NormalMap": "rbxassetid://79995434577312",
+				"RoughnessMap": "rbxassetid://89223304735688",
+				"StudsPerTile": 2.19
+			}
+		}
+	]
+}

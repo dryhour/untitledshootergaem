@@ -5,6 +5,12 @@
   ],
   "tree": {
     "$className": "DataModel",
+    "MaterialService": {
+      "$ignoreUnknownInstances": true,
+      "SkinWear": {
+        "$path": "src/MaterialService/SkinWear.model.json"
+      }
+    },
     "ReplicatedStorage": {
       "Packages": {
         "$path": "Packages"
@@ -50,6 +56,9 @@
         "$path": "menu/src/ServerScriptService/Services",
         "CmdrService": {
           "$path": "src/ServerScriptService/Services/CmdrService.luau"
+        },
+        "AnnounceService": {
+          "$path": "src/ServerScriptService/Services/AnnounceService.luau"
         }
       },
       "MenuCommands": {
@@ -69,6 +78,9 @@
           },
           "CmdrController": {
             "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers/CmdrController.luau"
+          },
+          "AnnounceController": {
+            "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers/AnnounceController.luau"
           }
         },
         "Interface": {

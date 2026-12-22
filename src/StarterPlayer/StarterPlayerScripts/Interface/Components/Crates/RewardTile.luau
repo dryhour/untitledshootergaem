@@ -1,5 +1,5 @@
--- A reward: the weapon with its wrap on, what it is called, and a bar in its rarity's colour.
---   RewardTile.new(reward, size, props, bare) -> { frame, draw(on) }: `reward` is what CrateConfig.describe gives.
+-- A reward: the weapon with its wrap on, what it is called and its condition, and a bar in its rarity's colour.
+--   RewardTile.new(reward, size, props, bare, flat) -> { frame, draw(on) }: `reward` is what CrateConfig.describe gives.
 --   draw(false) takes the weapon away until draw(true), for tiles that can't be seen.
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
@@ -10,14 +10,14 @@ local RewardTile = {}
 
 local TEXT = 46 -- pixels at the bottom for the names
 
--- `bare`: without the names.
-function RewardTile.new(reward: any, size: Vector2, props: { [string]: any }, bare: boolean?)
+-- `bare`: without the names. `flat`: see WeaponView.
+function RewardTile.new(reward: any, size: Vector2, props: { [string]: any }, bare: boolean?, flat: boolean?)
 	local room = Vector2.new(size.X - 16, size.Y - 14 - (if bare then 0 else TEXT))
 	local view = WeaponView.new(room.X / room.Y, {
 		Position = UDim2.fromOffset(8, 7),
 		Size = UDim2.fromOffset(room.X, room.Y),
 		ZIndex = 2,
-	})
+	}, flat)
 	local frame = New "Frame" {
 		Name = "Reward",
 		Size = UDim2.fromOffset(size.X, size.Y),
@@ -38,6 +38,17 @@ function RewardTile.new(reward: any, size: Vector2, props: { [string]: any }, ba
 		},
 		view.frame,
 	}
+	if reward.Condition then
+		Style.text(12, {
+			Name = "Condition",
+			Text = string.upper(reward.Condition.Name),
+			TextColor3 = Style.Soft,
+			Position = UDim2.fromOffset(10, 8),
+			Size = UDim2.fromOffset(100, 16),
+			ZIndex = 3,
+			Parent = frame,
+		})
+	end
 	if not bare then
 		Style.text(14, {
 			Name = "Title",

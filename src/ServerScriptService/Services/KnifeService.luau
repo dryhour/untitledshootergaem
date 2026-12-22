@@ -107,11 +107,12 @@ local function skinOf(who: any): (any, number?)
 			end
 		end
 	end
-	local weapon, wrap = Skins.ByModel[knife.Model], SkinService:forcedWrap(who)
-	if weapon and wrap then
-		return knife, Skins.id(weapon, wrap)
+	local weapon = Skins.ByModel[knife.Model]
+	local given = weapon and SkinService:forced(who, weapon)
+	if given then
+		return knife, given
 	end
-	return knife, if on and weapon == on // 100 then on else nil
+	return knife, if on and (Skins.All[on].Weapon :: Skins.Weapon).Model == knife.Model then on else nil
 end
 
 -- Whoever a swing hits, or something of theirs that can be broken: straight ahead first, then to the sides.

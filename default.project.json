@@ -5,6 +5,12 @@
   ],
   "tree": {
     "$className": "DataModel",
+    "MaterialService": {
+      "$ignoreUnknownInstances": true,
+      "SkinWear": {
+        "$path": "src/MaterialService/SkinWear.model.json"
+      }
+    },
     "ReplicatedStorage": {
       "Packages": {
         "$path": "Packages"

@@ -45,7 +45,7 @@ local function addCratesButton(row: any): TextButton
 	divider.Name = "NDivider" -- the row is in order of name
 	local button = market:Clone()
 	button.Name = "OpenCratesButton"
-	button.Text = "CRATES"
+	button.Text = "CASES"
 	-- Intro may have hidden the Market one just before this copied it, so they fade in together
 	market:GetPropertyChangedSignal("TextTransparency"):Connect(function()
 		button.TextTransparency = market.TextTransparency

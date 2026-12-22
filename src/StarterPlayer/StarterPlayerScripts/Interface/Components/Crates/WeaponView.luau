@@ -1,8 +1,11 @@
 -- A picture of a weapon with a wrap on it, from the side, on a see-through background.
---   WeaponView.new(aspect, props) -> { frame, set }: `aspect` is the picture's width over its height.
+--   WeaponView.new(aspect, props, flat) -> { frame, set }: `aspect` is the picture's width over its height. `flat`: the
+--   wrap without its shine and scratches, for what is only seen for a moment
+--   or isn't on the screen yet (a material isn't made ready until it is).
 --   set(shown): the weapon and wrap of a reward (what CrateConfig.describe gives), or nil for nothing.
 --   WeaponView.load(models): makes those weapons ready (yields), so that pictures of them come at once.
 local AssetService = game:GetService("AssetService")
+local MaterialService = game:GetService("MaterialService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local New = require(script.Parent.Parent.New)
@@ -16,6 +19,8 @@ local ROOM = 1.12 -- how much more than the weapon fits in the picture
 local TURN = CFrame.Angles(math.rad(-8), math.rad(14), 0) -- how far the camera is off straight to the side
 
 local TILE = 2.19 -- studs the wrap's picture covers, as its material does in the game place
+
+local READY = 2 -- seconds until a material that is new on the screen can be counted on
 
 type Built = { model: Model, size: Vector3 }
 local built: { [string]: Built } = {}
@@ -61,12 +66,31 @@ local function build(name: string)
 	end
 end
 
--- Puts a wrap's picture on a part. The menu place doesn't have the wraps' materials, so it is laid on every side.
-local function cover(part: BasePart, image: string)
+-- Puts a wrap on a part: its picture on every side and, unless `flat`, its material (scratched if it is in a condition
+-- that is), which is white until Roblox has made it ready: the picture is on top until then. The picture stays if this
+-- place doesn't have the material.
+local function cover(part: BasePart, wrap: any, condition: any, flat: boolean?)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Color = Color3.fromRGB(60, 60, 64)
+	local pictures = {}
 	for _, face in Enum.NormalId:GetEnumItems() do
-		New "Texture" { Texture = image, Face = face, StudsPerTileU = TILE, StudsPerTileV = TILE, Parent = part }
+		table.insert(pictures, New "Texture" { Texture = wrap.Image, Face = face, StudsPerTileU = TILE, StudsPerTileV = TILE, Parent = part })
+	end
+	if flat then
+		return
+	end
+	for _, name in { wrap.Material .. (if condition then condition.Material else ""), wrap.Material } do
+		if MaterialService:GetMaterialVariant(Enum.Material.Metal, name) then
+			part.Material = Enum.Material.Metal
+			part.MaterialVariant = name
+			part.Color = Color3.new(1, 1, 1)
+			task.delay(READY, function()
+				for _, picture in pictures do
+					picture:Destroy()
+				end
+			end)
+			return
+		end
 	end
 end
 
@@ -76,7 +100,7 @@ function WeaponView.load(models: { string })
 	end
 end
 
-function WeaponView.new(aspect: number, props: { [string]: any })
+function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?)
 	local camera = New "Camera" { FieldOfView = FIELD }
 	local frame = New "ViewportFrame" {
 		Name = "Weapon",
@@ -103,7 +127,7 @@ function WeaponView.new(aspect: number, props: { [string]: any })
 			if not part:IsA("BasePart") then
 				continue
 			elseif Skins.covers(current.Wrap, part.Name) then
-				cover(part, current.Wrap.Image)
+				cover(part, current.Wrap, current.Condition, flat)
 			elseif current.Wrap.Rest and part.Material ~= Enum.Material.SmoothPlastic then -- that is a scope and its glass
 				part.Color = current.Wrap.Rest
 			end

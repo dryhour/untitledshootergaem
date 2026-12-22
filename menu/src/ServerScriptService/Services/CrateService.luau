@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage.Shared.CrateConfig)
+local Skins = require(ReplicatedStorage.Shared.Skins)
+local AnnounceService = require(script.Parent.AnnounceService)
 local DataService = require(script.Parent.DataService)
 local Policies = require(script.Parent.Policies)
 
@@ -16,17 +18,9 @@ local CrateService = {}
 local random = Random.new()
 
 -- How each type of reward is given, and how many of it the player then has.
-local GRANT: { [string]: (Player, Config.Reward) -> number } = {
-	skin = function(player, reward)
-		local skins = DataService:skins(player) :: { number }
-		table.insert(skins, reward.Id)
-		local count = 0
-		for _, id in skins do
-			if id == reward.Id then
-				count += 1
-			end
-		end
-		return count
+local GRANT: { [string]: (Player, Config.Reward, number) -> number } = {
+	skin = function(player, reward, condition)
+		return DataService:give(player, Skins.inCondition(reward.Id, condition))
 	end,
 }
 
@@ -71,7 +65,7 @@ function CrateService.buy(self, player: Player, id: unknown): (boolean, string?)
 	if not crate or not DataService:crates(player) then
 		return false, "TRY AGAIN IN A MOMENT"
 	elseif not Policies.randomItems(player) then
-		return false, "CRATES AREN'T AVAILABLE IN YOUR REGION"
+		return false, "CASES AREN'T AVAILABLE IN YOUR REGION"
 	end
 	local short = crate.Points - DataService:get(player, "SeigePoints")
 	if short > 0 then
@@ -89,15 +83,24 @@ function CrateService.buyRobux(_self, player: Player, id: unknown): (boolean, st
 	if not crate or crate.ProductId == 0 then
 		return false, "NOT SOLD FOR ROBUX"
 	elseif not Policies.randomItems(player) then
-		return false, "CRATES AREN'T AVAILABLE IN YOUR REGION"
+		return false, "CASES AREN'T AVAILABLE IN YOUR REGION"
 	end
 	MarketplaceService:PromptProductPurchase(player, crate.ProductId)
 	return true
 end
 
--- Opens one they own. Returns which of its Rewards came out, how many of that they have now, and how many more of
--- the crate are left; or nothing.
-function CrateService.open(self, player: Player, id: unknown): (number?, number?, number?)
+-- Tells everyone about a rare one, once the player has seen it themselves.
+local function announce(player: Player, crate: Config.Crate, reward: Config.Reward, condition: number)
+	local shown = Config.describe(reward)
+	if Config.Announced[Skins.All[reward.Id].Rarity] then
+		local text = `{player.DisplayName} unboxed a {Skins.Conditions[condition].Name} {shown.Weapon} | {shown.Name} from {crate.Name} ({Config.percent(Config.chanceIn(reward, condition))} chance)`
+		task.delay(Config.AnnounceAfter, AnnounceService.tell, AnnounceService, text)
+	end
+end
+
+-- Opens one they own. Returns which of its Rewards came out, in which of Skins.Conditions, how many of that they have
+-- now, and how many more of the crate are left; or nothing.
+function CrateService.open(self, player: Player, id: unknown): (number?, number?, number?, number?)
 	local crate = crateOf(id)
 	local crates = DataService:crates(player)
 	local count = crate and crates and crates[crate.Id] or 0
@@ -107,9 +110,11 @@ function CrateService.open(self, player: Player, id: unknown): (number?, number?
 	crates[crate.Id] = if count > 1 then count - 1 else nil
 	local index = pick(crate, random:NextNumber() * 100)
 	local reward = crate.Rewards[index]
-	local have = GRANT[reward.Type](player, reward)
+	local condition = Skins.rollCondition(random:NextNumber() * 100)
+	local have = GRANT[reward.Type](player, reward, condition)
 	self.networker:fire(player, "owned", crates)
-	return index, have, count - 1
+	announce(player, crate, reward, condition)
+	return index, condition, have, count - 1
 end
 
 -- Roblox calls this for every Robux purchase, and again later (even in another server) until it is told that the

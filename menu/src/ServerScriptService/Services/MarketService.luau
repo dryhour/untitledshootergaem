@@ -34,7 +34,7 @@ local function mayTrade(self, player: Player, skin: number): boolean
 		return true
 	end
 	task.spawn(Policies.load, player) -- in case it just isn't known yet
-	self.networker:fire(player, "notice", "You can't trade crate skins in your region")
+	self.networker:fire(player, "notice", "You can't trade case skins in your region")
 	return false
 end
 
@@ -46,25 +46,28 @@ function MarketService.ready(self, player: Player)
 	self.networker:fire(player, "listings", shown())
 end
 
--- Lists the first skin the player owns.
+-- Lists the skin with the lowest id the player owns: the starter before any other.
 function MarketService.post(self, player: Player)
 	local skins = DataService:skins(player)
-	if not skins or #skins == 0 then
+	local first = math.huge
+	for id in skins or {} do
+		first = math.min(first, tonumber(id) or math.huge)
+	end
+	if first == math.huge then
 		self.networker:fire(player, "notice", "You have no skins to sell")
 		return
 	end
-	if not mayTrade(self, player, skins[1]) then
+	if not mayTrade(self, player, first) or not DataService:take(player, first) then
 		return
 	end
 	nextId += 1
-	table.insert(listings, { id = nextId, seller = player, skin = table.remove(skins, 1) :: number })
+	table.insert(listings, { id = nextId, seller = player, skin = first })
 	update(self)
 end
 
 -- Buys a listing, or takes it down if it is the player's own.
 function MarketService.buy(self, player: Player, id: unknown)
-	local skins = DataService:skins(player)
-	if not skins then
+	if not DataService:skins(player) then
 		return
 	end
 	for i, listing in listings do
@@ -81,7 +84,7 @@ function MarketService.buy(self, player: Player, id: unknown)
 				DataService:add(listing.seller, "SeigePoints", Config.MarketPrice)
 			end
 			table.remove(listings, i)
-			table.insert(skins, listing.skin)
+			DataService:give(player, listing.skin)
 			update(self)
 			return
 		end
@@ -103,7 +106,7 @@ function MarketService.init(self)
 		local skins = DataService:skins(player)
 		for i = #listings, 1, -1 do
 			if listings[i].seller == player and skins then
-				table.insert(skins, (table.remove(listings, i) :: Listing).skin)
+				DataService:give(player, (table.remove(listings, i) :: Listing).skin)
 			end
 		end
 		update(self)

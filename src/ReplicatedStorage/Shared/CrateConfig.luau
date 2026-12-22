@@ -4,10 +4,11 @@
 local Rarities = require(script.Parent.Rarities)
 local Skins = require(script.Parent.Skins)
 
--- Chance is in percent. It is both what players are shown and what the server rolls with.
+-- Chance is in percent. It is both what players are shown and what the server rolls with. A skin's is for all its
+-- conditions together: which one it has is rolled after (Skins.Conditions).
 export type Reward = { Type: string, Id: number, Chance: number }
 export type Crate = {
-	Id: string, -- saved in players' data: never change it
+	Id: string, -- saved in players' data: never change it, whatever the crate is called now
 	Name: string,
 	Description: string,
 	Image: string, -- what the crate is wrapped in
@@ -20,8 +21,9 @@ export type Crate = {
 	Rewards: { Reward }, -- everything that can come out, one by one: made below from the three above
 }
 export type Drop = { Id: number, Chance: number }
-export type Knives = { Chance: number, Ids: { number } } -- the chance of any knife at all; which one, and in which of the crate's wraps, is equally likely
-export type Shown = { Name: string, Weapon: string, Model: string, Wrap: Skins.Wrap, Rarity: Rarities.Rarity, Info: string }
+-- The chance of any knife at all. Which one, and in which wrap, is equally likely: the crate's own Wraps and these, which are only for knives.
+export type Knives = { Chance: number, Ids: { number }, Wraps: { number } }
+export type Shown = { Name: string, Weapon: string, Model: string, Wrap: Skins.Wrap, Rarity: Rarities.Rarity, Info: string, Condition: Skins.Condition? }
 
 local function wrap(id: number, chance: number): Drop
 	return { Id = id, Chance = chance }
@@ -35,61 +37,82 @@ end
 table.sort(GUNS)
 table.sort(KNIVES)
 
-local CrateConfig = {}
+local CrateConfig = {
+	Announced = { Mythic = true } :: { [string]: boolean }, -- the rarities every server's chat is told about: the knives
+	AnnounceAfter = 7, -- seconds after opening, when the menu has shown it to the player themselves
+}
 
 -- TODO(owner): each ProductId is a developer product made in the Creator Dashboard. Leave them at 0 until
 -- skins have been seen working in a real match: Roblox doesn't allow selling random items that do nothing.
 CrateConfig.List = {
 	{
 		Id = "camo",
-		Name = "CAMO CRATE",
-		Description = "Field-issue patterns for every gun. No knives in this one.",
-		Image = "rbxassetid://128904746257003",
-		Color = Color3.fromRGB(122, 158, 92),
+		Name = "CASE 1",
+		Description = "Camo, walnut and splatter. Its rare knives can be Case Hardened or Amber Hardened.",
+		Image = "rbxassetid://77751362946566",
+		Color = Color3.fromRGB(222, 150, 70),
 		Points = 500,
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
-		Wraps = { wrap(1, 45), wrap(2, 30), wrap(3, 20), wrap(4, 5) },
+		Wraps = {
+			wrap(1, 11), wrap(2, 11), wrap(21, 11), wrap(23, 11), wrap(30, 11), wrap(31, 11), -- common
+			wrap(3, 8), wrap(33, 8), wrap(36, 8), -- rare
+			wrap(4, 4), wrap(38, 4), -- epic
+			wrap(39, 1.7), -- legendary
+		},
+		Knives = { Chance = 0.3, Ids = KNIVES, Wraps = { 7, 19 } },
 		Rewards = {},
 	},
 	{
 		Id = "classics",
-		Name = "CLASSICS CRATE",
-		Description = "Wraps from plain carbon to molten lava, and very rarely a knife.",
-		Image = "rbxassetid://110272581397227",
-		Color = Color3.fromRGB(96, 122, 224),
+		Name = "CASE 2",
+		Description = "Carbon, scales and molten lava. Its rare knives can be Red Lava or Nuclear Rocks.",
+		Image = "rbxassetid://83685288183802",
+		Color = Color3.fromRGB(196, 62, 52),
 		Points = 1000,
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
 		Wraps = {
-			wrap(8, 23.7), wrap(9, 22),
-			wrap(10, 16), wrap(11, 14),
-			wrap(12, 9), wrap(13, 7), wrap(14, 5),
-			wrap(15, 2), wrap(16, 1),
+			wrap(8, 13), wrap(22, 13), wrap(26, 13), wrap(28, 13), wrap(32, 13), -- common
+			wrap(10, 11), wrap(34, 11), -- rare
+			wrap(14, 5), wrap(35, 5), -- epic
+			wrap(16, 2.6), -- legendary
 		},
-		Knives = { Chance = 0.3, Ids = KNIVES },
+		Knives = { Chance = 0.4, Ids = KNIVES, Wraps = { 18, 20 } },
 		Rewards = {},
 	},
 	{
 		Id = "hardened",
-		Name = "HARDENED CRATE",
-		Description = "Heat-treated steel, none of it common, and very rarely a knife.",
-		Image = "rbxassetid://119956303271875",
-		Color = Color3.fromRGB(222, 150, 70),
+		Name = "CASE 3",
+		Description = "Neon, nebula and arctic white. Its rare knives can be Sapphire, Obsidian or Black Ice.",
+		Image = "rbxassetid://125101038675781",
+		Color = Color3.fromRGB(74, 122, 224),
 		Points = 1500,
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
-		Wraps = { wrap(5, 59.4), wrap(6, 30), wrap(7, 10) },
-		Knives = { Chance = 0.6, Ids = KNIVES },
+		Wraps = {
+			wrap(9, 12), wrap(24, 12), wrap(25, 12), wrap(27, 12), wrap(29, 12), -- common
+			wrap(11, 11.5), wrap(37, 11.5), -- rare
+			wrap(12, 6.5), wrap(13, 6.5), -- epic
+			wrap(15, 3.4), -- legendary
+		},
+		Knives = { Chance = 0.6, Ids = KNIVES, Wraps = { 17, 6, 5 } },
 		Rewards = {},
 	},
 } :: { Crate }
+
+-- The chance of one knife in one wrap.
+function CrateConfig.knifeChance(crate: Crate): number
+	local knives = crate.Knives
+	return if knives then knives.Chance / (#knives.Ids * (#crate.Wraps + #knives.Wraps)) else 0
+end
 
 for _, crate in CrateConfig.List do
 	local function add(weapon: number, wrapId: number, chance: number)
 		table.insert(crate.Rewards, { Type = "skin", Id = Skins.id(weapon, wrapId), Chance = chance })
 	end
 	for _, drop in crate.Wraps do
+		assert(not Skins.Wraps[drop.Id].KnifeOnly, `{crate.Id} has the wrap {drop.Id} on guns, and it is only for knives`)
 		for _, gun in crate.Guns do
 			add(gun, drop.Id, drop.Chance / #crate.Guns)
 		end
@@ -98,14 +121,17 @@ for _, crate in CrateConfig.List do
 	if knives then
 		for _, knife in knives.Ids do
 			for _, drop in crate.Wraps do
-				add(knife, drop.Id, knives.Chance / (#knives.Ids * #crate.Wraps))
+				add(knife, drop.Id, CrateConfig.knifeChance(crate))
+			end
+			for _, id in knives.Wraps do
+				add(knife, id, CrateConfig.knifeChance(crate))
 			end
 		end
 	end
 end
 
-local RewardTypes: { [string]: (Reward) -> Shown } = {
-	skin = function(reward)
+local RewardTypes: { [string]: (Reward, number?) -> Shown } = {
+	skin = function(reward, condition)
 		local skin = Skins.All[reward.Id]
 		local weapon, on = skin.Weapon :: Skins.Weapon, skin.Wrap :: Skins.Wrap
 		return {
@@ -115,6 +141,7 @@ local RewardTypes: { [string]: (Reward) -> Shown } = {
 			Wrap = on,
 			Rarity = Rarities[skin.Rarity],
 			Info = if weapon.Knife then "KNIFE" else "WEAPON SKIN",
+			Condition = if condition then Skins.Conditions[condition] else nil,
 		}
 	end,
 }
@@ -124,9 +151,14 @@ function CrateConfig.percent(chance: number): string
 	return `{string.format("%.3g", chance)}%`
 end
 
--- What a reward is called and looks like.
-function CrateConfig.describe(reward: Reward): Shown
-	return RewardTypes[reward.Type](reward)
+-- What a reward is called and looks like, in one of Skins.Conditions if it is given.
+function CrateConfig.describe(reward: Reward, condition: number?): Shown
+	return RewardTypes[reward.Type](reward, condition)
+end
+
+-- The chance of a reward in that condition.
+function CrateConfig.chanceIn(reward: Reward, condition: number): number
+	return reward.Chance * Skins.Conditions[condition].Chance / 100
 end
 
 CrateConfig.ById = {} :: { [string]: Crate }
@@ -147,5 +179,11 @@ for _, crate in CrateConfig.List do
 	end
 	assert(math.abs(total - 100) < 1e-6, `The chances in {crate.Id} add up to {total}, not 100`)
 end
+
+local conditions = 0
+for _, condition in Skins.Conditions do
+	conditions += condition.Chance
+end
+assert(conditions == 100, `The chances of the conditions add up to {conditions}, not 100`)
 
 return CrateConfig

@@ -1,6 +1,6 @@
 -- The skins a player owns, a card for each kind, to put on and take off: a section for each gun, and one for the knives.
 --   SkinList.new(list, toggle) -> { set(skins, equipped) }: `list` is a ScrollingFrame with a list layout; toggle(id) is called
---   when a card's button is pressed. `skins` has an id (Skins) for each copy; `equipped` what is on, by Skins.slot.
+--   when a card's button is pressed. `skins` is how many of each, by id (Skins); `equipped` what is on, by Skins.slot.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local New = require(script.Parent.Parent.New)
@@ -95,6 +95,7 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 			Model = skin.Weapon.Model,
 			Wrap = skin.Wrap,
 			Rarity = Rarities[skin.Rarity],
+			Condition = skin.Condition,
 		}, TILE, {})
 		local outline = New "UIStroke" { Color = Style.Good, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter, Parent = tile.frame }
 		local count = Style.text(13, {
@@ -116,18 +117,18 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 		button.Activated:Connect(function()
 			toggle(id)
 		end)
-		-- the best first
-		frame.LayoutOrder = -Rarities[skin.Rarity].Order * 100000 + id
+		-- the best first, and the conditions of a wrap next to each other
+		frame.LayoutOrder = -Rarities[skin.Rarity].Order * 1000000 + Skins.inCondition(id, 1) * 10 + table.find(Skins.Conditions, skin.Condition)
 		frame.Parent = parent
 		return { frame = frame, tile = tile, count = count, button = button, outline = outline }
 	end
 
-	-- Only the weapons that can be seen are drawn: there can be hundreds.
+	-- Only the weapons that can be seen are drawn: there can be hundreds, and WeaponView counts on being on the screen.
 	local function draw()
 		local top, height = list.AbsolutePosition.Y, list.AbsoluteSize.Y
 		for _, card in cards do
 			local at, size = card.frame.AbsolutePosition.Y, card.frame.AbsoluteSize.Y
-			card.tile.draw(list.Visible and at + size > top - height / 2 and at < top + height * 1.5)
+			card.tile.draw(list.Visible and at + size > top and at < top + height)
 		end
 	end
 	local queued = false
@@ -144,11 +145,12 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 		list:GetPropertyChangedSignal(property):Connect(drawSoon)
 	end
 
-	local function set(skins: { number }, equipped: { [string]: number })
+	local function set(skins: { [string]: number }, equipped: { [string]: number })
 		local counts: { [number]: number } = {}
-		for _, id in skins do
-			if Skins.slot(id) then -- (not the starter, which is for nothing in particular)
-				counts[id] = (counts[id] or 0) + 1
+		for key, count in skins do
+			local id = tonumber(key)
+			if id and Skins.slot(id) then -- (not the starter, which is for nothing in particular)
+				counts[id] = count
 			end
 		end
 		for id, card in cards do
@@ -178,8 +180,8 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 			local on = equipped[slot]
 			local knives = slot == Skins.KNIFE_SLOT
 			section.on.Text = if on
-				then `{if knives then Skins.All[on].Name else Skins.All[on].Wrap.Name} EQUIPPED`
-				elseif knives and not ownsKnife then "NONE YET: A RARE DROP FROM CRATES"
+				then `{if knives then Skins.All[on].Name else `{Skins.All[on].Condition.Name} {Skins.All[on].Wrap.Name}`} EQUIPPED`
+				elseif knives and not ownsKnife then "NONE YET: A RARE DROP FROM CASES"
 				elseif knives then "DEFAULT KNIFE EQUIPPED"
 				else "NO SKIN EQUIPPED"
 			section.on.TextColor3 = if on then Style.Good else Style.Soft

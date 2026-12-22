@@ -27,7 +27,7 @@ function OddsPanel.show(parent: GuiObject, crate: any, groups: { any }, note: st
 		local rarity = group.rarity
 		local picture: GuiObject
 		if group.shown then
-			local view = WeaponView.new(PICTURE.X / PICTURE.Y, {})
+			local view = WeaponView.new(PICTURE.X / PICTURE.Y, {}, true)
 			view.set(group.shown)
 			picture = view.frame
 		else

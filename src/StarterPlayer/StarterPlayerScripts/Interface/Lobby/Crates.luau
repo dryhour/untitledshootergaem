@@ -28,7 +28,7 @@ local shopCards: { [string]: any } = {}
 local ownCards: { [string]: any } = {}
 local owned: { [string]: number } = {}
 local skinList: any
-local skins: { number }, equipped: { [string]: number } = {}, {} -- as the server last said
+local skins: { [string]: number }, equipped: { [string]: number } = {}, {} -- as the server last said
 local busy = false -- waiting for the server, or opening
 
 -- These need modules only the menu place has, so they are fetched when the page is first made.
@@ -54,8 +54,8 @@ end
 local function drawSkins()
 	skinList.set(skins, equipped)
 	local count = 0
-	for _, id in skins do
-		count += if Skins.slot(id) then 1 else 0
+	for id, copies in skins do
+		count += if Skins.slot(tonumber(id)) then copies else 0
 	end
 	tabs.skins.button.Text = `MY SKINS ({count})`
 	noSkins.Visible = count == 0 and tabs.skins.list.Visible
@@ -119,17 +119,10 @@ local function refresh()
 		ownCards[crate.Id].count(count)
 		ownCards[crate.Id].frame.Visible = count > 0
 	end
-	tabs.own.button.Text = `MY CRATES ({total})`
+	tabs.own.button.Text = `MY CASES ({total})`
 	empty.Visible = total == 0
 end
 
-local function rewardsOf(crate: any): { any }
-	local rewards = {}
-	for _, reward in crate.Rewards do
-		table.insert(rewards, { shown = Config.describe(reward), chance = reward.Chance, text = Config.percent(reward.Chance) })
-	end
-	return rewards
-end
 
 local function namesOf(weapons: { number }): string
 	local names = {}
@@ -139,7 +132,9 @@ local function namesOf(weapons: { number }): string
 	return table.concat(names, ", ")
 end
 
--- What can come out of a crate, for its odds: a row for each wrap, and one for the knives.
+-- What can come out of a crate, for its odds: a row for each wrap on a gun, and one for the knives.
+-- The wraps only knives get aren't listed, but the knives' row counts them: Roblox wants the chances of crates that can
+-- be bought to be shown and to add up, so keep it that way.
 local function showOdds(crate: any)
 	local groups = {}
 	for _, drop in crate.Wraps do
@@ -152,41 +147,46 @@ local function showOdds(crate: any)
 			image = wrap.Image,
 		})
 	end
-	local note = `Guns, each as likely as the others: {namesOf(crate.Guns)}.`
+	local conditions = {}
+	for _, condition in Skins.Conditions do
+		table.insert(conditions, `{condition.Name} {Config.percent(condition.Chance)}`)
+	end
+	local note = `Whatever comes out is in one of these conditions: {table.concat(conditions, ", ")}.`
+	note ..= `\n\nGuns, each as likely as the others: {namesOf(crate.Guns)}.`
 	local knives = crate.Knives
 	if knives then
-		local first = Config.describe(crate.Rewards[#crate.Rewards])
+		local last = Config.describe(crate.Rewards[#crate.Rewards])
 		table.insert(groups, {
 			name = "Any knife",
-			info = `{Config.percent(knives.Chance / (#knives.Ids * #crate.Wraps))} FOR EACH KNIFE AND WRAP`,
+			info = `{Config.percent(Config.knifeChance(crate))} FOR EACH KNIFE AND WRAP`,
 			chance = Config.percent(knives.Chance),
-			rarity = first.Rarity,
-			shown = first,
+			rarity = last.Rarity,
+			shown = Config.describe(crate.Rewards[#crate.Guns * #crate.Wraps + 1]),
 		})
-		note ..= `\n\nKnives, each as likely as the others and in any of the wraps above: {namesOf(knives.Ids)}.`
+		note ..= `\n\nKnives, each as likely as the others and in any of the wraps above or one that only knives get: {namesOf(knives.Ids)}.`
 	end
 	OddsPanel.show(layer, crate, groups, note)
 end
 
 -- Runs a request to the server, one at a time. Returns what it answered, or nothing if one is still going.
-local function ask(self, method: string, id: string): (any, any, any)
+local function ask(self, method: string, id: string): (any, any, any, any)
 	if busy or not self.networker then
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	end
 	busy = true
-	local ok, first, second, third = pcall(self.networker.fetch, self.networker, method, id)
+	local ok, first, second, third, fourth = pcall(self.networker.fetch, self.networker, method, id)
 	busy = false
 	if not ok then
 		warn(`Crates: {method} failed: {first}`)
-		return false, "SOMETHING WENT WRONG, TRY AGAIN", nil
+		return false, "SOMETHING WENT WRONG, TRY AGAIN", nil, nil
 	end
-	return first, second, third
+	return first, second, third, fourth
 end
 
 local function buy(self, crate: any, method: string)
 	local ok, why = ask(self, method, crate.Id)
 	if ok and method == "buy" then
-		say(`{crate.Name} BOUGHT: IT'S IN MY CRATES`, Style.Good)
+		say(`{crate.Name} BOUGHT: IT'S IN MY CASES`, Style.Good)
 	elseif ok == false then
 		say(why or "TRY AGAIN IN A MOMENT", Style.Bad)
 		shopCards[crate.Id].refuse()
@@ -197,7 +197,7 @@ local function open(self, crate: any)
 	if busy then
 		return
 	end
-	local index, have, left = ask(self, "open", crate.Id)
+	local index, condition, have, left = ask(self, "open", crate.Id)
 	if not index then
 		say("COULDN'T OPEN IT, TRY AGAIN", Style.Bad)
 		return
@@ -209,8 +209,8 @@ local function open(self, crate: any)
 	end
 	Opening.play(layer, {
 		crate = crate,
-		rewards = rewardsOf(crate),
 		index = index,
+		condition = condition,
 		have = have,
 		left = left,
 		done = done,
@@ -232,7 +232,7 @@ end
 -- From the server: a Robux purchase arrived.
 function Crates.bought(_self, id: string)
 	if page then
-		say(`{Config.ById[id].Name} BOUGHT: IT'S IN MY CRATES`, Style.Good)
+		say(`{Config.ById[id].Name} BOUGHT: IT'S IN MY CASES`, Style.Good)
 	end
 end
 
@@ -299,13 +299,13 @@ function Crates.build(): Frame
 	local layerScale = New "UIScale" {}
 	layer = New "Frame" { Name = "Layer", BackgroundTransparency = 1, ZIndex = 2, layerScale }
 	local grids = { newGrid(), newGrid() }
-	addTab("shop", "CRATE SHOP", 1, root, grids[1])
-	addTab("own", "MY CRATES (0)", 2, root, grids[2])
+	addTab("shop", "CASE SHOP", 1, root, grids[1])
+	addTab("own", "MY CASES (0)", 2, root, grids[2])
 	addTab("skins", "MY SKINS (0)", 3, root, New "UIListLayout" { Padding = UDim.new(0, 26), SortOrder = Enum.SortOrder.LayoutOrder })
 	skinList = SkinList.new(tabs.skins.list, toggleSkin)
 	noSkins = Style.text(18, {
 		Name = "NoSkins",
-		Text = "NO SKINS YET: THEY COME OUT OF CRATES",
+		Text = "NO SKINS YET: THEY COME OUT OF CASES",
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(0, 114),
 		Size = UDim2.new(1, 0, 0, 24),
@@ -318,7 +318,7 @@ function Crates.build(): Frame
 		Size = UDim2.new(1, 0, 0, 200),
 		BackgroundTransparency = 1,
 		Style.text(18, {
-			Text = "YOU DON'T HAVE ANY CRATES",
+			Text = "YOU DON'T HAVE ANY CASES",
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Position = UDim2.fromOffset(0, 60),
 			Size = UDim2.new(1, 0, 0, 24),

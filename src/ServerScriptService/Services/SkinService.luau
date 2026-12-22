@@ -15,14 +15,15 @@ local SkinService = {
 }
 
 local equipped: { [Player]: { [string]: number } } = {} -- by Skins.slot
-local forced: { [Player]: number } = {} -- a wrap on everything, given by the setskin command
+local forced: { [Player]: number } = {} -- a skin on everything, given by the setskin command: its id for weapon 0
 
 -- What they have on out of the saved data: only what they own, on what it is for.
 local function clean(saved: any): { [string]: number }
 	local result = {}
-	if type(saved) == "table" and type(saved.Equipped) == "table" and type(saved.Skins) == "table" then
+	if type(saved) == "table" and type(saved.Equipped) == "table" then
+		local owned = Skins.counts(saved.Skins)
 		for slot, id in saved.Equipped do
-			if type(id) == "number" and Skins.slot(id) == slot and table.find(saved.Skins, id) then
+			if type(id) == "number" and Skins.slot(id) == slot and owned[tostring(id)] then
 				result[slot] = id
 			end
 		end
@@ -77,7 +78,7 @@ function SkinService.gun(_self, player: any, model: string): number?
 	if not weapon then
 		return nil
 	elseif forced[player] then
-		return Skins.id(weapon, forced[player])
+		return SkinService:forced(player, weapon)
 	end
 	local mine = equipped[player]
 	return mine and mine[tostring(weapon)]
@@ -89,14 +90,14 @@ function SkinService.knife(_self, player: any): number?
 	return mine and mine[Skins.KNIFE_SLOT]
 end
 
--- The wrap they were given by the setskin command, if any.
-function SkinService.forcedWrap(_self, player: any): number?
-	return forced[player]
+-- The skin the setskin command gave that weapon of theirs (its id in Skins), if any.
+function SkinService.forced(_self, player: any, weapon: number): number?
+	return if forced[player] then forced[player] + Skins.id(weapon, 0) else nil
 end
 
 -- Puts a wrap on all their guns and their knife until they leave.
-function SkinService.force(_self, player: Player, wrap: number)
-	forced[player] = wrap
+function SkinService.force(_self, player: Player, wrap: number, condition: number)
+	forced[player] = Skins.id(0, wrap, condition)
 	changed(player)
 end
 

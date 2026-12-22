@@ -19,22 +19,22 @@ local function current(player: Player): { [string]: number }?
 		return nil
 	end
 	for slot, id in equipped do
-		if not table.find(skins, id) then
+		if not skins[tostring(id)] then
 			equipped[slot] = nil
 		end
 	end
 	return equipped
 end
 
--- Their skins (one entry for each copy), and which are on, by Skins.slot.
-function EquipService.ready(_self, player: Player): ({ number }?, { [string]: number }?)
+-- How many of each skin they have, and which are on, by Skins.slot.
+function EquipService.ready(_self, player: Player): (Skins.Counts?, { [string]: number }?)
 	return DataService:skins(player), current(player)
 end
 
 -- Puts a skin on what it is for, or takes it off if it is on. Returns what is on now, or nothing if it can't be done.
 function EquipService.toggle(_self, player: Player, id: unknown): { [string]: number }?
 	local equipped, skins = current(player), DataService:skins(player)
-	if not equipped or not skins or type(id) ~= "number" or not table.find(skins, id) then
+	if not equipped or not skins or type(id) ~= "number" or not skins[tostring(id)] then
 		return nil
 	end
 	local slot = Skins.slot(id)

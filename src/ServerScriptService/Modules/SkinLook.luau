@@ -25,19 +25,23 @@ for model, parts in WeaponModels do
 	end
 end
 
-local function hasMaterial(wrap: Skins.Wrap): boolean
-	local found = MaterialService:GetMaterialVariant(Enum.Material.Metal, wrap.Material) ~= nil
-	if not found then
-		warn(`MaterialService has no metal called "{wrap.Material}", so {wrap.Name} can't be shown (Shared/Skins)`)
+-- The wrap's material in that condition, or its fine one if there is none; nil without either.
+local function materialOf(wrap: Skins.Wrap, condition: Skins.Condition): string?
+	for _, name in { wrap.Material .. condition.Material, wrap.Material } do
+		if MaterialService:GetMaterialVariant(Enum.Material.Metal, name) then
+			return name
+		end
+		warn(`MaterialService has no metal called "{name}", so {wrap.Name} can't be shown {condition.Name} (Shared/Skins)`)
 	end
-	return found
+	return nil
 end
 
 -- `holder`: the tool. It must be the weapon the skin is for.
 function SkinLook.apply(holder: Instance, id: number)
 	local skin = Skins.All[id]
-	local weapon, wrap = skin and skin.Weapon, skin and skin.Wrap
-	if not weapon or not wrap or not hasMaterial(wrap) then
+	local weapon, wrap, condition = skin and skin.Weapon, skin and skin.Wrap, skin and skin.Condition
+	local material = wrap and condition and materialOf(wrap, condition)
+	if not weapon or not wrap or not material then
 		return
 	end
 	for _, part in holder:GetChildren() do
@@ -47,7 +51,7 @@ function SkinLook.apply(holder: Instance, id: number)
 		elseif Skins.covers(wrap, kind) then
 			part.Color = Color3.new(1, 1, 1)
 			part.Material = Enum.Material.Metal
-			part.MaterialVariant = wrap.Material
+			part.MaterialVariant = material
 		elseif wrap.Rest and part.Material ~= Enum.Material.SmoothPlastic then -- that is a scope and its glass
 			part.Color = wrap.Rest
 		end

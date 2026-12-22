@@ -1,8 +1,13 @@
--- Skins: a weapon with a wrap on it, saved in a player's data as one number, weapon * 100 + wrap.
--- So never reuse or change the id of a weapon or of a wrap; new ones get the next number (wraps up to 99).
-export type Wrap = { Name: string, Rarity: string, Material: string, Image: string, Knife: string, Rest: Color3?, Grip: boolean? }
+-- Skins: a weapon with a wrap on it, in one of three conditions, saved in a player's data as one number:
+-- (condition - 1) * 100000 + weapon * 100 + wrap. So never reuse or change the id of a weapon, a wrap or a condition;
+-- new ones get the next number (wraps up to 99, weapons up to 999).
+export type Wrap = { Name: string, Rarity: string, Material: string, Image: string, Knife: string, Rest: Color3?, Grip: boolean?, KnifeOnly: boolean? }
 export type Weapon = { Name: string, Model: string, Knife: boolean? }
-export type Skin = { Name: string, Rarity: string, Weapon: Weapon?, Wrap: Wrap? }
+export type Skin = { Name: string, Rarity: string, Weapon: Weapon?, Wrap: Wrap?, Condition: Condition? }
+-- How worn a skin is. Chance: in percent, of any skin out of a crate. Material: what is added to the name of the wrap's
+-- material: those are copies with a scratched NormalMap, made by tools/skinwear.py (run it after adding a wrap).
+export type Condition = { Name: string, Chance: number, Material: string }
+export type Counts = { [string]: number } -- how many of each skin someone has, by its id as text
 
 local Skins = {}
 
@@ -11,15 +16,16 @@ local Skins = {}
 -- Knife: the part of a knife it goes on, "Blade" or "Handle". What it covers on a gun is in WeaponModels.
 -- Rest: the colour the parts it doesn't cover are given to match; without it they keep their own.
 -- Grip: whether it covers a gun's grip too. Only to go against the rule: those without a Rest do, the others colour it.
+-- KnifeOnly: crates only give it on knives. The case hardened ones; guns that already have one keep it.
 Skins.Wraps = {
 	[1] = { Name = "Green Camo", Rarity = "Common", Material = "GreenCamo", Image = "rbxassetid://128904746257003", Knife = "Handle" },
 	[2] = { Name = "Black Camo", Rarity = "Common", Material = "BlackCamo", Image = "rbxassetid://109332329071235", Knife = "Handle" },
 	[3] = { Name = "Red Camo", Rarity = "Rare", Material = "RedCamo", Image = "rbxassetid://133186357811158", Knife = "Handle" },
 	[4] = { Name = "Hex Camo", Rarity = "Epic", Material = "HexCamo", Image = "rbxassetid://93960399246036", Knife = "Handle" },
 
-	[5] = { Name = "Black Ice", Rarity = "Rare", Material = "Black Ice", Image = "rbxassetid://119869564222439", Knife = "Blade" },
-	[6] = { Name = "Obsidian", Rarity = "Epic", Material = "Obsidian", Image = "rbxassetid://94491558899110", Knife = "Blade" },
-	[7] = { Name = "Case Hardened", Rarity = "Legendary", Material = "Hardened", Image = "rbxassetid://119956303271875", Knife = "Blade" },
+	[5] = { Name = "Black Ice", Rarity = "Rare", Material = "Black Ice", Image = "rbxassetid://119869564222439", Knife = "Blade", KnifeOnly = true },
+	[6] = { Name = "Obsidian", Rarity = "Epic", Material = "Obsidian", Image = "rbxassetid://94491558899110", Knife = "Blade", KnifeOnly = true },
+	[7] = { Name = "Case Hardened", Rarity = "Legendary", Material = "Hardened", Image = "rbxassetid://119956303271875", Knife = "Blade", KnifeOnly = true },
 
 	[8] = { Name = "Carbon", Rarity = "Common", Material = "Carbon", Image = "rbxassetid://132906710007759", Knife = "Handle" },
 	[9] = { Name = "White Arctic", Rarity = "Common", Material = "WhiteArctic", Image = "rbxassetid://74234859065492", Knife = "Handle", Rest = Color3.fromRGB(222, 230, 238) },
@@ -30,6 +36,33 @@ Skins.Wraps = {
 	[14] = { Name = "Toxic Venom", Rarity = "Epic", Material = "ToxicVenom", Image = "rbxassetid://117317201257118", Knife = "Blade", Rest = Color3.fromRGB(74, 124, 30) },
 	[15] = { Name = "Neon Glitch", Rarity = "Legendary", Material = "NeonGlitch", Image = "rbxassetid://76629635143078", Knife = "Blade", Rest = Color3.fromRGB(20, 150, 170) },
 	[16] = { Name = "Molten Lava", Rarity = "Legendary", Material = "MoltenLava", Image = "rbxassetid://131468307002700", Knife = "Blade", Rest = Color3.fromRGB(150, 54, 16) },
+
+	[17] = { Name = "Sapphire", Rarity = "Legendary", Material = "Sapphire", Image = "rbxassetid://125101038675781", Knife = "Blade", KnifeOnly = true },
+	[18] = { Name = "Red Lava", Rarity = "Legendary", Material = "Red Lava", Image = "rbxassetid://83685288183802", Knife = "Blade", KnifeOnly = true },
+	[19] = { Name = "Amber Hardened", Rarity = "Legendary", Material = "Amber Hardened", Image = "rbxassetid://77751362946566", Knife = "Blade", KnifeOnly = true },
+	[20] = { Name = "Nuclear Rocks", Rarity = "Legendary", Material = "Nuclear Rocks", Image = "rbxassetid://91772144092753", Knife = "Blade", KnifeOnly = true },
+
+	[21] = { Name = "Red", Rarity = "Common", Material = "Red", Image = "rbxassetid://79236674470704", Knife = "Blade" },
+	[22] = { Name = "Blue", Rarity = "Common", Material = "Blue", Image = "rbxassetid://81092274781620", Knife = "Blade" },
+	[23] = { Name = "Green", Rarity = "Common", Material = "Green", Image = "rbxassetid://129079497309393", Knife = "Blade" },
+	[24] = { Name = "Purple", Rarity = "Common", Material = "Purple", Image = "rbxassetid://107773244041943", Knife = "Blade" },
+	[25] = { Name = "Yellow", Rarity = "Common", Material = "Yellow", Image = "rbxassetid://115726097230329", Knife = "Blade" },
+	[26] = { Name = "Orange", Rarity = "Common", Material = "Orange", Image = "rbxassetid://91549997335808", Knife = "Blade" },
+	[27] = { Name = "Pink", Rarity = "Common", Material = "Pink", Image = "rbxassetid://70862705515642", Knife = "Blade" },
+	[28] = { Name = "Cyan", Rarity = "Common", Material = "Cyan", Image = "rbxassetid://92674120466147", Knife = "Blade" },
+	[29] = { Name = "White", Rarity = "Common", Material = "White", Image = "rbxassetid://115052054896462", Knife = "Blade" },
+	[30] = { Name = "Black", Rarity = "Common", Material = "Black", Image = "rbxassetid://122613511795915", Knife = "Blade" },
+
+	[31] = { Name = "Classic Walnut", Rarity = "Common", Material = "Classic Walnut", Image = "rbxassetid://108084690016368", Knife = "Handle" },
+	[32] = { Name = "Dark Oak", Rarity = "Common", Material = "Dark Oak", Image = "rbxassetid://131830668723029", Knife = "Handle" },
+	[33] = { Name = "Scarlet Mahogany", Rarity = "Rare", Material = "Scarlet Mahogany", Image = "rbxassetid://100138982669007", Knife = "Handle" },
+	[34] = { Name = "Golden Maple", Rarity = "Rare", Material = "Golden Maple", Image = "rbxassetid://80646037313731", Knife = "Handle" },
+	[35] = { Name = "Royal Burl", Rarity = "Epic", Material = "Royal Burl", Image = "rbxassetid://90901891403003", Knife = "Handle" },
+
+	[36] = { Name = "Arctic Spill", Rarity = "Rare", Material = "Arctic Spill", Image = "rbxassetid://116419096289465", Knife = "Blade", Rest = Color3.fromRGB(70, 80, 92) },
+	[37] = { Name = "Sunset Burst", Rarity = "Rare", Material = "Sunset Burst", Image = "rbxassetid://83558229549597", Knife = "Blade", Rest = Color3.fromRGB(130, 30, 16) },
+	[38] = { Name = "Acid Splash", Rarity = "Epic", Material = "Acid Splash", Image = "rbxassetid://120509744469968", Knife = "Blade", Rest = Color3.fromRGB(24, 64, 28) },
+	[39] = { Name = "Neon Drip", Rarity = "Legendary", Material = "Neon Drip", Image = "rbxassetid://96285826314860", Knife = "Blade", Rest = Color3.fromRGB(44, 12, 70) },
 } :: { [number]: Wrap }
 
 -- The agents' guns (Agents), and the knives apart from the one everyone starts with (KnifeConfig).
@@ -58,10 +91,50 @@ Skins.Weapons = {
 
 Skins.KNIFE_SLOT = "Knife"
 
+Skins.Conditions = {
+	[1] = { Name = "Fine", Chance = 20, Material = "" },
+	[2] = { Name = "Worn", Chance = 45, Material = " Worn" },
+	[3] = { Name = "Damaged", Chance = 35, Material = " Damaged" },
+} :: { [number]: Condition }
+
+local CONDITION = 100000 -- what a condition is worth in an id
+
 local KNIFE_RARITY = "Mythic" -- every knife's, whatever is on it
 
-function Skins.id(weapon: number, wrap: number): number
-	return weapon * 100 + wrap
+-- Without a condition: fine.
+function Skins.id(weapon: number, wrap: number, condition: number?): number
+	return ((condition or 1) - 1) * CONDITION + weapon * 100 + wrap
+end
+
+-- The same skin in that condition.
+function Skins.inCondition(id: number, condition: number): number
+	return (condition - 1) * CONDITION + id % CONDITION
+end
+
+-- The condition for a number from 0 up to 100.
+function Skins.rollCondition(roll: number): number
+	for condition, each in Skins.Conditions do
+		roll -= each.Chance
+		if roll < 0 then
+			return condition
+		end
+	end
+	return #Skins.Conditions
+end
+
+-- What someone has out of their saved data, which used to be a list with an id for each copy.
+function Skins.counts(saved: any): Counts
+	local counts = {}
+	if type(saved) == "table" then
+		for key, value in saved do
+			if type(key) == "number" then
+				counts[tostring(value)] = (counts[tostring(value)] or 0) + 1
+			else
+				counts[key] = value
+			end
+		end
+	end
+	return counts
 end
 
 -- Whether a wrap covers a part of a weapon, by what WeaponModels says the part is. The menu and the matches both ask this.
@@ -79,7 +152,7 @@ function Skins.slot(id: number): string?
 	if not skin or not skin.Weapon then
 		return nil
 	end
-	return if skin.Weapon.Knife then Skins.KNIFE_SLOT else tostring(id // 100)
+	return if skin.Weapon.Knife then Skins.KNIFE_SLOT else tostring(id % CONDITION // 100)
 end
 
 Skins.ByModel = {} :: { [string]: number } -- weapons' ids
@@ -92,12 +165,15 @@ Skins.All = {
 for weaponId, weapon in Skins.Weapons do
 	Skins.ByModel[weapon.Model] = weaponId
 	for wrapId, wrap in Skins.Wraps do
-		Skins.All[Skins.id(weaponId, wrapId)] = {
-			Name = `{wrap.Name} {weapon.Name}`,
-			Rarity = if weapon.Knife then KNIFE_RARITY else wrap.Rarity,
-			Weapon = weapon,
-			Wrap = wrap,
-		}
+		for conditionId, condition in Skins.Conditions do
+			Skins.All[Skins.id(weaponId, wrapId, conditionId)] = {
+				Name = `{condition.Name} {wrap.Name} {weapon.Name}`,
+				Rarity = if weapon.Knife then KNIFE_RARITY else wrap.Rarity,
+				Weapon = weapon,
+				Wrap = wrap,
+				Condition = condition,
+			}
+		end
 	end
 end
 

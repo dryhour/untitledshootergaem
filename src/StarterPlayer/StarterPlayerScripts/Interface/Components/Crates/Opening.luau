@@ -1,8 +1,8 @@
 -- Opening a crate, over the whole page: the crate shakes and bursts, a row of its rewards runs past and stops on the
 -- one that came out, and then that one is shown. Pressing anywhere skips to the end.
---   Opening.play(parent, { crate, rewards, index, have, left, again, done })
--- `rewards` are { shown, chance, text }, `index` is which came out, `have` how many of it the player now has, `left` how
--- many more of the crate they have. `again` and `done` are run by the buttons at the end.
+--   Opening.play(parent, { crate, index, condition, have, left, again, done })
+-- `index` is which of the crate's Rewards came out, `condition` in which of Skins.Conditions, `have` how many of it the
+-- player now has, `left` how many more of the crate they have. `again` and `done` are run by the buttons at the end.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
@@ -12,6 +12,8 @@ local Parts = require(script.Parent.Parent.Parts)
 local CrateView = require(script.Parent.CrateView)
 local RewardTile = require(script.Parent.RewardTile)
 local Style = require(script.Parent.Style)
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrateConfig"))
+local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins"))
 
 local Opening = {}
 
@@ -32,15 +34,17 @@ local function tick()
 end
 
 -- One of the rewards for the row, as often as its chance. Only for show: the server has already picked.
-local function filler(rewards: { any }): any
+local function filler(rewards: { Config.Reward }): any
 	local roll = math.random() * 100
+	local picked = rewards[1]
 	for _, reward in rewards do
-		roll -= reward.chance
+		roll -= reward.Chance
 		if roll < 0 then
-			return reward.shown
+			picked = reward
+			break
 		end
 	end
-	return rewards[1].shown
+	return Config.describe(picked, Skins.rollCondition(math.random() * 100))
 end
 
 -- How many pixels one of the page's units is.
@@ -51,8 +55,8 @@ end
 
 -- The page at the end: what they got.
 local function reveal(cover: GuiObject, info: any)
-	local reward = info.rewards[info.index]
-	local shown = reward.shown
+	local reward = info.crate.Rewards[info.index]
+	local shown = Config.describe(reward, info.condition)
 	local color = shown.Rarity.Color
 
 	local card = RewardTile.new(shown, Vector2.new(420, 220), {
@@ -99,8 +103,8 @@ local function reveal(cover: GuiObject, info: any)
 	end
 	line(15, 0, shown.Rarity.Name, color)
 	line(30, 20, shown.Name, Parts.White)
-	line(17, 54, shown.Weapon, Parts.White)
-	line(13, 80, `{shown.Info}  •  {info.crate.Name}  •  {reward.text} CHANCE`, Style.Soft)
+	line(17, 54, `{shown.Weapon}  •  {Skins.Conditions[info.condition].Name}`, Parts.White)
+	line(13, 80, `{shown.Info}  •  {info.crate.Name}  •  {Config.percent(Config.chanceIn(reward, info.condition))} CHANCE`, Style.Soft)
 	line(13, 100, if info.have > 1 then `DUPLICATE: YOU NOW HAVE {info.have}` else "NEW", if info.have > 1 then Style.Soft else Style.Good)
 
 	local buttons = New "Frame" {
@@ -200,8 +204,8 @@ function Opening.play(parent: GuiObject, info: any)
 	local strip = New "Frame" { Name = "Strip", Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0.5, 0), BackgroundTransparency = 1 }
 	local tiles = {}
 	for i = 1, COUNT do
-		local shown = if i == WINNER then info.rewards[info.index].shown else filler(info.rewards)
-		tiles[i] = RewardTile.new(shown, TILE, { Position = UDim2.fromOffset((i - 1) * (TILE.X + GAP), 0), Parent = strip })
+		local shown = if i == WINNER then Config.describe(info.crate.Rewards[info.index], info.condition) else filler(info.crate.Rewards)
+		tiles[i] = RewardTile.new(shown, TILE, { Position = UDim2.fromOffset((i - 1) * (TILE.X + GAP), 0), Parent = strip }, false, true)
 	end
 	New "Frame" {
 		Name = "Window",

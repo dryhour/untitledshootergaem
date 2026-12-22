@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage.Shared.MenuConfig)
+local Skins = require(ReplicatedStorage.Shared.Skins)
 
 local VALUES = { SeigePoints = 0, AccountLevel = 1, AccountXP = 0, MaxAccountXP = 1000 }
 
@@ -17,7 +18,7 @@ local DataService = {
 
 local store: DataStore? = nil
 type Profile = {
-	skins: { number },
+	skins: Skins.Counts,
 	equipped: { [string]: number }, -- the skins they have on, by Skins.slot
 	crates: { [string]: number }, -- how many of each, by CrateConfig's ids
 	receipts: { string }, -- the Robux purchases already given
@@ -34,10 +35,32 @@ function DataService.add(_self, player: Player, name: string, amount: number)
 	value.Value += amount
 end
 
--- The player's skin ids, or nil until they have loaded. Change the table to change what they own.
-function DataService.skins(_self, player: Player): { number }?
+-- How many of each skin the player has, or nil until they have loaded. Changed with give and take.
+function DataService.skins(_self, player: Player): Skins.Counts?
 	local profile = profiles[player]
 	return profile and profile.skins
+end
+
+local function count(skins: Skins.Counts, id: number, amount: number): number
+	local key = tostring(id)
+	local now = (skins[key] or 0) + amount
+	skins[key] = if now > 0 then now else nil
+	return now
+end
+
+-- Gives one of a skin to a player who has loaded. Returns how many of it they then have.
+function DataService.give(_self, player: Player, id: number): number
+	return count(profiles[player].skins, id, 1)
+end
+
+-- Takes one of a skin away. Returns whether they had one.
+function DataService.take(_self, player: Player, id: number): boolean
+	local profile = profiles[player]
+	if not profile or not profile.skins[tostring(id)] then
+		return false
+	end
+	count(profile.skins, id, -1)
+	return true
 end
 
 -- The skins the player has on, by Skins.slot, or nil until they have loaded. Change the table to change it.
@@ -87,7 +110,7 @@ local function load(player: Player)
 		value.Parent = folder
 	end
 	profiles[player] = {
-		skins = saved.Skins or table.clone(Config.StarterSkins),
+		skins = Skins.counts(saved.Skins or Config.StarterSkins),
 		equipped = saved.Equipped or {},
 		crates = saved.Crates or {},
 		receipts = saved.Receipts or {},
@@ -97,7 +120,7 @@ local function load(player: Player)
 end
 
 -- Writes what they have now; whether it worked.
-local function write(player: Player, profile: Profile, skins: { number }): boolean
+local function write(player: Player, profile: Profile, skins: Skins.Counts): boolean
 	-- never write over data that didn't load
 	if not profile.loaded or not store then
 		return false
@@ -127,7 +150,7 @@ function DataService.saveNow(_self, player: Player): boolean
 	local skins = table.clone(profile.skins)
 	for _, held in DataService.held do
 		for _, skin in held(player) do
-			table.insert(skins, skin)
+			count(skins, skin, 1)
 		end
 	end
 	return write(player, profile, skins)
