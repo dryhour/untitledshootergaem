@@ -29,6 +29,8 @@ local function wrap(id: number, chance: number): Drop
 	return { Id = id, Chance = chance }
 end
 
+local KNIFE_CHANCE = 0.7 -- of any knife, the same in every crate. Changing it, change the common wraps to suit: each crate adds up to 100
+
 local GUNS = {}
 local KNIVES = {}
 for id, weapon in Skins.Weapons do
@@ -55,12 +57,12 @@ CrateConfig.List = {
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
 		Wraps = {
-			wrap(1, 11), wrap(2, 11), wrap(21, 11), wrap(23, 11), wrap(30, 11), wrap(31, 11), -- common
+			wrap(1, 65.6 / 6), wrap(2, 65.6 / 6), wrap(21, 65.6 / 6), wrap(23, 65.6 / 6), wrap(30, 65.6 / 6), wrap(31, 65.6 / 6), -- common
 			wrap(3, 8), wrap(33, 8), wrap(36, 8), -- rare
 			wrap(4, 4), wrap(38, 4), -- epic
 			wrap(39, 1.7), -- legendary
 		},
-		Knives = { Chance = 0.3, Ids = KNIVES, Wraps = { 7, 19 } },
+		Knives = { Chance = KNIFE_CHANCE, Ids = KNIVES, Wraps = { 7, 19 } },
 		Rewards = {},
 	},
 	{
@@ -73,12 +75,12 @@ CrateConfig.List = {
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
 		Wraps = {
-			wrap(8, 13), wrap(22, 13), wrap(26, 13), wrap(28, 13), wrap(32, 13), -- common
+			wrap(8, 12.94), wrap(22, 12.94), wrap(26, 12.94), wrap(28, 12.94), wrap(32, 12.94), -- common
 			wrap(10, 11), wrap(34, 11), -- rare
 			wrap(14, 5), wrap(35, 5), -- epic
 			wrap(16, 2.6), -- legendary
 		},
-		Knives = { Chance = 0.4, Ids = KNIVES, Wraps = { 18, 20 } },
+		Knives = { Chance = KNIFE_CHANCE, Ids = KNIVES, Wraps = { 18, 20 } },
 		Rewards = {},
 	},
 	{
@@ -91,12 +93,12 @@ CrateConfig.List = {
 		ProductId = 0, -- TODO(owner)
 		Guns = GUNS,
 		Wraps = {
-			wrap(9, 12), wrap(24, 12), wrap(25, 12), wrap(27, 12), wrap(29, 12), -- common
+			wrap(9, 11.98), wrap(24, 11.98), wrap(25, 11.98), wrap(27, 11.98), wrap(29, 11.98), -- common
 			wrap(11, 11.5), wrap(37, 11.5), -- rare
 			wrap(12, 6.5), wrap(13, 6.5), -- epic
 			wrap(15, 3.4), -- legendary
 		},
-		Knives = { Chance = 0.6, Ids = KNIVES, Wraps = { 17, 6, 5 } },
+		Knives = { Chance = KNIFE_CHANCE, Ids = KNIVES, Wraps = { 17, 6, 5 } },
 		Rewards = {},
 	},
 } :: { Crate }
