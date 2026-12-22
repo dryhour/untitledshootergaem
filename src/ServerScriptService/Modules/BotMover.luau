@@ -14,6 +14,8 @@ local CharacterCollider = require(Shared.CharacterCollider)
 local Config = require(Shared.MovementConfig)
 local Simulation = require(Shared.MovementSimulation)
 
+local ServerCover = require(script.Parent.ServerCover)
+
 local STEP_UP = 1.5 -- studs of ledge walked straight up (curbs, ramps)
 local STEP_DOWN = 2 -- studs of drop it stays on the floor over, walking down
 local HEIGHT = 5.5 -- studs from the feet to the top of the head
@@ -26,6 +28,7 @@ type Body = {
 	root: BasePart,
 	humanoid: Humanoid,
 	params: RaycastParams,
+	cover: number, -- the ServerCover.version its params are for
 	want: Vector3, -- along the ground, studs/second
 	jump: boolean,
 	grounded: boolean,
@@ -59,6 +62,7 @@ function BotMover.attach(character: Model)
 		root = root,
 		humanoid = humanoid,
 		params = params,
+		cover = -1,
 		want = Vector3.zero,
 		jump = false,
 		grounded = false,
@@ -137,6 +141,12 @@ end
 
 local function step(body: Body, dt: number)
 	local root, humanoid = body.root, body.humanoid
+	if body.cover ~= ServerCover.version then -- broken cover: what is left of it is in the way, not the whole block
+		body.cover = ServerCover.version
+		local through = ServerCover.forBots()
+		table.insert(through, body.character)
+		body.params.FilterDescendantsInstances = through
+	end
 	local stand = standHeight(body)
 	local position = root.Position
 	local feet = position.Y - stand

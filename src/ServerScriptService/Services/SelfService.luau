@@ -18,6 +18,7 @@ local Config = require(Shared.MovementConfig)
 local Held = require(Shared.Held)
 
 local CheatFlags = require(script.Parent.Parent.Modules.CheatFlags)
+local ServerCover = require(script.Parent.Parent.Modules.ServerCover)
 local Spawner = require(script.Parent.Parent.Modules.Spawner)
 
 local ACROSS = Config.MaxAirSpeed * 1.25 + 6 -- studs/second along the ground anyone could keep up
@@ -43,6 +44,19 @@ local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.RespectCanCollide = true
 wallParams.CollisionGroup = CharacterCollider.Group
+
+-- What someone can go through without it being a wall: bodies, and cover that has been broken (not what is left of
+-- it, which is in with the bodies).
+local function passable(): { Instance }
+	local list = ServerCover.forPlayers()
+	local pieces = ServerCover.folder()
+	for _, item in Spawner.folder():GetChildren() do
+		if item ~= pieces then
+			table.insert(list, item)
+		end
+	end
+	return list
+end
 
 local function attributes(instance: Instance): { [string]: any }
 	return instance:GetAttributes()
@@ -157,7 +171,7 @@ local function report(self, player: Player, seq: any, position: any, velocity: a
 		s.across -= across
 		s.up -= up
 		if moved.Magnitude > 0.05 then
-			wallParams.FilterDescendantsInstances = { Spawner.folder() }
+			wallParams.FilterDescendantsInstances = passable()
 			local hit = workspace:Raycast(from, moved, wallParams)
 			if hit then
 				refuse(self, player, s, "through wall", hit.Instance.Name)

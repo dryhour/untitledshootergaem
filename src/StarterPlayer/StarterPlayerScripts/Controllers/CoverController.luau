@@ -16,7 +16,6 @@ local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leaves
-local SMALLEST_REST = 2 -- cubic studs; less than this left standing goes flying too
 
 type Cut = { piece: BasePart, block: BasePart, sites: { any }, results: { any } }
 type Blast = { id: number, position: Vector3, silent: boolean?, radius: number? }
@@ -202,7 +201,7 @@ local function swap(made: Cut, blast: Blast, loose: { Loose })
 	for _, result in made.results do
 		local piece = result.Instance
 		local volume = piece.Size.X * piece.Size.Y * piece.Size.Z
-		if hasRest and result.Index == 1 and volume > SMALLEST_REST then
+		if hasRest and result.Index == 1 and volume > CoverBreak.SmallestRest then
 			piece.Name = block.Name
 			piece.Anchored = true
 			blockOf[piece] = block

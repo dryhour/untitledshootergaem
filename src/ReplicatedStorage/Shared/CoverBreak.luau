@@ -1,6 +1,7 @@
 -- What grenades do to cover, shared by both sides. Each client cuts the blocks up for itself
 -- (CoverController), from the same pattern, so everyone gets the same hole. On the server the blocks
--- stay whole: it only remembers where the holes are, and raycast() here sees through them.
+-- stay whole: it remembers where the holes are, and raycast() here sees through them. For moving people about it
+-- makes the same cut, out of clients' sight (ServerScriptService.Modules.ServerCover).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeConfig"))
@@ -8,6 +9,8 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gr
 local JITTER = 0.35 -- how uneven the pieces are: each site is moved up to this share of PieceSize
 
 local CoverBreak = {}
+
+CoverBreak.SmallestRest = 2 -- cubic studs; less than this left standing goes flying too
 
 -- A RaycastResult, or our own for the inside of a hole.
 export type Hit = { Instance: BasePart, Position: Vector3, Normal: Vector3, Material: Enum.Material, Distance: number }

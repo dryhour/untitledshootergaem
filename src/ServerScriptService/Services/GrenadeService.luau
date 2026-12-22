@@ -18,6 +18,7 @@ local DamageService = require(script.Parent.DamageService)
 local DeathService = require(script.Parent.DeathService)
 local TeamService = require(script.Parent.TeamService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local ServerCover = require(script.Parent.Parent.Modules.ServerCover)
 
 local COVER_WALLS = { "Floor", "Walls", "Cover", "Ramps" } -- folders of Workspace.Map that stop a blast
 local PREPARE_TIME = 1 -- clients start cutting cover this long before the bang
@@ -243,7 +244,7 @@ function GrenadeService.launch(self, grenade: Live, flight: GrenadeFlight.State)
 end
 
 -- Sets off a grenade, thrown or still held. The cover bursts a moment before the flash and bang. Each
--- client breaks it for itself (CoverController); here only the holes are noted down.
+-- client breaks it for itself (CoverController); here the holes are noted down, and cut for moving about (ServerCover).
 function GrenadeService.detonate(self, grenade: Live, bang: number)
 	if grenade.flash then
 		task.wait(math.max(bang - os.clock(), 0))
@@ -281,6 +282,7 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 		for _, block in blocks do
 			CoverBreak.open(block, center)
 		end
+		ServerCover.blast(blocks, grenade.id, center)
 		table.insert(blasts, { id = grenade.id, position = center })
 		self.networker:fireAll("breakCover", grenade.id, center, grenade.player)
 	end
@@ -304,6 +306,7 @@ function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scal
 		for _, block in blocks do
 			CoverBreak.open(block, position)
 		end
+		ServerCover.blast(blocks, id, position)
 		table.insert(blasts, { id = id, position = position })
 		self.networker:fireAll("breakCover", id, position, thrower)
 	end
@@ -326,6 +329,7 @@ function GrenadeService.breakAt(self, position: Vector3, thrower: Player, radius
 	for _, block in blocks do
 		CoverBreak.open(block, position, radius)
 	end
+	ServerCover.blast(blocks, id, position, radius)
 	table.insert(blasts, { id = id, position = position, radius = radius })
 	self.networker:fireAll("breakCover", id, position, thrower, radius)
 end
@@ -404,6 +408,7 @@ end
 -- A new round: cover is whole again, and the smoke has gone.
 function GrenadeService.reset(self)
 	CoverBreak.reset()
+	ServerCover.reset()
 	table.clear(coverHealth)
 	table.clear(blasts)
 	table.clear(smokes)

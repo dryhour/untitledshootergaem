@@ -17,6 +17,7 @@ local CharacterCollider = {}
 
 CharacterCollider.Group = GROUP
 CharacterCollider.BulletGroup = "Bullets" -- collision group for raycasts that ignore the cylinder
+CharacterCollider.CutCoverGroup = "CutCover" -- the server's leftovers of broken cover: only the cylinder meets them
 
 -- Server, once, before anything is cast.
 function CharacterCollider.registerGroups()
@@ -35,6 +36,11 @@ function CharacterCollider.registerGroups()
 	PhysicsService:RegisterCollisionGroup(BODY)
 	for _, other in { GROUP, BODY, CharacterCollider.BulletGroup, Ragdoll.CollisionGroup } do
 		PhysicsService:CollisionGroupSetCollidable("Debris", other, false)
+	end
+	-- what is left of broken cover on the server (ServerCover) is only there for people to walk into
+	PhysicsService:RegisterCollisionGroup(CharacterCollider.CutCoverGroup)
+	for _, other in { "Default", "Debris", BODY, CharacterCollider.BulletGroup, Ragdoll.CollisionGroup } do
+		PhysicsService:CollisionGroupSetCollidable(CharacterCollider.CutCoverGroup, other, false)
 	end
 	-- and dropped guns (in the Ragdoll group) never push anyone about: not the cylinder above, nor the body parts
 	PhysicsService:CollisionGroupSetCollidable(Ragdoll.CollisionGroup, BODY, false)
