@@ -96,7 +96,7 @@ end
 -- Called by MatchService whenever something changes.
 function MatchController.changed(self, state: any)
 	self.current = state
-	MatchScreens.lobby(if state.phase == "lobby" then state.players else nil)
+	MatchScreens.lobby(nil) -- the lobby shows the loading screen instead (Interface/Game/LoadingScreen)
 	if state.phase == "ended" then
 		local mine = self:squad()
 		local won = state.winner == mine

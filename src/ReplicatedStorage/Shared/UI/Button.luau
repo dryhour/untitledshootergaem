@@ -105,9 +105,21 @@ local function play(name: string)
 	for _, step in { "Assets", "Sounds", "Interface", name } do
 		object = object and object:FindFirstChild(step)
 	end
-	if object and object:IsA("Sound") then
-		SoundService:PlayLocalSound(object)
+	if not object or not object:IsA("Sound") then
+		return
 	end
+	local volume = script.Parent.Parent:FindFirstChild("Volume") -- the menu place has none
+	if not volume then
+		SoundService:PlayLocalSound(object)
+		return
+	end
+	local sound = object:Clone()
+	sound.SoundGroup = (require(volume) :: any).group() -- so the Settings slider turns it down too
+	sound.Parent = SoundService
+	sound.Ended:Once(function()
+		sound:Destroy()
+	end)
+	sound:Play()
 end
 
 -- UIScale grows a thing about its AnchorPoint, so move that to the middle without moving the button.

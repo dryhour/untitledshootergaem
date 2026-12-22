@@ -6,8 +6,8 @@ local MinimapSettings = {
 	MaxZoom = 300,
 	MinSize = 0.6,
 	MaxSize = 1.8,
-	zoom = 110,
-	zoomed = false,
+	zoom = 180,
+	zoomed = true, -- the default: following you, zoomed in
 	size = 1,
 }
 
