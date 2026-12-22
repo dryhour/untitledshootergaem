@@ -70,6 +70,11 @@ local function run(tool: Instance?): any
 			local pulled = if progress then RackPose.pull(progress) else 0
 			local amount = math.max(Slide.step(slide, dt, locked), pulled)
 			for _, weld in welds do
+				local hinge = weld:GetAttribute("Hinge") :: CFrame?
+				if hinge then -- a lever, which turns
+					weld.C0 = RackPose.swing(hinge, if progress then RackPose.pull(progress, true) else 0, rests[weld])
+					continue
+				end
 				local back = weld:GetAttribute("Back") :: Vector3
 				weld.C0 = rests[weld] + back * ((weld:GetAttribute("Travel") :: number) * (if weld:GetAttribute("ByHand") then pulled else amount))
 			end

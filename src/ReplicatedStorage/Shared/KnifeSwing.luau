@@ -16,17 +16,22 @@ export type Swinger = {
 	backhand: boolean, -- it is an even one, going back the other way
 	pose: Pose, -- where the knife is now
 	startPose: Pose, -- and where it was as this swing began
+	drawnAt: number?, -- os.clock() it was taken out, until it has been drawn (Style's Draw)
 	turning: boolean?, -- this swing is over and the hand is turning for the next; nil until that is known
 }
 type Path = { { at: number, pose: Pose } }
+type Draw = { From: Pose, Path: Path }
 export type Style = {
 	Rest: Pose,
 	Swings: { Path }, -- in turn, each one soon after the last
+	Draw: Draw?, -- how it is taken out, for a knife that doesn't spin (KnifeConfig): from out of sight below to its Rest
 	Low: number, -- seconds a swing stays low for, before the knife comes back up
 	Lean: Vector3, -- how far the view goes with the first swing: down, across and over (degrees); the second mirrors it
 	Turn: CFrame?, -- the knife, from where a pose puts the plain knife; none: just where the pose has it
 	Hold: CFrame?, -- the hand on the knife, in the knife's space, for a style whose poses are the fist's
 }
+
+local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
 
 local REST: Pose = { 0.62, -0.62, -1.75, 62, 24, 0 }
 
@@ -51,6 +56,16 @@ local BACKHAND: Path = { -- and left to right
 	{ at = 0.54, pose = { 0.92, -0.62, -1.66, 14, 26, 94 } },
 	{ at = 0.88, pose = REST },
 }
+-- Taken out: up from the hip with the blade lying across, which then flicks upright past where it is held and settles.
+local DRAW: Draw = {
+	From = { 0.95, -1.5, -1.3, -25, 95, -80 },
+	Path = {
+		{ at = 0.2, pose = { 0.4, -0.62, -1.75, 8, 78, -84 } },
+		{ at = 0.33, pose = { 0.42, -0.5, -1.9, 34, 46, -40 } },
+		{ at = 0.45, pose = { 0.58, -0.55, -1.82, 72, 18, 10 } },
+		{ at = DRAW_TIME, pose = REST },
+	},
+}
 -- The T-dagger, held in the fist with the blade out between the fingers: punched straight out, then a hook from the
 -- right. The blade lies nearly flat, as the bar across the palm does.
 local STAB_REST: Pose = { 0.5, -0.5, -1.75, 12, 28, 70 } -- turned in a little, so the blade shows past the fist
@@ -69,6 +84,17 @@ local HOOK_STAB: Path = {
 	{ at = 0.4, pose = { 0.3, -0.5, -1.85, 10, 18, 70 } },
 	{ at = 0.54, pose = { 0.46, -0.52, -1.78, 11, 24, 70 } },
 	{ at = 0.8, pose = STAB_REST },
+}
+
+-- Taken out: the fist comes up on its side, punches forward a little as it turns the blade flat, and draws back.
+local STAB_DRAW: Draw = {
+	From = { 0.85, -1.4, -1.2, -35, 40, -40 },
+	Path = {
+		{ at = 0.2, pose = { 0.6, -0.6, -1.6, 24, 40, -10 } },
+		{ at = 0.34, pose = { 0.36, -0.44, -2.15, 12, 20, 70 } },
+		{ at = 0.46, pose = { 0.42, -0.46, -1.95, 10, 24, 82 } },
+		{ at = DRAW_TIME, pose = STAB_REST },
+	},
 }
 
 -- The karambit, held in the fist with the index finger through the ring and the hooked blade out below the little
@@ -111,8 +137,8 @@ local RING_GRIP = 0.08 -- how far from the middle of the handle toward the ring 
 local HOOK_IN_FIST = CFrame.fromMatrix(Vector3.new(0, 0, RING_GRIP), -Vector3.zAxis, Vector3.yAxis)
 
 KnifeSwing.Styles = {
-	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
-	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
+	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
+	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
 	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
 } :: { [string]: Style }
 
@@ -130,7 +156,7 @@ end
 -- going with it, about the finger) and lets it fly on round the finger while it comes back. Returns how far in it is
 -- (0 to 1, eased, for coming up from low), the angle the knife has turned and the angle the hand has (radians, about
 -- the side of the blade). `turns` below 0: the other way round.
-KnifeSwing.DrawTime = 0.7
+KnifeSwing.DrawTime = DRAW_TIME
 local COCK, WHIP = math.rad(30), math.rad(60) -- how far the wrist cocks back and whips through
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -165,6 +191,15 @@ function KnifeSwing.new(style: string?): Swinger
 	return { style = chosen, swungAt = -math.huge, which = 1, backhand = false, pose = chosen.Rest, startPose = chosen.Rest, turning = nil }
 end
 
+-- Takes it out: up into view the way its style does (Draw).
+function KnifeSwing.draw(swinger: Swinger)
+	local draw = swinger.style.Draw
+	if draw then
+		swinger.drawnAt = os.clock()
+		swinger.startPose = draw.From
+	end
+end
+
 -- Starts a swing, from wherever the knife is.
 function KnifeSwing.swing(swinger: Swinger)
 	local now = os.clock()
@@ -172,6 +207,7 @@ function KnifeSwing.swing(swinger: Swinger)
 	swinger.which = if now - swinger.swungAt < COMBO then swinger.which % #swinger.style.Swings + 1 else 1
 	swinger.backhand = swinger.which % 2 == 0
 	swinger.swungAt = now
+	swinger.drawnAt = nil
 	swinger.startPose = swinger.pose
 	swinger.turning = nil
 end
@@ -179,13 +215,15 @@ end
 -- Where the knife is now: a curve through the swing's places (Catmull-Rom), so it never stops on one. `again`: another
 -- swing is coming right after this one.
 function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
-	local elapsed = os.clock() - swinger.swungAt
+	local drawing = swinger.drawnAt ~= nil and swinger.style.Draw or nil
+	local elapsed = os.clock() - (if drawing then swinger.drawnAt :: number else swinger.swungAt)
 	local swings = swinger.style.Swings
 	local rest = swinger.style.Rest
-	local path = swings[swinger.which] or swings[1]
+	local path = if drawing then drawing.Path else swings[swinger.which] or swings[1]
 	local last = #path
 	if elapsed >= path[last].at then
 		swinger.pose = rest
+		swinger.drawnAt = nil
 		return rest
 	end
 	local function at(index: number): (number, Pose)
@@ -201,7 +239,7 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	while elapsed > path[index].at do
 		index += 1
 	end
-	if index == last - 1 and swinger.turning == nil then
+	if index == last - 1 and swinger.turning == nil and not drawing then
 		swinger.turning = again -- the hand turns now, ready for the next swing
 	end
 	local t1, from = at(index - 1)

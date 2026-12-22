@@ -108,7 +108,6 @@ end
 -- Where the left hand takes hold of that part, in the space of a gun's body in the middle of `center`.
 local function rackGrip(part: BasePart, rack: any, center: Vector3): CFrame
 	local low, high = measure({ part })
-	local hand = RackPose.Hands[rack.Side]
 	local at = low:Lerp(high, 0.5) - center
 	local x = -at.Z
 	if rack.Side == "Right" then
@@ -118,6 +117,10 @@ local function rackGrip(part: BasePart, rack: any, center: Vector3): CFrame
 	end
 	local y = low.Y + (high.Y - low.Y) * rack.At[2] - center.Y
 	local z = low.X + (high.X - low.X) * rack.At[1] - center.X
+	if rack.Side == "Lever" then
+		return CFrame.new(x, y, z) -- its hinge
+	end
+	local hand = RackPose.Hands[rack.Side]
 	local up = hand.Wrist.Unit
 	local back = -(hand.Thumb - up * hand.Thumb:Dot(up)).Unit
 	return CFrame.fromMatrix(Vector3.new(x, y, z) + hand.At, up:Cross(back), up, back)
@@ -185,6 +188,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	tool.CanBeDropped = false
 	tool.Grip = TOOL_GRIP
 	tool:SetAttribute("GunType", gunType)
+	tool:SetAttribute("RackTime", cfg.RackTime) -- how long drawing it takes (RackPose)
 	local handle = newPart("Handle", Vector3.new(0.22, 0.86, 0.72)) -- what the character holds
 	handle.Parent = tool
 
@@ -389,7 +393,9 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		end
 		if isRack(part, rack, model) then
 			if not slides[part] then
-				if rack.Side == "Slide" then
+				if rack.Side == "Lever" then
+					handles[part] = 0 -- turns instead
+				elseif rack.Side == "Slide" then
 					slides[part] = SLIDE_TRAVEL
 				elseif boltAction then
 					slides[part] = BOLT_ACTION_TRAVEL
@@ -402,7 +408,6 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 				local at = body:FindFirstChild("Rack") :: Attachment
 				at:SetAttribute("Travel", size.X * (slides[part] or handles[part]))
 				at:SetAttribute("Side", rack.Side)
-				tool:SetAttribute("RackTime", cfg.RackTime)
 			end
 		end
 		if part.Name == "Bolt" then
@@ -419,6 +424,10 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	end
 	for _, part in parts do
 		attach(part, slides[part] or handles[part], handles[part] ~= nil)
+		local weld = part:FindFirstChild("SlideWeld")
+		if weld and handles[part] == 0 then -- a lever: its hinge, in the handle's space
+			weld:SetAttribute("Hinge", handle.CFrame:ToObjectSpace(body.CFrame * (body:FindFirstChild("Rack") :: Attachment).CFrame))
+		end
 	end
 
 	-- unseen too: only a template for the casings that fly out

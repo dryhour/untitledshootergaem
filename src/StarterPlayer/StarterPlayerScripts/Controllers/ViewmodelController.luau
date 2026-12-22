@@ -262,6 +262,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 			if slide then
 				copy:SetAttribute("SlideTravel", slide:GetAttribute("Travel")) -- before prepare takes its weld away
 				copy:SetAttribute("SlideByHand", slide:GetAttribute("ByHand"))
+				copy:SetAttribute("SlideTurns", slide:GetAttribute("Hinge") ~= nil)
 			end
 			prepare(copy)
 			copy.Parent = gunModel
@@ -297,20 +298,28 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		magRest = mag and body.CFrame:ToObjectSpace(mag.CFrame), -- where it sits, in the body's space
 		magPose = nil, -- while reloading: where it is instead
 		left = nil, -- while reloading: the left hand's pose in the body's space
+		right = nil, -- while working a lever: the right hand's
 		reloadAnim = nil,
 		shellAnim = nil,
 		arms = {},
-		slides = {}, -- parts that go back when it fires: { part, rest (in the body's space), travel, byHand (only when pulled) }
+		slides = {}, -- parts that go back when it fires: { part, rest (in the body's space), travel, byHand (only when pulled), hinge (a lever: what it turns about) }
 		slide = 0, -- how far back, 0 to 1
 		pulled = 0, -- the same, by hand
 		rack = nil, -- the left hand's poses for pulling it back
 		rackTurn = CFrame.identity,
 		racking = false, -- the hand is doing so
 	}
+	local hinge = body:FindFirstChild("Rack")
 	for _, part in gunModel:GetChildren() do
 		local travel = part:GetAttribute("SlideTravel")
 		if part:IsA("BasePart") and travel then
-			table.insert(viewmodel.slides, { part = part, rest = body.CFrame:ToObjectSpace(part.CFrame), travel = travel, byHand = part:GetAttribute("SlideByHand") == true })
+			table.insert(viewmodel.slides, {
+				part = part,
+				rest = body.CFrame:ToObjectSpace(part.CFrame),
+				travel = travel,
+				byHand = part:GetAttribute("SlideByHand") == true,
+				hinge = if part:GetAttribute("SlideTurns") and hinge then hinge.CFrame else nil,
+			})
 		end
 	end
 
@@ -333,9 +342,9 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 					viewmodel.shellAnim = buildShellAnim(grip.CFrame, right.CFrame, gunModel, shellColor)
 				end
 				local rack = body:FindFirstChild("Rack")
-				if side == "Left" and rack and rack:IsA("Attachment") then
-					viewmodel.rack = RackPose.poses(grip.CFrame, rack)
-					viewmodel.rackTurn = RackPose.Turns[rack:GetAttribute("Side") :: string]
+				if side == "Left" and right then
+					viewmodel.rack = RackPose.poses(grip.CFrame, rack, right.CFrame)
+					viewmodel.rackTurn = RackPose.turned(rack)
 				end
 				if side == "Left" and mag then
 					local poses = ReloadPose.magazine(grip.CFrame, viewmodel.magRest)
@@ -416,6 +425,10 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		viewmodel.mag.CFrame = body * (viewmodel.magPose or viewmodel.magRest)
 	end
 	for _, s in viewmodel.slides do
+		if s.hinge then
+			s.part.CFrame = body * RackPose.swing(s.hinge, viewmodel.pulled, s.rest)
+			continue
+		end
 		local back = if s.byHand then viewmodel.pulled else math.max(viewmodel.slide, viewmodel.pulled)
 		s.part.CFrame = (body * s.rest) + body.ZVector * (s.travel * back)
 	end
@@ -423,7 +436,8 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	screenCamera.CFrame = view
 	screenCamera.FieldOfView = CameraController:viewmodelFov()
 	for _, arm in viewmodel.arms do
-		local target = if arm.side == "Left" and viewmodel.left then body * viewmodel.left else arm.grip.WorldCFrame
+		local pose = if arm.side == "Left" then viewmodel.left else viewmodel.right
+		local target = if pose then body * pose else arm.grip.WorldCFrame
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		arm.upper.CFrame, arm.lower.CFrame =
 			LimbIK.solve(arm, arm.hand.CFrame, view * arm.shoulder, view:VectorToWorldSpace(arm.pole))
@@ -502,13 +516,15 @@ function ViewmodelController.pullBack(_self, viewmodel, progress: number?): numb
 		if viewmodel.racking then
 			viewmodel.racking = false
 			viewmodel.left = nil
+			viewmodel.right = nil
 			viewmodel.pulled = 0
 		end
 		return 0
 	end
 	viewmodel.racking = true
 	viewmodel.left = RackPose.hand(viewmodel.rack, progress)
-	viewmodel.pulled = RackPose.pull(progress)
+	viewmodel.right = RackPose.right(viewmodel.rack, progress)
+	viewmodel.pulled = RackPose.pull(progress, viewmodel.rack.lever ~= nil)
 	return RackPose.tilt(progress)
 end
 

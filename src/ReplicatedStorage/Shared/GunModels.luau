@@ -14,6 +14,7 @@
 --   Rack = what the left hand pulls when the gun is drawn (see RackPose): Part, the part's name, or its mesh's number
 --     when it has no name of its own; Side, where its handle is (a key of RackPose.Hands); At, where on the part:
 --     { 0 = its front .. 1 = its back, 0 = its bottom .. 1 = its top }. Without one there is nothing to pull.
+--     Side = "Lever" is a lever the right hand works: it turns about At.
 -- A model that isn't listed uses its category's values, so new models work right away.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -90,8 +91,8 @@ local GunModels = {
 		},
 		["M-60"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.03, 0.7 } }, Mount = { 0.74, 0.78 }, MountRiser = 0.1, Grip = { 0.73, 0.23 }, Fore = { 0.43, 0.36 }, Muzzle = 0.54, Mag = "Box", Irons = { { 0.599, 0.936 }, { 0.107, 0.898 } }, IronsSide = -0.007 },
 
-		["1887"] = { Mount = { 0.5, 0.96 }, Grip = { 0.72, 0.42 }, Fore = { 0.48, 0.72 }, Muzzle = 0.9, Irons = { { 0.608, 1.008 }, { 0.021, 1.001 } } },
-		["Bloxchester 1894"] = { Irons = { { 0.468, 0.955 }, { 0.025, 0.953 } }, Grip = { 0.69, 0.46 }, Fore = { 0.42, 0.63 }, Muzzle = 0.79, Mount = { 0.594, 0.894 }, Sight = "Aimpoint T2" },
+		["1887"] = { Rack = { Part = "Lever", Side = "Lever", At = { 0.2, 0.6 } }, Mount = { 0.5, 0.96 }, Grip = { 0.72, 0.42 }, Fore = { 0.48, 0.72 }, Muzzle = 0.9, Irons = { { 0.608, 1.008 }, { 0.021, 1.001 } } },
+		["Bloxchester 1894"] = { Rack = { Part = "Lever", Side = "Lever", At = { 0.2, 0.6 } }, Irons = { { 0.468, 0.955 }, { 0.025, 0.953 } }, Grip = { 0.69, 0.46 }, Fore = { 0.42, 0.63 }, Muzzle = 0.79, Mount = { 0.594, 0.894 }, Sight = "Aimpoint T2" },
 		["M1014"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.38, 0.7 } }, Irons = { { 0.647, 0.968 }, { 0.030, 0.954 } }, IronsSide = -0.007, Mount = { 0.551, 0.929 }, Sight = "Holosun" },
 	} :: { [string]: any },
 }

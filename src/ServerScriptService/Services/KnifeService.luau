@@ -9,6 +9,7 @@ local Bodies = require(Shared.Bodies)
 local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
 local Config = require(Shared.KnifeConfig)
+local KnifeSwing = require(Shared.KnifeSwing)
 local Skins = require(Shared.Skins)
 local byInstance = require(Shared.Utils.byInstance)
 local Networker = require(ReplicatedStorage.Packages.Networker)
@@ -218,6 +219,12 @@ function KnifeService.init(self)
 			end
 		end
 	end
+	-- just taken out: no swinging until it has been drawn
+	Held.onChanged(function(who, tool)
+		if tool and typeof(who) == "Instance" and who:IsA("Player") and tool:HasTag("Knife") then
+			nextSwing[who] = math.max(nextSwing[who] or 0, os.clock() + KnifeSwing.DrawTime)
+		end
+	end)
 	LoadoutService.knife = give
 	table.insert(SkinService.changed, give)
 	KnifeService.force = function(who: any, skin: string)

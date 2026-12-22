@@ -1,7 +1,8 @@
 -- Drawing a gun: the left hand pulls its slide, bolt or charging handle back and lets it go, and only then can it
 -- fire. Used for our own first-person arms (ViewmodelController) and for how everyone else sees it (CharacterPose).
 -- Where the hand goes is the Rack attachment GunBuilder puts on the gun (GunModels says where); one without has
--- nothing to pull, and is ready at once. How long it takes is RackTime in GunConfig.
+-- nothing to pull: it is only turned over for a look, and takes as long. How long is RackTime in GunConfig. On a lever gun the right hand swings the
+-- lever down and back up instead, and the attachment is what the lever turns about.
 local RackPose = {}
 
 export type Poses = { [string]: CFrame }
@@ -10,6 +11,8 @@ export type Poses = { [string]: CFrame }
 local GRAB, BACK, LET_GO, SHUT = 0.4, 0.58, 0.64, 0.68
 RackPose.Pull = GRAB -- when it starts going back
 local TILT_IN, TILT_FROM, TILT_OUT = 0.28, 0.62, 0.82 -- in between, the gun is turned toward the hand
+local LEVER_DOWN, LEVER_HELD, LEVER_UP = 0.58, 0.62, 0.8 -- a lever: all the way down, and shut again
+local LEVER_TURN = math.rad(52) -- how far it swings
 local KEYS = {
 	{ 0, "start" },
 	{ 0.32, "grab" },
@@ -40,6 +43,8 @@ RackPose.Turns = {
 	Rear = turn(-0.12, 0.02, 0, 8, 12, -14),
 	Left = turn(-0.12, 0.04, 0, 8, 10, -22),
 	Right = turn(-0.1, 0.08, 0, 8, 18, 28),
+	Lever = turn(-0.1, 0.14, 0, 16, 10, -24),
+	None = turn(-0.14, 0.12, 0.05, 24, 26, -38), -- nothing to pull
 } :: { [string]: CFrame }
 
 local function smooth(a: number): number
@@ -58,8 +63,15 @@ function RackPose.progress(tool: Instance?): number?
 	return if progress < 1 then math.max(progress, 0) else nil
 end
 
--- The hand's poses, from its grip on the gun and the gun's Rack attachment.
-function RackPose.poses(leftGrip: CFrame, rack: Attachment): Poses
+-- The hand's poses, from its grip on the gun, the gun's Rack attachment (if it has one) and the right hand's grip.
+function RackPose.poses(leftGrip: CFrame, rack: Attachment?, rightGrip: CFrame): Poses
+	if not rack or rack:GetAttribute("Side") == "Lever" then -- the left hand holds the gun meanwhile
+		local poses: Poses = { start = leftGrip, grab = leftGrip, back = leftGrip, off = leftGrip, grip = leftGrip, right = rightGrip }
+		if rack then
+			poses.lever = rack.CFrame
+		end
+		return poses
+	end
 	local grab = rack.CFrame
 	local back = grab + Vector3.new(0, 0, (rack:GetAttribute("Travel") or 0) :: number)
 	return {
@@ -69,6 +81,11 @@ function RackPose.poses(leftGrip: CFrame, rack: Attachment): Poses
 		off = back + grab.YVector * 0.12 + Vector3.new(0, 0, 0.08), -- a little further, out of its way
 		grip = leftGrip,
 	}
+end
+
+-- How the gun is turned meanwhile (Turns).
+function RackPose.turned(rack: Attachment?): CFrame
+	return RackPose.Turns[if rack then rack:GetAttribute("Side") :: string else "None"]
 end
 
 -- Where the hand is by then.
@@ -83,8 +100,24 @@ function RackPose.hand(poses: Poses, progress: number): CFrame
 	return poses.grip
 end
 
--- How far back the slide or bolt is, 0 to 1: the hand takes it there, and then it snaps shut.
-function RackPose.pull(progress: number): number
+-- Something on the gun turned about its lever's hinge, `pulled` (0 to 1) of the way down.
+function RackPose.swing(hinge: CFrame, pulled: number, thing: CFrame): CFrame
+	return hinge * CFrame.Angles(LEVER_TURN * pulled, 0, 0) * hinge:Inverse() * thing
+end
+
+-- Where the right hand is by then, on a lever gun: it goes with the lever. Nil on the others, where it stays put.
+function RackPose.right(poses: Poses, progress: number): CFrame?
+	return if poses.lever then RackPose.swing(poses.lever, RackPose.pull(progress, true), poses.right) else nil
+end
+
+-- How far back the slide or bolt is, 0 to 1: the hand takes it there, and then it snaps shut. Or how far down a lever
+-- is, which the hand brings back up.
+function RackPose.pull(progress: number, lever: boolean?): number
+	if lever then
+		return if progress < LEVER_HELD
+			then smooth((progress - GRAB) / (LEVER_DOWN - GRAB))
+			else 1 - smooth((progress - LEVER_HELD) / (LEVER_UP - LEVER_HELD))
+	end
 	if progress < LET_GO then
 		return smooth((progress - GRAB) / (BACK - GRAB))
 	end

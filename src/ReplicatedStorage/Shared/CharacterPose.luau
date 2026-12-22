@@ -249,8 +249,8 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		poles = { Right = aim:VectorToWorldSpace(hold.RightElbow), Left = aim:VectorToWorldSpace(hold.LeftElbow) },
 		magazine = if mag and not cfg.ShellTime then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame)) else nil,
 		shells = if cfg.ShellTime then ReloadPose.shells(grip, right.CFrame) else nil,
-		rack = if rack then RackPose.poses(grip, rack) else nil,
-		rackTurn = if rack then RackPose.Turns[rack:GetAttribute("Side") :: string] else CFrame.identity,
+		rack = RackPose.poses(grip, rack, right.CFrame),
+		rackTurn = RackPose.turned(rack),
 	}
 	result.joints = armJoints(rig, result, gun, grip)
 	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
@@ -308,6 +308,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 	local drawing = if hold.rack and not left then RackPose.progress(rig.tool) else nil
 	if hold.rack and drawing then
 		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing), hold.rackTurn.Rotation
+		-- (the right hand stays put as a lever swings: the gun is welded to it, and would swing along)
 	end
 	if not left then
 		return steady(rig, hold)

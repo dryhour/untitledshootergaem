@@ -118,6 +118,9 @@ local function takeOut(tool: Tool)
 	skin = Config.skin(tool:GetAttribute(Config.SkinAttribute))
 	swinger = KnifeSwing.new(skin.Style)
 	drawnAt = os.clock()
+	if not skin.Spin then
+		KnifeSwing.draw(swinger)
+	end
 	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
 	refreshInput()
 end
@@ -147,7 +150,6 @@ end
 
 local function swing()
 	KnifeSwing.swing(swinger)
-	drawnAt = -math.huge -- a swing cuts a spin short
 	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector)
 	WorldSound.play(Config.SwingSound, camera.CFrame.Position, 0.08, Config.SoundNear, Config.SoundFar, 0.7)
 	CharacterPose.swingKnife(player.Character, skin.Style)
@@ -183,7 +185,8 @@ local function update(dt: number)
 		leaned = Vector3.zero
 		return
 	end
-	if wanted and os.clock() - swinger.swungAt >= Config.Interval then
+	-- not until it has been drawn, as guns can't fire until then (KnifeService checks it too)
+	if wanted and os.clock() - drawnAt >= KnifeSwing.DrawTime and os.clock() - swinger.swungAt >= Config.Interval then
 		swing()
 	end
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
