@@ -2,7 +2,8 @@
 -- their screen, MotionService moves them). A side sees an enemy if the map's PVS (Modules/Pvs) says a cell one of
 -- them stands in, or will in a moment, could see the cell the enemy is in, or will be in; or a drone or dropcam of
 -- theirs could; or a Scan caught them. Teammates are always seen, and with no teams everyone is their own side.
--- Once seen, someone stays seen a second, so nobody flickers at a corner. With FLAGS.FOG_OF_WAR off, everyone is
+-- Once seen, someone stays seen a second, so nobody flickers at a corner; and whoever is shown when they are dead
+-- stays shown until that body is gone, so it goes on lying where it fell. With FLAGS.FOG_OF_WAR off, everyone is
 -- sent everyone.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -71,6 +72,10 @@ local function update()
 	local now = os.clock()
 	local list = bodies()
 	local fog = fogOn()
+	local dead: { [number]: boolean } = {}
+	for _, body in list do
+		dead[body.id] = not body.alive
+	end
 	-- what each side's eyes are: its living members' cells, and its devices'
 	local eyesOf: { [any]: { number? } } = {}
 	if fog then
@@ -119,9 +124,10 @@ local function update()
 			end
 		end
 		for id, ends in times do
-			local on = ends > now
-			PuppetService:setShown(viewer, id, on)
-			if not on then
+			if ends > now then
+				PuppetService:setShown(viewer, id, true)
+			elseif not (dead[id] and PuppetService:isShown(viewer, id)) then
+				PuppetService:setShown(viewer, id, false)
 				times[id] = nil
 			end
 		end

@@ -1,5 +1,7 @@
 -- Shows deaths. The dead character is hidden and a limp copy falls in its place, with its gun beside it.
 -- The copy belongs to this client alone, so it moves at full frame rate whoever died.
+-- Someone who died out of our sight is first sent to us dead (VisibilityService), long after the message that they
+-- died: their body is laid down as soon as it is drawn, or it would be left standing there.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +12,7 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
+local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local DeathCameraController = require(script.Parent.DeathCameraController)
 
@@ -18,6 +21,8 @@ local DeathController = {}
 local LAUNCH_SHARE = 0.25 -- how much of the speed a body had, and of the hit that killed it, it keeps
 local MAX_CARRIED = 11 -- studs/second at most from the speed it had
 local MAX_KNOCK = 9 -- and from the hit
+
+local fallen: { [Model]: boolean } = byInstance() -- the dead whose limp copy is there already
 
 local function limited(velocity: Vector3, most: number): Vector3
 	return if velocity.Magnitude > most then velocity.Unit * most else velocity
@@ -73,9 +78,14 @@ local function copyBody(character: Model): Model?
 end
 
 local function hide(character: Model)
+	local puppet = Bodies.isPuppet(character)
 	for _, item in character:GetDescendants() do
 		if item:IsA("BasePart") or item:IsA("Decal") then
 			item.Transparency = 1
+			if puppet and item:IsA("BasePart") then
+				item.CanCollide = false -- nobody walks into it or hits it (our own body needs the floor)
+				item.CanQuery = false
+			end
 		elseif item:IsA("Sound") and item.Name == "Died" then
 			item.Volume = 0 -- Roblox's own death sound; GunSounds.playDeath has ours
 		end
@@ -122,6 +132,28 @@ function DeathController.again(_self, model: Model, parent: Instance, death: any
 	end
 end
 
+-- Hides `character` and lets a limp copy of it fall instead, which goes when it goes. Only once for each body.
+local function drop(character: Model, velocity: Vector3, partName: string?, knock: Vector3?, blown: Blown?): Model?
+	if fallen[character] then
+		return nil
+	end
+	local body = copyBody(character)
+	if not body then
+		return nil
+	end
+	fallen[character] = true
+	hide(character)
+	fall(body, workspace, velocity, partName, knock, blown)
+	local watching
+	watching = character.AncestryChanged:Connect(function()
+		if not character:IsDescendantOf(workspace) then
+			watching:Disconnect()
+			body:Destroy() -- respawned
+		end
+	end)
+	return body
+end
+
 -- Called by DeathService.
 function DeathController.died(
 	_self,
@@ -136,13 +168,10 @@ function DeathController.died(
 		return -- too far away to be loaded here
 	end
 	ReplayLog.event("died", character.Name, { velocity = velocity, part = partName, knock = knock, blown = blown })
-	local body = copyBody(character)
+	local body = drop(character, velocity, partName, knock, blown)
 	if not body then
 		return
 	end
-	hide(character)
-
-	fall(body, workspace, velocity, partName, knock, blown)
 	local voice = body:FindFirstChild("Head") or body.PrimaryPart
 	if voice and voice:IsA("BasePart") then
 		GunSounds.playDeath(voice, blown ~= nil)
@@ -150,17 +179,16 @@ function DeathController.died(
 	if character == Players.LocalPlayer.Character then
 		DeathCameraController:watch(body)
 	end
-	local watching
-	watching = character.AncestryChanged:Connect(function()
-		if not character:IsDescendantOf(workspace) then
-			watching:Disconnect()
-			body:Destroy() -- respawned
-		end
-	end)
 end
 
 function DeathController.init(self)
 	self.networker = Networker.client.new("DeathService", self)
+	Bodies.onAdded(function(_, puppet)
+		local humanoid = puppet:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health <= 0 then
+			drop(puppet, Vector3.zero) -- dead before we were shown them: no sound, nothing for the kill cam
+		end
+	end)
 end
 
 return DeathController

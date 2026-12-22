@@ -73,7 +73,8 @@ local function attributes(instance: Instance?): { [string]: any }
 	return list
 end
 
--- What a client needs to start drawing it.
+-- What a client needs to start drawing it. One that is dead already comes with health 0, nothing in hand and no
+-- tags: it is only laid down there (DeathController).
 local function snapshot(entry: Shown): { [string]: any }
 	local character = entry.character
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -84,9 +85,10 @@ local function snapshot(entry: Shown): { [string]: any }
 	if player and player.Team then
 		attrs.Team = player.Team.Name -- (a bot's body has its own)
 	end
+	local alive = humanoid ~= nil and humanoid.Health > 0
 	local tags = {}
 	for _, tag in TAGS do
-		if character:HasTag(tag) then
+		if alive and character:HasTag(tag) then
 			table.insert(tags, tag)
 		end
 	end
@@ -99,7 +101,7 @@ local function snapshot(entry: Shown): { [string]: any }
 		rootAttrs = attributes(root),
 		health = if humanoid then humanoid.Health else 0,
 		maxHealth = if humanoid then humanoid.MaxHealth else 100,
-		held = Held.get(who),
+		held = if alive then Held.get(who) else nil,
 	}
 end
 
