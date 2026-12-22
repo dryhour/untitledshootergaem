@@ -8,6 +8,7 @@ local GunConfig = require(Shared.GunConfig)
 local Attachments = require(Shared.Attachments)
 local RackPose = require(Shared.RackPose)
 local Held = require(Shared.Held)
+local SkinLook = require(script.Parent.SkinLook)
 
 -- How the character holds the handle, and where the gun sits on it (at the right hand)
 local TOOL_GRIP = CFrame.new(-0.189, -0.1645, -0.0645) * CFrame.Angles(0, math.rad(-158.56), 0)
@@ -443,6 +444,10 @@ function GunBuilder.refit(self, tool: Tool, fitted: { [string]: string })
 	local fresh = self:build(tool:GetAttribute("GunType"), fitted)
 	if not handle or not fresh then
 		return
+	end
+	local skin = tool:GetAttribute(SkinLook.Attribute)
+	if skin then
+		SkinLook.apply(fresh, skin :: number)
 	end
 	for _, child in tool:GetChildren() do
 		if child:IsA("BasePart") and child ~= handle then

@@ -34,7 +34,7 @@ local knife = {
 
 return {
 	Name = "setknife",
-	Description = "Gives players a knife skin now and on every life, until they pick one in Settings themselves.",
+	Description = "Gives players a knife skin now and on every life, until they leave.",
 	Group = "Admin",
 	Args = {
 		{ Type = "players", Name = "players", Description = "who" },

@@ -88,7 +88,7 @@ local function makePickup(tool: Tool, fallback: CFrame, velocity: Vector3)
 	end
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("Label", if kind == "Gun" then tool:GetAttribute("GunType") else tool.Name)
-	for _, name in { "GunType", "Ammo", "Reserve", "Kind", "Origin" } do
+	for _, name in { "GunType", "Skin", "Ammo", "Reserve", "Kind", "Origin" } do
 		if tool:GetAttribute(name) ~= nil then
 			model:SetAttribute(if name == "Kind" then "Gadget" else name, tool:GetAttribute(name))
 		end
@@ -231,7 +231,7 @@ function InventoryService.pickup(_self, player: Player, model: any)
 
 	local tool: Tool? = nil
 	if kind == "Gun" then
-		tool = LoadoutService:give(player, model:GetAttribute("GunType") :: any)
+		tool = LoadoutService:give(player, model:GetAttribute("GunType") :: any, (model:GetAttribute("Skin") or false) :: any)
 		if tool then
 			tool:SetAttribute("Ammo", model:GetAttribute("Ammo"))
 			tool:SetAttribute("Reserve", model:GetAttribute("Reserve"))

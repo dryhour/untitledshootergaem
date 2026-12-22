@@ -18,7 +18,6 @@ local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
-local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 local Hud = require(script.Parent.Hud)
@@ -484,30 +483,6 @@ function Settings.init(_self)
 				return 1
 			elseif word == "off" then
 				return 0
-			end
-			return tonumber(text)
-		end,
-	})
-	local knife = 1 -- which of KnifeConfig.Skins; the server (KnifeService) gives it once it is saved
-	addSlider("Knife", 14, {
-		key = "knife",
-		min = 1,
-		max = #KnifeConfig.Skins,
-		read = function()
-			return knife
-		end,
-		write = function(value)
-			knife = math.round(value)
-		end,
-		show = function(value)
-			return string.upper(KnifeConfig.Skins[math.round(value)].Name)
-		end,
-		parse = function(text)
-			local word = string.lower((string.gsub(text, "[%s%-]", "")))
-			for index, skin in KnifeConfig.Skins do
-				if string.lower((string.gsub(skin.Name, "[%s%-]", ""))) == word then
-					return index
-				end
 			end
 			return tonumber(text)
 		end,

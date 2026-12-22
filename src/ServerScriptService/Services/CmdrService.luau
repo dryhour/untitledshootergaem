@@ -70,7 +70,8 @@ function CmdrService.init(_self)
 	local Cmdr = require(module) :: any
 	-- no built-in commands that change the game: only ours, and help
 	Cmdr.Registry:RegisterDefaultCommands({ "Help" })
-	Cmdr.Registry:RegisterCommandsIn(ServerScriptService:WaitForChild("CmdrCommands"))
+	-- the main menu place has its own commands
+	Cmdr.Registry:RegisterCommandsIn(ServerScriptService:FindFirstChild("MenuCommands") or ServerScriptService:WaitForChild("CmdrCommands"))
 	Cmdr.Registry:RegisterHook("BeforeRun", function(context)
 		if not context.Executor or context.Executor:GetAttribute("Admin") ~= true then
 			return "You can't use commands here."

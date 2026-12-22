@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
+local Crates = require(script.Parent.Crates)
 
 local player = Players.LocalPlayer
 
@@ -37,6 +38,33 @@ local function buildCareer(body: Frame): (Frame, TextLabel)
 	return page, text
 end
 
+-- The Crates button isn't in the place either: a copy of the Market one, after it, with room made in the row.
+local function addCratesButton(row: any): TextButton
+	local market = row:WaitForChild("MarketplaceButton")
+	local divider = row:WaitForChild("JDivider"):Clone()
+	divider.Name = "NDivider" -- the row is in order of name
+	local button = market:Clone()
+	button.Name = "OpenCratesButton"
+	button.Text = "CRATES"
+	-- Intro may have hidden the Market one just before this copied it, so they fade in together
+	market:GetPropertyChangedSignal("TextTransparency"):Connect(function()
+		button.TextTransparency = market.TextTransparency
+	end)
+	row.Size = UDim2.new(row.Size.X.Scale * 1.5, row.Size.X.Offset, row.Size.Y.Scale, row.Size.Y.Offset)
+	for _, each in { row:WaitForChild("HomeButton"), market, button } do
+		each.Size = UDim2.fromScale(1 / 3, 1)
+		local normal = each.TextSize
+		local function fit() -- as big as it was, or smaller where three don't fit
+			each.TextSize = math.min(normal, row.AbsoluteSize.X / 3 / 4.4)
+		end
+		row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
+	end
+	divider.Parent = row
+	button.Parent = row
+	return button
+end
+
 function Pages.start(self)
 	local main = player:WaitForChild("PlayerGui"):WaitForChild("MainMenu"):WaitForChild("Main")
 	local nav = main:WaitForChild("NavBar")
@@ -45,7 +73,7 @@ function Pages.start(self)
 	local row2 = row1.Parent:WaitForChild("Row2Buttons")
 
 	local career, careerText = buildCareer(body)
-	local pages = { home = body.HomePage, market = body:WaitForChild("MarketPlace"), career = career }
+	local pages = { home = body.HomePage, market = body:WaitForChild("MarketPlace"), career = career, crates = Crates.build() }
 	local function show(name: string)
 		for other, page in pages do
 			page.Visible = other == name
@@ -54,6 +82,7 @@ function Pages.start(self)
 	local buttons = {
 		[nav:WaitForChild("Buttons"):WaitForChild("HomeButton")] = "home",
 		[nav.Buttons:WaitForChild("MarketplaceButton")] = "market",
+		[addCratesButton(nav.Buttons)] = "crates",
 		[row2:WaitForChild("ShopButton")] = "market",
 		[row2:WaitForChild("CareerButton")] = "career",
 	}

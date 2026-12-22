@@ -12,6 +12,18 @@
       "Shared": {
         "$path": "menu/src/ReplicatedStorage",
         "$ignoreUnknownInstances": true,
+        "Rarities": {
+          "$path": "src/ReplicatedStorage/Shared/Rarities.luau"
+        },
+        "Skins": {
+          "$path": "src/ReplicatedStorage/Shared/Skins.luau"
+        },
+        "WeaponModels": {
+          "$path": "src/ReplicatedStorage/Shared/WeaponModels.luau"
+        },
+        "CrateConfig": {
+          "$path": "src/ReplicatedStorage/Shared/CrateConfig.luau"
+        },
         "UI": {
           "$path": "src/ReplicatedStorage/Shared/UI"
         },
@@ -35,7 +47,13 @@
         "$path": "src/ServerScriptService/Server.server.luau"
       },
       "Services": {
-        "$path": "menu/src/ServerScriptService/Services"
+        "$path": "menu/src/ServerScriptService/Services",
+        "CmdrService": {
+          "$path": "src/ServerScriptService/Services/CmdrService.luau"
+        }
+      },
+      "MenuCommands": {
+        "$path": "menu/src/ServerScriptService/MenuCommands"
       }
     },
     "StarterPlayer": {
@@ -48,10 +66,25 @@
           "$className": "Folder",
           "InterfaceController": {
             "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers/InterfaceController.luau"
+          },
+          "CmdrController": {
+            "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers/CmdrController.luau"
           }
         },
         "Interface": {
           "$className": "Folder",
+          "Components": {
+            "$className": "Folder",
+            "New": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/New.luau"
+            },
+            "Parts": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Parts.luau"
+            },
+            "Crates": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Crates"
+            }
+          },
           "Lobby": {
             "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Lobby"
           }

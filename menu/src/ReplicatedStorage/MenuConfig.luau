@@ -1,4 +1,9 @@
 -- Tuning for the main menu place.
+local names: { [number]: string } = {}
+for id, skin in require(script.Parent.Skins).All do
+	names[id] = skin.Name
+end
+
 return {
 	GamePlaceId = 105595112353407, -- the place the matches are played in
 
@@ -9,7 +14,6 @@ return {
 	MarketPrice = 1000, -- what every listing costs, in Seige Points
 	TestPoints = 100, -- what the + button gives, in Studio only
 
-	-- skins there are, by id
-	Skins = { [0] = "Developer Pistol" },
+	Skins = names, -- the skins' names, by id (from Skins)
 	StarterSkins = { 0 }, -- what a new player owns
 }

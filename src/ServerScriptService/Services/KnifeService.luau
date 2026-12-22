@@ -9,6 +9,7 @@ local Bodies = require(Shared.Bodies)
 local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
 local Config = require(Shared.KnifeConfig)
+local Skins = require(Shared.Skins)
 local byInstance = require(Shared.Utils.byInstance)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -19,16 +20,17 @@ local DeathService = require(script.Parent.DeathService)
 local GunService = require(script.Parent.GunService)
 local TeamService = require(script.Parent.TeamService)
 local LoadoutService = require(script.Parent.LoadoutService)
-local SettingsService = require(script.Parent.SettingsService)
+local SkinService = require(script.Parent.SkinService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
+local SkinLook = require(script.Parent.Parent.Modules.SkinLook)
 
 local MAX_ORIGIN_DISTANCE = 6 -- how far from the head a swing may say it started
 
 local nextSwing: { [Player]: number } = byInstance()
-local forced: { [any]: string } = byInstance() -- skins given by the setknife command, until they choose their own
+local forced: { [any]: string } = byInstance() -- skins given by the setknife command, until they leave
 
 local KnifeService = {
-	force = nil :: any, -- (who, skin name): gives them that knife until they choose one in Settings (the setknife command)
+	force = nil :: any, -- (who, skin name): gives them that knife until they leave (the setknife command)
 }
 
 -- A knife tool of that skin (KnifeConfig.Skins): its meshes ("Blade") welded to an unseen "Handle" in the middle of the
@@ -88,15 +90,28 @@ local function build(skin: any): Tool?
 	return tool
 end
 
--- Which knife they carry: the one chosen in Settings; a bot's goes by who it is.
-local function skinOf(who: any): any
+-- Which knife they carry, and the skin on it (Shared/Skins): the one they put on in the main menu, or the first
+-- without; a bot's goes by who it is.
+local function skinOf(who: any): (any, number?)
+	local on = SkinService:knife(who)
+	local knife = Config.Skins[1]
 	if forced[who] then
-		return Config.skin(forced[who])
+		knife = Config.skin(forced[who])
+	elseif not who:IsA("Player") then
+		knife = Config.Skins[math.abs(tonumber(who:GetAttribute("UserId")) or 0) % #Config.Skins + 1]
+	elseif on then
+		local model = (Skins.All[on].Weapon :: Skins.Weapon).Model
+		for _, each in Config.Skins do
+			if each.Model == model then
+				knife = each
+			end
+		end
 	end
-	local index = if who:IsA("Player")
-		then SettingsService:get(who, "knife")
-		else math.abs(tonumber(who:GetAttribute("UserId")) or 0) % #Config.Skins + 1
-	return Config.Skins[math.round(index or 1)] or Config.Skins[1]
+	local weapon, wrap = Skins.ByModel[knife.Model], SkinService:forcedWrap(who)
+	if weapon and wrap then
+		return knife, Skins.id(weapon, wrap)
+	end
+	return knife, if on and weapon == on // 100 then on else nil
 end
 
 -- Whoever a swing hits, or something of theirs that can be broken: straight ahead first, then to the sides.
@@ -179,9 +194,9 @@ function KnifeService.init(self)
 		if not backpack then
 			return
 		end
-		local skin = skinOf(who)
+		local skin, look = skinOf(who)
 		local old = backpack:FindFirstChild("Knife")
-		if old and old:GetAttribute(Config.SkinAttribute) == skin.Name then
+		if old and old:GetAttribute(Config.SkinAttribute) == skin.Name and old:GetAttribute(SkinLook.Attribute) == look then
 			return
 		end
 		local knife = made[skin.Name] or build(skin)
@@ -190,6 +205,9 @@ function KnifeService.init(self)
 		end
 		made[skin.Name] = knife
 		local new = knife:Clone()
+		if look then
+			SkinLook.apply(new, look)
+		end
 		new.Parent = backpack
 		if old then -- another was chosen: swapped, in hand if the old one was
 			local inHand = Held.get(who) == old
@@ -200,12 +218,7 @@ function KnifeService.init(self)
 		end
 	end
 	LoadoutService.knife = give
-	SettingsService.changed = function(player, name)
-		if name == "knife" then
-			forced[player] = nil -- their own choice again
-			give(player)
-		end
-	end
+	table.insert(SkinService.changed, give)
 	KnifeService.force = function(who: any, skin: string)
 		forced[who] = skin
 		give(who)

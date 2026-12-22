@@ -6,11 +6,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modules = script.Parent.Parent:WaitForChild("Modules")
 local GunBuilder = require(Modules.GunBuilder)
 local Loadout = require(Modules.Loadout)
+local SkinLook = require(Modules.SkinLook)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Attachments = require(Shared.Attachments)
 local FLAGS = require(Shared.FLAGS)
 local GunConfig = require(Shared.GunConfig)
 local GunModels = require(Shared.GunModels)
 local GrenadeService = require(script.Parent.GrenadeService)
+local SkinService = require(script.Parent.SkinService)
 local Roster = require(Modules.Roster)
 
 local RANDOM_SLOTS = { "Main", "Sidearm" } -- one random gun of each, in hotbar order (see Slot in GunConfig)
@@ -64,8 +67,9 @@ local function spawnGuns(): { string }
 end
 
 -- Puts a gun in the player's backpack and returns it. They never get the same gun twice. To put
--- attachments on it, see AttachmentService.
-function LoadoutService.give(_self, player: Player, gunType: string): Tool?
+-- attachments on it, see AttachmentService. It has their skin for it on; `skin` is another one instead (one picked up
+-- keeps its own), or false for none.
+function LoadoutService.give(_self, player: Player, gunType: string, skin: (number | false)?): Tool?
 	local existing = owned(player, gunType)
 	if existing then
 		return existing
@@ -87,6 +91,10 @@ function LoadoutService.give(_self, player: Player, gunType: string): Tool?
 		end
 	end
 	local tool = source:Clone()
+	local on = if skin == nil then SkinService:gun(player, gunType) else skin
+	if on then
+		SkinLook.apply(tool, on)
+	end
 	tool.Parent = backpack
 	return tool
 end
@@ -132,6 +140,19 @@ function LoadoutService.init(self)
 			task.spawn(onSpawn, player)
 		end
 	end
+	-- their skins came after their guns did: put on the ones they have already
+	table.insert(SkinService.changed, function(player: Player)
+		for _, place in { player:FindFirstChildOfClass("Backpack") or false, player.Character or false } :: { any } do
+			for _, tool in if place then place:GetChildren() else {} do
+				local gunType = tool:IsA("Tool") and tool:GetAttribute("GunType")
+				local skin = gunType and SkinService:gun(player, gunType)
+				if skin and tool:GetAttribute(SkinLook.Attribute) ~= skin then
+					tool:SetAttribute(SkinLook.Attribute, skin)
+					GunBuilder:refit(tool, Attachments.on(tool)) -- made again, so that whoever shows it does too
+				end
+			end
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayer)
 	Roster.onAdded(onPlayer)
 	for _, player in Players:GetPlayers() do

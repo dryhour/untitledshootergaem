@@ -1,6 +1,6 @@
 -- Tuning for the knife, in slot 3 of everyone's inventory. Times in seconds, distances in studs.
 local KnifeConfig = {
-	-- The knives to choose from (Settings), the first for whoever hasn't chosen:
+	-- The knives there are: the first for everyone, the others from crates (Shared/Skins), put on in the main menu:
 	--   Model = which one in Assets.Models.Knives, with its blade along -X
 	--   Turn = degrees it is turned about the blade to stand on its edge, as the first does (edge down, flat to the side)
 	--   Style = how it is swung (Shared/KnifeSwing)
