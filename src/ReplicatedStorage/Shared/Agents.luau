@@ -12,7 +12,7 @@ return {
 		Fragger1 = {
 			Name = "El Ripoff",
 			Short = "ER",
-			Icon = "rbxassetid://87153268113733",
+			Icon = "rbxassetid://102873151838443",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
@@ -28,7 +28,7 @@ return {
 		Fragger2 = {
 			Name = "Immortal Bird",
 			Short = "IB",
-			Icon = "rbxassetid://97407063786212",
+			Icon = "rbxassetid://113517464710171",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
@@ -44,7 +44,7 @@ return {
 		Scanner1 = {
 			Name = "Charge",
 			Short = "CH",
-			Icon = "rbxassetid://115764120555136",
+			Icon = "rbxassetid://138567847189516",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
@@ -60,7 +60,7 @@ return {
 		Smokes1 = {
 			Name = "Ocean Witch",
 			Short = "OW",
-			Icon = "rbxassetid://140656555754624",
+			Icon = "rbxassetid://106920799779586",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
@@ -76,7 +76,7 @@ return {
 		Anchor1 = {
 			Name = "Reze ;)",
 			Short = "RZ",
-			Icon = "rbxassetid://81984832106307",
+			Icon = "rbxassetid://72691957329451",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),

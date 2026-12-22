@@ -2,16 +2,25 @@
 -- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom, with
 -- its bots, who pick once every player has.
 -- The game is seen through it from Workspace.CharacterSelect.Camera, looking at its Character, which takes on a
--- little of the colour of the agent we are looking at. Styled like the shop: see-through black, Roboto, square.
+-- little of the colour of the agent we are looking at. Nobody stands there until an agent is clicked; then it comes on
+-- doing that agent's emote with one of their abilities (EMOTES), slows to a stop on the last frame and holds it.
+-- Clicking the Character does it again. The camera drifts in slowly and round it all the while, and keeps its head in
+-- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
 -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
+local CollectionService = game:GetService("CollectionService")
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AbilityFx = require(Shared:WaitForChild("AbilityFx")) :: any -- with what AbilityLooksController adds to it
 local Agents = require(Shared:WaitForChild("Agents"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
+local Volume = require(Shared:WaitForChild("Volume"))
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent:WaitForChild("Components")
@@ -29,7 +38,118 @@ local PANEL = 0.3 -- and the kit panel, which has more to read on it
 local TINT = 0.3 -- how far the Character goes toward the agent's colour (BodyTintController's)
 local SCENE = "CharacterSelect"
 -- Where Workspace.CharacterSelect.Camera is, for when it hasn't streamed in yet.
-local FALLBACK_VIEW = CFrame.new(-386, 4.77, 160) * CFrame.Angles(0, math.rad(-135), 0)
+local FALLBACK_VIEW = CFrame.new(-384.59, 40.77, 161.41) * CFrame.Angles(0, math.rad(-135), 0)
+-- The camera: each click it eases out (OUT seconds) to PULL studs further back and ORBIT degrees round, then drifts in
+-- to its place over IN seconds; it always sways SWAY degrees.
+local FOLLOW = 4 -- how quickly it goes after the head
+local OUT, IN = 0.7, 7
+local PULL = 2
+local ORBIT = 14
+local SWAY = 1.5
+local APPEAR = 0.2 -- seconds the Character takes to fade in
+local LAST = 0.02 -- seconds before an emote's end that count as its last frame (at the end itself it starts over)
+local SLOW = 0.45 -- seconds of the emote's end that are slowed down, so it eases to a stop
+
+local FINAL_SECONDS = 5 -- the last of these seconds tick, with the timer red and jumping
+local FINAL_TICK = "FinalTicksUI" -- in Assets.Sounds, as the round timer's
+
+local FX = "AgentSelect" -- what our abilities' looks are called
+
+-- What the Character does for each agent: Id, played Times over, then held on its last frame. With Walk it comes that
+-- many studs forward to its place while it does. Shows are the ability's looks, each At that many seconds in; Clear
+-- takes them away. They are given the Character, its place, and that place on the floor.
+type Show = { At: number, Do: (character: Model, place: CFrame, floor: CFrame) -> () }
+type Emote = { Id: string, Times: number, Walk: number?, Shows: { Show }, Clear: (character: Model) -> () }
+local EMOTES: { [string]: Emote } = {
+	Fragger1 = { -- struts out of a Voltage Rift, electricity on his arms
+		Id = "rbxassetid://616168032",
+		Times = 3,
+		Walk = 4.5,
+		Shows = {
+			{ At = 0, Do = function(character, place)
+				AbilityFx.riftPortal(FX, place * CFrame.new(0, 0, 5), 0)
+				AbilityFx.sound((place * CFrame.new(0, 0, 5)).Position, "Glitch", 0.5, 1.2)
+				CollectionService:AddTag(character, "RiftAiming")
+			end },
+		},
+		Clear = function(character)
+			AbilityFx.riftClose(FX)
+			CollectionService:RemoveTag(character, "RiftAiming")
+		end,
+	},
+	Fragger2 = { -- spreads their arms like wings, in Flame Armor
+		Id = "rbxassetid://507776043",
+		Times = 1,
+		Shows = {
+			{ At = 0, Do = function(character)
+				CollectionService:AddTag(character, "FireArmored")
+			end },
+		},
+		Clear = function(character)
+			CollectionService:RemoveTag(character, "FireArmored")
+		end,
+	},
+	Scanner1 = { -- runs in, and the ground shakes where they stop
+		Id = "rbxassetid://507767714",
+		Times = 2,
+		Walk = 5,
+		Shows = {
+			{ At = 1, Do = function(_, _, floor)
+				AbilityFx.mudLand(FX, floor.Position, nil)
+				AbilityFx.sound(floor.Position, "RockBreak", 0.7, 0.8)
+			end },
+			{ At = 2.4, Do = function()
+				AbilityFx.mudEnd(FX)
+			end },
+		},
+		Clear = function()
+			AbilityFx.mudEnd(FX)
+		end,
+	},
+	Smokes1 = { -- floats over Soothe
+		Id = "rbxassetid://616006778",
+		Times = 1,
+		Shows = {
+			{ At = 0, Do = function(character)
+				AbilityFx.sootheOn(FX, character:FindFirstChild("HumanoidRootPart"))
+			end },
+			{ At = 1.6, Do = function() -- it is bright enough to hide their legs
+				AbilityFx.sootheOff(FX)
+			end },
+		},
+		Clear = function()
+			AbilityFx.sootheOff(FX)
+		end,
+	},
+	Anchor1 = { -- walks away from Fire Crackers going off
+		Id = "rbxassetid://616122287",
+		Times = 3,
+		Walk = 4,
+		Shows = {
+			{ At = 0, Do = function(_, _, floor)
+				AbilityFx.crackersOn(FX, (floor * CFrame.new(0, 0, 7)).Position, nil)
+			end },
+			{ At = 0.35, Do = function(_, _, floor)
+				AbilityFx.crackersPop(FX, false)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.25, 1.5)
+			end },
+			{ At = 0.8, Do = function(_, _, floor)
+				AbilityFx.crackersPop(FX, false)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.25, 1.7)
+			end },
+			{ At = 1.4, Do = function(_, _, floor)
+				AbilityFx.crackersPop(FX, true)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.4, 1.3)
+			end },
+			{ At = 2.4, Do = function()
+				AbilityFx.crackersOff(FX)
+			end },
+		},
+		Clear = function()
+			AbilityFx.crackersOff(FX)
+		end,
+	},
+}
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -40,10 +160,30 @@ local gui: ScreenGui
 local timer: TextLabel, nameLabel: TextLabel, roleLabel: TextLabel, colorBar: Frame
 local kitList: Frame, lockButton: TextButton, lockStroke: UIStroke, teamRow: Frame
 local tiles: { [string]: { button: TextButton, taken: TextLabel, stroke: UIStroke } } = {}
+local timerScale: UIScale
+local lastSecond = 0 -- the whole second the timer last showed, for ticking as it changes
 local looking: string? = nil -- the agent we have clicked
 local shownKit: string? = nil -- the agent whose kit is showing
 local showing = false
 local bodyColors: { [BasePart]: Color3 } = {} -- the scene's Character as it was made
+-- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its animations
+type Actor = {
+	model: Model,
+	root: BasePart,
+	head: BasePart,
+	parts: { BasePart },
+	home: CFrame,
+	headHeight: number,
+	floor: number,
+	anchored: boolean,
+	tracks: { [string]: AnimationTrack },
+}
+local actor: Actor? = nil
+-- what it is doing; track is nil until its animation is here, and shown is how many of its Shows have been
+local emote: { id: string, track: AnimationTrack?, played: number, shown: number }? = nil
+local follow: Vector3? = nil -- where the camera takes the head to be
+local clicked = -math.huge -- os.clock() when the camera last started over
+local pulledFrom = 1 -- how far out it was then, 0 to 1
 
 local function takenBy(agent: string): Instance?
 	for _, other in Bots.squad(MatchController:squad()) do
@@ -84,6 +224,173 @@ local function view(): CFrame
 	local folder = scene()
 	local mark = folder and folder:FindFirstChild("Camera")
 	return if mark and mark:IsA("BasePart") then mark.CFrame else FALLBACK_VIEW
+end
+
+-- How see-through the Character is: 1 is not there.
+local function setGone(body: Actor, gone: number)
+	for _, part in body.parts do
+		if part.LocalTransparencyModifier ~= gone then
+			part.LocalTransparencyModifier = gone
+		end
+	end
+end
+
+-- Ends what it is doing, and its ability's looks.
+local function endEmote()
+	local was = emote
+	emote = nil
+	if was and was.track and actor then
+		was.track:Stop(0)
+		pcall(EMOTES[was.id].Clear, actor.model)
+	end
+end
+
+-- Puts the Character back as it was.
+local function dropActor()
+	endEmote()
+	local was = actor
+	actor, follow = nil, nil
+	if was then
+		for _, track in was.tracks do
+			track:Destroy()
+		end
+		setGone(was, 0)
+		if was.root.Parent then
+			was.root.CFrame = was.home
+			was.root.Anchored = was.anchored
+		end
+	end
+end
+
+-- The Character, held still for its emotes, with all of them loaded. Nil until it has streamed in.
+local function getActor(): Actor?
+	local folder = scene()
+	local body = folder and folder:FindFirstChild("Character")
+	local root = body and body:FindFirstChild("HumanoidRootPart")
+	local head = body and body:FindFirstChild("Head")
+	local foot = body and body:FindFirstChild("LeftFoot")
+	local humanoid = body and body:FindFirstChildOfClass("Humanoid")
+	if actor and actor.root == root and actor.head == head then
+		return actor
+	end
+	if
+		not (body and body:IsA("Model") and root and root:IsA("BasePart") and head and head:IsA("BasePart"))
+		or not (foot and foot:IsA("BasePart") and humanoid)
+	then
+		return nil
+	end
+	local wanted = emote and emote.id
+	dropActor()
+	if wanted then -- asked for before it was here
+		emote = { id = wanted, track = nil, played = 0, shown = 0 }
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+	animator.Parent = humanoid
+	local made: Actor = {
+		model = body,
+		root = root,
+		head = head,
+		parts = {},
+		home = root.CFrame,
+		headHeight = head.Position.Y,
+		floor = foot.Position.Y - foot.Size.Y / 2,
+		anchored = root.Anchored,
+		tracks = {},
+	}
+	for _, part in body:GetDescendants() do
+		if part:IsA("BasePart") then
+			table.insert(made.parts, part)
+		end
+	end
+	for id, info in EMOTES do -- now, so that none has to be waited for when it is clicked
+		local animation = Instance.new("Animation")
+		animation.AnimationId = info.Id
+		local ok, track = pcall(animator.LoadAnimation, animator, animation)
+		if ok then
+			track.Priority = Enum.AnimationPriority.Action
+			track.Looped = true
+			made.tracks[id] = track
+		end
+	end
+	root.Anchored = true
+	actor = made
+	return made
+end
+
+-- How far out the camera is, 0 to 1: see OUT and IN.
+local function pull(): number
+	local since = os.clock() - clicked
+	if since == math.huge then
+		return 1
+	elseif since < OUT then
+		return pulledFrom + (1 - pulledFrom) * TweenService:GetValue(since / OUT, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+	end
+	local t = math.min((since - OUT) / IN, 1)
+	return 1 - TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+end
+
+-- Has the Character do agent `id`'s emote from the start.
+local function playEmote(id: string)
+	if not EMOTES[id] then
+		return
+	end
+	endEmote()
+	emote = { id = id, track = nil, played = 0, shown = 0 }
+	pulledFrom = pull()
+	clicked = os.clock()
+end
+
+-- Every frame: the emote goes on, slows to a stop and is held on its last frame. The Character isn't there until its
+-- animation is, so it is never seen just standing.
+local function stepEmote(body: Actor, dt: number)
+	local now = emote
+	local track = now and body.tracks[now.id]
+	if not now or not track or track.Length <= 0 then
+		setGone(body, 1)
+		return
+	end
+	local info = EMOTES[now.id]
+	if not now.track then
+		track:Play(0, 1, 0) -- we say where it is (below), so it stops just where it should whatever the frame rate
+		now.track = track
+	else
+		now.played += dt
+	end
+	local total = track.Length * info.Times - LAST
+	local steady = total - SLOW
+	local over = math.clamp(now.played - steady, 0, SLOW * 2)
+	local at = math.min(now.played, steady) + over - over * over / (SLOW * 4) -- its speed goes evenly to nothing
+	track.TimePosition = at % track.Length
+	body.root.CFrame = body.home * CFrame.new(0, 0, (info.Walk or 0) * (1 - at / total))
+	setGone(body, 1 - math.clamp(now.played / APPEAR, 0, 1))
+	while info.Shows[now.shown + 1] and now.played >= info.Shows[now.shown + 1].At do
+		now.shown += 1
+		local floor = body.home + Vector3.new(0, body.floor - body.home.Position.Y, 0)
+		local ok, problem = pcall(info.Shows[now.shown].Do, body.model, body.home, floor)
+		if not ok then
+			warn(`Agent select: {now.id}'s ability didn't show: {problem}`)
+		end
+	end
+end
+
+-- Where the camera is: at the scene's Camera, moved sideways and up and down to keep the Character's head where it is
+-- in the picture, in the middle, then round it and back from it as pull and the sway say.
+local function followed(dt: number): CFrame
+	local mark = view()
+	local body = getActor()
+	if not body then
+		return mark
+	end
+	stepEmote(body, dt)
+	local head = body.head.Position
+	local from = follow or head
+	local at = from:Lerp(head, 1 - math.exp(-FOLLOW * dt))
+	follow = at
+	local across = (at - mark.Position):Dot(mark.RightVector)
+	local base = mark + mark.RightVector * across + Vector3.new(0, at.Y - body.headHeight, 0)
+	local out = pull()
+	local turn = math.rad(ORBIT * out + SWAY * math.sin(os.clock() * 0.4))
+	return CFrame.new(at) * CFrame.Angles(0, turn, 0) * CFrame.new(-at) * base * CFrame.new(0, 0, PULL * out)
 end
 
 local function text(parent: Instance, value: string, size: number, spec: { [any]: any }?): TextLabel
@@ -183,12 +490,48 @@ local function showKit(id: string)
 	end
 end
 
-local function refresh()
-	local state = MatchController.current
-	if not state then
+local function tick()
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local sounds = assets and assets:FindFirstChild("Sounds")
+	local source = sounds and sounds:FindFirstChild(FINAL_TICK)
+	if not source or not source:IsA("Sound") then
 		return
 	end
-	timer.Text = UI.clock(state.selectEnds - workspace:GetServerTimeNow())
+	local sound = source:Clone()
+	sound.SoundGroup = Volume.group()
+	sound.Parent = SoundService
+	sound.Ended:Once(function()
+		sound:Destroy()
+	end)
+	sound:Play()
+end
+
+-- Every frame: how long is left, with a warning as it runs out.
+local function countDown()
+	local state = MatchController.current
+	if not state or not state.selectEnds then
+		return
+	end
+	local left = state.selectEnds - workspace:GetServerTimeNow()
+	timer.Text = UI.clock(left)
+	local second = math.ceil(left)
+	if second == lastSecond then
+		return
+	end
+	lastSecond = second
+	local final = second <= FINAL_SECONDS
+	timer.TextColor3 = if final then UI.Theirs else Parts.White
+	if final and second >= 1 then
+		tick()
+		timerScale.Scale = 1.35
+		TweenService:Create(timerScale, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+end
+
+local function refresh()
+	if not MatchController.current then
+		return
+	end
 	local locked = player:GetAttribute("Locked") == true
 	local mine = player:GetAttribute("Agent")
 	if locked and mine then
@@ -203,6 +546,9 @@ local function refresh()
 	end
 	if looking then
 		showKit(looking)
+		if not emote or emote.id ~= looking then -- given to us, not clicked
+			playEmote(looking)
+		end
 	end
 	tintBody(if looking then Agents.All[looking].Color else nil)
 	local blocked = looking == nil or takenBy(looking) ~= nil
@@ -263,12 +609,15 @@ local function setShowing(show: boolean)
 	if show then
 		looking = nil
 		shownKit = nil
+		clicked, pulledFrom = -math.huge, 1
+		lastSecond = 0
 		task.spawn(function() -- the scene may be far from where we are, so ask for it
 			pcall(player.RequestStreamAroundAsync, player, view().Position, 5)
 		end)
-		RunService:BindToRenderStep("AgentSelectCamera", Enum.RenderPriority.Last.Value + 5, function()
+		RunService:BindToRenderStep("AgentSelectCamera", Enum.RenderPriority.Last.Value + 5, function(dt)
 			camera.CameraType = Enum.CameraType.Scriptable
-			camera.CFrame = view()
+			camera.CFrame = followed(dt)
+			countDown()
 		end)
 		task.spawn(function()
 			while showing do
@@ -279,6 +628,7 @@ local function setShowing(show: boolean)
 	else
 		RunService:UnbindFromRenderStep("AgentSelectCamera")
 		camera.CameraType = Enum.CameraType.Custom
+		dropActor()
 		tintBody(nil)
 	end
 end
@@ -296,6 +646,23 @@ local function build()
 		Parent = gui,
 		New "UIGradient" { Transparency = Parts.fade(0, 0.35, 0.3, 0.85, 0.5, 1, 0.7, 0.85, 1, 0.35) },
 	}
+	-- over the Character: clicking it does the emote again
+	local again = New "TextButton" {
+		Name = "Character",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.55),
+		Size = UDim2.fromScale(0.3, 0.7),
+		ZIndex = 0, -- under everything else that can be clicked
+		Parent = gui,
+	}
+	again.Activated:Connect(function()
+		if looking then
+			playEmote(looking)
+		end
+	end)
 	local content = New "Frame" {
 		Name = "Content",
 		BackgroundTransparency = 1,
@@ -311,6 +678,7 @@ local function build()
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextStrokeTransparency = 0.7,
 	})
+	timerScale = New "UIScale" { Parent = timer }
 	text(content, "CHOOSE YOUR AGENT", 14, {
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 74),
@@ -370,6 +738,7 @@ local function build()
 				return
 			end
 			looking = id
+			playEmote(id)
 			MatchController:send("hover", id)
 			refresh()
 		end)
@@ -432,6 +801,15 @@ function AgentSelect.start(_self)
 		return -- no matches
 	end
 	build()
+	task.spawn(function() -- the emotes, ahead of time
+		local animations = {}
+		for _, info in EMOTES do
+			local animation = Instance.new("Animation")
+			animation.AnimationId = info.Id
+			table.insert(animations, animation)
+		end
+		pcall(ContentProvider.PreloadAsync, ContentProvider, animations)
+	end)
 	MatchController:onChanged(function(state)
 		setShowing(state.phase == "select" and state.me ~= nil)
 	end)
