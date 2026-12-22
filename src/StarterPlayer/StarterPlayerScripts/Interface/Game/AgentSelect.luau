@@ -2,8 +2,8 @@
 -- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom, with
 -- its bots, who pick once every player has.
 -- The game is seen through it from Workspace.CharacterSelect.Camera, looking at its Character, which takes on a
--- little of the colour of the agent we are looking at. Nobody stands there until an agent is clicked; then it comes on
--- doing that agent's emote with one of their abilities (EMOTES), slows to a stop on the last frame and holds it.
+-- little of the colour of the agent we are looking at and wears what they do. Nobody stands there until an agent is clicked; then it comes on
+-- flossing with one of that agent's abilities (EMOTES), slows to a stop on the last frame and holds it.
 -- Clicking the Character does it again. The camera drifts in slowly and round it all the while, and keeps its head in
 -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
 -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
@@ -17,6 +17,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AbilityFx = require(Shared:WaitForChild("AbilityFx")) :: any -- with what AbilityLooksController adds to it
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Agents = require(Shared:WaitForChild("Agents"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
@@ -55,16 +56,15 @@ local FINAL_TICK = "FinalTicksUI" -- in Assets.Sounds, as the round timer's
 
 local FX = "AgentSelect" -- what our abilities' looks are called
 
--- What the Character does for each agent: Id, played Times over, then held on its last frame. With Walk it comes that
--- many studs forward to its place while it does. Shows are the ability's looks, each At that many seconds in; Clear
--- takes them away. They are given the Character, its place, and that place on the floor.
+local FLOSS = "rbxassetid://5917459365" -- Roblox's own; what the Character does for every agent
+local TIMES = 2 -- how many times over, then it is held on its last frame
+
+-- The ability that goes with it for each agent. Shows are its looks, each At that many seconds in; Clear takes them
+-- away. They are given the Character, its place, and that place on the floor.
 type Show = { At: number, Do: (character: Model, place: CFrame, floor: CFrame) -> () }
-type Emote = { Id: string, Times: number, Walk: number?, Shows: { Show }, Clear: (character: Model) -> () }
+type Emote = { Shows: { Show }, Clear: (character: Model) -> () }
 local EMOTES: { [string]: Emote } = {
-	Fragger1 = { -- struts out of a Voltage Rift, electricity on his arms
-		Id = "rbxassetid://616168032",
-		Times = 3,
-		Walk = 4.5,
+	Fragger1 = { -- in front of a Voltage Rift, electricity on their arms
 		Shows = {
 			{ At = 0, Do = function(character, place)
 				AbilityFx.riftPortal(FX, place * CFrame.new(0, 0, 5), 0)
@@ -77,9 +77,7 @@ local EMOTES: { [string]: Emote } = {
 			CollectionService:RemoveTag(character, "RiftAiming")
 		end,
 	},
-	Fragger2 = { -- spreads their arms like wings, in Flame Armor
-		Id = "rbxassetid://507776043",
-		Times = 1,
+	Fragger2 = { -- in Flame Armor
 		Shows = {
 			{ At = 0, Do = function(character)
 				CollectionService:AddTag(character, "FireArmored")
@@ -89,10 +87,7 @@ local EMOTES: { [string]: Emote } = {
 			CollectionService:RemoveTag(character, "FireArmored")
 		end,
 	},
-	Scanner1 = { -- runs in, and the ground shakes where they stop
-		Id = "rbxassetid://507767714",
-		Times = 2,
-		Walk = 5,
+	Scanner1 = { -- the ground shakes under them
 		Shows = {
 			{ At = 1, Do = function(_, _, floor)
 				AbilityFx.mudLand(FX, floor.Position, nil)
@@ -106,9 +101,7 @@ local EMOTES: { [string]: Emote } = {
 			AbilityFx.mudEnd(FX)
 		end,
 	},
-	Smokes1 = { -- floats over Soothe
-		Id = "rbxassetid://616006778",
-		Times = 1,
+	Smokes1 = { -- over Soothe
 		Shows = {
 			{ At = 0, Do = function(character)
 				AbilityFx.sootheOn(FX, character:FindFirstChild("HumanoidRootPart"))
@@ -121,10 +114,7 @@ local EMOTES: { [string]: Emote } = {
 			AbilityFx.sootheOff(FX)
 		end,
 	},
-	Anchor1 = { -- walks away from Fire Crackers going off
-		Id = "rbxassetid://616122287",
-		Times = 3,
-		Walk = 4,
+	Anchor1 = { -- in front of Fire Crackers going off
 		Shows = {
 			{ At = 0, Do = function(_, _, floor)
 				AbilityFx.crackersOn(FX, (floor * CFrame.new(0, 0, 7)).Position, nil)
@@ -166,17 +156,17 @@ local looking: string? = nil -- the agent we have clicked
 local shownKit: string? = nil -- the agent whose kit is showing
 local showing = false
 local bodyColors: { [BasePart]: Color3 } = {} -- the scene's Character as it was made
--- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its animations
+-- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its floss
 type Actor = {
 	model: Model,
 	root: BasePart,
 	head: BasePart,
-	parts: { BasePart },
+	parts: { BasePart | Decal }, -- everything of it that can be seen
 	home: CFrame,
 	headHeight: number,
 	floor: number,
 	anchored: boolean,
-	tracks: { [string]: AnimationTrack },
+	track: AnimationTrack?,
 }
 local actor: Actor? = nil
 -- what it is doing; track is nil until its animation is here, and shown is how many of its Shows have been
@@ -226,6 +216,15 @@ local function view(): CFrame
 	return if mark and mark:IsA("BasePart") then mark.CFrame else FALLBACK_VIEW
 end
 
+local function findParts(body: Actor)
+	table.clear(body.parts)
+	for _, item in body.model:GetDescendants() do
+		if item:IsA("BasePart") or item:IsA("Decal") then
+			table.insert(body.parts, item)
+		end
+	end
+end
+
 -- How see-through the Character is: 1 is not there.
 local function setGone(body: Actor, gone: number)
 	for _, part in body.parts do
@@ -251,8 +250,11 @@ local function dropActor()
 	local was = actor
 	actor, follow = nil, nil
 	if was then
-		for _, track in was.tracks do
-			track:Destroy()
+		if was.track then
+			was.track:Destroy()
+		end
+		if AgentLooks.dress(was.model, nil) then
+			findParts(was)
 		end
 		setGone(was, 0)
 		if was.root.Parent then
@@ -262,7 +264,7 @@ local function dropActor()
 	end
 end
 
--- The Character, held still for its emotes, with all of them loaded. Nil until it has streamed in.
+-- The Character, held still for its emote, with that loaded. Nil until it has streamed in.
 local function getActor(): Actor?
 	local folder = scene()
 	local body = folder and folder:FindFirstChild("Character")
@@ -295,23 +297,19 @@ local function getActor(): Actor?
 		headHeight = head.Position.Y,
 		floor = foot.Position.Y - foot.Size.Y / 2,
 		anchored = root.Anchored,
-		tracks = {},
+		track = nil,
 	}
-	for _, part in body:GetDescendants() do
-		if part:IsA("BasePart") then
-			table.insert(made.parts, part)
-		end
+	findParts(made)
+	-- Now, so that it doesn't have to be waited for when an agent is clicked.
+	local animation = Instance.new("Animation")
+	animation.AnimationId = FLOSS
+	local ok, track = pcall(animator.LoadAnimation, animator, animation)
+	if ok then
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = true
+		made.track = track
 	end
-	for id, info in EMOTES do -- now, so that none has to be waited for when it is clicked
-		local animation = Instance.new("Animation")
-		animation.AnimationId = info.Id
-		local ok, track = pcall(animator.LoadAnimation, animator, animation)
-		if ok then
-			track.Priority = Enum.AnimationPriority.Action
-			track.Looped = true
-			made.tracks[id] = track
-		end
-	end
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- no "Character" over its head
 	root.Anchored = true
 	actor = made
 	return made
@@ -344,24 +342,26 @@ end
 -- animation is, so it is never seen just standing.
 local function stepEmote(body: Actor, dt: number)
 	local now = emote
-	local track = now and body.tracks[now.id]
+	local track = body.track
 	if not now or not track or track.Length <= 0 then
 		setGone(body, 1)
 		return
 	end
 	local info = EMOTES[now.id]
+	if AgentLooks.dress(body.model, now.id) then
+		findParts(body)
+	end
 	if not now.track then
 		track:Play(0, 1, 0) -- we say where it is (below), so it stops just where it should whatever the frame rate
 		now.track = track
 	else
 		now.played += dt
 	end
-	local total = track.Length * info.Times - LAST
+	local total = track.Length * TIMES - LAST
 	local steady = total - SLOW
 	local over = math.clamp(now.played - steady, 0, SLOW * 2)
 	local at = math.min(now.played, steady) + over - over * over / (SLOW * 4) -- its speed goes evenly to nothing
 	track.TimePosition = at % track.Length
-	body.root.CFrame = body.home * CFrame.new(0, 0, (info.Walk or 0) * (1 - at / total))
 	setGone(body, 1 - math.clamp(now.played / APPEAR, 0, 1))
 	while info.Shows[now.shown + 1] and now.played >= info.Shows[now.shown + 1].At do
 		now.shown += 1
@@ -801,14 +801,10 @@ function AgentSelect.start(_self)
 		return -- no matches
 	end
 	build()
-	task.spawn(function() -- the emotes, ahead of time
-		local animations = {}
-		for _, info in EMOTES do
-			local animation = Instance.new("Animation")
-			animation.AnimationId = info.Id
-			table.insert(animations, animation)
-		end
-		pcall(ContentProvider.PreloadAsync, ContentProvider, animations)
+	task.spawn(function() -- the floss, ahead of time
+		local animation = Instance.new("Animation")
+		animation.AnimationId = FLOSS
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { animation })
 	end)
 	MatchController:onChanged(function(state)
 		setShowing(state.phase == "select" and state.me ~= nil)

@@ -9,6 +9,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
@@ -66,6 +67,7 @@ local function build(id: number, snapshot: Snapshot): Model?
 		root:SetAttribute(name, value)
 	end
 	puppet:SetAttribute(Bodies.Attribute, id)
+	AgentLooks.dress(puppet, AgentLooks.agentOf(id))
 	if snapshot.bot then
 		CollectionService:AddTag(puppet, Bots.CharacterTag)
 	end

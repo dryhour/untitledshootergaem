@@ -1,6 +1,7 @@
 -- The agents everyone picks from at the start of a match (MatchService). A team can't have the same one twice.
 --   Short = their initials, shown where there is no room for (or no) Icon
 --   Icon = their picture, for agent select and the top bar
+--   Character = their model in Assets.Characters, for what they wear (AgentLooks)
 --   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
@@ -10,9 +11,10 @@ return {
 
 	All = {
 		Fragger1 = {
-			Name = "El Ripoff",
-			Short = "ER",
-			Icon = "rbxassetid://102873151838443",
+			Name = "Cameraman",
+			Short = "CM",
+			Icon = "rbxassetid://94369335297829",
+			Character = "Cameraman",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
@@ -26,9 +28,10 @@ return {
 			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 300 }, -- E, the signature
 		},
 		Fragger2 = {
-			Name = "Immortal Bird",
-			Short = "IB",
-			Icon = "rbxassetid://113517464710171",
+			Name = "Burning Guy",
+			Short = "BG",
+			Icon = "rbxassetid://80089829953524",
+			Character = "Burning Guy",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
@@ -42,9 +45,10 @@ return {
 			Expensive = { Name = "Flame Armor", Item = "FlameArmor", Price = 300 }, -- E
 		},
 		Scanner1 = {
-			Name = "Charge",
-			Short = "CH",
-			Icon = "rbxassetid://138567847189516",
+			Name = "Lady",
+			Short = "LD",
+			Icon = "rbxassetid://98249294271265",
+			Character = "Lady",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
@@ -58,9 +62,10 @@ return {
 			Expensive = { Name = "Scan", Item = "Scan", Price = 300 }, -- E
 		},
 		Smokes1 = {
-			Name = "Ocean Witch",
-			Short = "OW",
-			Icon = "rbxassetid://106920799779586",
+			Name = "Puffo",
+			Short = "PF",
+			Icon = "rbxassetid://116495198621992",
+			Character = "Puffo",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
@@ -74,9 +79,10 @@ return {
 			Expensive = { Name = "Soothe", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
-			Name = "Reze ;)",
+			Name = "Reze",
 			Short = "RZ",
-			Icon = "rbxassetid://72691957329451",
+			Icon = "rbxassetid://77970769518265",
+			Character = "Reze",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),

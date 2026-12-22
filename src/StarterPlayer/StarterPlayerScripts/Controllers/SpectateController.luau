@@ -127,8 +127,8 @@ local function clearView()
 	end
 	if hidden then
 		for _, d in hidden:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.LocalTransparencyModifier = 0
+			if d:IsA("BasePart") or d:IsA("Decal") then
+				(d :: any).LocalTransparencyModifier = 0
 			end
 		end
 		hidden = nil
@@ -204,8 +204,8 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 		hidden = character
 	end
 	for _, d in character:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.LocalTransparencyModifier = 1 -- the real gun, arms and head: we are looking out of them
+		if d:IsA("BasePart") or d:IsA("Decal") then
+			(d :: any).LocalTransparencyModifier = 1 -- the real gun, arms and head: we are looking out of them
 		end
 	end
 

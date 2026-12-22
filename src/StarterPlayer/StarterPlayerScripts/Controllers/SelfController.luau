@@ -10,6 +10,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("MovementConfig"))
 local Held = require(Shared:WaitForChild("Held"))
@@ -73,6 +74,7 @@ local function build(cframe: CFrame, snapshot: Snapshot): Model?
 	for name, value in snapshot.rootAttrs do
 		root:SetAttribute(name, value)
 	end
+	AgentLooks.dress(made, AgentLooks.agentOf(player.UserId))
 	made:PivotTo(cframe)
 	made.ChildAdded:Connect(hideLook) -- also when Held puts the same one there again, with a sight on it, say
 	made.Parent = workspace
