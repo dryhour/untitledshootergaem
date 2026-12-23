@@ -1,0 +1,24 @@
+{
+ "male": {
+  "model": 122411537363136,
+  "skin_color": 121191563050228,
+  "skin_normal": 73860336124969,
+  "skin_roughness": 133484038785705,
+  "eye": 82539612360096,
+  "uniform_color": 126402628746249,
+  "uniform_roughness": 106253835290843,
+  "game_model": 79541940746906,
+  "pieces_model": 89565126337022
+ },
+ "female": {
+  "model": 95016647887036,
+  "skin_color": 97744134477986,
+  "skin_normal": 109685042297310,
+  "skin_roughness": 73105728536643,
+  "eye": 90848458724967,
+  "uniform_color": 97835643771824,
+  "uniform_roughness": 105404445274382,
+  "game_model": 93164320912770,
+  "pieces_model": 86575427823861
+ }
+}

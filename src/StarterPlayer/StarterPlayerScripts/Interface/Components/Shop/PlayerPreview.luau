@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local Held = require(Shared:WaitForChild("Held"))
+local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local New = require(script.Parent.Parent.New)
 
@@ -139,6 +140,7 @@ function PlayerPreview.new()
 	local look = Springs.new(Vector2.zero, SPEED, DAMPING) -- yaw and pitch, from the body
 	local body: Model? = nil -- the unseen one
 	local bodyPairs: { Pair } = {}
+	local skin: any = nil -- the new body (Shared/PlayerBody), drawn over the picture's limbs
 	local heads: { [Instance]: boolean } = {}
 	local tool: Tool? = nil -- the gun in its hands, a copy
 	local toolPairs: { { drawn: BasePart, at: CFrame } } = {} -- `at` is from the hand
@@ -157,6 +159,9 @@ function PlayerPreview.new()
 		end
 		tool, toolDrawn, toolOf, toolParts = nil, nil, nil, 0
 		toolPairs = {}
+		if skin then
+			PlayerBody.hold(skin, nil)
+		end
 	end
 
 	local function holdGun(source: Tool?)
@@ -219,6 +224,9 @@ function PlayerPreview.new()
 		drawn.Parent = world
 		copy.Parent = body
 		tool, toolDrawn = copy, drawn
+		if skin then
+			PlayerBody.hold(skin, copy)
+		end
 	end
 
 	local function step(dt: number)
@@ -250,6 +258,9 @@ function PlayerPreview.new()
 			local at = toPicture * pair.real.CFrame
 			pair.drawn.CFrame = if heads[pair.real] then turned * at else at
 		end
+		if skin then
+			PlayerBody.pose(skin)
+		end
 		local hand = now:FindFirstChild("RightHand") :: BasePart?
 		if hand then
 			local at = toPicture * hand.CFrame
@@ -273,7 +284,7 @@ function PlayerPreview.new()
 			body:Destroy()
 			body = nil
 		end
-		bodyPairs, heads = {}, {}
+		bodyPairs, heads, skin = {}, {}, nil
 		world:ClearAllChildren()
 	end
 
@@ -292,6 +303,7 @@ function PlayerPreview.new()
 		own.EvaluateStateMachine = false
 		local drawn, pairs_ = still(made)
 		body, bodyPairs, heads = made, pairs_, headParts(made)
+		skin = PlayerBody.still(drawn, character)
 		made:PivotTo(HOME)
 		made.Parent = workspace -- in the world first: animations don't load outside it
 		drawn.Parent = world

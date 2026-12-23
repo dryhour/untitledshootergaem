@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Agents = require(script.Parent:WaitForChild("Agents"))
 local Bodies = require(script.Parent:WaitForChild("Bodies"))
+local PlayerBody = require(script.Parent:WaitForChild("PlayerBody"))
 
 local AgentLooks = {}
 
@@ -21,8 +22,8 @@ local function templateOf(agent: string): Instance?
 	return if info and info.Character and characters then characters:FindFirstChild(info.Character) else nil
 end
 
--- A copy of one part with only what it looks like, fixed to `limb` where it is on `from`.
-local function wear(part: BasePart, from: BasePart, limb: BasePart, gone: number)
+-- A copy of one part with only what it looks like, fixed to `limb` where it is on `from`, moved by `shift`.
+local function wear(part: BasePart, from: BasePart, limb: BasePart, gone: number, shift: CFrame)
 	local copy = part:Clone()
 	for _, item in copy:GetDescendants() do
 		if item:IsA("Decal") then -- (and Textures)
@@ -34,7 +35,7 @@ local function wear(part: BasePart, from: BasePart, limb: BasePart, gone: number
 	copy.Anchored, copy.CanCollide, copy.CanQuery, copy.CanTouch, copy.Massless = false, false, false, false, true
 	copy.LocalTransparencyModifier = gone
 	copy:SetAttribute(WORN, true)
-	local at = from.CFrame:ToObjectSpace(part.CFrame)
+	local at = shift * from.CFrame:ToObjectSpace(part.CFrame)
 	copy.CFrame = limb.CFrame * at
 	local weld = Instance.new("Weld")
 	weld.Part0, weld.Part1, weld.C0 = limb, copy, at
@@ -57,9 +58,11 @@ function AgentLooks.agentNamed(name: string): string?
 	return if type(agent) == "string" then agent else nil
 end
 
--- Puts `agent`'s looks on `body` in place of those it has (nil: none). Returns whether anything changed.
+-- Puts `agent`'s looks on `body` in place of those it has (nil: none), over the new body if everyone has those
+-- (Shared/PlayerBody). Returns whether anything changed.
 function AgentLooks.dress(body: Model, agent: string?): boolean
-	if body:GetAttribute(WEARS) == agent then
+	local new = PlayerBody.of(agent)
+	if body:GetAttribute(WEARS) == agent and body:GetAttribute(PlayerBody.Attribute) == new then
 		return false
 	end
 	local template = if agent then templateOf(agent) else nil
@@ -72,9 +75,11 @@ function AgentLooks.dress(body: Model, agent: string?): boolean
 		end
 	end
 	body:SetAttribute(WEARS, agent)
+	local isNew = PlayerBody.wear(body, new, agent)
 	if not template then
 		return true
 	end
+	local shift = if isNew then PlayerBody.shift(agent) else CFrame.identity
 	for _, from in template:GetChildren() do
 		local limb = body:FindFirstChild(from.Name)
 		if not from:IsA("BasePart") or not limb or not limb:IsA("BasePart") then
@@ -82,8 +87,11 @@ function AgentLooks.dress(body: Model, agent: string?): boolean
 		end
 		local gone = limb.LocalTransparencyModifier -- as hidden as the limb is
 		for _, item in from:GetDescendants() do
+			if isNew and not PlayerBody.keeps(item) then
+				continue
+			end
 			if item:IsA("BasePart") then
-				wear(item, from, limb, gone)
+				wear(item, from, limb, gone, shift)
 			elseif item:IsA("Decal") and item.Parent == from then
 				local copy = item:Clone()
 				copy.LocalTransparencyModifier = gone

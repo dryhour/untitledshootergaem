@@ -12,6 +12,7 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LimbIK = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("LimbIK"))
+local PlayerBody = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlayerBody"))
 local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RackPose"))
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local CameraController = require(script.Parent.CameraController)
@@ -353,6 +354,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 			end
 		end
 		dress(armsModel, character)
+		viewmodel.skin = PlayerBody.arms(armsModel, character, viewmodel.arms, armsConfig.Scale or 1, tool) -- the new body's, over them
 		armsModel.Parent = model
 	end
 
@@ -449,6 +451,9 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		arm.upper.CFrame, arm.lower.CFrame =
 			LimbIK.solve(arm, arm.hand.CFrame, view * arm.shoulder, view:VectorToWorldSpace(arm.pole))
+	end
+	if viewmodel.skin then
+		PlayerBody.pose(viewmodel.skin, view)
 	end
 	if viewmodel.muzzle then
 		viewmodel.anchor.CFrame = ViewmodelController:toWorld(viewmodel.muzzle.WorldCFrame)
