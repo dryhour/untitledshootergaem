@@ -99,9 +99,9 @@ function PlayerRow.new(order: number, color: Color3)
 		kills.Text = tostring(player.kills)
 		deaths.Text = tostring(player.deaths)
 		assists.Text = tostring(player.assists)
-		credits.Text = UI.credits(player.credits)
-		ping.Text = `{player.ping} ms`
-		ping.TextColor3 = pingColor(player.ping)
+		credits.Text = if player.credits then UI.credits(player.credits) else "–" -- (only matches have credits)
+		ping.Text = if player.ping then `{player.ping} ms` else "BOT"
+		ping.TextColor3 = if player.ping then pingColor(player.ping) else Theme.Soft
 		local fade = if player.alive then 0 else 0.5
 		for _, label in { name, kills, deaths, assists, credits, ping } do
 			label.TextTransparency = fade

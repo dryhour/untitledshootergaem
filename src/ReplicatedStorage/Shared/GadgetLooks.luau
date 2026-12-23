@@ -1,5 +1,8 @@
--- The placeholder parts of the gadgets AbilityService hands out (by item key: size and colour), made on the server for
--- the tool and on the client for the loadout's picture. Swap the part made here, as for Bomb.part.
+-- How the gadgets look: the models in Assets.Models.Gadgets (Flashbang, Smoke, Drone, Dropcam and the DropcamWheel, StimPistol with its StimSlide and StimCartridge, C4 and the C4Detonator), each
+-- one mesh. Made on the server for the tool and what is put down, and on the client for the loadout's picture.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- what stands in for one without a model, by item key: size and colour
 local Looks = {
 	Flash = { Vector3.new(0.6, 1, 0.6), Color3.fromRGB(230, 230, 235) },
 	Drone = { Vector3.new(1.4, 0.5, 1.4), Color3.fromRGB(60, 175, 120) },
@@ -8,8 +11,73 @@ local Looks = {
 
 local GadgetLooks = {}
 
+-- How a body holds one (Tool.Grip), by model name, for those not simply held by the middle.
+GadgetLooks.Grips = {
+	-- its end in the palm
+	C4 = CFrame.new(0.4, -0.1, 0.1, -0.282216, 0.928463, 0.241476, 0.188144, 0.300385, -0.935078, -0.940721, -0.218462, -0.259458),
+	-- upright in the fist, its button over the thumb
+	C4Detonator = CFrame.new(0, -0.12, -0.06, 0.099504, -0.990148, -0.098523, 0, 0.099015, -0.995086, 0.995037, 0.099015, 0.009852),
+	-- by one of its side handles
+	Spike = CFrame.new(0.7, -0.07, 0, -0.340755, 0.93828, 0.059309, 0.340755, 0.182054, -0.922357, -0.876226, -0.294088, -0.381759),
+} :: { [string]: CFrame }
+
+-- A copy of the model called `name`, loose and touching nothing, or nil without one.
+function GadgetLooks.model(name: string): MeshPart?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local models = assets and assets:FindFirstChild("Models")
+	local folder = models and models:FindFirstChild("Gadgets")
+	local source = folder and folder:FindFirstChild(name)
+	if not source or not source:IsA("MeshPart") then
+		return nil
+	end
+	local copy = source:Clone()
+	copy.Anchored = false
+	copy.CanCollide = false
+	copy.CanTouch = false
+	copy.CanQuery = false
+	copy.Massless = true
+	return copy
+end
+
+-- The Stim Pistol (the ability Soothe): its body, named "gun" with the attachments a gun's has, its cartridge, named
+-- "Mag", where it locks in, and its slide, named "Slide", with a SlideWeld like a gun's (not joined to anything yet).
+-- Loose, for whoever asks to put in a hand. Nil without the models.
+function GadgetLooks.stimPistol(): (MeshPart?, MeshPart?, MeshPart?)
+	local body, cartridge = GadgetLooks.model("StimPistol"), GadgetLooks.model("StimCartridge")
+	local at = body and body:FindFirstChild("Cartridge")
+	if not body or not cartridge or not at or not at:IsA("Attachment") then
+		return nil, nil, nil
+	end
+	body.Name, cartridge.Name = "gun", "Mag"
+	cartridge.CFrame = body.CFrame * at.CFrame
+	local slide = GadgetLooks.model("StimSlide")
+	local rest = body:FindFirstChild("Slide")
+	if slide and rest and rest:IsA("Attachment") then
+		slide.Name = "Slide"
+		slide.CFrame = body.CFrame * rest.CFrame
+	end
+	return body, cartridge, slide
+end
+
+-- Welds the model called `name` onto `body`, `offset` from its middle. Returns it, or nil without one.
+function GadgetLooks.fix(body: BasePart, name: string, offset: CFrame?): MeshPart?
+	local copy = GadgetLooks.model(name)
+	if copy then
+		copy:PivotTo(body.CFrame * (offset or CFrame.identity))
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0, weld.Part1 = body, copy
+		weld.Parent = copy
+		copy.Parent = body
+	end
+	return copy
+end
+
 -- A new part that looks like the gadget `item` ("Drone", "C4", ...), or nil.
-function GadgetLooks.part(item: string): Part?
+function GadgetLooks.part(item: string): BasePart?
+	local model = GadgetLooks.model(if item == "Flash" then "Flashbang" else item)
+	if model then
+		return model
+	end
 	local look = Looks[item]
 	if not look then
 		return nil

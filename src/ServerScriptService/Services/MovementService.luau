@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterCollider = require(Shared.CharacterCollider)
 local Config = require(Shared.MovementConfig)
+local CurrentMap = require(Shared.CurrentMap)
 local Simulation = require(Shared.MovementSimulation)
 
 local MovementService = {}
@@ -49,6 +50,7 @@ end
 
 function MovementService.init(_self)
 	CharacterCollider.registerGroups()
+	CharacterCollider.fitMap(CurrentMap.get())
 	CharacterCollider.start()
 	Players.PlayerAdded:Connect(onPlayer)
 	for _, player in Players:GetPlayers() do

@@ -250,9 +250,13 @@ local function added(player: Player)
 	stats.Parent = player
 end
 
--- Bots have no leaderstats, so nothing is counted for them.
+-- Counted as attributes too, which bots have as well (the Tab leaderboard reads those: Interface/Game/Leaderboard).
 local function count(who: any, name: string)
-	local stats = who and who.Parent and who:FindFirstChild("leaderstats")
+	if not who or not who.Parent then
+		return
+	end
+	who:SetAttribute(name, ((who:GetAttribute(name) or 0) :: number) + 1)
+	local stats = who:FindFirstChild("leaderstats")
 	local value = stats and stats:FindFirstChild(name)
 	if value and value:IsA("IntValue") then
 		value.Value += 1

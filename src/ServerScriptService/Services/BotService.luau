@@ -72,6 +72,7 @@ local NAMES = {
 	"Kilo", "Lynx", "Moss", "Nova", "Onyx", "Pike", "Quill", "Rook", "Sable", "Talon",
 }
 
+local STUCK_TIME = 1.2 -- seconds of trying to go somewhere and not moving before a bot counts as stuck
 local TICK = NumberRange.new(0.1, 0.15) -- between decisions
 local HEARING = 90 -- studs a shot is heard from
 local BANG_HEARING = 170 -- studs an explosion is heard from
@@ -354,7 +355,8 @@ local function bind(brain: Brain, character: Model)
 	brain.goal, brain.pathGoal, brain.waypoints = nil, nil, nil
 	brain.target, brain.lastSeen = nil, nil
 	brain.crouched = false
-	brain.stuckFrom, brain.stuckCheck = root.Position, os.clock() + 1.2
+	brain.stuckFrom, brain.stuckCheck = root.Position, os.clock() + STUCK_TIME
+	brain.stuckTimes, brain.stuckAt, brain.stuckSince, brain.detour = 0, nil, nil, nil
 	brain.nextShot, brain.burst, brain.lastShot = 0, 0, 0
 	brain.busyUntil = 0
 	brain.abilityAt = 0
@@ -535,16 +537,80 @@ local function drive(brain: Brain, wish: Vector3, dt: number, brake: boolean?)
 	BotMover.want(brain.character :: Model, velocity)
 end
 
+-- Standing still on purpose: it isn't stuck, and hasn't been, when it next sets off.
+local function rest(brain: Brain)
+	brain.stuckFrom, brain.stuckCheck = brain.root.Position, os.clock() + STUCK_TIME
+end
+
+-- It has been going `way` toward `goal` and getting nowhere. Whatever has it is told apart, and each try in the same place
+-- is something else: over it with one jump if a jump clears it, else round it to one side, then the other, then back the way
+-- it came; and in the end it is put on the next point of its path.
+local function unstick(brain: Brain, goal: Vector3, way: Vector3)
+	local root, now = brain.root, os.clock()
+	local character = brain.character :: Model
+	brain.repathAt = 0
+	requestPath(brain, goal)
+	if
+		not BotMover.grounded(character)
+		or root:GetAttribute("Busy")
+		or workspace:GetServerTimeNow() < ((root:GetAttribute("SlowUntil") or 0) :: number)
+	then
+		return -- held, stunned or in the air: not stuck on anything
+	end
+	local same = brain.stuckAt and (brain.stuckAt - root.Position).Magnitude < 7 and now - brain.stuckSince < 12
+	brain.stuckTimes = if same then brain.stuckTimes + 1 else 1
+	brain.stuckAt, brain.stuckSince = if same then brain.stuckAt else root.Position, now
+	local thing, over = BotMover.inWay(character, way)
+	if thing and thing:FindFirstAncestor("TeamWalls") then
+		brain.stuckTimes = 0
+		return -- the barrier: it waits there until it goes
+	end
+	local times = brain.stuckTimes
+	local person = thing ~= nil and thing.Name == "Collider"
+	if times == 1 and over and not person then
+		BotMover.jump(character, way * MovementConfig.RunSpeed * 0.5)
+		return
+	end
+	if times >= 6 then
+		brain.stuckTimes = 0
+		local waypoint = brain.waypoints and brain.waypoints[brain.waypoint]
+		if waypoint and (waypoint.Position - root.Position).Magnitude < 12 then
+			local between = workspace:Raycast(root.Position, waypoint.Position + Vector3.yAxis * 2 - root.Position, brain.params)
+			if not (between and between.Instance:FindFirstAncestor("TeamWalls")) then
+				BotMover.place(character, waypoint.Position)
+				return
+			end
+		end
+	end
+	-- the side with more room first
+	local side = Vector3.new(-way.Z, 0, way.X)
+	local function room(direction: Vector3): number
+		local hit = workspace:Raycast(root.Position, direction * 8, brain.params)
+		return if hit then hit.Distance else 8
+	end
+	if room(-side) > room(side) then
+		side = -side
+	end
+	if times % 3 == 0 then
+		side = -way -- back out
+	elseif times % 3 == 2 then
+		side = -side
+	end
+	brain.detour = { way = (side - way * 0.3).Unit, ends = now + 0.35 + 0.1 * times }
+end
+
 local function move(brain: Brain, dt: number)
 	local humanoid, root = brain.humanoid, brain.root
 	brain.moveDir = nil
 	if brain.strafe and not brain.halt then
+		rest(brain)
 		drive(brain, brain.strafe, dt)
 		brain.moveDir = nil
 		return
 	end
 	local goal = brain.goal
 	if brain.halt or brain.stopped or not goal or brain.arrived then
+		rest(brain)
 		drive(brain, Vector3.zero, dt, brain.halt)
 		return
 	end
@@ -552,8 +618,22 @@ local function move(brain: Brain, dt: number)
 	local distance = flat(goal - root.Position).Magnitude
 	if distance <= brain.tolerance then
 		brain.arrived = true
+		rest(brain)
 		drive(brain, Vector3.zero, dt)
 		return
+	end
+	-- stepping round what it was stuck on, then on from there
+	local detour = brain.detour
+	if detour then
+		if os.clock() < detour.ends then
+			rest(brain)
+			drive(brain, detour.way, dt)
+			brain.moveDir = detour.way
+			return
+		end
+		brain.detour = nil
+		brain.repathAt = 0
+		requestPath(brain, goal)
 	end
 	-- not getting any closer, whatever it is doing: a new path, and near enough counts as there
 	local clock = os.clock()
@@ -607,6 +687,7 @@ local function move(brain: Brain, dt: number)
 	end
 	local way = flat(target - root.Position)
 	if way.Magnitude < 0.2 then
+		rest(brain)
 		drive(brain, Vector3.zero, dt)
 		return
 	end
@@ -614,13 +695,10 @@ local function move(brain: Brain, dt: number)
 	brain.moveDir = way.Unit
 	local now = os.clock()
 	if now >= brain.stuckCheck then
-		if (root.Position - brain.stuckFrom).Magnitude < 1.5 then
-			BotMover.jump(brain.character :: Model) -- over whatever it is caught on, then a new path
-			brain.repathAt = 0
-			requestPath(brain, goal)
+		if flat(root.Position - brain.stuckFrom).Magnitude < 1.5 then
+			unstick(brain, goal, way.Unit)
 		end
-		brain.stuckFrom = root.Position
-		brain.stuckCheck = now + 1.2
+		rest(brain)
 	end
 end
 
@@ -921,6 +999,9 @@ local function castAbility(brain: Brain, key: string, name: string, aim: Aimed)
 		if name == "FlameWall" then
 			task.wait(0.8)
 			AbilityService:cast(bot, key, "release")
+		elseif name == "Soothe" then
+			task.wait(0.4)
+			AbilityService:cast(bot, key, "cancel") -- one dart, and the pistol goes away
 		end
 	end)
 end
@@ -958,7 +1039,7 @@ local function throwAt(brain: Brain, found: Tool, kind: string, point: Vector3)
 			return
 		end
 		local way = point - head.Position
-		local direction = (way + Vector3.yAxis * flat(way).Magnitude * 0.35).Unit
+		local direction = BotAim.lob(way, GrenadeConfig.ThrowSpeed, GrenadeConfig.ThrowLift, GrenadeConfig.Gravity)
 		if kind ~= "Smoke" then
 			GrenadeService:cook(bot)
 			task.wait(if kind == "Flash" then 0.1 else 0.5)
@@ -1030,7 +1111,7 @@ local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
 	Flash = thrown(14, math.min(70, BotAim.grenadeReach())),
 	Grenade = thrown(16, math.min(65, BotAim.grenadeReach())),
 	Breach = thrown(12, AbilityConfig.Breach.Reach),
-	Mud = thrown(8, 80, AbilityConfig.Mud),
+	Mud = thrown(8, AbilityConfig.Mud.Range - 5, AbilityConfig.Mud),
 	Shock = thrown(AbilityConfig.Shock.Radius + 3, 60, AbilityConfig.Shock), -- it slows whoever threw it too
 	Scan = function(brain, want)
 		local way = flat(want.point - brain.root.Position)
@@ -1053,15 +1134,17 @@ local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
 	Soothe = function(brain)
 		local team: { any } = if brain.bot.Team then TeamService:members(brain.bot.Team) else {}
 		for _, who in team do
-			local _, humanoid, root = living(who)
+			local character, humanoid, root = living(who)
 			if
-				humanoid
+				character
+				and humanoid
 				and root
 				and who ~= brain.bot
 				and humanoid.Health / humanoid.MaxHealth < BotConfig.AbilityRules.HurtTeammate
-				and (root.Position - brain.root.Position).Magnitude < AbilityConfig.Soothe.Radius - 3
+				and (root.Position - brain.head.Position).Magnitude < BotConfig.AbilityRules.HealRange
+				and canSee(brain, brain.head.Position, character, root.Position)
 			then
-				return 1, {}
+				return 1, { direction = (root.Position - brain.head.Position).Unit }
 			end
 		end
 		return 0, nil
@@ -1359,7 +1442,8 @@ local function sendDrone(brain: Brain, goal: Vector3, route: { Vector3 }?): bool
 	return true
 end
 
--- Throws its C4 toward `point`, to set off later. Whether it did.
+-- Tosses its C4 at `point`, no more than C4_REACH away, to set off later. Whether it did.
+local C4_REACH = 12
 local function throwC4(brain: Brain, point: Vector3): boolean
 	local bot = brain.bot
 	local tool = gadgetTool(bot, "C4")
@@ -1373,8 +1457,8 @@ local function throwC4(brain: Brain, point: Vector3): boolean
 		task.wait(0.3)
 		local _, _, _, head = living(bot)
 		if head then
-			local way = point - head.Position
-			AbilityService:gadget(bot, head.Position, (way + Vector3.yAxis * flat(way).Magnitude * 0.3).Unit)
+			local info = AbilityConfig.C4
+			AbilityService:gadget(bot, head.Position, BotAim.lob(point - head.Position, info.Speed, info.Lift, info.Gravity))
 		end
 		task.wait(0.3)
 		brain.busyUntil = 0
@@ -1805,7 +1889,7 @@ local function afterPlant(brain: Brain, now: number, layout: BotSpots.Layout, bo
 		if not brain.postC4 and (bomb.position - root.Position).Magnitude < 45 then
 			brain.postC4 = true
 			if chance(brain, "C4Bomb", true) then
-				throwC4(brain, bomb.position) -- set off when they come to defuse
+				brain.lay = { point = bomb.position, expires = now + 10 } -- set off when they come to defuse
 			end
 		end
 	end
@@ -2235,7 +2319,7 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		elseif not setUp.c4 then
 			setUp.c4 = true
 			if chance(brain, "C4Choke", true) then
-				throwC4(brain, site.choke)
+				brain.lay = { point = site.choke, expires = now + 10 }
 			end
 		elseif not setUp.drone then
 			setUp.drone = true
@@ -2525,6 +2609,32 @@ local function withPlayer(bot: any): boolean
 	return false
 end
 
+-- Its C4 only goes as far as an underhand toss, so it walks up to where the charge should lie (brain.lay) and tosses it
+-- from there. Whether it is on its way; an enemy near, or too long a walk, and it leaves it.
+local function layC4(brain: Brain, now: number): boolean
+	local lay = brain.lay
+	if not lay then
+		return false
+	end
+	if brain.target or now > lay.expires or not gadgetTool(brain.bot, "C4") then
+		brain.lay = nil
+		return false
+	end
+	local eyes = brain.head.Position
+	local spot = lay.point + Vector3.yAxis
+	if flat(spot - eyes).Magnitude <= C4_REACH and not workspace:Raycast(eyes, spot - eyes, brain.params) then
+		if throwC4(brain, lay.point) then
+			brain.lay = nil
+		end
+		go(brain, nil)
+		brain.stopped = true
+	else
+		go(brain, lay.point, 3)
+	end
+	brain.look = spot
+	return true
+end
+
 local function think(brain: Brain, now: number)
 	local bot = brain.bot
 	local side = sideOf(bot)
@@ -2573,6 +2683,13 @@ local function think(brain: Brain, now: number)
 		return -- running at someone with the pin out
 	end
 	if bomb.user ~= bot and spray(brain, now) then
+		weapons(brain, now)
+		decidePace(brain, now, bomb)
+		return
+	end
+	if bomb.user == bot or (phase == "planted" and side == "Defenders") then
+		brain.lay = nil
+	elseif layC4(brain, now) then
 		weapons(brain, now)
 		decidePace(brain, now, bomb)
 		return
@@ -2857,6 +2974,7 @@ local function newRound()
 		brain.useAt, brain.tactic = {}, nil
 		brain.revealedAt, brain.wonAt, brain.sneakUntil, brain.sneakTime, brain.lead = nil, nil, nil, 0, nil
 		brain.droned, brain.rifted, brain.setUp, brain.postC4 = false, false, nil, false
+		brain.lay = nil
 		brain.camWatch, brain.droneGoal, brain.droneRoute = nil, nil, nil
 		brain.rat = rng:NextNumber() < brain.level.ratChance
 		brain.lane = ((brain.slot % 5) - 2) * 2.6 + rng:NextNumber(-1.2, 1.2) -- studs to the side of the path

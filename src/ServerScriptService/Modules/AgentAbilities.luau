@@ -1,4 +1,4 @@
--- The agent abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
+-- The agent abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Stim Pistol (Soothe), Fire Crackers, Dropcam, Mud
 -- Puddle and Scan. AbilityService hands each of them a phase: "equip" when Q or E takes it out (an orb in
 -- hand), "use" when the left button uses it (with what the player aimed at), "cancel" when it is put away,
 -- and for the ones already out: "toggle" (Water Wall), "drop" and "blow" (Dropcam).
@@ -17,6 +17,9 @@ local Aim = require(Shared.AbilityAim)
 local Lightning = require(Shared.Lightning)
 local CurrentMap = require(Shared.CurrentMap)
 local AbilityLooks = require(Shared.AbilityLooks)
+local Ballistics = require(Shared.Ballistics)
+local EnemyFlames = require(Shared.EnemyFlames)
+local GadgetLooks = require(Shared.GadgetLooks)
 
 local Services = script.Parent.Parent:WaitForChild("Services")
 local DamageService = require(Services.DamageService)
@@ -38,12 +41,12 @@ export type Cast = {
 	b: any,
 	c: any,
 	ready: () -> boolean, -- bought, off cooldown and not in the buy phase
-	spend: (cooldown: number?) -> (), -- uses the charge (once a round) and starts the cooldown, if given
+	spend: (cooldown: number?, last: boolean?) -> (), -- uses the charge (once a round) and starts the cooldown, if given; `last`: of its Shots
 }
 
 export type Kit = {
 	folder: () -> Folder,
-	device: (Player, CFrame, Vector3, Color3, number, (() -> ())?) -> BasePart,
+	device: (Player, CFrame, Vector3, Color3, number, ((shooter: any) -> ())?) -> BasePart,
 	devices: { [BasePart]: any },
 	walls: { BasePart },
 	networker: any,
@@ -63,7 +66,6 @@ local C = {
 	shockCore = Color3.fromHex("FFFDE0"),
 	shockArc = Color3.fromHex("FFE23D"),
 	shockRing = Color3.fromHex("FFAA22"),
-	shockSpark = Color3.fromHex("FFF38A"),
 	orbCore = Color3.fromHex("FFF4B8"),
 	flame = Color3.fromHex("FFAD21"),
 	seams = Color3.fromHex("FF5A16"),
@@ -74,7 +76,6 @@ local C = {
 	waterLine = Color3.fromHex("33E6FF"),
 	foam = Color3.fromHex("E5FCFF"),
 	sootheRing = Color3.fromHex("45F2B2"),
-	sootheRipple = Color3.fromHex("43D9DE"),
 	drops = Color3.fromHex("ACFFE7"),
 	halo = Color3.fromHex("F0FFF7"),
 	cluster = Color3.fromHex("FF342E"),
@@ -101,7 +102,8 @@ local C = {
 	scanOutline = Color3.fromHex("FF6045"),
 }
 
-local AgentAbilities = { handlers = {} :: { [string]: (string, Cast) -> () } }
+-- a handler returns true for what stays in hand after "use"
+local AgentAbilities = { handlers = {} :: { [string]: (string, Cast) -> ...any } }
 local handlers = AgentAbilities.handlers
 
 local kit: Kit
@@ -350,7 +352,7 @@ local function collapse(portal: Portal)
 		table.remove(portals, index)
 	end
 	fx("riftClose", portal.id)
-	sound(portal.frame.Position, "RockHit", 0.7, 2.2) -- the snap shut
+	sound(portal.frame.Position, "ShockZap", 0.9, 0.8) -- the snap shut
 end
 
 -- Moves a player from where they are to `to` (their root) in `seconds`: unseen, untouchable, unsteerable,
@@ -371,7 +373,7 @@ local function warp(player: Player, to: Vector3, seconds: number, look: Vector3,
 	end
 	local start = root.Position
 	setVisible(character, false)
-	sound(start, "RockBreak", 0.8, 1.8) -- the crack of going in
+	sound(start, "LightningBurst", 1, 1.25) -- the crack of going in
 	kit.networker:fire(player, "warp", seconds, start, to, look)
 	-- the lightning that traces the route (each screen: AbilityLooksController, the LightningTrail made in Studio)
 	fx("riftTravel", start, to, seconds)
@@ -394,7 +396,7 @@ local function warp(player: Player, to: Vector3, seconds: number, look: Vector3,
 	task.wait(0.1)
 	-- reform
 	setVisible(character, true)
-	sound(feet, "Explostion 2", 0.6, 1.4) -- thunder
+	sound(feet, "LightningBurst", 1.2, 0.8) -- thunder
 	task.wait(Config.Rift.Recover)
 	-- a player who never got there (we see them a moment late, hence only now) is put there
 	if own and root.Parent and (root.Position - to).Magnitude > 8 then
@@ -547,32 +549,23 @@ end
 ---------------------------------------------------------------------
 -- 02 Shock
 ---------------------------------------------------------------------
-local shocked: { [Player]: { ends: number, fx: Instance } } = {}
+local shocked: { [Player]: number } = {} -- until when each is slowed by one
 
-local function slow(player: Player)
-	local _, humanoid, root = living(player)
-	if not root then
-		return
-	end
+local function stun(player: Player, root: BasePart)
 	local info = Config.Shock
 	local ends = now() + info.SlowTime
+	shocked[player] = ends
 	root:SetAttribute("SlowScale", info.Slow) -- a refresh, never stronger
 	root:SetAttribute("SlowUntil", ends)
-	local current = shocked[player]
-	if current and current.fx.Parent then
-		current.ends = ends
-		return
+	if Roster.isBot(player) then
+		local blind = (player:GetAttribute("BlindUntil") or 0) :: number
+		player:SetAttribute("BlindUntil", math.max(blind, os.clock() + info.SlowTime)) -- BotService: too dazed to see
 	end
-	local feet = Instance.new("Attachment")
-	feet.Position = Vector3.new(0, -Aim.rootHeight(root, humanoid) + 0.3, 0)
-	feet.Parent = root
-	emitter(feet, C.shockSpark, 30, { Speed = NumberRange.new(1, 4), Lifetime = NumberRange.new(0.1, 0.3), Size = NumberSequence.new(0.2, 0) })
-	shocked[player] = { ends = ends, fx = feet }
 end
 
 -- `points`: the throw (Aim.shockPath); `hit`: what it sticks to at the end of it. Every screen shows it
--- (AbilityLooksController: the Shock's electricity made in Studio, small on the ball, full size where it sticks);
--- here are only where it is, when it pulses and who it slows.
+-- (AbilityLooksController: the gadget, its electricity, the spark that runs to whoever it catches, the explosion);
+-- here are only where it is, who it stuns and who its explosion hurts.
 local shockCount = 0
 local function shock(player: Player, points: { Vector3 }, hit: RaycastResult)
 	local info = Config.Shock
@@ -598,7 +591,7 @@ local function shock(player: Player, points: { Vector3 }, hit: RaycastResult)
 		end
 		return stuck.Position, stuck.LookVector
 	end
-	sound(stuck.Position, "RockHit", 0.8, 2.4) -- the electric pop
+	sound(stuck.Position, "ShockArc", 1, 1) -- the electric pop
 	local function wait(seconds: number)
 		local stop = os.clock() + seconds
 		while os.clock() < stop and round == this do
@@ -606,29 +599,51 @@ local function shock(player: Player, points: { Vector3 }, hit: RaycastResult)
 		end
 	end
 	wait(info.Charge)
-	for pulse = 1, info.Pulses do
-		if round ~= this then
-			return
-		end
+	-- armed: it catches whoever comes near, the thrower too; walls and floors stop it
+	local again: { [Model]: number } = {} -- when each it has caught can be caught once more
+	local ends = os.clock() + info.Time
+	while os.clock() < ends and round == this do
 		local position, normal = place()
 		local from = position + normal * 0.6
-		sound(from, "RockHit", 1, 3)
-		-- it reaches everyone in range at once, the thrower too; walls and floors stop it
-		local reached = {}
+		local caught = {}
 		for _, target in bodies() do
-			if (target.root.Position - position).Magnitude <= info.Radius and clear(from, target.root.Position) then
-				table.insert(reached, target.root.Position)
+			local character, root = target.character, target.root
+			if
+				os.clock() >= (again[character] or 0)
+				and not character:GetAttribute("Phased") -- inside a Voltage Rift
+				and (root.Position - position).Magnitude <= info.Radius
+				and clear(from, root.Position)
+			then
+				again[character] = os.clock() + info.Again
+				table.insert(caught, { who = Bodies.idOfBody(character) or character, at = root.Position })
 				if target.player then
-					slow(target.player)
+					stun(target.player, root)
 				end
 			end
 		end
-		fx("shockPulse", id, from, reached)
-		if pulse < info.Pulses then
-			wait(info.Every)
+		if #caught > 0 then
+			fx("shockZap", id, from, caught)
+		end
+		task.wait(0.1)
+	end
+	if round ~= this then
+		return
+	end
+	-- it shorts out, and blows up
+	fx("shockFuse", id)
+	wait(info.Fuse)
+	if round ~= this then
+		return
+	end
+	local position, normal = place()
+	local from = position + normal * 0.6
+	fx("shockBurst", id, from)
+	for _, target in bodies() do
+		local distance = (target.root.Position - from).Magnitude
+		if distance <= info.Blast and isFoe(player, target) and clear(from, target.root.Position) then
+			hurt(target, info.Damage * (1 - 0.7 * distance / info.Blast), from, player, "SHOCK")
 		end
 	end
-	fx("shockEnd", id)
 end
 
 handlers.Shock = function(phase: string, cast: Cast)
@@ -660,7 +675,7 @@ end
 
 -- The armor going: a sharp pop (the flames at the feet go out and burst on each screen: AbilityLooksController).
 local function shatter(character: Model)
-	sound(character:GetPivot().Position, "RockBreak", 0.8, 1.5)
+	sound(character:GetPivot().Position, "FireWhoosh", 0.7, 1.5)
 end
 
 local function armorUp(player: Player, character: Model)
@@ -673,8 +688,7 @@ local function armorUp(player: Player, character: Model)
 	-- a roar of flame as it lights, heard around them
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root then
-		sound(root, "Explostion 2", 0.45, 0.7, 90)
-		sound(root, "GrenadeThrow", 1, 0.5, 90)
+		sound(root, "FireWhoosh", 1.1, 0.95, 90)
 	end
 	local this = round
 	task.delay(Config.FlameArmor.Time, function()
@@ -716,7 +730,7 @@ handlers.FlameArmor = function(phase: string, cast: Cast)
 end
 
 -- A kill by someone whose armor is still on: an orb somewhere around the victim's head, for them to shoot to
--- refresh it.
+-- refresh it, or for the other side to shoot first, which puts it out.
 local FIREBALL_SIZE = 0.9 -- the FireBall's particles, this times as big as made
 local FIREBALL_NEAR, FIREBALL_FAR = 2.5, 5 -- how far from the head, across
 local FIREBALL_LOW, FIREBALL_HIGH = -1, 2.5 -- and up or down
@@ -734,8 +748,13 @@ local function orb(killer: Player, at: Vector3)
 	local blocked = workspace:Raycast(at, offset, params)
 	local spot = if blocked then blocked.Position - offset.Unit * (info.OrbSize / 2 + 0.3) else at + offset
 	local ball: BasePart
-	ball = kit.device(killer, CFrame.new(spot), Vector3.one * info.OrbSize, C.orbCore, 1, function()
+	ball = kit.device(killer, CFrame.new(spot), Vector3.one * info.OrbSize, C.orbCore, 1, function(shooter)
 		claimed = true
+		fx("orbOut", spot, true, FIREBALL_SIZE, killer.UserId) -- its fire dies down on every screen
+		if shooter ~= killer then
+			sound(spot, "FireWhoosh", 0.5, 1.7)
+			return -- the other side put it out
+		end
 		local character = killer.Character
 		local _, _, root = living(killer)
 		if round ~= this or not character or not root or lit[killer] ~= character or not character:GetAttribute("FlameArmor") then
@@ -747,7 +766,7 @@ local function orb(killer: Player, at: Vector3)
 	ball.Material = Enum.Material.Neon
 	local found = kit.devices[ball]
 	if found then
-		found.mine = true -- only the killer may shoot it
+		found.mine = true -- the killer may shoot it too
 		found.sees = false
 	end
 	-- the FireBall made in Studio, only its particles, smaller: the ball itself unseen
@@ -768,10 +787,13 @@ local function orb(killer: Player, at: Vector3)
 			copy.Parent = ball
 		end
 	end
-	sound(ball, "BombTick", 0.6, 1.8) -- a short chime
+	ball:SetAttribute("Owner", killer.UserId)
+	CollectionService:AddTag(ball, EnemyFlames.Tag) -- blue to the other side
+	sound(ball, "FireWhoosh", 0.6, 1.3) -- a puff of flame
 	task.delay(info.OrbTime, function()
 		if not claimed and ball.Parent then
-			sound(ball.Position, "Sand", 0.5, 0.7)
+			sound(ball.Position, "FireWhoosh", 0.35, 1.7)
+			fx("orbOut", spot, false, FIREBALL_SIZE, killer.UserId)
 			ball:Destroy()
 		end
 	end)
@@ -813,67 +835,57 @@ local waters: { [Player]: Water } = {}
 local updateWater: (Player, Water, number) -> () -- below, with the rest of it
 
 ---------------------------------------------------------------------
--- 05 Soothe
+-- 05 Stim Pistol (its item is still called Soothe)
 ---------------------------------------------------------------------
-local soothing: { [Player]: boolean } = {}
+local STIM_SLACK = 0.25 -- seconds early the next dart may come, for the network
+local stims: { [Player]: number } = {} -- darts left in a pistol that has been fired this round (StimDarts tells its owner)
+local stimReady: { [Player]: number } = {} -- os.clock() from which it is loaded again
 
 local function healNumber(root: BasePart, amount: number)
 	fx("healNumber", root, amount, C.sootheRing)
 end
 
-local sootheCount = 0
-local function soothe(player: Player)
-	local info = Config.Soothe
-	local this = round
-	local _, humanoid, root = living(player)
-	if not root then
-		soothing[player] = nil
-		return
-	end
-	local height = Aim.rootHeight(root, humanoid)
-	sootheCount += 1
-	local id = tostring(sootheCount)
-	-- each screen shows it on them (AbilityLooksController: the Heal made in Studio), pulsing with each heal
-	fx("sootheOn", id, root)
-	sound(root, "Grass", 0.8, 0.8)
-	for _ = 1, info.Pulses do
-		task.wait(info.Every)
-		local _, _, body = living(player)
-		if round ~= this or not body then
-			break
-		end
-		fx("soothePulse", id)
-		sound(body, "BombTick", 0.35, 2)
-		-- everyone in the ring but the caster, enemies too: health only, up to full
-		local center = body.Position - Vector3.yAxis * (height - 0.08)
-		for _, target in bodies() do
-			if target.player == player then
-				continue
-			end
-			local off = target.root.Position - center
-			if Vector3.new(off.X, 0, off.Z).Magnitude > info.Radius or math.abs(off.Y) > 8 then
-				continue
-			end
-			local missing = target.humanoid.MaxHealth - target.humanoid.Health
-			if missing <= 0 then
-				continue
-			end
-			local amount = math.min(target.humanoid.MaxHealth * info.Heal, missing)
-			target.humanoid.Health += amount
-			healNumber(target.root, amount)
-		end
-	end
-	fx("sootheOff", id)
-	soothing[player] = nil
+local function stimLeft(player: Player, left: number?)
+	stims[player] = left :: any
+	player:SetAttribute("StimDarts", left)
 end
 
-handlers.Soothe = function(phase: string, cast: Cast)
-	if phase ~= "use" or soothing[cast.player] or not cast.ready() then
-		return
+-- Each "use" is one dart, which heals whoever it hits: teammates, enemies and dummies alike. The pistol stays in hand
+-- (AbilityService) until it is put away; its first dart uses the charge, and after the last there is no more.
+handlers.Soothe = function(phase: string, cast: Cast): boolean?
+	if phase ~= "use" then
+		return nil
 	end
-	soothing[cast.player] = true
-	cast.spend(Config.Soothe.Cooldown)
-	task.spawn(soothe, cast.player)
+	local info = Config.Soothe
+	local player = cast.player
+	local character = player.Character
+	local origin, direction = aimed(cast)
+	if not AgentAbilities.isHolding(player, "Soothe") then
+		return nil
+	elseif not character or not origin or not direction or os.clock() < (stimReady[player] or 0) or not cast.ready() then
+		return true
+	end
+	local left = (stims[player] or info.Shots) - 1
+	local last = left <= 0
+	stimLeft(player, if last then nil else left)
+	stimReady[player] = os.clock() + info.Reload - STIM_SLACK
+	cast.spend(if last then nil else info.Reload - STIM_SLACK, last)
+
+	local result = Ballistics.cast(origin, direction, info.Range, { character })
+	local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
+	local body = humanoid and humanoid.Parent
+	local root = body and body:FindFirstChild("HumanoidRootPart")
+	local at = if result then result.Position else origin + direction * info.Range
+	local healed = 0
+	if humanoid and humanoid.Health > 0 then
+		healed = math.clamp(humanoid.MaxHealth - humanoid.Health, 0, info.Heal)
+		humanoid.Health += healed
+	else
+		root = nil
+	end
+	-- every screen shows it (AbilityLooksController): whose pistol, where the dart ends, in whom, and for how much
+	fx("stimShot", Bodies.idOf(player), at, if root then Bodies.partRef(root) else nil, healed, result ~= nil, not last)
+	return true
 end
 
 ---------------------------------------------------------------------
@@ -1000,7 +1012,7 @@ handlers.Crackers = function(phase: string, cast: Cast)
 		return
 	end
 	cast.spend(info.Cooldown)
-	sound(cast.head.Position, "GrenadeBounce", 0.6, 0.7) -- sent off
+	sound(cast.head.Position, "GrenadeThrow", 1, 0.9) -- sent off
 	for i, floor in floors do
 		task.delay((i - 1) * info.Launch, crackers, cast.player, floor)
 	end
@@ -1071,12 +1083,20 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 		piece.Parent = body
 		return piece
 	end
+	if GadgetLooks.fix(body, "Dropcam") then
+		body.Transparency = 1 -- the model over it is what is seen; this is what is shot at
+	end
 	local eye = attach({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.42, CFrame = frame * CFrame.new(0, 0, -0.33), Color = C.eye })
 	light(eye, C.eye, 6, 1.5)
 	local wheels, lamps = {}, {}
 	for _, x in { -0.55, 0.55 } do
 		for _, z in { -0.25, 0.25 } do
-			table.insert(wheels, attach({
+			-- (the model's outer side is its -X)
+			local wheel = GadgetLooks.fix(body, "DropcamWheel", CFrame.new(x, -0.3, z) * CFrame.Angles(0, if x > 0 then math.pi else 0, 0))
+			if wheel then
+				wheel.Transparency = 1
+			end
+			table.insert(wheels, wheel or attach({
 				Shape = Enum.PartType.Cylinder,
 				Size = Vector3.new(0.18, 0.42, 0.42),
 				CFrame = frame * CFrame.new(x, -0.3, z),
@@ -1112,7 +1132,7 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 	}
 	cams[player] = cam
 	body:SetAttribute("DropcamOwner", player.UserId) -- its owner finds it by this if the remote's reference to it hasn't streamed in yet
-	sound(body, "Equip Secondary", 0.7, 1.4) -- the lens clicks open
+	sound(body, "CamOpen", 1, 1.2) -- the lens whirs open
 	setMode(player, cam)
 end
 
@@ -1131,7 +1151,7 @@ local function land(player: Player, cam: Cam, floor: RaycastResult)
 		for _, lamp in cam.lamps do
 			lamp.Transparency = 0
 		end
-		sound(cam.body, "Equip Secondary", 0.9, 0.8)
+		sound(cam.body, "CamServo", 1, 1)
 		sparks(cam.body.Position, C.eye, 10, 3)
 	end
 	setMode(player, cam)
@@ -1228,7 +1248,7 @@ handlers.Dropcam = function(phase: string, cast: Cast)
 			cam.mode = "falling"
 			cam.fell = os.clock()
 			cam.velocity = Vector3.zero
-			sound(cam.body, "Equip Secondary", 0.6, 1.8)
+			sound(cam.body, "CamServo", 0.7, 1.5)
 			setMode(player, cam)
 		end
 		return
@@ -1292,6 +1312,10 @@ function AgentAbilities.hold(player: Player, name: string?)
 	holdSince[player] = os.clock()
 end
 
+function AgentAbilities.isHolding(player: Player, name: string): boolean
+	return holding[player] == name
+end
+
 -- Where what they hold is: just under their right hand (or their middle, without one).
 local function heldAt(character: Model, root: BasePart): Vector3
 	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
@@ -1353,8 +1377,8 @@ local function quake(player: Player, origin: Vector3, direction: Vector3)
 	local center = floor.Position
 	local surface = floor.Instance :: BasePart
 	fx("mudLand", id, center, surface)
-	sound(center, "RockBreak", 1, 0.55, 90)
-	sound(center, "Explosion", 0.35, 0.45, 90)
+	sound(center, "RockSmash", 1.3, 0.8, 90)
+	sound(center, "QuakeRumble", 1, 0.95, 90)
 	table.insert(puddles, {
 		id = id,
 		owner = player,
@@ -1374,8 +1398,8 @@ end
 local function tremor(puddle: Puddle)
 	local clock = os.clock()
 	if clock >= puddle.nextRumble then
-		puddle.nextRumble = clock + 0.9
-		sound(puddle.center, "RockHit", 0.5, 0.45, Config.Mud.Hearing)
+		puddle.nextRumble = clock + 2.8 -- as the last one fades
+		sound(puddle.center, "QuakeRumble", 0.7, 0.9, Config.Mud.Hearing)
 	end
 end
 
@@ -1425,6 +1449,9 @@ local function updatePuddle(puddle: Puddle)
 			-- slowed once, however many quakes they stand in, and their screen shakes
 			local ends = (root:GetAttribute("SlowUntil") or 0) :: number
 			local scale = if ends > now() then math.min((root:GetAttribute("SlowScale") or 1) :: number, info.Slow) else info.Slow
+			if scale == Config.Shock.Slow and not shocked[target.player] then
+				scale = info.Slow -- a Shock's stun is over; standing in here doesn't stretch it
+			end
 			root:SetAttribute("SlowScale", scale)
 			root:SetAttribute("SlowUntil", math.max(ends, now() + 0.15))
 			root:SetAttribute("QuakeUntil", now() + 0.2)
@@ -1434,7 +1461,7 @@ local function updatePuddle(puddle: Puddle)
 			-- a fresh step in: a loud crunch and a burst of dust
 			puddle.inside[character] = { at = feet }
 			squelched[character] = clock
-			sound(root, "RockHit", 0.8, 1.1, info.Hearing)
+			sound(root, "RockCrunch", 1, 1, info.Hearing)
 			dustPuff(feet + Vector3.yAxis * 0.2, 10, 4)
 			continue
 		end
@@ -1442,7 +1469,7 @@ local function updatePuddle(puddle: Puddle)
 			-- the ground crunches under them, standing still or not; running is louder
 			squelched[character] = clock
 			local running = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 8
-			sound(root, if running then "Stone" else "RockHit", if running then 1 else 0.35, if running then 0.7 else 1.3, info.Hearing)
+			sound(root, if running then "Stone" else "RockCrunch", if running then 1 else 0.4, if running then 0.7 else 1.3, info.Hearing)
 			if running then
 				dustPuff(feet + Vector3.yAxis * 0.2, 5, 3)
 			end
@@ -1519,7 +1546,7 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 	end
 	fx("scanThrow", if hand and hand:IsA("BasePart") then hand.Position else start, Vector3.new(start.X, floorY, start.Z) + forward * toss)
 	-- the warning, for everyone: the ground grumbles. Time to stop moving.
-	sound(root, "RockHit", 0.9, 0.4, 120)
+	sound(root, "QuakeRumble", 0.8, 0.85, 120)
 	task.wait(info.Warn)
 	if round ~= this then
 		return
@@ -1528,7 +1555,7 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 	-- EarthquakeGround made in Studio)
 	local low = Vector3.new(start.X, floorY, start.Z)
 	fx("scanWave", low, forward, range, info.Speed)
-	sound(start, "RockBreak", 1, 0.45, 160) -- the crack of it starting
+	sound(start, "QuakeCrack", 1.3, 0.8, 160) -- the crack of it starting
 	sound(start, "Explosion", 0.4, 0.35, 160) -- and the deep thump
 	local checked: { [Model]: boolean } = {}
 	local began = os.clock()
@@ -1538,8 +1565,8 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 		local reach = math.min((os.clock() - began) * info.Speed, range)
 		local clock = os.clock()
 		if clock >= nextRumble then
-			nextRumble = clock + 0.4
-			sound(start + forward * reach, "RockHit", 0.6, 0.45, 100)
+			nextRumble = clock + 0.5
+			sound(start + forward * reach, "RockCrunch", 0.9, 0.7, 100)
 		end
 		-- each enemy is checked once, as the leading edge passes them; it shakes them either way
 		for _, target in bodies() do
@@ -1592,13 +1619,16 @@ end
 -- looks (AgentAbilities.drive); let go and it runs on straight, to Length along its path. A short Delay later
 -- the wall rises from the near end to the far end and burns: it hurts enemies in it, heals its caster once a
 -- cast, and blocks sight (kit.walls) from both sides. Anyone can still walk and shoot through.
+-- Until it rises, the other side can shoot the ball, which puts it all out: there is no wall.
 -- The look is the one made in Studio when there is one (Shared/AbilityLooks, FlameWall): the Ball, and a
 -- FireWallSegment for each piece, its beams running from its A0 up to its EndPart's A1. While the ball runs,
 -- each piece shows only its Bottom beam, stretching out after the ball; as the wall rises the other beams come
 -- on and fade in from the floor up to the transparency they were made with.
 type Section = { from: Vector3, to: Vector3, frame: CFrame, length: number, glow: Part, starts: number, lit: boolean }
 
-local TOSS_GRAVITY = 70 -- studs a second, a second: a slower fall than Roblox's, so the toss reads
+local SHOT_WIDE = 2.2 -- studs across what can be shot of the ball
+local SHOT_TRAIL = 3.5 -- and how far that goes on behind it
+local SHOT_CLEAR = 2.5 -- studs from the hand before it can be, or it would shield whoever threw it
 local SMOOTH = 2 -- the wall's height along the floor is smoothed over this many pieces either side
 local WATER_REACH = 300 -- how far down the Water Wall's water can fall
 local WATER_STEP = 1 -- studs the floor must rise or fall between two of its points to count as a step
@@ -1674,13 +1704,14 @@ end
 
 -- Fire rises over one section, from the floor up: each screen shows it (AbilityLooksController), and here it
 -- starts hiding what is behind it.
-local function rise(section: Section)
+local function rise(section: Section, owner: number)
 	local info = Config.FlameWall
 	section.lit = true
 	section.glow.Size = Vector3.new(info.Thickness, info.Height + 0.6, section.length + 0.6)
 	section.glow.CFrame = section.frame + Vector3.yAxis * (info.Height / 2 + 0.3)
 	table.insert(kit.walls, section.glow) -- it hides what is behind it from now on
 	CollectionService:AddTag(section.glow, "SightWall")
+	section.glow:SetAttribute("Owner", owner)
 	CollectionService:AddTag(section.glow, "FlameWallFire") -- clients flash and go blind going through it (FlameWallController)
 end
 
@@ -1694,7 +1725,8 @@ end
 
 -- Rolls the ball underhand from `hand` along `heading`: it drops out low, bouncing off walls, and lands on the
 -- floor. Returns where it landed and which way it was going.
-local function toss(ball: BasePart, hand: Vector3, heading: Vector3, this: number): (Vector3, Vector3)
+-- Stops where it is when `out` says it was shot; `move` puts it (and what can be shot) somewhere.
+local function toss(ball: BasePart, hand: Vector3, heading: Vector3, this: number, out: () -> boolean, move: (Vector3) -> ()): (Vector3, Vector3)
 	local info = Config.FlameWall
 	local params = mapParams()
 	local radius = ball.Size.Y / 2
@@ -1702,23 +1734,11 @@ local function toss(ball: BasePart, hand: Vector3, heading: Vector3, this: numbe
 	local velocity = heading * info.TossSpeed + Vector3.yAxis * info.TossUp
 	local flying = 0
 	local landed = false
-	while not landed and flying < info.Toss and round == this do
+	while not landed and flying < Aim.FLAME_TOSS_MAX and round == this and not out() do
 		local dt = task.wait()
 		flying += dt
-		velocity -= Vector3.yAxis * TOSS_GRAVITY * dt
-		local move = velocity * dt
-		local hit = if move.Magnitude > 1e-4 then workspace:Raycast(position, move + move.Unit * radius, params) else nil
-		if hit and hit.Normal.Y > 0.6 then
-			position = hit.Position
-			landed = true
-		elseif hit then
-			-- off a wall (or a ceiling): it bounces back with half the speed
-			position = hit.Position + hit.Normal * radius
-			velocity = (velocity - 2 * velocity:Dot(hit.Normal) * hit.Normal) * 0.5
-		else
-			position += move
-		end
-		ball.CFrame = CFrame.new(position)
+		position, velocity, landed = Aim.flameToss(params, position, velocity, radius, dt)
+		move(position)
 	end
 	if not landed then
 		local floor = workspace:Raycast(position, Vector3.yAxis * -30, floorParams())
@@ -1739,17 +1759,51 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	if typeof(player) == "Instance" then
 		player:SetAttribute("FlameWallOut", true) -- their gun stays down until it has run out (AbilityAim)
 	end
-	local params = floorParams()
-	local walls = mapParams({ "Walls", "Cover" })
+	local rays = Aim.flameRays()
 
 	-- tossed underhand: it lands a few studs ahead and runs on from there, leaving a burning line (each screen
 	-- draws the ball on this part and the line from the pieces it is sent)
 	local ball = newBall(hand)
 	local lift = ball.Size.Y / 2
-	fx("flameWallStart", id, ball)
-	sound(ball, "GrenadeThrow", 0.9, 0.7)
+	if typeof(player) == "Instance" then -- their preview starts from it while they steer (AbilityAim)
+		ball:SetAttribute("Owner", player.UserId)
+		CollectionService:AddTag(ball, "FlameBall")
+	end
+	fx("flameWallStart", id, ball, player.UserId)
+	sound(ball, "FireWhoosh", 0.8, 1.25)
+	-- what the other side can shoot: bigger than the ball, and trailing behind it, as they see it a little late
+	local shot = false
+	local target = kit.device(player, CFrame.new(hand), Vector3.new(SHOT_WIDE, SHOT_WIDE, SHOT_WIDE), C.orbCore, 1, function()
+		shot = true
+	end)
+	target.Transparency = 1
+	target.CanQuery = false
+	local found = kit.devices[target]
+	if found then
+		found.sees = false
+	end
+	local function out(): boolean
+		return shot
+	end
+	local function move(to: Vector3)
+		local way = Vector3.new(to.X - ball.Position.X, 0, to.Z - ball.Position.Z)
+		ball.CFrame = CFrame.new(to)
+		if not target.Parent then
+			return
+		end
+		local clear = (to - hand).Magnitude - SHOT_CLEAR
+		target.CanQuery = clear > 0
+		if way.Magnitude > 1e-3 then
+			local trail = math.clamp(clear, 0, SHOT_TRAIL)
+			target.Size = Vector3.new(SHOT_WIDE, SHOT_WIDE, SHOT_WIDE + trail)
+			target.CFrame = CFrame.lookAlong(to - way.Unit * (trail / 2), way)
+		else -- straight down
+			target.CFrame += Vector3.yAxis * (to.Y - target.Position.Y)
+		end
+	end
 	local start
-	start, heading = toss(ball, hand, heading, this)
+	start, heading = toss(ball, hand, heading, this, out, move)
+	ball:SetAttribute("Rolling", true)
 	local points = { start }
 	local position = start
 	local travelled = 0
@@ -1788,44 +1842,67 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 			lay(if i == #trail then trail[i] else smoothed(i))
 		end
 	end
-	while travelled < info.Length and round == this do
+	while travelled < info.Length and round == this and not shot do
 		local dt = task.wait()
 		if draw.steering then
-			local want = draw.steer
-			local angle = math.atan2(heading:Cross(want).Y, heading:Dot(want))
-			heading = CFrame.Angles(0, math.clamp(angle, -info.Turn * dt, info.Turn * dt), 0):VectorToWorldSpace(heading)
+			heading = Aim.flameTurn(heading, draw.steer, dt)
 		end
 		local step = math.min(info.Speed * dt, info.Length - travelled)
-		local ahead = position + heading * step
 		-- it stops at the first wall in its way
-		local blocked = workspace:Raycast(position + Vector3.yAxis * lift, heading * (step + lift), walls)
-		if blocked then
-			ahead = Vector3.new(blocked.Position.X, position.Y, blocked.Position.Z) - heading * lift
-			into = Vector3.new(blocked.Position.X, position.Y, blocked.Position.Z) + heading
-			travelled = info.Length
-		else
-			travelled += step
+		local ahead, wallAt, fell = Aim.flameStep(rays, position, heading, step, lift)
+		into = wallAt
+		travelled = if wallAt then info.Length else travelled + step
+		if fell then
+			-- over an edge: what it has laid ends there, and it drops to the floor below and runs on. The fire below is
+			-- taller than what it fell off, so nothing is left open between the two.
+			if (position - trail[#trail]).Magnitude > 0.3 then
+				saveTo(position)
+			end
+			flush()
+			local y, speed = position.Y, 0
+			while y > ahead.Y and round == this and not shot do
+				local passed = task.wait()
+				speed += Aim.FLAME_GRAVITY * 2 * passed
+				y = math.max(y - speed * passed, ahead.Y)
+				move(Vector3.new(ahead.X, y + lift, ahead.Z))
+			end
+			if shot then
+				break
+			end
+			-- (from under the edge, so the two walls of fire meet)
+			local under = Vector3.new(position.X, ahead.Y, position.Z)
+			fx("flamePiece", id, under, ahead, step / info.Speed)
+			table.insert(points, under)
+			table.insert(points, ahead)
+			trail = { ahead }
 		end
-		local floor = workspace:Raycast(Vector3.new(ahead.X, position.Y + 5, ahead.Z), Vector3.yAxis * -12, params)
-		position = Vector3.new(ahead.X, if floor then floor.Position.Y else position.Y, ahead.Z)
-		ball.CFrame = CFrame.new(position + Vector3.yAxis * lift)
+		position = ahead
+		move(position + Vector3.yAxis * lift)
 		if (position - trail[#trail]).Magnitude >= info.Piece then
 			saveTo(position)
 		end
 	end
-	if (position - trail[#trail]).Magnitude > 0.3 then
-		saveTo(position)
+	if not shot then
+		if (position - trail[#trail]).Magnitude > 0.3 then
+			saveTo(position)
+		end
+		if into and round == this then
+			saveTo(into)
+		end
+		flush()
 	end
-	if into and round == this then
-		saveTo(into)
-	end
-	flush()
+	target:Destroy()
 	drawing[player] = nil
 	if typeof(player) == "Instance" then
 		player:SetAttribute("FlameWallOut", nil)
 	end
+	local last = ball.Position
 	ball:Destroy() -- each screen's ball flares and goes
-	if round ~= this then
+	if shot and round == this then
+		fx("orbOut", last, true, FIREBALL_SIZE, player.UserId) -- it bursts, and the line it laid dies down
+		sound(last, "FireWhoosh", 0.9, 1.6)
+	end
+	if shot or round ~= this then
 		fx("flameDrop", id)
 		return
 	end
@@ -1862,22 +1939,17 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	}
 	task.delay(info.Delay, function()
 		if round == this then
-			sound(middle, "Explostion 2", 0.6, 0.5, 140) -- the roar
+			sound(middle, "FireWhoosh", 1.5, 0.8, 140) -- the roar; it keeps burning on each screen (AbilityLooksController)
 		end
 	end)
 	local healed = false
 	local nextTick = 0
-	local nextRoar = lit + 2
 	while round == this and os.clock() < lit + info.Time do
 		local clock = os.clock()
 		for _, section in sections do
 			if not section.lit and clock >= section.starts then
-				rise(section)
+				rise(section, player.UserId)
 			end
-		end
-		if clock >= nextRoar then
-			nextRoar = clock + 2
-			sound(middle, "GrenadeThrow", 0.5, 0.45, 100) -- it keeps roaring
 		end
 		if clock >= nextTick then
 			nextTick = clock + info.Every
@@ -1913,7 +1985,7 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	end
 	fx("flameDrop", id)
 	if round == this then
-		sound(middle, "Sand", 0.8, 0.45, 100)
+		sound(middle, "FireWhoosh", 0.5, 0.7, 100)
 	end
 end
 
@@ -2187,9 +2259,8 @@ function AgentAbilities.update(dt: number)
 	for _, puddle in table.clone(puddles) do
 		updatePuddle(puddle)
 	end
-	for player, record in shocked do
-		if now() >= record.ends or not record.fx.Parent then
-			record.fx:Destroy()
+	for player, ends in shocked do
+		if now() >= ends then
 			shocked[player] = nil
 		end
 	end
@@ -2250,11 +2321,11 @@ function AgentAbilities.reset()
 		kit.networker:fire(player, "dropcam", nil, nil, nil)
 	end
 	table.clear(cams)
-	for _, record in shocked do
-		record.fx:Destroy()
-	end
 	table.clear(shocked)
-	table.clear(soothing)
+	for player in table.clone(stims) do
+		stimLeft(player, nil)
+	end
+	table.clear(stimReady)
 	table.clear(lit)
 	table.clear(squelched)
 	table.clear(drawing)
@@ -2277,7 +2348,8 @@ function AgentAbilities.forget(player: Player)
 	waters[player] = nil
 	cams[player] = nil
 	shocked[player] = nil
-	soothing[player] = nil
+	stims[player] = nil
+	stimReady[player] = nil
 	lit[player] = nil
 	tokens[player] = nil
 	traveling[player] = nil

@@ -188,8 +188,41 @@ local function newImpactFx()
 		LightInfluence = 1,
 	})
 	dust.Parent = attachment
+	-- off a team barrier: blue electric sparks, and a quick glow where it was hit
+	local zap = emitter({
+		Name = "Zap",
+		Texture = GLOW_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.12, 0.4),
+		Speed = NumberRange.new(14, 42),
+		SpreadAngle = Vector2.new(75, 75),
+		Drag = 5,
+		Acceleration = GRAVITY * 0.5,
+		Orientation = Enum.ParticleOrientation.VelocityParallel,
+		Squash = keypoints(0, 2.2, 1, 2),
+		Size = keypoints(0, 0.09, 1, 0.01),
+		Color = ColorSequence.new(Color3.fromRGB(205, 235, 255), Color3.fromRGB(40, 120, 255)),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Brightness = 6,
+	})
+	zap.Parent = attachment
+	local zapGlow = emitter({
+		Name = "ZapGlow",
+		Texture = GLOW_TEXTURE,
+		Lifetime = NumberRange.new(0.12, 0.16),
+		Speed = NumberRange.new(0),
+		Size = keypoints(0, 0.5, 0.3, 1.6, 1, 2),
+		Transparency = keypoints(0, 0.35, 1, 1),
+		Color = ColorSequence.new(Color3.fromRGB(70, 150, 255)),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Brightness = 2,
+		ZOffset = 0.2,
+	})
+	zapGlow.Parent = attachment
 	attachment.Parent = workspace.Terrain
-	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust }
+	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust, zap = zap, zapGlow = zapGlow }
 end
 
 -- One flat disc of a bullet hole, `lift` studs off the surface frame `base`.
@@ -821,6 +854,11 @@ function EffectsController.impact(_self, result: RaycastResult)
 	nextImpact = nextImpact % #impactPool + 1
 	local fx = impactPool[nextImpact]
 	fx.attachment.WorldCFrame = facing(result.Position, result.Normal)
+	if result.Instance:FindFirstAncestor("TeamWalls") then
+		fx.zap:Emit(rng:NextInteger(14, 20)) -- a barrier: electricity, and no hole
+		fx.zapGlow:Emit(1)
+		return
+	end
 	fx.dust.Color = ColorSequence.new(color:Lerp(WHITE, 0.25))
 	if Ballistics.humanoidFromPart(result.Instance) then
 		fx.dust:Emit(3) -- a puff only: blood comes from wound(), where the bullet did damage

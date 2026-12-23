@@ -2,6 +2,7 @@
 -- How long a round lasts is RoundConfig's.
 return {
 	StartWord = "start", -- typed in chat, in the lobby, starts a match
+	LoadTime = 30, -- everyone has this long to load in; if someone hasn't by then, everyone goes back to the menu
 
 	SelectTime = 30, -- to pick and lock in an agent; whoever hasn't by then gets one
 	LockedDelay = 3, -- once everyone has locked in, this long before the match starts

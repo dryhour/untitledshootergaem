@@ -27,6 +27,7 @@ local TURN = 15 -- degrees between the ways round the site that are tried
 local LOOK_UP = 3 -- it looks this far above the middle of the site
 local FADE = 0.8 -- seconds the screen from the menu takes to fade into this one
 local SETTLE = 0.5 -- seconds the map gets to be drawn first
+local STUCK = "NOT EVERYONE LOADED IN" -- instead of the map's name, as MatchService sends everyone back to the menu
 local OPEN = 28 -- a wall nearer the camera than this is in the way of the view
 
 local player = Players.LocalPlayer
@@ -203,9 +204,15 @@ function LoadingScreen.start(_self)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	local title = gui:FindFirstChild("MapName") :: TextLabel
 	setShowing(true) -- from the start: we are loading in
+	local name = ""
+	local function caption() -- the map's name, or why we are going back to the menu
+		local state = MatchController.current
+		title.Text = if state and state.returning then STUCK else name
+	end
 	task.spawn(function()
 		local map = CurrentMap.wait()
-		title.Text = string.upper(map:GetAttribute("DisplayName") or map.Name)
+		name = string.upper(map:GetAttribute("DisplayName") or map.Name)
+		caption()
 		source = sourceOf(map)
 		if carried and carried:GetAttribute("Map") == map.Name then
 			view = MapViews.camera(map.Name) -- from the same place as the picture, so one fades into the other
@@ -218,6 +225,7 @@ function LoadingScreen.start(_self)
 	end)
 	MatchController:onChanged(function(state)
 		setShowing(state.phase == "lobby", state.phase)
+		caption()
 		if state.phase ~= "lobby" then
 			letGo()
 		end

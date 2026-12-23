@@ -4,10 +4,13 @@ return {
 	SmokesPerLife = 1, -- and smoke grenades
 
 	-- Throwing
-	ThrowSpeed = 45, -- goes about 18 studs, standing still
-	ThrowLift = 20,
-	LobSpeed = 14, -- a lob (right click) is an underhand toss: shorter (about 13 studs), and up in a high arc
-	LobLift = 28, -- extra upward speed, so it arcs
+	-- Fast, and falling at much less than the world's gravity, as in Counter-Strike and like the Shock: a long, flat
+	-- arc. Aimed level it comes down about 37 studs away, aimed 20 degrees up about 86, before it bounces.
+	Gravity = 80, -- studs a second a second
+	ThrowSpeed = 90,
+	ThrowLift = 4, -- extra upward speed
+	LobSpeed = 17, -- a lob (right click) is an underhand toss: shorter (about 17 studs), and up in a high arc
+	LobLift = 30, -- extra upward speed, so it arcs
 	FlashFuse = 2, -- the same for a flashbang
 	Fuse = 2.5, -- from pulling the pin (pressing the button) to the bang, thrown by then or not
 

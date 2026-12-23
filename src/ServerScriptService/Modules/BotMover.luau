@@ -33,6 +33,7 @@ type Body = {
 	cover: number, -- the ServerCover.version its params are for
 	want: Vector3, -- along the ground, studs/second
 	jump: boolean,
+	push: Vector3?, -- the way it keeps going through the air after a jump over something
 	grounded: boolean,
 	held: boolean, -- moved by someone else for now (a Rift trip)
 	sent: Vector3, -- the velocity written last frame, to spot one set from outside
@@ -84,11 +85,39 @@ function BotMover.want(character: Model, velocity: Vector3)
 	end
 end
 
--- Jumps the next time it stands on something.
-function BotMover.jump(character: Model)
+-- Jumps, if it stands on something. With `push` (studs/second along the ground) it keeps going that way until it lands:
+-- against a ledge its own speed is gone, and it would only go up and come down on the same spot.
+function BotMover.jump(character: Model, push: Vector3?)
+	local body = bodies[character]
+	if body and body.grounded then
+		body.jump = true
+		body.push = push
+	end
+end
+
+-- What is right in front of it going along `way` (a direction along the ground), and whether a jump gets it over that.
+function BotMover.inWay(character: Model, way: Vector3): (Instance?, boolean)
+	local body = bodies[character]
+	if not body then
+		return nil, false
+	end
+	local position = body.root.Position
+	local feet = position.Y - standHeight(body)
+	local function cast(from: number, reach: number): RaycastResult?
+		local tall = HEIGHT - 0.4
+		local size = Vector3.new(WIDTH, tall, WIDTH)
+		return workspace:Blockcast(CFrame.new(position.X, feet + from + tall / 2, position.Z), size, way * reach, body.params)
+	end
+	local hit = cast(0.4, 1.5)
+	return hit and hit.Instance, hit ~= nil and cast(Config.JumpHeight - 0.2, 2.5) == nil
+end
+
+-- Puts it down standing at `spot` on the floor.
+function BotMover.place(character: Model, spot: Vector3)
 	local body = bodies[character]
 	if body then
-		body.jump = true
+		body.root.CFrame = CFrame.new(spot + Vector3.yAxis * standHeight(body)) * body.root.CFrame.Rotation
+		body.push = nil
 	end
 end
 
@@ -193,7 +222,7 @@ local function step(body: Body, dt: number)
 	local vy = actual.Y
 	local along = if outside then Vector3.new(actual.X, 0, actual.Z) else body.want
 	if not body.grounded and not outside then
-		along = Vector3.new(actual.X, 0, actual.Z):Lerp(body.want, math.min(dt * 2, 1)) -- a little steering in the air
+		along = body.push or Vector3.new(actual.X, 0, actual.Z):Lerp(body.want, math.min(dt * 2, 1)) -- a little steering in the air
 	end
 
 	local out = wayOut(body, position, feet)
@@ -218,6 +247,7 @@ local function step(body: Body, dt: number)
 		position = Vector3.new(position.X, floor.Position.Y + stand, position.Z)
 		vy = 0
 		body.grounded = true
+		body.push = nil
 	else
 		body.grounded = false
 		vy -= (workspace.Gravity + Config.ExtraGravity) * dt

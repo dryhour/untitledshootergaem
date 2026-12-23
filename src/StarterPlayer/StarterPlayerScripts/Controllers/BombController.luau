@@ -13,6 +13,7 @@ local Bomb = require(Shared:WaitForChild("Bomb"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
+local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
@@ -22,15 +23,16 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 
 local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BuyTimer"))
 local BombHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BombHud"))
+local SiteOutline = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SiteOutline"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local HELD = CFrame.new(0.4, -0.95, -2.2) * CFrame.Angles(math.rad(15), math.rad(3), math.rad(-3)) -- the bomb in hand, in camera space
 local HELD_SCALE = 0.6 -- and how big it is drawn there
--- One hand on each end of it
-local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.54, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
-local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.54, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
+-- One hand round each of its side handles
+local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.43, -0.1, 0.02), Vector3.new(0.35, -0.35, 0.9), Vector3.new(-0.1, 1, 0.3))
+local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.43, -0.1, 0.02), Vector3.new(-0.35, -0.35, 0.9), Vector3.new(0.1, 1, 0.3))
 local NOTICE_TIME = 5
 
 local WHITE = Color3.new(1, 1, 1)
@@ -59,8 +61,10 @@ local motion: any = nil -- how it sways, from ViewmodelMotion
 local notice, noticeColor, noticeUntil = "", WHITE, 0
 
 -- Dropped ones on the ground (tagged DroppedBomb by BombService): where the server put them, and the outline
--- attackers see them by through walls.
-local floating: { [BasePart]: { base: CFrame, highlight: Highlight } } = {}
+-- attackers see them by through walls. `base` is where it hovers, nil while it is falling; then it rises there from
+-- `lying`, since `landed` (os.clock()).
+type Floating = { base: CFrame?, lying: CFrame?, landed: number, thud: boolean, highlight: Highlight }
+local floating: { [BasePart]: Floating } = {}
 
 
 local BombController = { networker = nil :: any }
@@ -115,11 +119,15 @@ end
 function BombController.canPickUp(_self): boolean
 	local now = bomb
 	local root = livingRoot()
-	return now ~= nil
-		and now.phase == "dropped"
-		and root ~= nil
-		and isOn("Attackers")
-		and (root.Position - now.position).Magnitude < Config.PressRange
+	if not now or now.phase ~= "dropped" or not root or not isOn("Attackers") then
+		return false
+	end
+	for _, info in floating do
+		if not info.base then
+			return false -- not until it has landed
+		end
+	end
+	return (root.Position - now.position).Magnitude < Config.PressRange
 end
 
 -- Called by InventoryController when F is pressed with nothing else on offer.
@@ -195,12 +203,15 @@ function BombController.changed(_self, now: Snapshot)
 			notify(`{now.carrier} HAS THE BOMB`, WHITE)
 		end
 	elseif now.phase == "dropped" then
-		if isOn("Attackers") then
+		if isOn("Attackers") and not (before and before.phase == "dropped") then -- (told again once it has landed)
 			notify(if now.waiting then "THE BOMB IS AT SPAWN  ·  PRESS F BESIDE IT TO PICK IT UP" else "THE BOMB WAS DROPPED  ·  PRESS F BESIDE IT TO PICK IT UP", RED)
 		end
 	elseif now.phase == "planted" then
 		endsAt = os.clock() + now.ends - workspace:GetServerTimeNow()
 		nextTick = 0
+		if before and before.phase ~= "planted" then -- not for whoever has just joined
+			WorldSound.play("BombPlanted", now.position, 0, SoundConfig.BombPlanted.Near, SoundConfig.BombPlanted.Far)
+		end
 	elseif now.phase == "over" and before then -- not for whoever has just joined
 		local winner = "Attackers" -- who won the round; the line says it from our side
 		local reason = "BOMB EXPLODED"
@@ -234,9 +245,12 @@ function BombController.plantedAt(_self): Vector3?
 	return if bomb and bomb.phase == "planted" then bomb.position else nil
 end
 
--- Called by BombService: the carrier has started planting it.
+-- Called by BombService: the carrier has started planting it. Two quiet beeps, for whoever is near; the whole map only hears
+-- it once it is planted (changed).
 function BombController.planting(_self, position: Vector3)
-	WorldSound.play("BombPlanted", position, 0, SoundConfig.BombPlanted.Near, SoundConfig.BombPlanted.Far)
+	local heard = SoundConfig.BombPlanting
+	WorldSound.play("BombTick", position, 0, heard.Near, heard.Far)
+	task.delay(0.18, WorldSound.play, "BombTick", position, 0, heard.Near, heard.Far)
 end
 
 -- Called by BombService: a defender has started on it.
@@ -307,13 +321,17 @@ local function addFloating(part: Instance)
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "SeeBomb"
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	highlight.FillColor = RED
-	highlight.FillTransparency = 0.55
+	highlight.FillTransparency = 1 -- just the outline
 	highlight.OutlineColor = Color3.new(1, 1, 1)
 	highlight.OutlineTransparency = 0
 	highlight.Enabled = isOn("Attackers")
 	highlight.Parent = part
-	floating[part] = { base = part.CFrame, highlight = highlight }
+	floating[part] = {
+		base = part:GetAttribute("Hover") :: CFrame?,
+		landed = 0,
+		thud = part:GetAttribute("Hit") == true, -- (streamed in after it hit the floor: not heard)
+		highlight = highlight,
+	}
 end
 
 local function updateFloating(time: number)
@@ -324,8 +342,22 @@ local function updateFloating(time: number)
 			continue
 		end
 		info.highlight.Enabled = attacker
+		if not info.thud and part:GetAttribute("Hit") then
+			info.thud = true
+			GunSounds.playDrop(part)
+		end
+		if not info.base then
+			info.base = part:GetAttribute("Hover") :: CFrame?
+			if not info.base then
+				info.lying = part.CFrame -- still falling: the server moves it
+				continue
+			end
+			info.landed = time
+		end
 		local bob = math.sin(time * 2.2) * Config.Bob
-		part.CFrame = info.base * CFrame.new(0, bob, 0) * CFrame.Angles(0, (time * Config.Spin) % (2 * math.pi), 0)
+		local hover = (info.base :: CFrame) * CFrame.new(0, bob, 0) * CFrame.Angles(0, (time * Config.Spin) % (2 * math.pi), 0)
+		local risen = if info.lying then math.clamp((time - info.landed) / Config.Rise, 0, 1) else 1
+		part.CFrame = if risen < 1 then (info.lying :: CFrame):Lerp(hover, risen * risen * (3 - 2 * risen)) else hover
 	end
 end
 
@@ -335,6 +367,7 @@ local function update(dt: number)
 	watchUse()
 	updateTick(now, time)
 	updateFloating(time)
+	SiteOutline.update(dt, heldTool ~= nil) -- where it can be planted, while we hold it
 
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

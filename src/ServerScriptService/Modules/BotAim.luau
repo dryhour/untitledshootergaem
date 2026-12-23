@@ -99,7 +99,8 @@ end
 -- thrown a little upward comes down, and a few studs of rolling and blast past that.
 function BotAim.grenadeReach(): number
 	local rise = GrenadeConfig.ThrowSpeed * 0.33 + GrenadeConfig.ThrowLift
-	local time = (rise + math.sqrt(rise * rise + 2 * workspace.Gravity * 5)) / workspace.Gravity
+	local gravity = GrenadeConfig.Gravity
+	local time = (rise + math.sqrt(rise * rise + 2 * gravity * 5)) / gravity
 	return 2 + GrenadeConfig.ThrowSpeed * 0.94 * time + 8
 end
 

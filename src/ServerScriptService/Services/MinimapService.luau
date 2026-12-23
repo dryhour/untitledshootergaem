@@ -205,16 +205,15 @@ local function tell(self: any)
 				end
 			end
 		end
-		-- our side's abilities always; theirs only while one of ours has them in view; smoke clouds for everyone
+		-- our side's abilities and gadgets; theirs never, not even the ones we can see
 		local abilities = {}
 		for _, found in AbilityService:markers() do
-			local ours = found.team == team
-			if found.everyone or ours or inView(eyes, found.position, params, reaches) then
+			if found.team == team then
 				table.insert(abilities, {
 					id = found.id or `{found.owner.UserId}{found.kind}`,
 					kind = found.kind,
 					position = found.position,
-					ally = if found.everyone then nil else ours,
+					ally = true,
 					radius = found.radius,
 					points = found.points,
 				})

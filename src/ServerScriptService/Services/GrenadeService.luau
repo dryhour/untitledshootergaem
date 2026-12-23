@@ -44,7 +44,7 @@ local thrown = 0
 local lockedUntil = 0 -- workspace:GetServerTimeNow() when throwables may be used
 local blasts: { { id: number, position: Vector3, radius: number? } } = {} -- that broke cover, for whoever joins later
 
-local smokes: { [number]: { position: Vector3, ends: number } } = {} -- clouds still up
+local smokes: { [number]: { position: Vector3, ends: number, owner: Player } } = {} -- clouds still up
 
 local GrenadeService = { onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())? } -- flashed: set by AbilityService, which knows who is blinded
 
@@ -53,7 +53,7 @@ local function build(smoke: boolean, flash: boolean?): Tool
 	tool.Name = if smoke then "Smoke" elseif flash then "Flashbang" else "Grenade"
 	tool.CanBeDropped = false
 
-	local parts = GrenadeFlight.parts(smoke)
+	local parts = GrenadeFlight.parts(smoke, flash)
 	for index, part in parts do
 		if index > 1 then
 			local w = Instance.new("WeldConstraint")
@@ -237,7 +237,7 @@ function GrenadeService.launch(self, grenade: Live, flight: GrenadeFlight.State)
 	grenade.flight = flight
 	flights[grenade.id] = flight
 	-- each client flies its own copy from the same start
-	self.networker:fireAll("flying", grenade.id, flight.position, flight.velocity, grenade.smoke, grenade.player)
+	self.networker:fireAll("flying", grenade.id, flight.position, flight.velocity, grenade.smoke, grenade.player, grenade.flash)
 	if grenade.burst then -- thrown at the last moment: not where it was expected after all
 		self:prepare(grenade)
 	end
@@ -381,12 +381,12 @@ function GrenadeService.blowAwaySmokes(self, position: Vector3)
 	end
 end
 
--- For the minimap: each smoke cloud still up, as { id, position, radius }.
-function GrenadeService.smokeSpots(_self): { { id: any, position: Vector3, radius: number } }
+-- For the minimap: each smoke cloud still up, as { id, position, radius, owner }.
+function GrenadeService.smokeSpots(_self): { { id: any, position: Vector3, radius: number, owner: Player } }
 	local list = {}
 	for id, smoke in smokes do
 		if os.clock() < smoke.ends then
-			table.insert(list, { id = id, position = smoke.position, radius = Config.SmokeRadius })
+			table.insert(list, { id = id, position = smoke.position, radius = Config.SmokeRadius, owner = smoke.owner })
 		end
 	end
 	return list
@@ -500,7 +500,7 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3, lob
 	end
 	grenade.exploded = true
 	flights[grenade.id] = nil
-	smokes[grenade.id] = { position = flight.position, ends = os.clock() + Config.SmokeTime }
+	smokes[grenade.id] = { position = flight.position, ends = os.clock() + Config.SmokeTime, owner = player }
 	self.networker:fireAll("smoked", grenade.id, flight.position, Config.SmokeTime)
 	task.wait(Config.SmokeTime)
 	smokes[grenade.id] = nil

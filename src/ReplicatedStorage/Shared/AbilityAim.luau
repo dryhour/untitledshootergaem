@@ -2,6 +2,7 @@
 -- marker that shows cyan is one the server accepts.
 local Shared = script.Parent
 local Config = require(Shared:WaitForChild("AbilityConfig"))
+local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 
 local AbilityAim = {}
@@ -59,6 +60,24 @@ function AbilityAim.riftPick(origin: Vector3, direction: Vector3): Vector3?
 	return hit.Position
 end
 
+-- Whether someone standing at `landing` would be in one of the map's RoofBarriers (invisible parts over its roofs, which
+-- keep people off them).
+local BODY = 5.6 -- studs from the feet to the top of the head
+local function onRoof(landing: Vector3): boolean
+	local map = CurrentMap.get()
+	local barriers = map and map:FindFirstChild("RoofBarriers")
+	for _, part in if barriers then barriers:GetDescendants() else {} do
+		if part:IsA("BasePart") then
+			local at = part.CFrame:PointToObjectSpace(landing)
+			local half = part.Size / 2
+			if math.abs(at.X) < half.X and math.abs(at.Z) < half.Z and at.Y < half.Y and at.Y + BODY > -half.Y then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Whether feet at `feet` may warp to `spot`. Returns ok, why not (for the marker), and the exact landing.
 -- `slack` (the server's) lets a spot be that much further, and 0.4 of it higher: it sees them where they were a
 -- moment ago, a few studs behind if they were running.
@@ -78,6 +97,9 @@ function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?, slack: number?): (b
 	end
 	if math.abs(landing.Y - feet.Y) > Config.Rift.Rise + extra * 0.4 then
 		return false, "TOO HIGH", landing
+	end
+	if onRoof(landing) then
+		return false, "NOT ON ROOFS", landing
 	end
 	-- room for the feet: floor under each side of them
 	for _, off in { Vector3.new(1.1, 0, 0), Vector3.new(-1.1, 0, 0), Vector3.new(0, 0, 1.1), Vector3.new(0, 0, -1.1) } do
@@ -178,20 +200,75 @@ function AbilityAim.floorAt(point: Vector3): RaycastResult?
 	return nil
 end
 
--- Placed from the map: the floor at this spot on the level at height `level` (the first one going down from
--- a little above it), or why not. A spot inside a wall or a crate doesn't count.
-local MAP_LIFT = 6 -- how far above the level a floor still belongs to it (the top of a crate)
-local MAP_DROP = 30 -- and how far below
+-- How far below its middle a part reaches, however it is turned.
+function AbilityAim.halfHeight(item: BasePart): number
+	local frame, size = item.CFrame, item.Size
+	return (math.abs(frame.RightVector.Y) * size.X + math.abs(frame.UpVector.Y) * size.Y + math.abs(frame.LookVector.Y) * size.Z) / 2
+end
 
-function AbilityAim.mapFloor(x: number, z: number, level: number): (RaycastResult?, string?)
-	local hit = workspace:Raycast(Vector3.new(x, level + MAP_LIFT, z), Vector3.yAxis * -(MAP_LIFT + MAP_DROP), GrenadeFlight.params())
-	if not hit or hit.Normal.Y <= 0.6 then
-		return nil, "NO FLOOR"
+-- Placed from the map: what is on top at this spot, as the map shows it from above: a catwalk, a crate or a window
+-- sill as well as the ground. Or why not. `level` is the height of the floor the map shows, `rise` how far above it
+-- things still count, and `ceiling` how far above it a roof starts, which the map leaves out and so does this.
+-- A spot inside a wall or a crate doesn't count.
+local MAP_DROP = 30 -- how far below the level a floor still belongs to it
+local MAP_ROOFS = 6 -- the most roofs over each other it looks under
+
+local function mapColumn(x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
+	local params = GrenadeFlight.params()
+	local from, bottom = level + rise, level - MAP_DROP
+	for _ = 0, MAP_ROOFS do
+		local hit = workspace:Raycast(Vector3.new(x, from, z), Vector3.yAxis * (bottom - from), params)
+		if not hit then
+			break
+		end
+		local part = hit.Instance
+		if part:IsA("BasePart") and not part:IsA("Terrain") and part.Position.Y - AbilityAim.halfHeight(part) > level + ceiling then
+			from = hit.Position.Y - 0.05 -- a roof: on down from inside it
+		elseif hit.Normal.Y <= 0.6 then
+			break
+		elseif not AbilityAim.clearAbove(hit.Position) then
+			return nil, "BLOCKED"
+		else
+			return hit, nil
+		end
 	end
-	if not AbilityAim.clearAbove(hit.Position) then
-		return nil, "BLOCKED"
+	return nil, "NO FLOOR"
+end
+
+local NEAR = 0.9 -- studs round the spot it looks for one that works: a sill or a rail is thin on the map
+function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
+	local floor, why = mapColumn(x, z, level, rise, ceiling)
+	if floor then
+		return floor, nil
 	end
-	return hit, nil
+	local best: RaycastResult? = nil
+	for i = 0, 7 do
+		local angle = i * math.pi / 4
+		local near = mapColumn(x + math.cos(angle) * NEAR, z + math.sin(angle) * NEAR, level, rise, ceiling)
+		if near and (not best or near.Position.Y > best.Position.Y) then
+			best = near
+		end
+	end
+	return best, if best then nil else why
+end
+
+-- The same, but no further from feet at `feet` than Fire Crackers reach: past that, the furthest floor toward the spot.
+function AbilityAim.mapReach(feet: Vector3, x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
+	local reach = Config.Crackers.Reach - 0.5
+	local away = Vector3.new(x - feet.X, 0, z - feet.Z)
+	if away.Magnitude <= reach then
+		return AbilityAim.mapFloor(x, z, level, rise, ceiling)
+	end
+	local way = away.Unit
+	for back = 1, reach - 4, 3 do
+		-- (mapFloor looks a little round the spot, so not right at the edge)
+		local at = feet + way * (reach - back)
+		local floor = AbilityAim.mapFloor(at.X, at.Z, level, rise, ceiling)
+		if floor then
+			return floor, nil
+		end
+	end
+	return nil, "NO FLOOR"
 end
 
 -- Whether there is room to stand on a floor here.
@@ -205,7 +282,7 @@ function AbilityAim.mapCheck(feet: Vector3, spot: Vector3, slack: number?): (boo
 	local info = Config.Crackers
 	local extra = slack or 0
 	if Vector3.new(spot.X - feet.X, 0, spot.Z - feet.Z).Magnitude > info.Reach + extra then
-		return false, "OUT OF RANGE"
+		return false, "NO FLOOR"
 	end
 	if math.abs(spot.Y - feet.Y) > info.Climb + extra then
 		return false, if spot.Y > feet.Y then "TOO HIGH" else "TOO LOW"
@@ -228,13 +305,11 @@ end
 ---------------------------------------------------------------------
 local MUD_STEP = 1 / 40
 
--- The points the ball passes through (MUD_STEP apart) and the floor it bursts on, if it lands in range.
--- Returns why not otherwise ("NO LANDING" or "TOO FAR"). Server and client run the same steps.
-function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, RaycastResult?, string?)
+-- One throw, `strength` (0 to 1) of its full speed. Also how far off along the ground it lands.
+local function mudThrow(origin: Vector3, direction: Vector3, strength: number, params: RaycastParams): ({ Vector3 }, RaycastResult?, number)
 	local info = Config.Mud
-	local params = GrenadeFlight.params()
 	local position = origin + direction * 1.5
-	local velocity = direction * info.Speed + Vector3.yAxis * info.Lift
+	local velocity = direction * info.Speed * strength + Vector3.yAxis * info.Lift
 	local points = { position }
 	for _ = 1, math.floor(3 / MUD_STEP) do
 		velocity += Vector3.yAxis * -info.Gravity * MUD_STEP
@@ -244,11 +319,7 @@ function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, 
 			position += move.Unit * math.max(hit.Distance - 0.02, 0)
 			table.insert(points, position)
 			if hit.Normal.Y >= FLOOR then
-				local flat = Vector3.new(hit.Position.X - origin.X, 0, hit.Position.Z - origin.Z)
-				if flat.Magnitude > info.Range then
-					return points, nil, "TOO FAR"
-				end
-				return points, hit, nil
+				return points, hit, Vector3.new(hit.Position.X - origin.X, 0, hit.Position.Z - origin.Z).Magnitude
 			end
 			-- off a wall (or a ceiling), losing some speed
 			velocity = (velocity - hit.Normal * 2 * velocity:Dot(hit.Normal)) * 0.6
@@ -258,7 +329,25 @@ function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, 
 			table.insert(points, position)
 		end
 	end
-	return points, nil, "NO LANDING"
+	return points, nil, 0
+end
+
+-- The points the ball passes through (MUD_STEP apart) and the floor it bursts on; why not, if it meets none. Aimed
+-- further than its Range it is thrown softer, to land inside it. Server and client run the same steps.
+local MUD_TRIES = 6
+function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, RaycastResult?, string?)
+	local range = Config.Mud.Range
+	local params = GrenadeFlight.params()
+	local strength = 1
+	local points, floor, distance = mudThrow(origin, direction, strength, params)
+	for _ = 1, MUD_TRIES do
+		if floor and distance <= range then
+			break
+		end
+		strength *= if floor then math.sqrt(range / distance) * 0.99 else 0.8
+		points, floor, distance = mudThrow(origin, direction, strength, params)
+	end
+	return points, floor, if floor then nil else "NO LANDING"
 end
 
 AbilityAim.MUD_STEP = MUD_STEP
@@ -294,10 +383,135 @@ function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?
 		position += move
 		table.insert(points, position)
 	end
-	return points, nil, "TOO FAR"
+	return points, nil, "NO LANDING"
 end
 
 AbilityAim.SHOCK_STEP = SHOCK_STEP
+
+---------------------------------------------------------------------
+-- Flame Wall: a ball tossed underhand that runs on along the floor
+---------------------------------------------------------------------
+-- The server runs it (AgentAbilities) and the preview follows it with the same steps.
+AbilityAim.FLAME_GRAVITY = 70 -- studs a second, a second: a slower fall than Roblox's, so the toss reads
+AbilityAim.FLAME_TOSS_MAX = 2.5 -- seconds it may be in the air: thrown off something high, it falls to the floor below
+local FLAME_CLIMB = 5 -- studs of floor or ramp it runs straight up
+local FLAME_DOWN = 2.5 -- studs down it keeps to the floor over (steps, ramps); from any higher it falls
+
+local function mapRays(names: { string }?): RaycastParams
+	local map = CurrentMap.get()
+	local list: { Instance } = {}
+	if map and not names then
+		table.insert(list, map)
+	end
+	for _, name in names or {} do
+		local folder = map and map:FindFirstChild(name)
+		if folder then
+			table.insert(list, folder)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = list
+	return params
+end
+
+export type FlameRays = { floors: RaycastParams, ground: RaycastParams, walls: RaycastParams }
+function AbilityAim.flameRays(): FlameRays
+	local ground = mapRays({ "Floor", "Ramps", "Cover", "Walls" })
+	ground.RespectCanCollide = true
+	return { floors = mapRays({ "Floor", "Ramps" }), ground = ground, walls = mapRays({ "Walls", "Cover" }) }
+end
+
+-- The floor for it at `x`, `z` when it runs at the height `y`: up a ramp or a step, or whatever is under it, however far.
+local function flameFloor(rays: FlameRays, x: number, y: number, z: number): number?
+	local climb = workspace:Raycast(Vector3.new(x, y + FLAME_CLIMB, z), Vector3.yAxis * -(FLAME_CLIMB + FLAME_DOWN), rays.floors)
+	local under = workspace:Raycast(Vector3.new(x, y + 1, z), Vector3.yAxis * -300, rays.ground)
+	if climb and under then
+		return math.max(climb.Position.Y, under.Position.Y)
+	end
+	local hit = climb or under
+	return hit and hit.Position.Y
+end
+
+-- It runs `step` studs along `heading` from `position` on the floor (`lift` is half its size). Returns where that takes it
+-- on the floor; where it ran into a wall, if it did, a little way in; and whether it fell off an edge on the way.
+function AbilityAim.flameStep(rays: FlameRays, position: Vector3, heading: Vector3, step: number, lift: number): (Vector3, Vector3?, boolean)
+	local ahead = position + heading * step
+	local blocked = workspace:Raycast(position + Vector3.yAxis * lift, heading * (step + lift), rays.walls)
+	if blocked then
+		ahead = Vector3.new(blocked.Position.X, position.Y, blocked.Position.Z) - heading * lift
+	end
+	local y = flameFloor(rays, ahead.X, position.Y, ahead.Z) or position.Y
+	local fell = position.Y - y > FLAME_DOWN
+	if fell and not blocked and not workspace:Raycast(ahead + Vector3.yAxis * lift, heading * lift * 2, rays.walls) then
+		ahead += heading * lift -- clear of the edge
+		y = flameFloor(rays, ahead.X, position.Y, ahead.Z) or y
+	end
+	local into = blocked and Vector3.new(blocked.Position.X, y, blocked.Position.Z) + heading
+	return Vector3.new(ahead.X, y, ahead.Z), into or nil, fell
+end
+
+-- One moment of the toss. Returns where it is, how it is moving, and whether it has landed (then on the floor itself).
+function AbilityAim.flameToss(params: RaycastParams, position: Vector3, velocity: Vector3, radius: number, dt: number): (Vector3, Vector3, boolean)
+	velocity -= Vector3.yAxis * AbilityAim.FLAME_GRAVITY * dt
+	local move = velocity * dt
+	local hit = if move.Magnitude > 1e-4 then workspace:Raycast(position, move + move.Unit * radius, params) else nil
+	if hit and hit.Normal.Y > 0.6 then
+		return hit.Position, velocity, true
+	elseif hit then
+		-- off a wall (or a ceiling): it bounces back with half the speed
+		return hit.Position + hit.Normal * radius, (velocity - 2 * velocity:Dot(hit.Normal) * hit.Normal) * 0.5, false
+	end
+	return position + move, velocity, false
+end
+
+-- `heading` turned toward `want` as far as it may in `seconds`.
+function AbilityAim.flameTurn(heading: Vector3, want: Vector3, seconds: number): Vector3
+	local most = Config.FlameWall.Turn * seconds
+	local angle = math.atan2(heading:Cross(want).Y, heading:Dot(want))
+	return CFrame.Angles(0, math.clamp(angle, -most, most), 0):VectorToWorldSpace(heading)
+end
+
+-- For the preview: the points along the floor it will run over, going `heading` and steered toward `want`. From the hand
+-- (`from`, with no `left`), or from where it is on the floor with `left` studs still to run.
+function AbilityAim.flamePath(from: Vector3, heading: Vector3, want: Vector3, left: number?): { Vector3 }
+	local info = Config.FlameWall
+	local lift = 0.45
+	local position = from
+	if not left then
+		local params = mapRays()
+		local velocity = heading * info.TossSpeed + Vector3.yAxis * info.TossUp
+		local landed = false
+		for _ = 1, AbilityAim.FLAME_TOSS_MAX * 40 do
+			position, velocity, landed = AbilityAim.flameToss(params, position, velocity, lift, 1 / 40)
+			if landed then
+				break
+			end
+		end
+		if not landed then
+			return {}
+		end
+		heading = flat(velocity) or heading
+	end
+	local rays = AbilityAim.flameRays()
+	local points = { position }
+	local run = left or info.Length
+	while run > 0.1 do
+		local step = math.min(run, info.Piece)
+		heading = AbilityAim.flameTurn(heading, want, step / info.Speed)
+		local ahead, into, fell = AbilityAim.flameStep(rays, position, heading, step, lift)
+		if fell then
+			table.insert(points, Vector3.new(ahead.X, position.Y, ahead.Z)) -- over the edge, and straight down
+		end
+		table.insert(points, ahead)
+		if into then
+			break
+		end
+		position = ahead
+		run -= step
+	end
+	return points
+end
 
 ---------------------------------------------------------------------
 -- Scan: a straight lane along the ground

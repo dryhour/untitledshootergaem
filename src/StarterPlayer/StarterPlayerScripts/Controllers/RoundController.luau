@@ -76,23 +76,28 @@ function RoundController.watchBomb(self)
 end
 
 -- The barriers hum while they are up (TeslaLoop) and buzz as they go (TeslaEnd): each sound is a child of the
--- barrier part itself, so it is heard from wherever that part is.
+-- barrier part itself, so it is heard from wherever that part is. Their hexagons (the Textures on them) scroll upward.
+local LIST_EVERY = 0.5 -- seconds between looks for them: the map streams in and out around us
+local SCROLL = 1.6 -- studs a second the hexagons climb, unless the Texture has its own Scroll attribute
 local walls: { BasePart } = {}
-local wallsOf: Instance? = nil -- the map `walls` was listed for
-local hums: { Sound } = {}
+local pictures: { [Texture]: number } = {} -- and how fast each climbs
+local listAt = 0
+local hums: { [BasePart]: Sound } = {}
 local humming = false
 
 local function listWalls()
-	local map = CurrentMap.get()
-	if map == wallsOf then
+	if os.clock() < listAt then
 		return
 	end
-	wallsOf = map
-	walls = {}
+	listAt = os.clock() + LIST_EVERY
+	walls, pictures = {}, {}
+	local map = CurrentMap.get()
 	local folder = map and map:FindFirstChild("TeamWalls")
-	for _, part in if folder then folder:GetDescendants() else {} do
-		if part:IsA("BasePart") then
-			table.insert(walls, part)
+	for _, item in if folder then folder:GetDescendants() else {} do
+		if item:IsA("Texture") then
+			pictures[item] = (item:GetAttribute("Scroll") or SCROLL) :: number
+		elseif item:IsA("BasePart") and not (item.Parent :: Instance):IsA("BasePart") then -- (not the pane inside one)
+			table.insert(walls, item)
 		end
 	end
 end
@@ -113,12 +118,20 @@ local function newSound(name: string, config: any, parent: Instance): Sound?
 end
 
 local function startHums()
+	for wall, sound in hums do
+		if not sound.Parent or not wall:IsDescendantOf(workspace) then
+			hums[wall] = nil -- streamed out
+		end
+	end
 	for _, wall in walls do
+		if hums[wall] then
+			continue
+		end
 		local sound = newSound("TeslaLoop", SoundConfig.TeslaLoop, wall)
 		if sound then
 			sound.Looped = true
 			sound:Play()
-			table.insert(hums, sound)
+			hums[wall] = sound
 		end
 	end
 end
@@ -140,10 +153,13 @@ end
 local function updateBarrierSound(now: number)
 	listWalls()
 	local up = now < buyEnds and #walls > 0
-	if up and not humming then
+	if up then
 		humming = true
 		startHums()
-	elseif not up and humming then
+		for picture, speed in pictures do
+			picture.OffsetStudsV = -(now * speed) % picture.StudsPerTileV
+		end
+	elseif humming then
 		humming = false
 		stopHums()
 	end

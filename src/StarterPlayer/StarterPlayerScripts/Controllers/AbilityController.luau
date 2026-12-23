@@ -27,11 +27,31 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
 local NoiseOverlay = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("NoiseOverlay"))
+local ControlHints = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("ControlHints"))
 local AgentAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("AbilityAim"))
 
-local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(3), math.rad(-3)) -- a gadget in hand, in camera space
-local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
-local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
+local HELD = CFrame.new(0.35, -0.8, -2) * CFrame.Angles(math.rad(14), math.rad(3), math.rad(-3)) -- a gadget in hand, in camera space
+-- by its sides, a hand on each
+local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.42, -0.12, 0.12), Vector3.new(0.45, -0.5, 0.75), Vector3.new(-0.15, 1, 0.35))
+local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.42, -0.12, 0.12), Vector3.new(-0.45, -0.5, 0.75), Vector3.new(0.15, 1, 0.35))
+-- How each gadget is held: where it sits in camera space, how big it is drawn, and the hands on it.
+local HOLD = { At = HELD, Scale = 0.6, Right = RIGHT_HAND, Left = LEFT_HAND :: CFrame? }
+-- the C4 lies across both palms, turned so its receiver reads the right way up
+local ACROSS = CFrame.Angles(0, math.pi / 2, 0)
+local C4_HOLD = {
+	At = CFrame.new(0.35, -0.72, -1.9) * CFrame.Angles(math.rad(26), math.rad(3), math.rad(-3)) * ACROSS,
+	Scale = 0.65,
+	Right = ACROSS:Inverse() * ViewmodelController.gripPose(Vector3.new(0.4, -0.16, 0.12), Vector3.new(0.55, -0.4, 0.75), Vector3.new(-0.35, 0.9, 0.35)),
+	Left = ACROSS:Inverse() * ViewmodelController.gripPose(Vector3.new(-0.4, -0.16, 0.12), Vector3.new(-0.55, -0.4, 0.75), Vector3.new(0.35, 0.9, 0.35)) :: CFrame?,
+}
+-- and once it is thrown, its detonator is in one fist, its button facing us
+local FACING = CFrame.Angles(0, math.pi, 0)
+local DETONATOR_HOLD = {
+	At = CFrame.new(0.42, -0.5, -1.55) * CFrame.Angles(math.rad(16), math.rad(14), math.rad(6)) * FACING,
+	Scale = 0.9,
+	Right = FACING:Inverse() * ViewmodelController.gripPose(Vector3.new(0, -0.2, 0.06), Vector3.new(0.1456, 0.5446, 0.8259), Vector3.new(-0.0946, 0.8387, -0.5364)),
+	Left = nil :: CFrame?,
+}
 local STEER_EVERY = 0.05
 local EYE = 0.5 -- the view, above the drone's middle
 
@@ -43,6 +63,8 @@ local AbilityController = { networker = nil :: any }
 
 local viewmodel: any = nil -- the gadget in our own hand
 local heldTool: Tool? = nil
+local hold = HOLD -- how it is held
+local refitted: RBXScriptConnection? = nil -- the C4 in hand becoming its detonator
 
 local craft: BasePart? = nil -- being piloted
 local piloting = false -- told to pilot one, even while its part hasn't streamed in yet
@@ -55,6 +77,7 @@ local walk: DroneWalk.State? = nil -- our own copy of the walk, a little ahead o
 local nextJump = 0
 local saved: { fogStart: number, fogEnd: number, fogColor: Color3, atmospheres: { Atmosphere } }? = nil
 local droneGui: ScreenGui? = nil
+local droneHint: any = nil -- ControlHints
 
 local function living(): (Model?, BasePart?, BasePart?)
 	local character = player.Character
@@ -88,10 +111,28 @@ end
 
 local function putAway()
 	heldTool = nil
+	if refitted then
+		refitted:Disconnect()
+		refitted = nil
+	end
 	if viewmodel then
 		ViewmodelController:destroy(viewmodel)
 		viewmodel = nil
 	end
+end
+
+-- Puts the gadget in hand on screen, as it is now.
+local function show(tool: Tool)
+	local handle = tool:WaitForChild("Handle", 5) :: BasePart?
+	if not handle or heldTool ~= tool then
+		return
+	end
+	if viewmodel then
+		ViewmodelController:destroy(viewmodel)
+	end
+	hold = if tool:GetAttribute("Kind") ~= "C4" then HOLD elseif tool:GetAttribute(Held.REFITS) then DETONATOR_HOLD else C4_HOLD
+	viewmodel = ViewmodelController:buildItem(tool, handle, hold.Scale, hold.Right, hold.Left)
+	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
 end
 
 local stopHeld: (() -> ())? = nil
@@ -116,11 +157,10 @@ local function watch(character: Model)
 		end
 		putAway()
 		heldTool = child
-		local handle = child:WaitForChild("Handle", 5) :: BasePart?
-		if handle and heldTool == child then
-			viewmodel = ViewmodelController:buildItem(child, handle, 0.6, RIGHT_HAND, LEFT_HAND)
-			motion = ViewmodelMotion.new(GunConfig.Base.Springs)
-		end
+		refitted = child:GetAttributeChangedSignal(Held.REFITS):Connect(function()
+			show(child)
+		end)
+		show(child)
 	end)
 end
 
@@ -153,7 +193,7 @@ local function shortSight(on: boolean)
 	end
 end
 
--- A green tint and a frame round the screen, and the time and jump along the bottom.
+-- A green tint and a frame round the screen, and its keys, with the time left, over the ability bar.
 local function buildDroneGui()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "DroneFeed"
@@ -177,20 +217,7 @@ local function buildDroneGui()
 	stroke.Thickness = 4
 	stroke.Parent = border
 	border.Parent = gui
-	local function line(name: string, y: number, size: number, font: Enum.Font)
-		local label = Instance.new("TextLabel")
-		label.Name = name
-		label.Size = UDim2.fromOffset(700, size + 6)
-		label.Position = UDim2.new(0.5, -350, 1, y)
-		label.BackgroundTransparency = 1
-		label.Font = font
-		label.TextSize = size
-		label.TextColor3 = Color3.new(1, 1, 1)
-		label.TextStrokeTransparency = 0.5
-		label.Parent = gui
-	end
-	line("Title", -110, 22, Enum.Font.GothamBlack)
-	line("Keys", -78, 17, Enum.Font.GothamBold)
+	droneHint = ControlHints.new(gui)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	droneGui = gui
 end
@@ -308,7 +335,7 @@ local function theirs(source: Instance, key: string): any
 	return { item = name, name = string.gsub(name, "(%l)(%u)", "%1 %2"), key = key, ready = ready }
 end
 
--- The ability bar, and the line above it: the shield and what an ability in use is doing.
+-- The ability bar, and the lines above it: the shield and what an ability in use is doing, and the health under them.
 local function showAbilities(flying: string?)
 	-- watching a teammate: their abilities and shield, not ours
 	local watching = SpectateController:watching()
@@ -329,7 +356,12 @@ local function showAbilities(flying: string?)
 	if type(shield) == "number" and shield > 0 then
 		table.insert(words, `SHIELD {math.ceil(shield)}`)
 	end
-	InventoryHud.abilities(states.Q, states.E, table.concat(words, "  ·  "))
+	local text = table.concat(words, "  ·  ")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 0 then
+		text ..= `{if text ~= "" then "\n" else ""}HEALTH {math.ceil(humanoid.Health)}`
+	end
+	InventoryHud.abilities(states.Q, states.E, text)
 end
 
 local function update(dt: number)
@@ -338,7 +370,7 @@ local function update(dt: number)
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local lowered, moved = motion:step(dt, root, 0)
-		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * lowered * moved)
+		ViewmodelController:pivotTo(viewmodel, camera.CFrame * hold.At * lowered * moved)
 	end
 	if piloting and not craft then
 		-- it hasn't streamed in yet
@@ -364,7 +396,7 @@ local function update(dt: number)
 	local mouse = Vector2.zero
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel -- turns like normal
+		mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel * Config.Drone.Look
 	end
 	yaw -= mouse.X
 	pitch = math.clamp(pitch - mouse.Y, -1.3, 1.3)
@@ -395,12 +427,10 @@ local function update(dt: number)
 		nextSteer = os.clock() + STEER_EVERY
 		AbilityController.networker:fire("steer", move, facing.LookVector)
 	end
-	if droneGui then
+	if droneHint then
 		local jumpIn = nextJump - os.clock()
-		local title = droneGui:FindFirstChild("Title") :: TextLabel
-		local keys = droneGui:FindFirstChild("Keys") :: TextLabel
-		title.Text = string.format("DRONE  ·  %.1f", left)
-		keys.Text = `WASD  walk      MOUSE  look      SPACE  jump {if jumpIn > 0 then string.format("(%.1fs)", jumpIn) else "(ready)"}      CLICK  explode`
+		local jumps = if jumpIn > 0 then `JUMP IN {math.ceil(jumpIn)}` else "JUMP"
+		droneHint.set({ { "WASD", "DRIVE" }, { "SPACE", jumps }, { "LMB", "DETONATE" } }, string.format("DRONE  %.1f", left))
 	end
 end
 

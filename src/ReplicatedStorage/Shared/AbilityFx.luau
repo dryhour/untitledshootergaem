@@ -2,9 +2,11 @@
 -- screen: the server only says what and where (AbilityService "fx"), so none of it costs the server a thing or
 -- has to be replicated. What the abilities leave standing (walls, water, portals, flames) stays on the server.
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Bodies = require(script.Parent:WaitForChild("Bodies"))
 local Lightning = require(script.Parent.Lightning)
 
 local ReplayLog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReplayLog"))
@@ -68,6 +70,8 @@ function AbilityFx.sparks(at: Vector3, color: Color3, count: number, speed: numb
 	Debris:AddItem(holder, 1.2)
 end
 
+local LONGEST = 4 -- seconds a sound is heard; longer ones fade out by then
+
 -- One of the sounds in Assets.Sounds, from a point or a part.
 function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, pitch: number?, range: number?)
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -83,18 +87,23 @@ function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, 
 	local holder: BasePart
 	if typeof(at) == "Vector3" then
 		holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-		Debris:AddItem(holder, 4)
+		Debris:AddItem(holder, LONGEST)
 	else
 		holder = at
 	end
 	local copy = source:Clone()
+	copy.Looped = false
 	copy.Volume *= volume or 1
 	copy.PlaybackSpeed = pitch or 1
 	copy.RollOffMaxDistance = range or 140
 	copy.Parent = holder
 	copy:Play()
 	ReplayLog.sound(copy, holder.Position)
-	Debris:AddItem(copy, 4)
+	local length = if copy.PlaybackRegionsEnabled then copy.PlaybackRegion.Max - copy.PlaybackRegion.Min else copy.TimeLength
+	if length / copy.PlaybackSpeed > LONGEST then
+		task.delay(LONGEST - 1.2, tween, copy, 1.1, { Volume = 0 }, Enum.EasingStyle.Linear)
+	end
+	Debris:AddItem(copy, LONGEST)
 end
 
 -- A ring of light that spreads over the ground and fades.
@@ -157,7 +166,20 @@ function AbilityFx.streak(from: Vector3, reach: number?, color: Color3)
 	Debris:AddItem(spark, 0.25)
 end
 
--- A "+12" over a body. Heals close together add up in the one number, which swells a little with each; once
+-- Whether this body is ours or a teammate's.
+local function isFriend(body: Instance?): boolean
+	local me = Players.LocalPlayer
+	local owner = Bodies.ownerOf(body)
+	if not owner or not me then
+		return false
+	elseif owner == me then
+		return true
+	end
+	local team: any = if owner:IsA("Player") then owner.Team and owner.Team.Name else owner:GetAttribute("Team")
+	return me.Team ~= nil and team == me.Team.Name
+end
+
+-- A "+12" over a body. Through walls only for our own side: an enemy's would give away where they are. Heals close together add up in the one number, which swells a little with each; once
 -- they stop it rises and fades.
 type HealShown = { board: BillboardGui, label: TextLabel, scale: UIScale, total: number, last: number }
 local healShown: { [BasePart]: HealShown } = {}
@@ -169,8 +191,9 @@ function AbilityFx.healNumber(root: BasePart?, amount: number, color: Color3)
 	if not shown or not shown.board.Parent then
 		local board = Instance.new("BillboardGui")
 		board.Size = UDim2.fromOffset(80, 30)
-		board.StudsOffset = Vector3.new(0, 2.5, 0)
-		board.AlwaysOnTop = true
+		local friend = isFriend(root.Parent)
+		board.StudsOffset = Vector3.new(0, if friend then 2.5 else 3.5, 0) -- clear of their head, which would hide it
+		board.AlwaysOnTop = friend
 		board.LightInfluence = 0
 		local label = Instance.new("TextLabel")
 		label.Size = UDim2.fromScale(1, 1)
@@ -198,7 +221,7 @@ function AbilityFx.healNumber(root: BasePart?, amount: number, color: Color3)
 			return -- another heal came: it stays
 		end
 		healShown[root] = nil
-		tween(this.board, 0.6, { StudsOffset = Vector3.new(0, 4, 0) })
+		tween(this.board, 0.6, { StudsOffset = this.board.StudsOffset + Vector3.new(0, 1.5, 0) })
 		tween(this.label, 0.6, { TextTransparency = 1, TextStrokeTransparency = 1 })
 		Debris:AddItem(this.board, 0.65)
 	end)

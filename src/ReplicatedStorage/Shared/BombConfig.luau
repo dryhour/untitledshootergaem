@@ -9,6 +9,8 @@ return {
 	Float = 1.5, -- studs a dropped one hovers off the ground
 	Bob = 0.25, -- and how far it bobs up and down (clients only)
 	Spin = 1.2, -- radians a second it turns (clients only)
+	Settle = 0.3, -- seconds a dropped one lies where it landed before it rises to hover
+	Rise = 0.6, -- and how long that takes (clients only)
 	StartInset = 1, -- studs in from the front edge of the attackers' spawn, where it waits at the start of a round
 	Drift = 5, -- moving further than this while planting or defusing stops it
 

@@ -1,0 +1,134 @@
+-- What the keys do for the ability or gadget in hand, or the camera we look through: a row of keys in the hints' dark
+-- box (Prompt), just over the abilities at the bottom of the screen.
+--   hints.set({ { "F", "DROP" }, ... }, title): nil hides it. `title` is what it is about, first in the row.
+local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
+
+local ControlHints = {}
+
+ControlHints.Bottom = 0.735 -- how far down the screen its bottom is: over the ability bar, its label and the prompts
+local HEIGHT = 34 -- pixels, on a screen 1080 high
+
+-- Keeps something as big as it is drawn on a screen 1080 high.
+function ControlHints.scale(): UIScale
+	local scale: UIScale = New "UIScale" { Scale = 1 }
+	local camera = workspace.CurrentCamera
+	local function fit()
+		scale.Scale = math.max(camera.ViewportSize.Y / 1080, 0.55)
+	end
+	local changed = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	scale.Destroying:Once(function()
+		changed:Disconnect()
+	end)
+	fit()
+	return scale
+end
+
+local function row(gap: number): UIListLayout
+	return New "UIListLayout" {
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, gap),
+	}
+end
+
+local function words(text: string, size: number, color: Color3, order: number): TextLabel
+	return New "TextLabel" {
+		LayoutOrder = order,
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1,
+		FontFace = Parts.Roboto,
+		Size = UDim2.fromOffset(0, HEIGHT),
+		Text = text,
+		TextColor3 = color,
+		TextSize = size,
+	}
+end
+
+function ControlHints.new(parent: Instance): any
+	local function side(right: number): Frame
+		return New "Frame" {
+			Name = "Side",
+			AnchorPoint = Vector2.new(right, 0),
+			BackgroundColor3 = Parts.White,
+			BorderSizePixel = 0,
+			Position = UDim2.fromScale(right, 0),
+			Size = UDim2.new(0, 3, 1, 0),
+		}
+	end
+	local inside: Frame = New "Frame" {
+		Name = "Inside",
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(0, 0, 1, 0),
+		New "UIPadding" { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) },
+		row(20),
+	}
+	local frame: Frame = New "Frame" {
+		Name = "ControlHints",
+		AnchorPoint = Vector2.new(0.5, 1),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Position = UDim2.fromScale(0.5, ControlHints.Bottom),
+		Size = UDim2.fromOffset(0, HEIGHT),
+		Visible = false,
+		side(0),
+		inside,
+		side(1),
+		New "UIBlur" {},
+		ControlHints.scale(),
+	}
+	frame.Parent = parent
+
+	local title = words("", 19, Parts.White, 0)
+	title.Name = "Title"
+	title.Parent = inside
+	local shown = ""
+	local function set(keys: { { string } }?, about: string?)
+		frame.Visible = keys ~= nil
+		if not keys then
+			return
+		end
+		title.Visible = about ~= nil
+		title.Text = about or ""
+		local want = ""
+		for _, key in keys do
+			want ..= key[1] .. "=" .. key[2] .. ";"
+		end
+		if want == shown then
+			return
+		end
+		shown = want
+		for _, child in inside:GetChildren() do
+			if child.Name == "Key" then
+				child:Destroy()
+			end
+		end
+		for i, key in keys do
+			local cap = words(key[1], 16, Parts.Black, 1)
+			cap.BackgroundColor3 = Parts.White
+			cap.BackgroundTransparency = 0.1
+			cap.BorderSizePixel = 0
+			cap.Size = UDim2.fromOffset(0, 22)
+			local pad = New "UIPadding" { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) }
+			pad.Parent = cap
+			local item: Frame = New "Frame" {
+				Name = "Key",
+				AutomaticSize = Enum.AutomaticSize.X,
+				BackgroundTransparency = 1,
+				LayoutOrder = i,
+				Size = UDim2.fromOffset(0, HEIGHT),
+				row(7),
+				cap,
+				words(key[2], 17, Parts.White, 2),
+			}
+			item.Parent = inside
+		end
+	end
+	return { frame = frame, set = set }
+end
+
+return ControlHints

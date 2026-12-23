@@ -1,17 +1,23 @@
 -- With FLAGS.TEAMS_ENABLED, the one bomb in the game: it starts each round floating at the front of the attackers'
--- spawn for one of them to pick up (F; bots walk over it), is dropped when its carrier dies, and is planted on a
--- site, where it explodes unless a defender defuses it. RoundService puts out a new one each round.
+-- spawn for one of them to pick up (F; bots walk over it), is dropped when its carrier dies or throws it (it flies like
+-- a dropped gun, and hovers where it lands), and is planted on a site, where it explodes unless a defender defuses it.
+-- RoundService puts out a new one each round.
 -- BombController shows it and asks to plant and defuse; everything is decided here.
 local CollectionService = game:GetService("CollectionService")
+local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bomb = require(Shared.Bomb)
+local CharacterCollider = require(Shared.CharacterCollider)
 local CharacterPose = require(Shared.CharacterPose)
 local Config = require(Shared.BombConfig)
 local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
+local CoverBreak = require(Shared.CoverBreak)
+local GadgetLooks = require(Shared.GadgetLooks)
+local GrenadeFlight = require(Shared.GrenadeFlight)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local DeathService = require(script.Parent.DeathService)
@@ -20,6 +26,12 @@ local TeamService = require(script.Parent.TeamService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local TICK = 0.05
+local TUMBLE = 7 -- radians a second a thrown one turns end over end, as guns do (InventoryService)
+local FLIGHT_TIME = 8 -- seconds; one still in the air after this has left the map
+local BODY = 0.5 -- studs, about how far it keeps off what it hits (GrenadeFlight's radius)
+local LYING = CFrame.Angles(math.rad(-90), 0, 0) -- on its back
+local BESIDE = 5 -- studs from where it landed to look for floor, when nobody can walk to it there (on a tall crate)
+local LOOK_TIME = 1.5 -- seconds that may take
 
 -- How a round ended. "restart" is for nobody winning.
 type Result = "exploded" | "defused" | "attackersDead" | "defendersDead" | "timeUp" | "restart"
@@ -39,6 +51,13 @@ local tool: Tool? = nil -- the carrier's
 local part: Part? = nil -- on the ground
 local waiting = false -- dropped where it starts the round, nobody having had it yet
 local use: Use? = nil
+
+-- A dropped one on its way down, in GrenadeFlight's steps. `safe`: where whoever dropped it stood, in case it lands
+-- somewhere nobody can get to.
+-- `spot`: where it will hover, once that has been worked out.
+type Flight = { state: GrenadeFlight.State, spin: number, yaw: CFrame, since: number, landed: number?, safe: Vector3, spot: Vector3? }
+local flight: Flight? = nil
+local moving = Vector3.zero -- how the carrier was going, and their body's push, for when they die
 
 local BombService = {}
 
@@ -65,7 +84,8 @@ local function snapshot(): { [string]: any }
 end
 
 -- Moves it on to the next phase, clearing away what the last one left.
-function BombService.enter(self, next: Phase)
+-- `from`: where a dropped one starts to fall from (see launch); without it, it hovers there at once.
+function BombService.enter(self, next: Phase, from: CFrame?)
 	phase = next
 	if tool then
 		tool:Destroy()
@@ -78,13 +98,19 @@ function BombService.enter(self, next: Phase)
 	carrier = nil
 	use = nil
 	waiting = false
+	flight = nil
 	if next == "dropped" or next == "planted" then
 		local new = Bomb.part()
 		new.Anchored = true
 		-- a dropped one floats (and clients bob it and show it to attackers through walls: BombController)
-		local lift = if next == "dropped" then Config.Float else 0
+		local lift = if next == "dropped" then Config.Float else -Bomb.SINK -- (its stakes in the floor)
 		new.Position = position + Vector3.new(0, new.Size.Y / 2 + lift, 0)
 		if next == "dropped" then
+			if from then
+				new.CFrame = from
+			else
+				new:SetAttribute("Hover", new.CFrame) -- clients bob it round here; one that is falling has none yet
+			end
 			CollectionService:AddTag(new, "DroppedBomb")
 		end
 		new.Parent = workspace
@@ -102,12 +128,15 @@ function BombService.give(self, player: Player)
 		return
 	end
 	self:enter("carried")
+	local root = living(player)
+	position, moving = if root then root.Position else position, Vector3.zero -- (`update` keeps them up to date)
 	local new = Instance.new("Tool")
 	new.Name = "Bomb"
 	new.CanBeDropped = false
 	local handle = Bomb.part()
 	handle.Name = "Handle"
 	handle.Parent = new
+	new.Grip = if handle:IsA("MeshPart") then GadgetLooks.Grips.Spike else CFrame.identity -- (a plain block without the model)
 	CollectionService:AddTag(new, "Bomb")
 	new.Parent = backpack
 	tool = new
@@ -169,16 +198,120 @@ function BombService.putOut(self)
 	self:tellAll()
 end
 
-function BombService.drop(self)
-	local ground = Bomb.ground(position, 500)
-	if not ground then -- fell out of the map: back to where attackers start
-		local map = CurrentMap.get()
-		local spawn = map and map:FindFirstChild("AttackerSpawn", true) :: BasePart?
-		ground = if spawn then spawn.Position else position
+-- The ground under a place, or where attackers start if there is none (it fell out of the map).
+local function groundUnder(place: Vector3): Vector3
+	local ground = Bomb.ground(place, 500)
+	if ground then
+		return ground
 	end
-	position = ground :: Vector3
-	self:enter("dropped")
+	local map = CurrentMap.get()
+	local spawn = map and map:FindFirstChild("AttackerSpawn", true) :: BasePart?
+	return if spawn then spawn.Position else place
+end
+
+-- What it bounces off: what grenades do, and the unseen barriers over the roofs, so nobody can throw it up there.
+local function solid(): RaycastParams
+	local params = GrenadeFlight.params()
+	local map = CurrentMap.get()
+	local roofs = map and map:FindFirstChild("RoofBarriers")
+	if roofs then
+		params:AddToFilter(roofs)
+		params.CollisionGroup = CharacterCollider.Group -- they are only there for people, and for this
+	end
+	return params
+end
+
+-- Where one that landed at `landing` should hover: there, if an attacker (a bot too, so without jumping) can walk to it
+-- from their spawn, or else on the floor beside it, or else at `safe`. Yields.
+local function reachable(landing: Vector3?, safe: Vector3): Vector3
+	local map = CurrentMap.get()
+	local spawn = map and map:FindFirstChild("AttackerSpawn", true) :: BasePart?
+	if not landing then
+		return safe
+	elseif not spawn then
+		return landing
+	end
+	local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5.5, AgentCanJump = false })
+	local function walkable(place: Vector3): boolean
+		local ok = pcall(path.ComputeAsync, path, spawn.Position, place)
+		return ok and path.Status == Enum.PathStatus.Success
+	end
+	if walkable(landing) then
+		return landing
+	end
+	local above = landing + Vector3.yAxis
+	local params = GrenadeFlight.params()
+	for index = 0, 7 do
+		local angle = index * math.pi / 4
+		local out = Vector3.new(math.cos(angle), 0, math.sin(angle)) * BESIDE
+		local ground = if CoverBreak.raycast(above, out, params) then nil else Bomb.ground(above + out, 20)
+		if ground and walkable(ground) then
+			return ground
+		end
+	end
+	return safe
+end
+
+-- Lets go of it at `from` (its carrier's body is at `body`), going at `velocity`. It lands, then hovers there.
+local function launch(self, body: Vector3, from: CFrame, velocity: Vector3)
+	-- a hand can be through a wall they stand against: it starts on their side of it
+	local reach = from.Position - body
+	local wall = if reach.Magnitude > 0.01 then CoverBreak.spherecast(body, BODY, reach, solid()) else nil
+	local start = if wall then body + reach.Unit * wall.Distance else from.Position
+	position = groundUnder(body)
+	local safe = position
+	self:enter("dropped", CFrame.new(start) * from.Rotation)
+	flight = {
+		state = { position = start, velocity = velocity, resting = false },
+		spin = if velocity.Magnitude > 12 then TUMBLE else 0,
+		yaw = CFrame.Angles(0, math.atan2(-velocity.X, -velocity.Z), 0), -- the way it is thrown
+		since = os.clock(),
+		safe = safe,
+	}
 	self:tellAll()
+end
+
+-- One frame of its way down.
+function BombService.fly(self, dt: number)
+	local now, item, body = os.clock(), flight, part
+	if not item or not body then
+		return
+	end
+	local state = item.state
+	if not item.landed then
+		local params = solid()
+		for _ = 1, math.clamp(math.round(dt / GrenadeFlight.STEP), 1, 4) do
+			if GrenadeFlight.step(state, params) then
+				body:SetAttribute("Hit", true) -- clients play it hitting the floor, once
+			end
+		end
+		local orientation = if state.resting then item.yaw * LYING else item.yaw * CFrame.Angles(-(now * item.spin) % (2 * math.pi), 0, 0) * LYING
+		body.CFrame = CFrame.new(state.position) * body.CFrame.Rotation:Lerp(orientation, math.min(dt * 14, 1))
+		position = Bomb.ground(state.position, 60) or item.safe
+		if state.resting or now - item.since > FLIGHT_TIME or state.position.Y < item.safe.Y - 100 then
+			item.landed = now
+			task.spawn(function()
+				item.spot = reachable(if state.resting then Bomb.ground(state.position, 3) else nil, item.safe)
+			end)
+		end
+		return
+	end
+	body.CFrame = body.CFrame.Rotation:Lerp(item.yaw * LYING, math.min(dt * 14, 1)) + state.position
+	local lain = now - item.landed
+	if lain < Config.Settle or (not item.spot and lain < LOOK_TIME) then
+		return
+	end
+	position = item.spot or item.safe
+	flight = nil
+	local hover = CFrame.new(position + Vector3.new(0, body.Size.Y / 2 + Config.Float, 0))
+	body:SetAttribute("Hover", hover) -- clients raise it from where it lies (BombController)
+	body.CFrame = hover
+	self:tellAll()
+end
+
+-- Its carrier died or left: it falls from where they were, with the push a dead player's gun gets.
+function BombService.drop(self)
+	launch(self, position, CFrame.new(position), moving)
 end
 
 local dropped: { [Player]: number } = {} -- os.clock() until when they won't pick it straight back up
@@ -196,19 +329,15 @@ function BombService.pickUp(self, player: Player)
 	end
 end
 
--- Its carrier throws it down in front of them (InventoryService).
-function BombService.dropBy(self, player: Player)
+-- Its carrier throws it (InventoryService): from `hand`, at `velocity`.
+function BombService.dropBy(self, player: Player, hand: CFrame, velocity: Vector3)
 	local root = living(player)
 	if phase ~= "carried" or carrier ~= player or not root then
 		return
 	end
-	local ahead = root.Position + root.CFrame.LookVector * 5
-	local ground = Bomb.ground(ahead, 40) or Bomb.ground(root.Position, 40)
-	position = ground or root.Position
 	dropped[player] = os.clock() + 2
 	self:stopUse(player)
-	self:enter("dropped")
-	self:tellAll()
+	launch(self, root.Position, hand, velocity)
 end
 
 -- Where it is and whose hands it is in, for the minimap; nothing while there isn't one.
@@ -388,6 +517,7 @@ function BombService.update(self)
 		local root = holder.Parent and living(holder)
 		if root and tool and tool:IsDescendantOf(game) and TeamService:isOn(holder, "Attackers") then
 			position = root.Position
+			moving = root.CFrame.LookVector * 4 + Vector3.new(0, 1.6, 0) + root.AssemblyLinearVelocity
 		else
 			self:drop()
 		end
@@ -421,6 +551,7 @@ function BombService.init(self)
 	})
 	local waiting = 0
 	RunService.Heartbeat:Connect(function(dt)
+		self:fly(dt)
 		waiting += dt
 		if waiting >= TICK then
 			waiting = 0

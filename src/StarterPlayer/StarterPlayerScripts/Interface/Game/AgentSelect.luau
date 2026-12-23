@@ -48,6 +48,7 @@ local PULL = 2
 local ORBIT = 14
 local SWAY = 1.5
 local APPEAR = 0.2 -- seconds the Character takes to fade in
+local LATE = 2 -- seconds after a click that it is waited for; without its animation it then just stands there
 local LAST = 0.02 -- seconds before an emote's end that count as its last frame (at the end itself it starts over)
 local SLOW = 0.45 -- seconds of the emote's end that are slowed down, so it eases to a stop
 
@@ -339,18 +340,18 @@ local function playEmote(id: string)
 end
 
 -- Every frame: the emote goes on, slows to a stop and is held on its last frame. The Character isn't there until its
--- animation is, so it is never seen just standing.
+-- animation is, so it is never seen just standing, unless that takes too long: better that than nobody.
 local function stepEmote(body: Actor, dt: number)
 	local now = emote
 	local track = body.track
+	if now and AgentLooks.dress(body.model, now.id) then
+		findParts(body)
+	end
 	if not now or not track or track.Length <= 0 then
-		setGone(body, 1)
+		setGone(body, if now and os.clock() - clicked > LATE then 0 else 1)
 		return
 	end
 	local info = EMOTES[now.id]
-	if AgentLooks.dress(body.model, now.id) then
-		findParts(body)
-	end
 	if not now.track then
 		track:Play(0, 1, 0) -- we say where it is (below), so it stops just where it should whatever the frame rate
 		now.track = track

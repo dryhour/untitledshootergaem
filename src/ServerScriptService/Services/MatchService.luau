@@ -1,8 +1,9 @@
 -- With FLAGS.MATCHES_ENABLED, plays whole matches, made of RoundService's rounds:
 --   lobby: nobody has a body. The match starts by itself once everyone in the server has loaded in (their
---     Player.Presence is Connected and their MatchController has said it is ready) and nobody has joined for
+--     Player.Presence is Connected and their MatchController has said their assets are here) and nobody has joined for
 --     SETTLE seconds, so a group arriving together all makes it; clients show a loading screen meanwhile
---     (Interface/Game/LoadingScreen). Typing MatchConfig.StartWord in chat still starts it at once.
+--     (Interface/Game/LoadingScreen). If someone still hasn't after MatchConfig.LoadTime, everyone is sent back to
+--     the menu. Typing MatchConfig.StartWord in chat still starts it at once.
 --   select: everyone picks an agent (Shared/Agents) and locks it in; a team can't have one twice
 --   playing: rounds until a team has won MatchConfig.RoundsToWin, with sides swapped at half time and overtime
 --   ended: who won, for a few seconds, then the lobby again
@@ -20,6 +21,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Teams = game:GetService("Teams")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -36,6 +38,7 @@ local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
 local InventoryService = require(script.Parent.InventoryService)
 local KillFeedService = require(script.Parent.KillFeedService)
+local LobbyService = require(script.Parent.LobbyService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local RoundService = require(script.Parent.RoundService)
 local TeamService = require(script.Parent.TeamService)
@@ -80,8 +83,13 @@ type Member = {
 local phase: Phase = "lobby"
 local BOT_GIFT_DELAY = 1 -- seconds after being asked for a gun before a bot buys it
 local SETTLE = 3 -- seconds with nobody new joining before a lobby where everyone has loaded starts the match
-local loaded: { [Player]: boolean } = {} -- their MatchController is listening
+local loaded: { [Player]: boolean } = {} -- their MatchController is listening, and all their assets are here
+local joinedAt: { [Player]: number } = {} -- os.clock(); nil for whoever was here before we were
 local lastJoined = os.clock()
+local lobbySince = os.clock()
+local NOTICE = 3 -- seconds everyone is told that they are going back to the menu before they do
+local RETRY = 20 -- seconds after that before whoever is still here (the teleport failed) gets another go at loading
+local returning = false -- someone didn't load in: everyone is on their way back to the menu
 local members: { [Player]: Member } = {}
 local selectEnds = 0 -- workspace:GetServerTimeNow()
 local buyEnds, roundEnds = 0, 0
@@ -236,6 +244,7 @@ local function snapshot(player: Player): { [string]: any }
 	end
 	return {
 		phase = phase,
+		returning = returning,
 		players = #Players:GetPlayers(),
 		selectEnds = selectEnds,
 		buyEnds = buyEnds,
@@ -271,7 +280,7 @@ function MatchService.tellAll(self)
 	end)
 end
 
--- Called by MatchController once it is listening.
+-- Called by MatchController once it is listening and all their assets are here.
 function MatchService.ready(self, player: Player)
 	loaded[player] = true
 	publish(player)
@@ -1130,6 +1139,9 @@ function MatchService.play(self)
 	table.clear(members)
 	for _, player in Roster.all() do
 		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
+		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
+			player:SetAttribute(name, 0)
+		end
 	end
 	fielded = { false, false }
 	for _, member in members do
@@ -1256,30 +1268,58 @@ function MatchService.play(self)
 		self.afterPlay()
 	end
 	phase = "lobby"
+	lobbySince = os.clock()
 	self:tellAll()
 end
 
--- Whether everyone in the server has loaded in: their game has loaded (and any ad before it has ended) and
--- their client is listening. False with nobody here.
+-- Whether they have loaded in: their game has loaded (and any ad before it has ended), and so have their assets.
+local function hasLoaded(player: Player): boolean
+	local ok, presence = pcall(function()
+		return (player :: any).Presence
+	end)
+	return loaded[player] == true and not (ok and presence ~= Enum.PlayerPresence.Connected)
+end
+
+-- Whether everyone in the server has. False with nobody here.
 local function everyoneLoaded(): boolean
 	local players = Players:GetPlayers()
-	if #players == 0 then
-		return false
-	end
 	for _, player in players do
-		local ok, presence = pcall(function()
-			return (player :: any).Presence
-		end)
-		if not loaded[player] or (ok and presence ~= Enum.PlayerPresence.Connected) then
+		if not hasLoaded(player) then
 			return false
 		end
 	end
-	return true
+	return #players > 0
+end
+
+-- Whether someone still hasn't, MatchConfig.LoadTime after they joined (or after the lobby began). Never in Studio,
+-- which can't teleport anyone.
+local function someoneStuck(): boolean
+	if RunService:IsStudio() then
+		return false
+	end
+	for _, player in Players:GetPlayers() do
+		if not hasLoaded(player) and os.clock() - math.max(joinedAt[player] or 0, lobbySince) >= Config.LoadTime then
+			return true
+		end
+	end
+	return false
+end
+
+-- Someone didn't load in: everyone goes back to the menu.
+local function sendBack(self)
+	returning = true
+	self:tellAll()
+	task.wait(NOTICE)
+	LobbyService:send(Players:GetPlayers())
+	task.wait(RETRY)
+	returning = false
+	lobbySince = os.clock()
+	self:tellAll()
 end
 
 -- Called by MatchController when someone types the start word in chat, and by the lobby once everyone is in.
 function MatchService.start(self, _player: Player?)
-	if phase ~= "lobby" then
+	if phase ~= "lobby" or returning then
 		return
 	end
 	phase = "select" -- right away, so a second "start" does nothing
@@ -1298,20 +1338,27 @@ function MatchService.init(self)
 	KillFeedService:onKilled(onKilled)
 	Players.PlayerAdded:Connect(function(player)
 		lastJoined = os.clock()
+		joinedAt[player] = lastJoined
 		join(player)
 		self:tellAll() -- the lobby's count
 	end)
-	-- the lobby starts the match by itself once everyone has loaded in
+	-- the lobby starts the match by itself once everyone has loaded in, or gives up on it
 	task.spawn(function()
 		while true do
 			task.wait(0.5)
-			if phase == "lobby" and os.clock() - lastJoined >= SETTLE and everyoneLoaded() then
-				self:start(nil)
+			if phase ~= "lobby" then
+				continue
+			elseif everyoneLoaded() then
+				if os.clock() - lastJoined >= SETTLE then
+					self:start(nil)
+				end
+			elseif someoneStuck() then
+				sendBack(self)
 			end
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		loaded[player] = nil
+		loaded[player], joinedAt[player] = nil, nil
 		local member = members[player]
 		local wasIn = member ~= nil
 		if member and phase == "playing" and self.onResult then

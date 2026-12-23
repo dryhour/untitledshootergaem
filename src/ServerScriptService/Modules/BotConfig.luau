@@ -63,7 +63,7 @@ BotConfig.AfterPlantRules = {
 --   Mud, Shock                    slow whoever is in them
 --   Crackers, Grenade, Breach     hurt, and drive people off a spot
 --   FlameArmor                    takes one hit
---   Soothe                        heals teammates close by (not the bot itself)
+--   Soothe                        the Stim Pistol: heals the teammate it shoots
 -- Nothing is keeping it for later.
 ---------------------------------------------------------------------
 BotConfig.Abilities = {
@@ -93,6 +93,7 @@ BotConfig.AbilityRules = {
 	Again = 0.15, -- hiding a place is multiplied by this when a teammate just did...
 	AgainTime = 7, -- ...this recently
 	LowHealth = 45, -- for Losing
+	HealRange = 45, -- studs from which it shoots them with the Stim Pistol
 	HurtTeammate = 0.7, -- a teammate with less than this share of their health is worth healing
 }
 

@@ -311,7 +311,8 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			local block = newPart("Piece", Vector3.new(0.11, riser, 0.26))
 			block.Transparency = 0
 			block.Color = RISER_METAL
-			block.Material = Enum.Material.Metal
+			block.Material = Enum.Material.SmoothPlastic
+			block.MaterialVariant = "Attachment Metal" -- as the sights are (MaterialService.GunSurfaces)
 			block.CFrame = body.CFrame * CFrame.new(base + Vector3.new(0, riser / 2, 0))
 			attach(block)
 			base += Vector3.new(0, riser, 0)
@@ -333,8 +334,8 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			if piece.Name == "ProjectorSight" then
 				reticleAsDecal(piece)
 				local at = body.CFrame:PointToObjectSpace(piece.Position)
-				-- the reticle over the middle of the gun, which the body of the sight needn't be
-				local shift = body.CFrame:VectorToWorldSpace(Vector3.new(-at.X, 0, 0))
+				-- the reticle over the middle of the gun's top, which the body of the sight needn't be
+				local shift = body.CFrame:VectorToWorldSpace(Vector3.new(base.X - at.X, 0, 0))
 				for _, other in pieces do
 					other.CFrame += shift
 				end
@@ -346,7 +347,9 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		return eye
 	end
 
-	local muzzle = point({ 0, muzzleHeight })
+	-- some models' barrel and top sit a little to one side of the middle, as their irons do
+	local side = Vector3.xAxis * (own.IronsSide or 0)
+	local muzzle = point({ 0, muzzleHeight }) + side + Vector3.new(0, 0, own.MuzzleBack or 0)
 	if muzzleOn then
 		local length = mount(muzzleOn, function(extent)
 			return muzzle + Vector3.new(0, 0, MUZZLE_OVERLAP - extent.Z / 2)
@@ -358,20 +361,19 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	-- what the eye lines up when aiming: the line over the gun's iron sights or through the middle of the
 	-- sight on it, or level with the top for a gun with neither measured
 	local sight = CFrame.new(0, size.Y / 2, gripPoint.Z + SIGHT_BEHIND_GRIP)
-	local base = point(own.Mount or category.Mount)
+	local base = point(own.Mount or category.Mount) + side
 	local riser = own.MountRiser or 0
 	if sightOn and sightOn.Optic then
 		local eye = mountOptic(sightOn, base, riser)
-		sight = CFrame.new(0, eye or base.Y + riser, sight.Z)
+		sight = CFrame.new(base.X, eye or base.Y + riser, sight.Z)
 	elseif sightOn then
 		local eye = base
 		mount(sightOn, function(extent)
 			eye += Vector3.new(0, extent.Y / 2, 0)
 			return eye
 		end)
-		sight = CFrame.new(0, eye.Y, sight.Z)
+		sight = CFrame.new(base.X, eye.Y, sight.Z)
 	elseif own.Irons then
-		local side = Vector3.xAxis * (own.IronsSide or 0)
 		local rear, front = point(own.Irons[1]) + side, point(own.Irons[2]) + side
 		local slope = (front - rear) / (front.Z - rear.Z)
 		sight = CFrame.lookAlong(rear + slope * (sight.Z - rear.Z), front - rear)

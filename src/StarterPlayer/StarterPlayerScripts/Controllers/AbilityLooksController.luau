@@ -8,8 +8,11 @@
 -- so far fewer beams are made than there are pieces.
 -- Hands: the server puts HeldAbility on the character (and tags it HoldingAbility); here the ball, the drone or
 -- an orb is made and welded to its right hand, named AbilityOrb (AbilityAim hides our own: we see the one in
--- front of the camera). The drone hovers over the hand, bobbing and rocking, its propellers spinning.
+-- front of the camera). The drone hovers over the hand, bobbing and rocking, its propellers spinning. The Stim Pistol
+-- is held as a gun is (Shared/StimLooks).
 local CollectionService = game:GetService("CollectionService")
+local ContentProvider = game:GetService("ContentProvider")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,8 +21,13 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local AbilityFx = require(Shared:WaitForChild("AbilityFx"))
+local AbilityConfig = require(Shared:WaitForChild("AbilityConfig"))
 local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
+local EnemyFlames = require(Shared:WaitForChild("EnemyFlames"))
+local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
+local Held = require(Shared:WaitForChild("Held"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
+local StimLooks = require(Shared:WaitForChild("StimLooks"))
 
 local MERGE = 5 -- studs: one copy of a wall's look covers up to this much of it, while it runs straight
 local MERGE_TURN = math.rad(4) -- how far it may turn or tilt and still be "straight"
@@ -44,6 +52,7 @@ local COLORS = {
 	FlameWall = Color3.fromHex("FF7A1A"),
 }
 local FLAME = Color3.fromHex("FF7A1A")
+local ENEMY_FLAME = Color3.fromHex("1A7AFF")
 local FLAME_CORE = Color3.fromHex("FFE9A8")
 local WATER = Color3.fromHex("075987")
 local WATER_SHEET = Color3.fromHex("2E9BD6") -- the sheet of water behind the Water Wall's beams
@@ -256,6 +265,7 @@ type Span = {
 }
 type Wall = {
 	kind: string,
+	enemy: boolean?, -- the other side's fire: blue
 	spans: { Span },
 	template: BasePart?,
 	height: number,
@@ -312,6 +322,9 @@ local function newSpan(wall: Wall, from: Vector3, starts: number, key: Key, fall
 		local look = newLook(wall.template, if wall.kind == "water" then height else nil, wall.kind == "water")
 		look.level = wall.level
 		span.look = look
+		if wall.enemy then
+			EnemyFlames.blue(look.base)
+		end
 		if wall.kind == "flame" then
 			-- only the Bottom beam while the ball runs; the rest come on as it rises (fadeLook)
 			for beam in look.beams do
@@ -327,7 +340,7 @@ local function newSpan(wall: Wall, from: Vector3, starts: number, key: Key, fall
 	if not wall.template then
 		local plain = Instance.new("Part")
 		plain.Material = if wall.kind == "flame" then Enum.Material.Neon else Enum.Material.Glass
-		plain.Color = if wall.kind == "flame" then FLAME else WATER_SHEET
+		plain.Color = if wall.kind ~= "flame" then WATER_SHEET elseif wall.enemy then ENEMY_FLAME else FLAME
 		plain.Transparency = if wall.kind == "flame" then 0.15 else SHEET
 		still(plain)
 		plain.Size = Vector3.one * 0.1 -- nothing yet, where it starts (drawSpan)
@@ -419,11 +432,12 @@ local function newBall(): BasePart
 end
 
 -- The server's ball (an invisible part, `marker`) runs and the flame stretches out after it.
-local function flameWallStart(id: string, marker: BasePart?)
+local function flameWallStart(id: string, marker: BasePart?, owner: number?)
 	local template = AbilityLooks.get("FlameWall", "FireWallSegment")
 	local info = require(Shared:WaitForChild("AbilityConfig")).FlameWall
 	local wall: Wall = {
 		kind = "flame",
+		enemy = EnemyFlames.isEnemy(owner),
 		spans = {},
 		template = if template and template:IsA("BasePart") then template else nil,
 		height = info.Height,
@@ -434,6 +448,9 @@ local function flameWallStart(id: string, marker: BasePart?)
 		return -- the server's ball isn't here (yet): no ball shown, rather than one at the middle of the map
 	end
 	local ball = newBall()
+	if wall.enemy then
+		EnemyFlames.blue(ball)
+	end
 	local at = marker.Position
 	ball.CFrame = CFrame.new(at)
 	wall.ball = { look = ball, marker = marker, spin = CFrame.identity, at = at }
@@ -447,8 +464,9 @@ local function flamePiece(id: string, from: Vector3, to: Vector3, seconds: numbe
 	end
 	local now = os.clock()
 	local last = wall.spans[#wall.spans]
-	if last and not last.lit and straight(last, to) then
-		local previous = last.keys[#last.keys]
+	local previous = last and last.keys[#last.keys]
+	-- (one that fell off an edge starts again below)
+	if last and previous and not last.lit and (previous.point - from).Magnitude < 1 and straight(last, to) then
 		table.insert(last.keys, { at = math.max(now, previous.at) + seconds, point = to })
 		last.done = false
 		return
@@ -461,6 +479,13 @@ local function flameIgnite(id: string, delay: number, rise: number)
 	local wall = walls[id]
 	if wall then
 		wall.ignite = { at = os.clock() + delay, rise = rise }
+		task.delay(delay, function()
+			for i, span in wall.spans do -- it burns as it stands, heard close up
+				if walls[id] == wall and i % 2 == 1 and span.look and not span.flow then
+					span.flow = loopSound(span.look.base, "FireBurn", 0.6, 1, 90)
+				end
+			end
+		end)
 	end
 end
 
@@ -575,7 +600,7 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 			local made = newSpan(wall, points[i - 1], times[i - 1], key, fall)
 			if #wall.spans % FLOW_EVERY == 1 and made.look then
 				-- the wall rushes as it stands, heard close up
-				made.flow = loopSound(made.look.base, "WaterFlow", 0.35, 1, 50)
+				made.flow = loopSound(made.look.base, "WaterFlow", 1.2, 1, 50)
 			end
 			span = made
 		end
@@ -604,7 +629,7 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 			else
 				if not poured and stream then
 					poured = true
-					tween(stream, 0.15, { Volume = 0.6 })
+					tween(stream, 0.15, { Volume = 2 })
 				end
 				local i = 2
 				while i < #points and times[i] <= t do
@@ -697,17 +722,55 @@ end
 ---------------------------------------------------------------------
 -- The Shock
 ---------------------------------------------------------------------
--- The ball carries the Shock's electricity (the part made in Studio), small and sparse; where it sticks the
--- electricity is full size, bursting at each pulse, with a bolt to each body it reaches.
-local SHOCK_BALL = 0.07 -- the thrown ball's electricity: this times the size of the Shock's
-local SHOCK_HELD = 0.07 -- in someone's hand
-local SHOCK_RATE = 1.5 -- and this times as many particles (the thrown ball), so it shows in flight
-local SHOCK_HELD_RATE = 1.5 -- in the hand
-local SHOCK_ARC = Color3.fromHex("FFE23D")
-local SHOCK_CORE = Color3.fromHex("FFFFFF")
+-- The gadget (Assets.Models.Gadgets.ShockTrap) is thrown tumbling, with a little of the Shock's electricity (made
+-- in Studio, Assets.Effects.Shock) on it. It sticks with its back to what it hit, crackling full size. A spark
+-- (Runner) runs from it to whoever it catches, who then has electricity all over them (Body); caught ourselves,
+-- our view sways and blurs. At the end it shorts out (Fuse) and blows up (Burst).
+local SHOCK_FLYING = 0.5 -- the electricity on it in flight: this times the size of the Shock's
+local SHOCK_HELD = 0.35 -- in someone's hand
+local SHOCK_HELD_SIZE = 0.75 -- the gadget itself in someone's hand, this times its size
+local SHOCK_TUMBLE = Vector3.new(11, 5, 0) -- radians a second it turns in flight
+local SHOCK_ARC = Color3.fromHex("8FA2FF")
+local SHOCK_CORE = Color3.fromHex("F4F6FF")
+local SHOCK_RUN = 0.14 -- seconds the spark takes to reach them
+local SHOCK_BODY = { "Head", "UpperTorso", "LeftLowerArm", "RightLowerArm", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+local SHOCK_OWN = { LeftLowerLeg = true, RightLowerLeg = true, ["Left Leg"] = true, ["Right Leg"] = true } -- on ourselves only here, out of our eyes
+local DAZE_SWAY = 5 -- degrees our view swings about, slowly
+local DAZE_JITTER = 1.3 -- degrees it twitches, at first
+local DAZE_BLUR = 16
 
-type Shock = { ball: BasePart?, pieces: { [BasePart]: CFrame }, wall: BasePart?, at: Vector3, normal: Vector3, hum: Sound? }
+type Shock = { gadget: BasePart?, pieces: { [BasePart]: CFrame }, wall: BasePart?, at: Vector3, hum: Sound? }
 local shocks: { [string]: Shock } = {}
+
+-- The gadget, with the Shock's electricity on its front, `scale` times the size. Only the electricity if there is
+-- no model of it. Anchored.
+local function shockGadget(scale: number, size: number?): BasePart?
+	local sparks = AbilityLooks.shock(scale, 1)
+	local gadget = GadgetLooks.model("ShockTrap")
+	if not gadget then
+		return sparks
+	end
+	still(gadget)
+	gadget.Size *= size or 1
+	if sparks then
+		local front = Instance.new("Attachment")
+		front.Position = Vector3.new(0, 0, -gadget.Size.Z / 2)
+		front.Parent = gadget
+		for _, item in sparks:GetChildren() do
+			if item:IsA("ParticleEmitter") then
+				item.Parent = front
+			end
+		end
+		sparks:Destroy()
+	end
+	return gadget
+end
+
+-- One of the Shock's attachments (Runner, Body, Fuse, Burst), copied.
+local function shockPiece(name: string): Attachment?
+	local template = AbilityLooks.get("Shock", name)
+	return if template and template:IsA("Attachment") then template:Clone() else nil
+end
 
 -- One of the sounds in Assets.Sounds, once, at a place or in a part.
 local function playSound(at: Vector3 | BasePart, name: string, volume: number, pitch: number?, range: number?)
@@ -743,16 +806,20 @@ local function playSound(at: Vector3 | BasePart, name: string, volume: number, p
 	end)
 end
 
--- Stops its particles; what is out fades as it goes.
-local function stopLook(part: BasePart?, after: number)
-	if not part then
-		return
-	end
-	for _, item in part:GetDescendants() do
+local function emittersOff(root: Instance)
+	for _, item in root:GetDescendants() do
 		if item:IsA("ParticleEmitter") then
 			item.Enabled = false
 		end
 	end
+end
+
+-- Stops its particles; what is out fades as it goes.
+local function stopLook(part: (BasePart | Attachment)?, after: number)
+	if not part then
+		return
+	end
+	emittersOff(part)
 	task.delay(after, part.Destroy, part)
 end
 
@@ -760,16 +827,18 @@ local function shockThrow(id: string, points: { Vector3 }, step: number, at: Vec
 	if #points < 1 then
 		return
 	end
-	local record: Shock = { at = at + normal * 0.6, normal = normal, pieces = {} }
+	local record: Shock = { at = at + normal * 0.6, pieces = {} }
 	shocks[id] = record
 	playSound(points[1], "GrenadeThrow", 0.7, 1.1, 60)
-	local ball = AbilityLooks.shock(SHOCK_BALL, SHOCK_RATE)
-	if ball then
-		ball.CFrame = CFrame.new(points[1])
-		ball.Parent = home()
-		loopSound(ball, "TeslaLoop", 0.25, 1.4, 50)
+	local gadget = shockGadget(SHOCK_FLYING)
+	local whir: Sound? = nil
+	if gadget then
+		gadget.CFrame = CFrame.new(points[1])
+		gadget.Parent = home()
+		whir = loopSound(gadget, "TeslaLoop", 0.25, 1.4, 50)
 	end
-	record.ball = ball
+	record.gadget = gadget
+	local back = CFrame.lookAlong(at, normal, if math.abs(normal.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis) -- flat on it, facing out
 	task.spawn(function()
 		local began = os.clock()
 		while shocks[id] == record do
@@ -778,19 +847,28 @@ local function shockThrow(id: string, points: { Vector3 }, step: number, at: Vec
 				break
 			end
 			local i = math.floor(along)
-			if ball then
-				ball.CFrame = CFrame.new(points[i]:Lerp(points[i + 1], along - i))
+			if gadget then
+				-- tumbling, but its back comes round to the wall as it gets there
+				local left = (#points - along) * step
+				local turn = SHOCK_TUMBLE * left
+				gadget.CFrame = CFrame.new(points[i]:Lerp(points[i + 1], along - i)) * back.Rotation * CFrame.Angles(turn.X, turn.Y, 0)
 			end
 			task.wait()
 		end
-		stopLook(ball, 0.4)
-		record.ball = nil
 		if shocks[id] ~= record then
 			return
 		end
-		-- it sticks: the electricity, full size, where it hit, and with what it hit if that moves
+		-- it sticks: its back to what it hit, the electricity full size, and with what it hit if that moves
 		local base = if wall and wall:IsA("BasePart") then wall else nil
 		record.wall = base
+		if gadget then
+			emittersOff(gadget)
+			if whir then
+				whir:Destroy()
+			end
+			gadget.CFrame = back * CFrame.new(0, 0, -gadget.Size.Z / 2)
+			record.pieces[gadget] = if base then base.CFrame:ToObjectSpace(gadget.CFrame) else CFrame.identity
+		end
 		local field = AbilityLooks.shock(1, 1)
 		if field then
 			field.CFrame = CFrame.new(record.at)
@@ -801,42 +879,201 @@ local function shockThrow(id: string, points: { Vector3 }, step: number, at: Vec
 		if holder then
 			record.hum = loopSound(holder, "TeslaLoop", 0.5, 1, 70) -- the buzz while it waits
 		end
-		playSound(record.at, "Glitch", 0.6, 1.3, 80)
+		playSound(record.at, "ShockZap", 0.5, 1.2, 80)
 	end)
 end
 
-local function shockPulse(id: string, from: Vector3, reached: { Vector3 })
+-- Our own view while we are dazed by one: it sways, twitches, blurs and pales, clearing up.
+local dazeUntil = 0
+local dazeShaken = Vector2.zero -- degrees it has the view turned by now
+local dazeBlur: BlurEffect? = nil
+local dazeTint: ColorCorrectionEffect? = nil
+
+local function daze()
+	dazeUntil = os.clock() + AbilityConfig.Shock.Daze
+	if not dazeBlur then
+		local blur = Instance.new("BlurEffect")
+		blur.Name, blur.Size, blur.Parent = "ShockBlur", 0, Lighting
+		dazeBlur = blur
+		local tint = Instance.new("ColorCorrectionEffect")
+		tint.Name, tint.Parent = "ShockTint", Lighting
+		dazeTint = tint
+	end
+end
+
+local function updateDaze()
+	if not dazeBlur then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local character = Players.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local left = dazeUntil - os.clock()
+	if left <= 0 or not humanoid or humanoid.Health <= 0 or camera.CameraType ~= Enum.CameraType.Custom then
+		dazeUntil, dazeShaken = 0, Vector2.zero -- (by the end it has turned the view all the way back)
+		dazeBlur:Destroy()
+		dazeBlur = nil
+		if dazeTint then
+			dazeTint:Destroy()
+			dazeTint = nil
+		end
+		return
+	end
+	local strength = math.clamp(left / AbilityConfig.Shock.Daze, 0, 1)
+	local gone = AbilityConfig.Shock.Daze - left
+	local t = os.clock()
+	local sway = DAZE_SWAY * strength * math.min(gone / 0.25, 1)
+	local twitch = DAZE_JITTER * strength ^ 4
+	local turn = Vector2.new(math.sin(t * 3.1) * 0.6 * sway, math.sin(t * 2.3) * sway)
+		+ Vector2.new(math.noise(t * 26, 7.5), math.noise(7.5, t * 26)) * 2 * twitch
+	local delta = turn - dazeShaken
+	dazeShaken = turn
+	-- the camera keeps the turns we give it, so only the change since last frame is applied; it drops roll by itself
+	camera.CFrame *= CFrame.Angles(math.rad(delta.X), math.rad(delta.Y), math.rad(math.sin(t * 2.7) * 0.8 * sway))
+	dazeBlur.Size = DAZE_BLUR * strength
+	if dazeTint then
+		dazeTint.Brightness = 0.35 * math.clamp(1 - gone / 0.18, 0, 1) -- the flash as it hits
+		dazeTint.Saturation = -0.6 * strength
+		dazeTint.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(190, 200, 255), strength)
+	end
+end
+
+-- Electricity all over someone's body for as long as it slows them.
+local function shockBody(body: Model)
+	local mine = body == Players.LocalPlayer.Character
+	for _, name in SHOCK_BODY do
+		local limb = body:FindFirstChild(name)
+		if limb and limb:IsA("BasePart") and (not mine or SHOCK_OWN[name]) then
+			local copy = shockPiece("Body")
+			if copy then
+				copy.Name = "ShockArcs"
+				copy.Parent = limb
+				task.delay(AbilityConfig.Shock.SlowTime, stopLook, copy, 0.6)
+			end
+		end
+	end
+	if mine then
+		daze()
+	end
+end
+
+-- The spark that runs from the gadget to someone, leaving a crackling trail, and what it does to them.
+local function shockRun(from: Vector3, body: Model?, at: Vector3)
+	local root = body and body:FindFirstChild("HumanoidRootPart")
+	local function goal(): Vector3
+		return if root and root:IsA("BasePart") and root.Parent then root.Position else at
+	end
+	local carrier = Instance.new("Part")
+	carrier.Size, carrier.Transparency = Vector3.one * 0.2, 1
+	still(carrier)
+	carrier.CFrame = CFrame.new(from)
+	local spark = shockPiece("Runner")
+	if spark then
+		spark.Parent = carrier
+	end
+	carrier.Parent = home()
+	local began, last = os.clock(), from
+	while true do
+		task.wait()
+		local k = math.min((os.clock() - began) / SHOCK_RUN, 1)
+		local wild = math.sin(k * math.pi) * 0.8 -- it strays from the straight line on the way
+		local place = from:Lerp(goal(), k) + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 2 * wild
+		carrier.CFrame = CFrame.new(place)
+		Lightning.bolt(home(), last, place, { color = SHOCK_ARC, core = SHOCK_CORE, width = 0.07, life = 0.22, pieces = 3, branches = 1 })
+		last = place
+		if k >= 1 then
+			break
+		end
+	end
+	stopLook(carrier, 0.5)
+	playSound(last, "ShockZap", 0.8, 0.9 + math.random() * 0.2, 90) -- the zap
+	if body and body.Parent then
+		shockBody(body)
+	end
+end
+
+-- `caught`: { who (a body's id, or a dummy), at (where they were) } for each it runs to.
+local function shockZap(id: string, from: Vector3, caught: { any })
 	local record = shocks[id]
 	if record then
 		for piece in record.pieces do
 			for _, item in piece:GetDescendants() do
-				if item:IsA("ParticleEmitter") then
-					item:Emit(4)
+				if item:IsA("ParticleEmitter") and item.Enabled then
+					item:Emit(3)
 				end
 			end
 		end
 	end
-	playSound(from, "Glitch", 0.9, 0.9 + math.random() * 0.2, 90) -- the zap
-	for _, to in reached do
-		Lightning.bolt(home(), from, to, { color = SHOCK_ARC, core = SHOCK_CORE, width = 0.1, life = 0.12, branches = 1 })
+	playSound(from, "TeslaEnd", 0.8, 1.5, 90)
+	for _, one in caught do
+		local body: any = if type(one.who) == "number" then Bodies.of(one.who) else one.who
+		task.spawn(shockRun, from, body, one.at)
 	end
 end
 
-local function shockEnd(id: string)
+-- It shorts out: showers of sparks, smoke, its hum climbing.
+local function shockFuse(id: string)
+	local record = shocks[id]
+	if not record then
+		return
+	end
+	local holder = record.gadget or next(record.pieces)
+	local fuse = shockPiece("Fuse")
+	if holder and fuse then
+		fuse.Position = if record.gadget then Vector3.new(0, 0, -holder.Size.Z * 0.6) else Vector3.zero
+		fuse.Parent = holder
+	end
+	if record.hum then
+		tween(record.hum, AbilityConfig.Shock.Fuse, { PlaybackSpeed = 2.4, Volume = 0.9 })
+	end
+	playSound(record.at, "ShockArc", 0.6, 0.9, 80)
+end
+
+-- `quiet`: without the sound of it switching off.
+local function shockEnd(id: string, quiet: boolean?)
 	local record = shocks[id]
 	shocks[id] = nil
 	if record then
-		stopLook(record.ball, 0.4)
-		if next(record.pieces) then
+		if next(record.pieces) and not quiet then
 			playSound(record.at, "TeslaEnd", 0.6, 1, 70)
 		end
 		if record.hum then
 			record.hum:Stop()
 		end
 		for piece in record.pieces do
-			stopLook(piece, 0.6)
+			if piece ~= record.gadget then
+				stopLook(piece, 0.6)
+			end
+		end
+		if record.gadget then
+			record.gadget:Destroy()
 		end
 	end
+end
+
+-- It blows up: a small explosion, each of its emitters throwing its EmitCount after its EmitDelay.
+local function shockBurst(id: string, at: Vector3)
+	shockEnd(id, true)
+	playSound(at, "GrenadeExplosion", 0.7, 1.45, 170)
+	local effect = shockPiece("Burst")
+	if not effect then
+		return
+	end
+	effect.Position = at
+	effect.Parent = workspace.Terrain
+	local longest = 0
+	for _, item in effect:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			local wait = (item:GetAttribute("EmitDelay") or 0) :: number
+			longest = math.max(longest, wait + item.Lifetime.Max)
+			task.delay(wait, item.Emit, item, item:GetAttribute("EmitCount") or 10)
+		end
+	end
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness = Color3.fromRGB(255, 190, 120), 20, 5
+	light.Parent = effect
+	tween(light, 0.3, { Brightness = 0 })
+	task.delay(longest + 1, effect.Destroy, effect)
 end
 
 -- The Mud Puddle: the EarthquakeGround made in Studio. Its HandBall flies the throw; its Ground Particles shake
@@ -903,7 +1140,7 @@ local function breakRock(ball: BasePart?)
 	for _ = 1, ROCK_PIECES do
 		local piece = ball:Clone()
 		for _, item in piece:GetChildren() do
-			if not item:IsA("Texture") then
+			if not item:IsA("SurfaceAppearance") then
 				item:Destroy()
 			end
 		end
@@ -916,23 +1153,12 @@ local function breakRock(ball: BasePart?)
 		piece.AssemblyLinearVelocity = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (8 + math.random() * 8) + Vector3.yAxis * (10 + math.random() * 8)
 		piece.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 20
 		task.delay(1.2, function()
-			local fade = TweenInfo.new(0.6)
-			TweenService:Create(piece, fade, { Transparency = 1 }):Play()
-			for _, texture in piece:GetChildren() do
-				if texture:IsA("Texture") then
-					TweenService:Create(texture, fade, { Transparency = 1 }):Play()
-				end
-			end
-			task.delay(0.65, piece.Destroy, piece)
+			TweenService:Create(piece, TweenInfo.new(0.6), { Size = piece.Size * 0.05 }):Play() -- (a rock doesn't turn to glass)
+			task.delay(0.6, piece.Destroy, piece)
 		end)
 	end
 	-- the rock itself goes at once; its particles fade out
 	ball.Transparency = 1
-	for _, item in ball:GetChildren() do
-		if item:IsA("Texture") then
-			item.Transparency = 1
-		end
-	end
 	stopLook(ball, 0.4)
 end
 
@@ -1026,7 +1252,7 @@ end
 
 -- Fire Crackers: the Firecrackers made in Studio, as made, where they land (with what they landed on if that
 -- moves); each pop bursts it.
-type Crackers = { look: BasePart, surface: BasePart?, offset: CFrame? }
+type Crackers = { look: BasePart, surface: BasePart?, offset: CFrame?, fizz: Sound? }
 local crackerLooks: { [string]: Crackers } = {}
 
 local function crackersOn(id: string, at: Vector3, surface: Instance?)
@@ -1041,6 +1267,7 @@ local function crackersOn(id: string, at: Vector3, surface: Instance?)
 		record.surface = surface
 		record.offset = surface.CFrame:ToObjectSpace(look.CFrame)
 	end
+	record.fizz = loopSound(look, "CrackerFizz", 2.5, 1.2, 70) -- the fuses, under the bangs
 	crackerLooks[id] = record
 end
 
@@ -1051,7 +1278,7 @@ local function crackersPop(id: string, big: boolean)
 	end
 	for _, item in record.look:GetChildren() do -- the bang: those on the part itself, not the scorch under it
 		if item:IsA("ParticleEmitter") then
-			item:Emit(if big then 4 else 2)
+			item:Emit((if big then 4 else 2) * ((item:GetAttribute("Burst") or 1) :: number)) -- Burst: that many times as many
 		end
 	end
 end
@@ -1060,11 +1287,14 @@ local function crackersOff(id: string)
 	local record = crackerLooks[id]
 	crackerLooks[id] = nil
 	if record then
+		if record.fizz then
+			tween(record.fizz, 0.4, { Volume = 0 })
+		end
 		stopLook(record.look, 5.5) -- its smoke lasts
 	end
 end
 
--- Soothe: the Heal made in Studio, as made, on the healer for as long as it lasts; each heal bursts it.
+-- The Heal made in Studio, for agent select (AgentSelect): the ability itself is the Stim Pistol now.
 local soothes: { [string]: BasePart } = {}
 
 -- Soothe: your Heal rings, lying flat on the ground under the healer and following them. Flat, they stay out of
@@ -1140,11 +1370,15 @@ local function armorOn(character: Instance)
 		return
 	end
 	local mine = character == Players.LocalPlayer.Character
+	local enemy = EnemyFlames.isEnemyBody(character)
 	local placed = {}
 	for _, item in character:GetChildren() do
 		if item:IsA("BasePart") and not (mine and item.Name == "Head") then
 			local copy = flame:Clone()
 			copy.Name = "FireArmorFlames"
+			if enemy then
+				EnemyFlames.blue(copy)
+			end
 			for _, emitter in copy:GetDescendants() do
 				if emitter:IsA("ParticleEmitter") then
 					local points = {}
@@ -1155,6 +1389,9 @@ local function armorOn(character: Instance)
 				end
 			end
 			copy.Parent = item
+			if item.Name == "UpperTorso" then
+				loopSound(copy :: any, "FireBurn", 0.3, 1.15, 45) -- it burns, heard close up
+			end
 			table.insert(placed, copy)
 		end
 	end
@@ -1168,9 +1405,65 @@ local function armorOff(character: Instance)
 		for _, item in copy:GetDescendants() do
 			if item:IsA("ParticleEmitter") then
 				item.Enabled = false
+			elseif item:IsA("Sound") then
+				tween(item, 1, { Volume = 0 })
 			end
 		end
 		task.delay(1.5, copy.Destroy, copy)
+	end
+end
+
+-- An armor orb is gone from `at`, `shot` or burnt out by itself: its fire shrinks and dies down instead of vanishing.
+-- (The server's orb takes its own particles with it, so these take over from them.)
+local ORB_DIES = 0.5 -- seconds the last of it keeps burning, less and less
+local function orbOut(at: Vector3, shot: boolean?, scale: number?, owner: number?)
+	local ball = AbilityLooks.particles("FireArmor", "FireBall", scale)
+	if not ball then
+		return
+	end
+	if EnemyFlames.isEnemy(owner) then
+		EnemyFlames.blue(ball)
+	end
+	ball.CFrame = CFrame.new(at)
+	ball.Parent = home()
+	local emitters: { [ParticleEmitter]: { rate: number, size: NumberSequence } } = {}
+	for _, item in ball:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			emitters[item] = { rate = item.Rate, size = item.Size }
+			item.Enabled = true
+			if shot then
+				item.Speed = NumberRange.new(1.5, 5) -- the shot tears it open
+				item.Drag = 3
+			end
+			item:Emit(if item.Name == "Embers" then (if shot then 16 else 5) else 7)
+		end
+	end
+	task.spawn(function()
+		local began = os.clock()
+		while ball.Parent do
+			local left = 1 - (os.clock() - began) / ORB_DIES
+			if left <= 0 then
+				break
+			end
+			for emitter, made in emitters do
+				emitter.Rate = made.rate * left
+				local points = {}
+				for i, point in made.size.Keypoints do
+					points[i] = NumberSequenceKeypoint.new(point.Time, point.Value * (0.35 + 0.65 * left), point.Envelope)
+				end
+				emitter.Size = NumberSequence.new(points)
+			end
+			task.wait(1 / 30)
+		end
+		stopLook(ball, 0)
+	end)
+end
+
+-- An armor's orb, which the server makes with its fire in it: blue if it is the other side's.
+local function orbOn(orb: Instance)
+	if EnemyFlames.isEnemy(orb:GetAttribute("Owner")) then
+		EnemyFlames.blue(orb)
+		orb.DescendantAdded:Connect(EnemyFlames.blue) -- (whatever of it comes a moment later)
 	end
 end
 
@@ -1341,8 +1634,8 @@ end
 ---------------------------------------------------------------------
 -- What is in each hand
 ---------------------------------------------------------------------
-type Held = { name: string, item: BasePart, hover: Weld?, spins: { [Weld]: CFrame }, rest: CFrame?, phase: number }
-local held: { [Model]: Held } = {}
+type Holding = { name: string, item: BasePart, hover: Weld?, spins: { [Weld]: CFrame }, rest: CFrame?, phase: number }
+local held: { [Model]: Holding } = {}
 
 local function handOf(character: Model): BasePart?
 	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
@@ -1376,12 +1669,22 @@ local function makeHeld(character: Model, name: string)
 		return
 	end
 	local below = hand.CFrame * CFrame.new(0, -hand.Size.Y / 2, 0)
-	local record: Held = { name = name, item = nil :: any, spins = {}, phase = math.random() * 10 }
+	if name == "Soothe" then
+		if not Held.look(character) then -- (a weapon just put away may still be in the hand: updateHeld tries again)
+			local pistol = StimLooks.hold(character, hand)
+			if pistol then
+				held[character] = { name = name, item = pistol :: any, spins = {}, phase = 0 }
+			end
+		end
+		return
+	end
+	local record: Holding = { name = name, item = nil :: any, spins = {}, phase = math.random() * 10 }
 	local drone = if name == "WaterWall" then AbilityLooks.get("WaterWall", "Drone") else nil
 	local ball = if name == "FlameWall" then AbilityLooks.get("FlameWall", "Ball") else nil
 	local spark = if name == "Shock"
-		then AbilityLooks.shock(SHOCK_HELD, SHOCK_HELD_RATE)
+		then shockGadget(SHOCK_HELD, SHOCK_HELD_SIZE)
 		elseif name == "Mud" or name == "Scan" then AbilityLooks.particles("EarthquakeGround", "HandBall", nil, true)
+		elseif name == "Dropcam" then GadgetLooks.model("Dropcam")
 		else nil
 	local droneBase = drone and drone:FindFirstChild("Base")
 	if drone and drone:IsA("Model") and droneBase and droneBase:IsA("BasePart") then
@@ -1417,6 +1720,9 @@ local function makeHeld(character: Model, name: string)
 		record.item = base
 	elseif ball and ball:IsA("BasePart") then
 		local copy = ball:Clone()
+		if EnemyFlames.isEnemyBody(character) then
+			EnemyFlames.blue(copy)
+		end
 		loose(copy)
 		copy.CFrame = below * CFrame.new(0, -copy.Size.Y / 2, 0)
 		for _, item in copy:GetDescendants() do
@@ -1430,9 +1736,11 @@ local function makeHeld(character: Model, name: string)
 		copy.Parent = character
 		record.item = copy
 	elseif spark then
-		-- the Shock's ball (only its electricity), or the Mud Puddle's (the HandBall, as made)
+		-- the Shock's gadget or the Dropcam, its back in the palm, or the rock (the HandBall, as made)
 		loose(spark)
-		spark.CFrame = below * CFrame.new(0, -0.3, 0)
+		spark.CFrame = if name == "Shock" or name == "Dropcam"
+			then below * CFrame.new(0, -spark.Size.Z / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+			else below * CFrame.new(0, -0.3, 0)
 		spark.Name = "AbilityOrb"
 		weld(hand, spark, "Hold")
 		spark.Parent = character
@@ -1492,6 +1800,11 @@ end
 
 local function updateHeld()
 	local t = os.clock()
+	for _, character in CollectionService:GetTagged(HELD_TAG) do
+		if character:GetAttribute("HeldAbility") == "Soothe" and not held[character :: Model] and not Bodies.isConcealed(character) then
+			refresh(character)
+		end
+	end
 	for character, record in held do
 		if not character.Parent or not record.item.Parent then
 			drop(character)
@@ -1524,7 +1837,9 @@ function AbilityLooksController.init(_self)
 	fx.riftClose = riftClose
 	fx.riftTravel = riftTravel
 	fx.shockThrow = shockThrow
-	fx.shockPulse = shockPulse
+	fx.shockZap = shockZap
+	fx.shockFuse = shockFuse
+	fx.shockBurst = shockBurst
 	fx.shockEnd = shockEnd
 	fx.mudThrow = mudThrow
 	fx.mudLand = mudLand
@@ -1534,6 +1849,8 @@ function AbilityLooksController.init(_self)
 	fx.crackersOn = crackersOn
 	fx.crackersPop = crackersPop
 	fx.crackersOff = crackersOff
+	fx.stimShot = StimLooks.fired
+	fx.orbOut = orbOut
 	fx.sootheOn = sootheOn
 	fx.soothePulse = soothePulse
 	fx.sootheOff = sootheOff
@@ -1559,11 +1876,18 @@ function AbilityLooksController.start(_self)
 	for _, character in CollectionService:GetTagged(ARMOR_TAG) do
 		armorOn(character)
 	end
+	CollectionService:GetInstanceAddedSignal(EnemyFlames.Tag):Connect(orbOn)
 	RunService.RenderStepped:Connect(function(dt)
 		updateWalls(dt)
 		updateHeld()
 		updateShocks()
 		updateMuds()
+		updateDaze()
+	end)
+	-- their pictures ahead of time, or the first of each would show without them
+	task.spawn(function()
+		local effects = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Effects")
+		ContentProvider:PreloadAsync(effects:GetChildren())
 	end)
 end
 

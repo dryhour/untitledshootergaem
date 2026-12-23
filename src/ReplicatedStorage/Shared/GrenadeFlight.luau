@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeConfig"))
 local CoverBreak = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CoverBreak"))
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
+local GadgetLooks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GadgetLooks"))
 
 local RADIUS = 0.5
 local SKIN = 0.02 -- kept off surfaces, or the next cast would start inside them
@@ -13,7 +14,8 @@ local GrenadeFlight = {}
 
 GrenadeFlight.STEP = 1 / 60
 
-export type State = { position: Vector3, velocity: Vector3, resting: boolean }
+-- gravity: what it falls at, without one workspace.Gravity (dropped weapons)
+export type State = { position: Vector3, velocity: Vector3, resting: boolean, gravity: number? }
 
 -- What a grenade bounces off: the map and the ground, not people.
 function GrenadeFlight.params(): RaycastParams
@@ -46,6 +48,7 @@ function GrenadeFlight.launch(head: Vector3, direction: Vector3, carried: Vector
 			then direction * Config.LobSpeed + Vector3.yAxis * Config.LobLift + carried
 			else direction * Config.ThrowSpeed + Vector3.yAxis * Config.ThrowLift + carried,
 		resting = false,
+		gravity = Config.Gravity,
 	}
 end
 
@@ -59,7 +62,7 @@ function GrenadeFlight.step(state: State, params: RaycastParams): number?
 		state.resting = false
 	end
 
-	state.velocity += Vector3.new(0, -workspace.Gravity * GrenadeFlight.STEP, 0)
+	state.velocity += Vector3.new(0, -(state.gravity or workspace.Gravity) * GrenadeFlight.STEP, 0)
 	local move = state.velocity * GrenadeFlight.STEP
 	local hit = CoverBreak.spherecast(state.position, RADIUS, move, params)
 	if not hit then
@@ -90,9 +93,14 @@ end
 local HEIGHT = 1.1 -- studs, of the grenade in the world
 local SMOKE_COLOR = Color3.fromRGB(175, 180, 190)
 
--- A grenade's parts, ready to weld or anchor: Assets.Models.Grenade, with a grey body for smoke. The first is its body,
--- called Handle.
-function GrenadeFlight.parts(smoke: boolean): { BasePart }
+-- A grenade's parts, ready to weld or anchor: the smoke's or the flashbang's own model (see GadgetLooks), or
+-- Assets.Models.Grenade, with a grey body for a smoke without one. The first is its body, called Handle.
+function GrenadeFlight.parts(smoke: boolean, flash: boolean?): { BasePart }
+	local own = if smoke then GadgetLooks.model("Smoke") elseif flash then GadgetLooks.model("Flashbang") else nil
+	if own then
+		own.Name = "Handle"
+		return { own }
+	end
 	local model = ReplicatedStorage.Assets.Models.Grenade:Clone()
 	model:ScaleTo(model:GetScale() * HEIGHT / model:GetExtentsSize().Y)
 	local parts: { BasePart } = {}

@@ -276,7 +276,11 @@ function InventoryHud.abilities(q: any, e: any, text: string)
 	build()
 	bar.Q.set(q)
 	bar.E.set(e)
-	status.Text = text
+	if status.Text ~= text then
+		local lines = select(2, string.gsub(text, "\n", "")) + 1
+		status.Text = text
+		status.Size = UDim2.fromScale(0.4, 0.024 * lines) -- (as tall as Labels.status makes one line)
+	end
 end
 
 -- Blinded: white for `seconds`, then it clears.

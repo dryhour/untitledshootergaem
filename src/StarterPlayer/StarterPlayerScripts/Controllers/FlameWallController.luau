@@ -1,10 +1,13 @@
 -- What crossing a Flame Wall or a Water Wall does to our screen: a flash and a blur as we go through (orange for
--- fire, blue for water), and while our view is in the middle of it, nothing else to see. The server tags each
+-- fire, blue for water and the other side's fire), and while our view is in the middle of it, nothing else to see. The server tags each
 -- standing piece of wall's box "FlameWallFire" or "WaterWallFire" (AgentAbilities); we watch the camera against
 -- those boxes.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local EnemyFlames = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("EnemyFlames"))
 
 local MARGIN = 0.4 -- studs over and past the ends of a box that still count as in it
 local MIDDLE = 0.5 -- studs either side of the middle of the wall that count as inside it: only there does it flash
@@ -18,6 +21,8 @@ local KINDS = {
 	FlameWallFire = { inside = INSIDE, flash = FLASH },
 	WaterWallFire = { inside = Color3.fromRGB(90, 190, 255), flash = Color3.fromRGB(190, 235, 255) },
 }
+
+local ENEMY_FIRE = { inside = Color3.fromRGB(70, 150, 255), flash = Color3.fromRGB(170, 215, 255) }
 
 local FlameWallController = {}
 
@@ -81,7 +86,7 @@ local function update()
 			local was = sides[piece]
 			if within and (math.abs(at.X) <= MIDDLE or (was and was ~= side)) then
 				lastFire = now
-				colors = kind
+				colors = if tag == "FlameWallFire" and EnemyFlames.isEnemy(piece:GetAttribute("Owner")) then ENEMY_FIRE else kind
 			end
 			sides[piece] = if within then side else nil
 		end

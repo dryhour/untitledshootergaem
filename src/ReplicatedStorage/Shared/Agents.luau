@@ -76,7 +76,7 @@ return {
 			},
 			Gadget = { Name = "Smoke", Item = "Smoke", Price = 100 },
 			Ability = { Name = "Water Wall", Item = "WaterWall", Price = 150 }, -- Q
-			Expensive = { Name = "Soothe", Item = "Soothe", Price = 300 }, -- E
+			Expensive = { Name = "Stim Pistol", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
 			Name = "Reze",

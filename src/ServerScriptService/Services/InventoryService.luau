@@ -174,13 +174,14 @@ function InventoryService.drop(_self, player: Player, look: any)
 	if not character or not root or not tool or CollectionService:HasTag(tool, "Knife") then
 		return -- the knife always stays
 	end
-	if CollectionService:HasTag(tool, "Bomb") then
-		BombService:dropBy(player)
-		return
-	end
 	-- thrown the way the camera faces, in an arc
 	local aim = if typeof(look) == "Vector3" and look.Magnitude > 0.1 then look.Unit else root.CFrame.LookVector
-	drop(tool, root, 18, (aim + Vector3.yAxis * 0.3).Unit * THROW_SPEED + root.AssemblyLinearVelocity)
+	local velocity = (aim + Vector3.yAxis * 0.3).Unit * THROW_SPEED + root.AssemblyLinearVelocity
+	if CollectionService:HasTag(tool, "Bomb") then
+		BombService:dropBy(player, inHand(tool, root) or root.CFrame * CFrame.new(0, 0.5, -2), velocity)
+		return
+	end
+	drop(tool, root, 18, velocity)
 	changed(player)
 end
 

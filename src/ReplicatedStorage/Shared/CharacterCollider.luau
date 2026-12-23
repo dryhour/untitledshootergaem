@@ -52,6 +52,18 @@ local function asBody(item: Instance)
 	end
 end
 
+-- Server: the map's RoofBarriers (invisible parts over its roofs) are only there for people: bullets, grenades, drones and
+-- every other ray go through them.
+function CharacterCollider.fitMap(map: Instance?)
+	local barriers = map and map:FindFirstChild("RoofBarriers")
+	for _, part in if barriers then barriers:GetDescendants() else {} do
+		if part:IsA("BasePart") then
+			part.CollisionGroup = CharacterCollider.CutCoverGroup
+			part.CanCollide = true
+		end
+	end
+end
+
 -- Server: adds the cylinder to a character, or fits it again if the body has changed size.
 function CharacterCollider.fit(character: Model)
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?

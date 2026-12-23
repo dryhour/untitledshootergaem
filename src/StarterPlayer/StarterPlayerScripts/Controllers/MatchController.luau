@@ -11,6 +11,7 @@ local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
+local ContentController = require(script.Parent:WaitForChild("ContentController"))
 local MatchScreens = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("MatchScreens"))
 
 local player = Players.LocalPlayer
@@ -128,6 +129,9 @@ function MatchController.start(self)
 			self:send("start")
 		end
 	end)
+	-- The match starts once everyone is ready: not before all of their assets are here. However long that takes: the
+	-- server gives up on it after MatchConfig.LoadTime.
+	ContentController:wait()
 	self.networker:fire("ready")
 end
 

@@ -38,7 +38,10 @@ local function setWalls(up: boolean)
 			part.CanCollide = up
 			part.CanQuery = up
 			part.CanTouch = up
-			part.Transparency = if up then Config.WallTransparency else 1
+			-- one with a picture on it (the scrolling hexagons) shows only that
+			part.Transparency = if up and not part:FindFirstChildOfClass("Texture") then Config.WallTransparency else 1
+		elseif part:IsA("Texture") then
+			part.Transparency = if up then (part:GetAttribute("Shown") or 0) :: number else 1
 		end
 	end
 end

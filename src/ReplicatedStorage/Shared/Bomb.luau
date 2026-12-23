@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
+local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 
 local GROUND_REACH = 4.5 -- studs under the middle of the body; further and they are in the air
@@ -11,8 +12,16 @@ local SITE_HEIGHT = 14 -- how far above a site still counts, for standing on its
 
 local Bomb = {}
 
--- The placeholder bomb. Swap the part made here.
-function Bomb.part(): Part
+Bomb.SINK = 0.14 -- studs its stakes go into the floor when planted
+
+-- The bomb: the Spike in Assets.Models.Gadgets, standing up, its panel to its back (-Z is ahead of whoever holds it).
+-- Without the model, a plain block.
+function Bomb.part(): BasePart
+	local model = GadgetLooks.model("Spike")
+	if model then
+		model.Name = "Bomb"
+		return model
+	end
 	local part = Instance.new("Part")
 	part.Name = "Bomb"
 	part.Size = Vector3.new(1.6, 0.7, 1.1)

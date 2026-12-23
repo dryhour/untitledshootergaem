@@ -7,16 +7,16 @@ export type Player = {
 	kills: number,
 	deaths: number,
 	assists: number,
-	credits: number,
-	ping: number,
+	credits: number?, -- only matches have them
+	ping: number?, -- a bot has none
 }
 
 export type Match = {
 	mode: string,
 	map: string,
-	round: number,
+	round: number?,
 	scores: { number },
-	endsAt: number,
+	endsAt: number?, -- workspace:GetServerTimeNow() when the clock runs out; nil without one
 }
 
 export type Data = {

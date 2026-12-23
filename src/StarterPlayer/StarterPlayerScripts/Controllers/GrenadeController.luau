@@ -28,8 +28,8 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
--- Where the grenade in hand sits, in camera space: the hands are where they are on a pistol (GunConfig.HipOffset)
-local HELD = CFrame.new(0.5, -0.88, -2.1) * CFrame.Angles(0, math.rad(3), math.rad(-3))
+-- Where the grenade in hand sits, in camera space
+local HELD = CFrame.new(0.42, -0.74, -1.95) * CFrame.Angles(math.rad(8), math.rad(3), math.rad(-8))
 local HELD_SCALE = 0.6 -- and how big it is drawn there
 local WOUND = CFrame.new(0.25, 0.12, 0.3) -- where it is drawn back to while held ready
 local WIND_TIME = 0.15 -- how long drawing it back takes
@@ -107,8 +107,8 @@ local function unequip()
 end
 
 local gripPose = ViewmodelController.gripPose
-local RIGHT_HAND = gripPose(Vector3.new(0.16, -0.2, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
-local LEFT_HAND = gripPose(Vector3.new(-0.2, 0.22, 0.02), Vector3.new(-0.5, -0.5, 0.8), Vector3.new(0.2, 1, 0.5)) -- on the pin
+local RIGHT_HAND = gripPose(Vector3.new(0.12, -0.17, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.35, 1, 0.4)) -- closed round it
+local LEFT_HAND = gripPose(Vector3.new(-0.2, 0.16, 0.03), Vector3.new(-0.45, -0.7, 0.6), Vector3.new(0.5, 0.8, 0.4)) -- on the pin
 local PIN_PULLED = CFrame.new(-0.55, -0.1, 0.35) -- from there, once it is out
 
 -- How one is held, for the kill cam.
@@ -223,11 +223,11 @@ local function fly(dt: number)
 end
 
 -- Called by GrenadeService: someone has thrown one.
-function GrenadeController.flying(_self, id: number, position: Vector3, velocity: Vector3, smoke: boolean, thrower: Player?)
-	ReplayLog.event("throw", nil, { id = id, position = position, velocity = velocity, smoke = smoke })
+function GrenadeController.flying(_self, id: number, position: Vector3, velocity: Vector3, smoke: boolean, thrower: Player?, flash: boolean?)
+	ReplayLog.event("throw", nil, { id = id, position = position, velocity = velocity, smoke = smoke, flash = flash })
 	local model = Instance.new("Model")
 	model.Name = "Grenade"
-	local parts = GrenadeFlight.parts(smoke)
+	local parts = GrenadeFlight.parts(smoke, flash)
 	for _, p in parts do
 		p.Anchored = true
 		p.CanQuery = false
@@ -237,7 +237,7 @@ function GrenadeController.flying(_self, id: number, position: Vector3, velocity
 	model:PivotTo(CFrame.new(position))
 	model.Parent = if ReplayLog.ignoring() then nil else workspace
 	flying[id] = {
-		state = { position = position, velocity = velocity, resting = false },
+		state = { position = position, velocity = velocity, resting = false, gravity = Config.Gravity },
 		last = position,
 		model = model,
 		spin = CFrame.identity,
@@ -411,7 +411,7 @@ end
 -- Plays one of these again for the kill cam: "throw", "land" or "blast". Called inside Volume.inReplay.
 function GrenadeController.again(self, kind: string, data: any)
 	if kind == "throw" then
-		self:flying(-data.id, data.position, data.velocity, data.smoke)
+		self:flying(-data.id, data.position, data.velocity, data.smoke, nil, data.flash)
 	elseif kind == "land" then
 		land(-data.id)
 	elseif kind == "blast" then

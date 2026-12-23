@@ -81,13 +81,14 @@ function Header.new()
 	local function set(view: any)
 		mode.Text = string.upper(view.match.mode)
 		map.Text = string.upper(view.match.map)
-		round.Text = `ROUND {view.match.round}`
+		round.Text = if view.match.round then `ROUND {view.match.round}` else ""
 		allyScore.Text = tostring(view.allyScore)
 		enemyScore.Text = tostring(view.enemyScore)
 	end
 
-	local function setTime(seconds: number)
-		clock.Text = UI.clock(seconds)
+	-- nil: nothing is being timed
+	local function setTime(seconds: number?)
+		clock.Text = if seconds then UI.clock(seconds) else ""
 	end
 
 	return { frame = frame, set = set, setTime = setTime }

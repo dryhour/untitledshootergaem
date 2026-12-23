@@ -1,7 +1,7 @@
 -- The agents' abilities (Q and E) and gadgets (slot 4), except the grenade and smoke, which are
 -- GrenadeService's. Everything happens here; what it makes are parts in Workspace.Abilities, so everyone
 -- sees them. AbilityController asks, flies drones and shows the flash. Tuning is in Shared/AbilityConfig.
--- The agent abilities (Voltage Rift, Shock, Flame Armor, Water Wall, Soothe, Fire Crackers, Dropcam, Mud
+-- The agent abilities (Voltage Rift, Shock, Flame Armor, Water Wall, Stim Pistol (Soothe), Fire Crackers, Dropcam, Mud
 -- Puddle, Scan) are in Modules/AgentAbilities: bought once a round, then used again and again after a cooldown.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -28,7 +28,7 @@ local AgentAbilities = require(script.Parent.Parent.Modules.AgentAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
 
-type Device = { part: BasePart, owner: Player, health: number, gone: (() -> ())?, sees: boolean, mine: boolean, range: number? }
+type Device = { part: BasePart, owner: Player, health: number, gone: ((shooter: any) -> ())?, sees: boolean, mine: boolean, range: number? }
 type Pilot = {
 	part: BasePart,
 	move: Vector3, -- flat, the way the pilot wants it to walk
@@ -39,6 +39,8 @@ type Pilot = {
 	nextJump: number,
 	finished: () -> (),
 }
+
+local TUMBLE = math.pi * 1.5 -- radians a second a tossed charge turns over at
 
 local rng = Random.new()
 local folder: Folder
@@ -109,35 +111,6 @@ local function sees(from: Vector3, to: Vector3): boolean
 	return CoverBreak.raycast(from, to - from, GrenadeFlight.params()) == nil
 end
 
--- Throws a ball. `done(ball, position)` when it comes to rest, or after `fuse`; a `sticky` one stays
--- where it first hits.
-local function lob(origin: Vector3, direction: Vector3, carried: Vector3, color: Color3, sticky: boolean, fuse: number?, done: (BasePart, Vector3) -> ())
-	local params = GrenadeFlight.params()
-	local state = GrenadeFlight.launch(origin, direction, carried, params)
-	local ball = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, Position = state.position, Color = color })
-	local this = round
-	task.spawn(function()
-		local ends = os.clock() + (fuse or 5)
-		local waiting = 0
-		while os.clock() < ends and round == this do
-			waiting = math.min(waiting + RunService.Heartbeat:Wait(), 0.25)
-			while waiting >= GrenadeFlight.STEP do
-				waiting -= GrenadeFlight.STEP
-				if not state.resting and GrenadeFlight.step(state, params) and sticky then
-					state.resting, state.velocity = true, Vector3.zero
-				end
-			end
-			ball.Position = state.position
-			if state.resting and not fuse then
-				break
-			end
-		end
-		if round == this then
-			done(ball, state.position)
-		end
-	end)
-end
-
 -- Runs `step` every `every` seconds, `times` times, unless the round ends.
 local function pulse(times: number, every: number, step: () -> ())
 	local this = round
@@ -153,7 +126,7 @@ end
 ---------------------------------------------------------------------
 -- Things that can be shot, and flown
 ---------------------------------------------------------------------
-local function device(owner: Player, at: CFrame, size: Vector3, color: Color3, health: number, gone: (() -> ())?): BasePart
+local function device(owner: Player, at: CFrame, size: Vector3, color: Color3, health: number, gone: ((shooter: any) -> ())?): BasePart
 	local new = part({ Size = size, CFrame = at, Color = color, Material = Enum.Material.Metal, CanQuery = true })
 	CollectionService:AddTag(new, "Device")
 	devices[new] = { part = new, owner = owner, health = health, gone = gone, sees = true, mine = false }
@@ -184,21 +157,15 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 	if not found then
 		return
 	end
-	-- an armor orb is for its owner to shoot; anything else is for the other side
-	local allowed
-	if found.mine then
-		allowed = shooter == found.owner
-	else
-		allowed = shooter ~= found.owner and not TeamService:areTeammates(shooter, found.owner)
-	end
-	if not allowed then
+	-- for the other side to shoot; an armor orb for its owner too
+	if if shooter == found.owner then not found.mine else TeamService:areTeammates(shooter, found.owner) then
 		return
 	end
 	found.health -= damage
 	if found.health <= 0 then
 		devices[found.part] = nil
 		if found.gone then
-			found.gone()
+			found.gone(shooter)
 		end
 		found.part:Destroy()
 	end
@@ -368,8 +335,50 @@ end
 type Cast = { player: Player, root: BasePart, head: BasePart, origin: Vector3, direction: Vector3, self: any }
 local abilities: { [string]: (Cast) -> boolean } = {}
 
-local function throw(cast: Cast, color: Color3, sticky: boolean, fuse: number?, done: (BasePart, Vector3) -> ())
-	lob(cast.origin, cast.direction, cast.root.AssemblyLinearVelocity, color, sticky, fuse, done)
+-- Tosses `name` (GadgetLooks) underhand, as `info` says (AbilityConfig). It turns over as it flies and stays where it
+-- first hits, flat against it; then `done(body)` is called with the part it is, its model over it.
+local function lob(cast: Cast, name: string, size: Vector3, info: { Speed: number, Lift: number, Gravity: number, Carry: number }, done: (BasePart) -> ())
+	local params = GrenadeFlight.params()
+	local state = GrenadeFlight.launch(cast.origin, cast.direction, Vector3.zero, params)
+	state.velocity = cast.direction * info.Speed + Vector3.yAxis * info.Lift + cast.root.AssemblyLinearVelocity * info.Carry
+	state.gravity = info.Gravity
+	local facing = CFrame.Angles(0, math.atan2(-cast.direction.X, -cast.direction.Z), 0)
+	local body = part({ Size = size, CFrame = facing + state.position, Color = Color3.fromRGB(88, 92, 50), Material = Enum.Material.Metal })
+	if GadgetLooks.fix(body, name) then
+		body.Transparency = 1
+	end
+	local this = round
+	task.spawn(function()
+		local ends = os.clock() + 5
+		local waiting, flown = 0, 0
+		local up = Vector3.yAxis -- out of what it is stuck to
+		while not state.resting and os.clock() < ends and round == this do
+			waiting = math.min(waiting + RunService.Heartbeat:Wait(), 0.25)
+			while waiting >= GrenadeFlight.STEP and not state.resting do
+				waiting -= GrenadeFlight.STEP
+				flown += GrenadeFlight.STEP
+				local from, going = state.position, state.velocity
+				if GrenadeFlight.step(state, params) then
+					state.resting = true
+					local hit = CoverBreak.spherecast(from, 0.5, going * GrenadeFlight.STEP + going.Unit * 0.3, params)
+					if hit then
+						up = hit.Normal
+						state.position = hit.Position + up * size.Y / 2
+					end
+				end
+			end
+			body.CFrame = facing * CFrame.Angles(-flown * TUMBLE, 0, 0) + state.position
+		end
+		if round ~= this then
+			return
+		end
+		local along = cast.direction - up * cast.direction:Dot(up)
+		if along.Magnitude < 0.1 then
+			along = if math.abs(up.Y) < 0.9 then Vector3.yAxis - up * up.Y else facing.LookVector -- straight at a wall, or the ground
+		end
+		body.CFrame = CFrame.lookAlong(state.position, along.Unit, up)
+		done(body)
+	end)
 end
 
 function abilities.Breach(cast: Cast)
@@ -409,9 +418,10 @@ function AbilityService.giveGadget(_self, player: Player, item: string)
 	local tool = Instance.new("Tool")
 	tool.Name = name
 	tool.CanBeDropped = false
-	local handle = GadgetLooks.part(item) :: Part
+	local handle = GadgetLooks.part(item) :: BasePart
 	handle.Name = "Handle"
 	handle.Parent = tool
+	tool.Grip = GadgetLooks.Grips[item] or CFrame.identity
 	tool:SetAttribute("Kind", item)
 	CollectionService:AddTag(tool, "Gadget")
 	tool.Parent = backpack
@@ -505,8 +515,12 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 		if seen then
 			seen.range = info.Vision -- on the minimap too it only sees so far
 		end
-		-- a lens at the front and four wheels
-		for _, look in {
+		-- its model, over the plain part that is shot at; without one, a lens at the front and four wheels
+		local shell = GadgetLooks.fix(drone, "Drone")
+		if shell then
+			drone.Transparency = 1
+		end
+		for _, look in if shell then {} else {
 			{ Vector3.new(0.5, 0.3, 0.2), CFrame.new(0, 0.05, -0.82), Color3.fromRGB(150, 255, 200), Enum.PartType.Block },
 			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(-0.75, -0.2, -0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
 			{ Vector3.new(0.3, 0.4, 0.4), CFrame.new(0.75, -0.2, -0.5), Color3.fromRGB(30, 30, 35), Enum.PartType.Cylinder },
@@ -534,12 +548,21 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			tool:Destroy()
 		elseif not tool:GetAttribute("Thrown") then
 			tool:SetAttribute("Thrown", true)
-			throw(from, Color3.fromRGB(200, 170, 90), true, nil, function(ball)
-				ball.Shape = Enum.PartType.Block
-				ball.Material = Enum.Material.Metal
-				charges[tool :: Tool] = ball
+			lob(from, "C4", Vector3.new(0.9, 0.5, 1.2), Config.C4, function(body)
+				body.CanQuery = true -- so bullets hit it (shot)
+				charges[tool :: Tool] = body
 				chargeOwners[tool :: Tool] = player
 			end)
+			-- what is left in the hand is its detonator
+			local trigger = GadgetLooks.model("C4Detonator")
+			local handle = tool:FindFirstChild("Handle")
+			if trigger and handle then
+				handle:Destroy()
+				trigger.Name = "Handle"
+				trigger.Parent = tool
+				tool.Grip = GadgetLooks.Grips.C4Detonator
+				tool:SetAttribute(Held.REFITS, ((tool:GetAttribute(Held.REFITS) or 0) :: number) + 1)
+			end
 		end
 	end
 end
@@ -591,19 +614,24 @@ end
 
 -- Each use takes a charge, except a Signature ability's (AbilityConfig): its first use in a round takes the
 -- charge, and after that it only waits out its cooldown.
-local function spend(player: Player, key: string, cooldown: number?)
+-- One with Shots (the Stim Pistol) is the same until `last`, its last shot: then it is used up.
+local function spend(player: Player, key: string, cooldown: number?, last: boolean?)
 	if free[player] then
 		return
 	end
 	local name = player:GetAttribute("Ability" .. key)
 	local info = if type(name) == "string" then (Config :: any)[name] else nil
-	if not (type(info) == "table" and info.Signature) then
+	if not (type(info) == "table" and (info.Signature or info.Shots)) then
 		player:SetAttribute("Charges" .. key, math.max(((player:GetAttribute("Charges" .. key) or 0) :: number) - 1, 0))
 	elseif not (owned[player] and owned[player][key]) then
 		owned[player] = owned[player] or {}
 		owned[player][key] = true
 		player:SetAttribute("Owned" .. key, true)
 		player:SetAttribute("Charges" .. key, math.max(((player:GetAttribute("Charges" .. key) or 0) :: number) - 1, 0))
+	end
+	if last and owned[player] then
+		owned[player][key] = nil
+		player:SetAttribute("Owned" .. key, nil)
 	end
 	if cooldown then
 		player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + cooldown)
@@ -635,8 +663,9 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 		AgentAbilities.hold(player, name)
 	end
 	local handler = AgentAbilities.handlers[name]
+	local stays = false -- still in hand after being used (the Stim Pistol)
 	if handler then
-		handler(phase, {
+		stays = handler(phase, {
 			player = player,
 			key = key,
 			root = root,
@@ -647,14 +676,14 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 			ready = function()
 				return ready(player, key)
 			end,
-			spend = function(cooldown: number?)
-				spend(player, key, cooldown)
+			spend = function(cooldown: number?, last: boolean?)
+				spend(player, key, cooldown, last)
 			end,
-		})
+		}) == true
 	elseif phase == "use" then
 		AbilityService.use(self, player, key, a, b) -- the older ones, one use a charge
 	end
-	if phase == "use" or phase == "cancel" then
+	if (phase == "use" and not stays) or phase == "cancel" then
 		AgentAbilities.hold(player, nil)
 	end
 end
@@ -682,8 +711,7 @@ function AbilityService.observers(_self, team: Team?): ({ CFrame }, { [number]: 
 end
 
 -- For MinimapService: the drones, cameras and charges that are out, as { kind, position, team, owner }, and the
--- abilities that cover ground for a while (with an id, and a radius or a line of points). Smoke clouds have
--- `everyone`: everybody sees them on the map.
+-- abilities and smoke clouds that cover ground for a while (with an id, and a radius or a line of points).
 function AbilityService.markers(_self): { { kind: string, position: Vector3, team: Team?, owner: any } }
 	local list = {}
 	for part, found in devices do
@@ -703,7 +731,7 @@ function AbilityService.markers(_self): { { kind: string, position: Vector3, tea
 		table.insert(list, { id = found.id, kind = found.kind, position = found.position, team = owner.Team, owner = owner, radius = found.radius, points = found.points })
 	end
 	for _, smoke in GrenadeService:smokeSpots() do
-		table.insert(list, { id = "smoke" .. tostring(smoke.id), kind = "Smoke", position = smoke.position, radius = smoke.radius, everyone = true })
+		table.insert(list, { id = "smoke" .. tostring(smoke.id), kind = "Smoke", position = smoke.position, team = smoke.owner.Team, owner = smoke.owner, radius = smoke.radius })
 	end
 	return list
 end
