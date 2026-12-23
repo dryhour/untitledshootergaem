@@ -2,8 +2,9 @@
 -- button appears behind it. Squares tick as they appear: not one each, which would be hundreds.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 
 local SQUARES = 5 -- down a button's height
 local MIN_SIZE, MAX_SIZE = 8, 28 -- of a square, pixels
@@ -14,46 +15,19 @@ local APPEAR = 0.3 -- of the button, after the wave
 local STAGGER = 0.35 -- between the leftmost button and the rightmost
 local COLOR = Color3.new(1, 1, 1)
 local TRANSPARENCY = 0.45 -- of a square at its brightest
-local TICK = "UI - Hover 1" -- in Assets.Sounds.Interface
 local TICK_GAP = 0.045 -- seconds at least between ticks, however many squares appear
-local VOICES = 4 -- copies of the sound, reused in turn
-local TICK_VOLUME = 0.6 -- times the sound's own
-local PITCH_LOW, PITCH_HIGH = 0.85, 1.2
 
 local Intro = {}
 
 type Faded = { object: any, property: string, value: number }
 
-local voices: { Sound } = {}
-local nextVoice, lastTick = 1, 0
-local pitch = Random.new()
-
-local function makeVoices()
-	local object: Instance? = ReplicatedStorage
-	for _, name in { "Assets", "Sounds", "Interface", TICK } do
-		object = object and object:WaitForChild(name, 5)
-	end
-	if not (object and object:IsA("Sound")) then
-		return
-	end
-	for _ = 1, VOICES do
-		local voice = object:Clone()
-		voice.Volume *= TICK_VOLUME
-		voice.Parent = SoundService
-		table.insert(voices, voice)
-	end
-end
+local lastTick = 0
 
 local function tick()
-	local voice = voices[nextVoice]
-	if not voice or os.clock() - lastTick < TICK_GAP then
-		return
+	if os.clock() - lastTick >= TICK_GAP then
+		lastTick = os.clock()
+		Audio.play("IntroTick")
 	end
-	lastTick = os.clock()
-	nextVoice = nextVoice % #voices + 1
-	voice.PlaybackSpeed = pitch:NextNumber(PITCH_LOW, PITCH_HIGH)
-	voice.TimePosition = 0
-	voice:Play()
 end
 
 -- Makes a button and everything in it invisible without moving anything, and says how to put it back.
@@ -158,7 +132,6 @@ function Intro.start(_self)
 	if not game:IsLoaded() then
 		game.Loaded:Wait() -- or it plays behind the loading screen
 	end
-	makeVoices()
 	task.wait(WAIT)
 
 	local layer = Instance.new("ScreenGui")
@@ -180,11 +153,6 @@ function Intro.start(_self)
 	end
 	task.delay(longest + SWEEP + APPEAR + 0.1, function()
 		layer:Destroy()
-		for _, voice in voices do
-			voice:Destroy()
-		end
-		table.clear(voices)
-		nextVoice = 1
 	end)
 end
 

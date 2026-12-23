@@ -1,8 +1,10 @@
 -- A picture of a weapon with a wrap on it, from the side, on a see-through background.
---   WeaponView.new(aspect, props, flat) -> { frame, set }: `aspect` is the picture's width over its height. `flat`: the
+--   WeaponView.new(aspect, props, flat) -> { frame, set, turn }: `aspect` is the picture's width over its height. `flat`: the
 --   wrap without its shine and scratches, for what is only seen for a moment
 --   or isn't on the screen yet (a material isn't made ready until it is).
 --   set(shown): the weapon and wrap of a reward (what CrateConfig.describe gives), or nil for nothing.
+--   turn(rotation, zoom, shift): turns the weapon that way instead of the usual one, `zoom` times as big and `shift`
+--   (right and down, in shares of the picture's height) off the middle.
 --   WeaponView.load(models): makes those weapons ready (yields), so that pictures of them come at once.
 local AssetService = game:GetService("AssetService")
 local MaterialService = game:GetService("MaterialService")
@@ -116,6 +118,24 @@ function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?
 	end
 	local current: any = nil
 	local model: Model? = nil
+	local turned: { rotation: CFrame, zoom: number, shift: Vector2 }? = nil
+
+	-- Where the camera is, and with turn() how the weapon is: it turns rather than the camera, so the light stays put.
+	local function aim()
+		local weapon = current and built[current.Model]
+		if not weapon or not model then
+			return
+		end
+		local half = math.max(weapon.size.Y, weapon.size.X / aspect) / 2 * ROOM
+		local away = half / math.tan(math.rad(FIELD / 2)) + weapon.size.Z / 2
+		if not turned then
+			camera.CFrame = TURN * CFrame.new(0, 0, away)
+			return
+		end
+		local high = 2 * half / turned.zoom -- studs the picture shows, top to bottom
+		camera.CFrame = CFrame.new(-turned.shift.X * high, turned.shift.Y * high, away / turned.zoom)
+		model:PivotTo(turned.rotation)
+	end
 
 	local function draw()
 		local weapon = current and built[current.Model]
@@ -132,10 +152,10 @@ function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?
 				part.Color = current.Wrap.Rest
 			end
 		end
+		copy.WorldPivot = CFrame.identity -- its middle
 		copy.Parent = frame
 		model = copy
-		local half = math.max(weapon.size.Y, weapon.size.X / aspect) / 2 * ROOM
-		camera.CFrame = TURN * CFrame.new(0, 0, half / math.tan(math.rad(FIELD / 2)) + weapon.size.Z / 2)
+		aim()
 	end
 
 	local function set(shown: any)
@@ -156,7 +176,12 @@ function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?
 		draw()
 	end
 
-	return { frame = frame, set = set }
+	local function turn(rotation: CFrame, zoom: number, shift: Vector2)
+		turned = { rotation = rotation, zoom = zoom, shift = shift }
+		aim()
+	end
+
+	return { frame = frame, set = set, turn = turn }
 end
 
 return WeaponView

@@ -26,6 +26,10 @@ return {
 	AirCap = 12, -- how fast any direction key can push you that way in the air (what turning the camera while holding it builds on)
 	AirFollow = 0, -- 0 to 1: how much your momentum turns with the camera by itself, with or without a key held
 	MaxAirSpeed = 32, -- bunny hop speed limit
+	KnifeAirSpeed = 28, -- the same with the knife out, or nothing in hand: no faster than running with it (EmptyHandsSpeed)
+	AirBrake = 20, -- studs/second lost each second in the air by who is over their limit, having just taken the knife out
+
+	CarryBrake = 32, -- studs/second lost each second over that limit by who let go of a Grapple (GrappleController)
 
 	-- Falling (FallService): a drop of up to FallSafe studs, from the highest point, does nothing; each stud beyond
 	-- it takes FallDamage health (shields soak it up as they do any hit). A jump on the flat falls about 4.

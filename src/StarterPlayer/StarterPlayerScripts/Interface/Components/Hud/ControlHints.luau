@@ -1,6 +1,10 @@
 -- What the keys do for the ability or gadget in hand, or the camera we look through: a row of keys in the hints' dark
 -- box (Prompt), just over the abilities at the bottom of the screen.
---   hints.set({ { "F", "DROP" }, ... }, title): nil hides it. `title` is what it is about, first in the row.
+--   hints.set({ { "F", "DROP" }, ... }, title): nil hides it. The keys are named as they come, and shown as they are now
+--   (Keybinds.hint). `title` is what it is about, first in the row.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 
@@ -9,12 +13,12 @@ local ControlHints = {}
 ControlHints.Bottom = 0.735 -- how far down the screen its bottom is: over the ability bar, its label and the prompts
 local HEIGHT = 34 -- pixels, on a screen 1080 high
 
--- Keeps something as big as it is drawn on a screen 1080 high.
-function ControlHints.scale(): UIScale
+-- Keeps something as big as it is drawn on a screen 1080 high, but never under `least` of its size.
+function ControlHints.scale(least: number?): UIScale
 	local scale: UIScale = New "UIScale" { Scale = 1 }
 	local camera = workspace.CurrentCamera
 	local function fit()
-		scale.Scale = math.max(camera.ViewportSize.Y / 1080, 0.55)
+		scale.Scale = math.max(camera.ViewportSize.Y / 1080, least or 0.55)
 	end
 	local changed = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 	scale.Destroying:Once(function()
@@ -96,7 +100,7 @@ function ControlHints.new(parent: Instance): any
 		title.Text = about or ""
 		local want = ""
 		for _, key in keys do
-			want ..= key[1] .. "=" .. key[2] .. ";"
+			want ..= Keybinds.hint(key[1]) .. "=" .. key[2] .. ";"
 		end
 		if want == shown then
 			return
@@ -108,7 +112,7 @@ function ControlHints.new(parent: Instance): any
 			end
 		end
 		for i, key in keys do
-			local cap = words(key[1], 16, Parts.Black, 1)
+			local cap = words(Keybinds.hint(key[1]), 16, Parts.Black, 1)
 			cap.BackgroundColor3 = Parts.White
 			cap.BackgroundTransparency = 0.1
 			cap.BorderSizePixel = 0

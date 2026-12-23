@@ -4,7 +4,6 @@
 -- `index` is which of the crate's Rewards came out, `condition` in which of Skins.Conditions, `have` how many of it the
 -- player now has, `left` how many more of the crate they have. `again` and `done` are run by the buttons at the end.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local New = require(script.Parent.Parent.New)
@@ -12,6 +11,7 @@ local Parts = require(script.Parent.Parent.Parts)
 local CrateView = require(script.Parent.CrateView)
 local RewardTile = require(script.Parent.RewardTile)
 local Style = require(script.Parent.Style)
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrateConfig"))
 local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins"))
 
@@ -22,15 +22,16 @@ local COUNT, WINNER = 44, 38 -- tiles in the row, and which one it stops on
 local AHEAD = 9 -- how many tiles before they are seen the weapons are put in: a wrap takes a moment to show on one
 local SHAKE = 0.9 -- seconds
 local RUN = TweenInfo.new(5.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local HUSH = 0.4 -- seconds: how the hiss ends when it is skipped
 local GLOW = "rbxassetid://6673021984"
 
 local function tick()
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local sound = sounds and sounds:FindFirstChild("UITick")
-	if sound and sound:IsA("Sound") then
-		SoundService:PlayLocalSound(sound)
-	end
+	Audio.play("UITick")
+end
+
+-- Plays a sound that can be stopped before its end, which this returns.
+local function play(name: string): AudioPlayer?
+	return Audio.play("Crate", nil, { Sound = name })
 end
 
 -- One of the rewards for the row, as often as its chance. Only for show: the server has already picked.
@@ -147,6 +148,10 @@ local function reveal(cover: GuiObject, info: any)
 		ImageTransparency = 1 - shown.Rarity.Glow * 0.8,
 	}):Play()
 	TweenService:Create(text, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2), { GroupTransparency = 0 }):Play()
+	local weapon = Skins.All[reward.Id].Weapon
+	if weapon.Knife and not weapon.Plain then
+		play("RareUnlock")
+	end
 end
 
 function Opening.play(parent: GuiObject, info: any)
@@ -176,6 +181,7 @@ function Opening.play(parent: GuiObject, info: any)
 
 	local over = false
 	local running: Tween? = nil
+	local hiss: AudioPlayer? = nil
 	local function finish()
 		if over or not cover.Parent then
 			return
@@ -183,6 +189,9 @@ function Opening.play(parent: GuiObject, info: any)
 		over = true
 		if running then
 			running:Cancel()
+		end
+		if hiss and hiss.Parent then
+			Audio.fade(hiss, HUSH)
 		end
 		stage:Destroy()
 		reveal(cover, info)
@@ -195,10 +204,13 @@ function Opening.play(parent: GuiObject, info: any)
 		Size = UDim2.fromOffset(420, 320),
 		Parent = stage,
 	})
-	view.open(SHAKE)
+	view.open(SHAKE, function()
+		play("CrateOpen")
+	end)
 	if over then
 		return
 	end
+	hiss = play("CrateHiss")
 	view.frame:Destroy()
 
 	local strip = New "Frame" { Name = "Strip", Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0.5, 0), BackgroundTransparency = 1 }

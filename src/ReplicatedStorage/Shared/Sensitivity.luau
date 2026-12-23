@@ -25,9 +25,10 @@ function Sensitivity.mouse(gunAim: number, alpha: number): number
 	return Sensitivity.hip * (1 + (gunAim * Sensitivity.aim - 1) * alpha)
 end
 
--- Turning for a drone or a camera we steer ourselves: Roblox's sensitivity times the hip one, as the normal camera.
+-- Turning for a drone or a camera we steer ourselves with UserInputService:GetMouseDelta(), as the normal camera. That
+-- has Roblox's own mouse sensitivity in it already, so only ours is added: with both, it counted twice.
 function Sensitivity.look(): number
-	return Sensitivity.hip * UserSettings():GetService("UserGameSettings").MouseSensitivity
+	return Sensitivity.hip
 end
 
 -- Back to the hip sensitivity (when no gun is in hand to set it every frame).

@@ -276,6 +276,9 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 
 	local function attachAll(pieces: { BasePart })
 		for _, piece in pieces do
+			if piece.Transparency == 0 and piece.Material ~= Enum.Material.Glass then
+				piece:SetAttribute(SkinLook.Fitted, true)
+			end
 			if piece.Name ~= "ProjectorSight" then -- (the red dots' reticle: kept by name)
 				piece.Name = "Piece"
 			end
@@ -313,6 +316,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			block.Color = RISER_METAL
 			block.Material = Enum.Material.SmoothPlastic
 			block.MaterialVariant = "Attachment Metal" -- as the sights are (MaterialService.GunSurfaces)
+			block:SetAttribute(SkinLook.Fitted, true)
 			block.CFrame = body.CFrame * CFrame.new(base + Vector3.new(0, riser / 2, 0))
 			attach(block)
 			base += Vector3.new(0, riser, 0)

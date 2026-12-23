@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local Bodies = require(script.Parent:WaitForChild("Bodies"))
 local Lightning = require(script.Parent.Lightning)
 
+local Audio = require(script.Parent:WaitForChild("Audio"))
 local ReplayLog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReplayLog"))
 
 local AbilityFx = {}
@@ -74,36 +75,14 @@ local LONGEST = 4 -- seconds a sound is heard; longer ones fade out by then
 
 -- One of the sounds in Assets.Sounds, from a point or a part.
 function AbilityFx.sound(at: Vector3 | BasePart, name: string, volume: number?, pitch: number?, range: number?)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if not source or not source:IsA("Sound") then
-		return
-	end
 	-- a part sent with it may be gone (or not here yet) by the time this arrives: nothing to play it from
 	if typeof(at) ~= "Vector3" and not (typeof(at) == "Instance" and at:IsA("BasePart") and at.Parent) then
 		return
 	end
-	local holder: BasePart
-	if typeof(at) == "Vector3" then
-		holder = part({ Size = Vector3.one * 0.2, CFrame = CFrame.new(at), Transparency = 1 })
-		Debris:AddItem(holder, LONGEST)
-	else
-		holder = at
+	local sound = Audio.play("Ability", at, { Sound = name, Volume = volume, Speed = pitch, Far = range, Longest = LONGEST })
+	if sound then
+		ReplayLog.sound(sound, if typeof(at) == "Vector3" then at else at.Position)
 	end
-	local copy = source:Clone()
-	copy.Looped = false
-	copy.Volume *= volume or 1
-	copy.PlaybackSpeed = pitch or 1
-	copy.RollOffMaxDistance = range or 140
-	copy.Parent = holder
-	copy:Play()
-	ReplayLog.sound(copy, holder.Position)
-	local length = if copy.PlaybackRegionsEnabled then copy.PlaybackRegion.Max - copy.PlaybackRegion.Min else copy.TimeLength
-	if length / copy.PlaybackSpeed > LONGEST then
-		task.delay(LONGEST - 1.2, tween, copy, 1.1, { Volume = 0 }, Enum.EasingStyle.Linear)
-	end
-	Debris:AddItem(copy, LONGEST)
 end
 
 -- A ring of light that spreads over the ground and fades.

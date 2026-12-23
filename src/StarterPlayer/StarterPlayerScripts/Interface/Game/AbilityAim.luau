@@ -2,7 +2,7 @@
 -- Q or E takes an ability out like a gadget: the weapon goes away and an orb sits in the hand while its
 -- aiming preview shows. The left button uses it (Scan: hold to charge, let go to send it), the right button,
 -- the same key again or taking out a weapon puts it away. The Stim Pistol (Soothe) stays out until its darts are
--- gone (StimPistol draws it and reloads it). Flame Armor goes off on the key. Fire Crackers opens a map instead: the left button marks spots on it, the right launches them.
+-- gone (StimPistol draws it and reloads it). Flame Armor goes off on the key, and so does the Grapple (GrappleController), whose key also lets go. Fire Crackers and the Airstrike open a map instead: the left button marks spots on it, the right launches them.
 -- Also: the warp of a Voltage Rift, the Dropcam (E looks through it; then F drops it, G sets it off, the mouse
 -- looks around and steers it), being scanned, steering a Flame Wall (hold the button and look), Flame
 -- Armor's flash and time left, the earthquake shaking our view, and what the HUD says about each key.
@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Audio = require(Shared:WaitForChild("Audio"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Held = require(Shared:WaitForChild("Held"))
 local Config = require(Shared:WaitForChild("AbilityConfig"))
@@ -22,6 +23,8 @@ local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
 local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local Aim = require(Shared:WaitForChild("AbilityAim"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
+local Look = require(Shared:WaitForChild("Look"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
 local SightWalls = require(Shared:WaitForChild("SightWalls"))
 local NoiseOverlay = require(script.Parent.NoiseOverlay)
@@ -33,6 +36,7 @@ local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local BodyViewController = require(Controllers:WaitForChild("BodyViewController"))
 local MouseController = require(Controllers:WaitForChild("MouseController"))
 local ViewmodelController = require(Controllers:WaitForChild("ViewmodelController"))
+local GrappleController = require(Controllers:WaitForChild("GrappleController"))
 local RoundController = require(Controllers:WaitForChild("RoundController"))
 
 local player = Players.LocalPlayer
@@ -44,11 +48,13 @@ local NAMES = {
 	WaterWall = "WATER WALL",
 	Soothe = "STIM PISTOL",
 	Crackers = "FIRE CRACKERS",
+	Airstrike = "AIRSTRIKE",
 	Dropcam = "DROPCAM",
 	Mud = "MUD PUDDLE",
 	Scan = "SCAN",
 	FlameWall = "FLAME WALL",
 	Breach = "BREACH",
+	Grapple = "GRAPPLE",
 }
 local INSTANT = { FlameArmor = true } -- go off on the key, no orb
 local OLD = { Breach = true } -- one use a charge; aimed only by where you look
@@ -57,6 +63,7 @@ local ORB_COLORS = {
 	Shock = Color3.fromHex("FFE23D"),
 	WaterWall = Color3.fromHex("33E6FF"),
 	Crackers = Color3.fromHex("FF7829"),
+	Airstrike = Color3.fromHex("FF3B30"),
 	Dropcam = Color3.fromHex("36E4FF"),
 	Mud = Color3.fromHex("8C7560"),
 	Scan = Color3.fromHex("A9825A"),
@@ -67,8 +74,8 @@ local GUIDE_SEE = 0.55 -- how see-through they are
 local LINE = 0.12 -- studs across their lines
 local BAD = Color3.fromRGB(255, 70, 70)
 local CRACK = GUIDE
-local MAPPED = { Crackers = true } -- placed from a map seen from above, not aimed at the world
-local MAP_SPAN = Config.Crackers.Reach * 2.3 -- studs across the map, with us in the middle
+local MAPPED: { [string]: any } = { Crackers = Config.Crackers, Airstrike = Config.Airstrike } -- placed from a map seen from above, not aimed at the world
+local MAP_WIDE = 2.3 -- the map is this many times as wide as what is placed on it reaches, with us in the middle
 local MAP_FOV = 8 -- narrow and far away, so there is next to no perspective
 local MAP_CEILING = 9 -- on the map, what starts this far above the floor is left out: roofs
 local MAP_RISE = 14 -- and what counts as on top of it, a catwalk or a crate, goes up this far
@@ -84,18 +91,19 @@ local HELD = CFrame.new(0.45, -0.85, -2) * CFrame.Angles(math.rad(12), math.rad(
 -- The hands lean in at 42 degrees, one each side of the screen, framing the middle.
 local RIFT_HELD = CFrame.new(0, 0.05, -1.4)
 local RIFT_TILT = math.rad(42)
-local RIFT_RIGHT = ViewmodelController.gripPose(
+local HANDS = {} -- (in one table: a script can only have so many locals)
+HANDS.RiftRight = ViewmodelController.gripPose(
 	Vector3.new(1.15, -0.1, 0),
 	Vector3.new(math.sin(RIFT_TILT), -math.cos(RIFT_TILT), 0.15),
 	Vector3.new(-1, 0, 0)
 )
-local RIFT_LEFT = ViewmodelController.gripPose(
+HANDS.RiftLeft = ViewmodelController.gripPose(
 	Vector3.new(-1.15, -0.1, 0),
 	Vector3.new(-math.sin(RIFT_TILT), -math.cos(RIFT_TILT), 0.15),
 	Vector3.new(1, 0, 0)
 )
-local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
-local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
+HANDS.Right = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
+HANDS.Left = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
 -- What is held in the right hand alone: Size, this times how big it is; Face, the way it is turned; Hand, where the palm
 -- is on it; At, where it is, in camera space.
 type Hold = { Size: number, Face: CFrame, Hand: CFrame, At: CFrame }
@@ -154,10 +162,11 @@ local SHOCK_WIND, SHOCK_SWING = 0.18, 0.12
 local SHOCK_FIRST = 0.12 -- its particles, this times the Shock's size, in front of the camera
 local MUD_FIRST = 0.4 -- the rock's dust and pebbles, this times as made, in front of the camera
 local THROWN = { Shock = true, Mud = true } -- held down to wind up, thrown on letting go
-local OVER_BACK = CFrame.new(0.2, 0.6, 0.55) * CFrame.Angles(math.rad(40), 0, math.rad(-12))
-local OVER_OUT = CFrame.new(-0.15, -0.25, -0.7) * CFrame.Angles(math.rad(-45), 0, math.rad(8))
-local UNDER_BACK = CFrame.new(0.15, -0.55, 0.5) * CFrame.Angles(math.rad(-40), 0, 0)
-local UNDER_OUT = CFrame.new(-0.05, 0.3, -0.7) * CFrame.Angles(math.rad(35), 0, 0)
+local SWING = {} -- (in one table: a script can only have so many locals)
+SWING.OverBack = CFrame.new(0.2, 0.6, 0.55) * CFrame.Angles(math.rad(40), 0, math.rad(-12))
+SWING.OverOut = CFrame.new(-0.15, -0.25, -0.7) * CFrame.Angles(math.rad(-45), 0, math.rad(8))
+SWING.UnderBack = CFrame.new(0.15, -0.55, 0.5) * CFrame.Angles(math.rad(-40), 0, 0)
+SWING.UnderOut = CFrame.new(-0.05, 0.3, -0.7) * CFrame.Angles(math.rad(35), 0, 0)
 -- the Flame Wall's ball going out of our hand: rolled like a bowling ball, back and down, then forward low along
 -- the floor, let go of near the bottom
 local TOSS_TIME = 0.45
@@ -201,7 +210,11 @@ local viewContext: InputContext
 local camWant = false -- E pressed (or it dropped) before its part reached us: look through it once it does
 local nextFind = 0
 
--- Fire Crackers' map
+-- The map Fire Crackers and the Airstrike are placed on
+local mapped: any = Config.Crackers -- the one being placed: its part of AbilityConfig
+local function span(): number -- studs across the map
+	return mapped.Reach * MAP_WIDE
+end
 type Mark = {
 	position: Vector3, -- where it will land
 	want: Vector3, -- where it was put: further off than it reaches now, it lands as near that as it can
@@ -300,17 +313,7 @@ local function aimRay(): (Vector3, Vector3)
 end
 
 local function playSound(name: string, volume: number, pitch: number)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if source and source:IsA("Sound") then
-		local copy = source:Clone()
-		copy.Volume *= volume
-		copy.PlaybackSpeed = pitch
-		copy.Parent = workspace.CurrentCamera
-		copy:Play()
-		task.delay(3, copy.Destroy, copy)
-	end
+	Audio.play("Aiming", nil, { Sound = name, Volume = volume, Speed = pitch })
 end
 
 function AbilityAim.connect(fire: (...any) -> ())
@@ -591,14 +594,14 @@ local function drawPreview(name: string)
 	elseif name == "Shock" then
 		-- thrown like a grenade, nothing shown (throwShock)
 		target = { origin, direction }
-	elseif name == "Crackers" then
+	elseif MAPPED[name] then
 		-- placed on the map; on the floor itself, for us only, where each mark and the cursor are
 		for _, mark in marks do
-			ring(mark.position + Vector3.yAxis * 0.05, Config.Crackers.Radius, if mark.ok then GUIDE else BAD, 0.35)
+			ring(mark.position + Vector3.yAxis * 0.05, MAPPED[name].Radius, if mark.ok then GUIDE else BAD, 0.35)
 		end
 		local spot = hover
 		if spot and spot.ok and not spot.over then
-			ring(spot.position + Vector3.yAxis * 0.05, Config.Crackers.Radius, GUIDE, 0.7)
+			ring(spot.position + Vector3.yAxis * 0.05, MAPPED[name].Radius, GUIDE, 0.7)
 		end
 	elseif name == "WaterWall" then
 		local level = Aim.flat(direction)
@@ -810,8 +813,8 @@ local function takeOut(key: string, name: string, previous: Tool?)
 		tool,
 		grip,
 		if grip ~= handle then 0.4 else 1,
-		if rift then RIFT_RIGHT elseif hold then handle.PivotOffset * hold.Hand else RIGHT_HAND, -- (the hand stays put as the thing is turned)
-		if rift then RIFT_LEFT elseif oneHand then nil :: any else LEFT_HAND
+		if rift then HANDS.RiftRight elseif hold then handle.PivotOffset * hold.Hand else HANDS.Right, -- (the hand stays put as the thing is turned)
+		if rift then HANDS.RiftLeft elseif oneHand then nil :: any else HANDS.Left
 	)
 	tool:Destroy()
 	orbMotion = ViewmodelMotion.new(ORB_SPRINGS)
@@ -887,13 +890,13 @@ local function shockPose(): CFrame
 		return CFrame.identity
 	end
 	local k = math.clamp((os.clock() - shockSince) / SHOCK_WIND, 0, 1)
-	local wound = CFrame.identity:Lerp(if shockHold then UNDER_BACK else OVER_BACK, k * k * (3 - 2 * k))
+	local wound = CFrame.identity:Lerp(if shockHold then SWING.UnderBack else SWING.OverBack, k * k * (3 - 2 * k))
 	local released = shockRelease
 	if not released then
 		return wound
 	end
 	local swing = math.clamp((os.clock() - released) / SHOCK_SWING, 0, 1)
-	return wound:Lerp(if shockHold then UNDER_OUT else OVER_OUT, swing * swing)
+	return wound:Lerp(if shockHold then SWING.UnderOut else SWING.OverOut, swing * swing)
 end
 
 -- Shock goes like a grenade, with nothing shown first: hold left click and let go to throw it, hold right click
@@ -1062,7 +1065,7 @@ local function pickLevel(feet: Vector3): (number, number?, number?)
 		end
 	end
 	local chosen = math.clamp(here + levelShift, 1, #levels)
-	while chosen ~= here and math.abs(levels[chosen] - feet.Y) > Config.Crackers.Climb do
+	while chosen ~= here and math.abs(levels[chosen] - feet.Y) > mapped.Climb do
 		chosen += if chosen > here then -1 else 1
 	end
 	levelShift = chosen - here
@@ -1144,7 +1147,7 @@ local function buildMap()
 	local range = circle(panel, CRACK, 2, 0.93)
 	range.Name = "Range"
 	range.Position = UDim2.fromScale(0.5, 0.5)
-	range.Size = UDim2.fromScale(2 * Config.Crackers.Reach / MAP_SPAN, 2 * Config.Crackers.Reach / MAP_SPAN)
+	range.Size = UDim2.fromScale(2 / MAP_WIDE, 2 / MAP_WIDE)
 	range.ZIndex = 3
 	-- us, pointing the way we look
 	local you = mapText(panel, "You", UDim2.fromOffset(20, 20), UDim2.fromScale(0.5, 0.5), 18, Color3.new(1, 1, 1))
@@ -1153,7 +1156,6 @@ local function buildMap()
 	-- what it will hit
 	local cursor = circle(panel, CRACK, 2, 0.75)
 	cursor.Name = "Cursor"
-	cursor.Size = UDim2.fromScale(2 * Config.Crackers.Radius / MAP_SPAN, 2 * Config.Crackers.Radius / MAP_SPAN)
 	cursor.ZIndex = 5
 	local cross = mapText(cursor, "Cross", UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0), 26, BAD)
 	cross.Text = "✕"
@@ -1236,7 +1238,7 @@ end
 local function updateMap()
 	local gui, panel = mapGui, mapPanel
 	local current = held
-	local open = current ~= nil and MAPPED[current.name] == true
+	local open = current ~= nil and MAPPED[current.name] ~= nil
 	if gui then
 		gui.Enabled = open
 	end
@@ -1258,22 +1260,24 @@ local function updateMap()
 	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	UserInputService.MouseIconEnabled = false
 	-- the map's own sensitivity (Settings): fast, so a small move crosses it
-	local moved = (mapCursor :: Vector2) + UserInputService:GetMouseDelta() * Sensitivity.map
+	local moved = (mapCursor :: Vector2) + Look.cursor(Sensitivity.map)
 	mapCursor = Vector2.new(math.clamp(moved.X, corner.X, corner.X + size.X), math.clamp(moved.Y, corner.Y, corner.Y + size.Y))
-	local info = Config.Crackers
+	mapped = MAPPED[current.name]
+	local info = mapped
+	local across = span()
 	local feet = Aim.feet(root, humanoid)
 	local level, chosen, here = pickLevel(feet)
 	local rise, ceiling = mapSpan(level, chosen)
 	clipTo(level + ceiling)
 	local center = Vector3.new(root.Position.X, level, root.Position.Z)
 	if mapCamera then
-		local height = MAP_SPAN / 2 / math.tan(math.rad(MAP_FOV / 2))
+		local height = across / 2 / math.tan(math.rad(MAP_FOV / 2))
 		mapCamera.CFrame = CFrame.lookAt(center + Vector3.yAxis * height, center, -Vector3.zAxis)
 	end
 	local function onMap(position: Vector3): UDim2
 		return UDim2.fromScale(
-			math.clamp(0.5 + (position.X - center.X) / MAP_SPAN, 0.03, 0.97),
-			math.clamp(0.5 + (position.Z - center.Z) / MAP_SPAN, 0.03, 0.97)
+			math.clamp(0.5 + (position.X - center.X) / across, 0.03, 0.97),
+			math.clamp(0.5 + (position.Z - center.Z) / across, 0.03, 0.97)
 		)
 	end
 	local look = camera.CFrame.LookVector
@@ -1282,22 +1286,22 @@ local function updateMap()
 
 	-- the marks: each stays on its spot as we move, or as near it as they reach
 	for i, mark in marks do
-		local ok, why = Aim.mapCheck(feet, mark.want)
+		local ok, why = Aim.mapCheck(feet, mark.want, nil, info)
 		mark.position = mark.want
 		if not ok then
-			local floor = Aim.mapReach(feet, mark.want.X, mark.want.Z, mark.span[1], mark.span[2], mark.span[3])
+			local floor = Aim.mapReach(feet, mark.want.X, mark.want.Z, mark.span[1], mark.span[2], mark.span[3], info)
 			if floor then
 				mark.position = floor.Position
-				ok, why = Aim.mapCheck(feet, floor.Position)
+				ok, why = Aim.mapCheck(feet, floor.Position, nil, info)
 			end
 		end
 		mark.ok, mark.why = ok, why
 		local frame = markFrame(i)
 		frame.Visible = true
 		frame.Position = onMap(mark.position)
-		frame.Size = UDim2.fromScale(2 * info.Radius / MAP_SPAN, 2 * info.Radius / MAP_SPAN)
+		frame.Size = UDim2.fromScale(2 * info.Radius / across, 2 * info.Radius / across)
 		paint(frame, if ok then CRACK else BAD)
-		local updown = if mark.position.Y > level + 4 then "▲" elseif mark.position.Y < level - 4 then "▼" else ""
+		local updown = if info.NoFloors then "" elseif mark.position.Y > level + 4 then "▲" elseif mark.position.Y < level - 4 then "▼" else ""
 		local number = frame:FindFirstChild("Number") :: TextLabel
 		number.Text = tostring(i) .. updown
 		local reason = frame:FindFirstChild("Why") :: TextLabel
@@ -1314,11 +1318,11 @@ local function updateMap()
 	hover = nil
 	if rel.X >= 0 and rel.X <= 1 and rel.Y >= 0 and rel.Y <= 1 then
 		-- past its reach the circle stops at the edge; only the dot goes on, to the list of floors
-		local off = (rel - Vector2.new(0.5, 0.5)) * MAP_SPAN
+		local off = (rel - Vector2.new(0.5, 0.5)) * across
 		if off.Magnitude > info.Reach then
 			off = off.Unit * info.Reach
 		end
-		local aimed = off / MAP_SPAN + Vector2.new(0.5, 0.5)
+		local aimed = off / across + Vector2.new(0.5, 0.5)
 		local x = center.X + off.X
 		local z = center.Z + off.Y
 		local over = nil
@@ -1327,20 +1331,21 @@ local function updateMap()
 				over = i
 			end
 		end
-		local floor, why = Aim.mapReach(feet, x, z, level, rise, ceiling)
+		local floor, why = Aim.mapReach(feet, x, z, level, rise, ceiling, info)
 		local spot = if floor then floor.Position else Vector3.new(x, level, z)
 		local ok = floor ~= nil
 		if ok then
-			ok, why = Aim.mapCheck(feet, spot)
+			ok, why = Aim.mapCheck(feet, spot, nil, info)
 		end
-		if ok and #marks >= info.Marks then
+		if ok and info.Marks > 1 and #marks >= info.Marks then -- (with only one, a click moves it)
 			ok, why = false, "ALL MARKED"
 		end
 		hover = { position = spot, span = { level, rise, ceiling }, ok = ok, why = why, over = over }
 		cursor.Visible = true
+		cursor.Size = UDim2.fromScale(2 * info.Radius / across, 2 * info.Radius / across)
 		cursor.Position = UDim2.fromScale(aimed.X, aimed.Y)
 		local dot = cursor:FindFirstChild("Dot") :: Frame
-		local apart = (rel - aimed) * MAP_SPAN / (2 * info.Radius) -- (in widths of the circle)
+		local apart = (rel - aimed) * across / (2 * info.Radius) -- (in widths of the circle)
 		dot.Position = UDim2.fromScale(0.5 + apart.X, 0.5 + apart.Y)
 		paint(cursor, if over or ok then CRACK else BAD)
 		cursor.BackgroundTransparency = if over then 1 else 0.75
@@ -1353,9 +1358,10 @@ local function updateMap()
 		cursor.Visible = false
 	end
 
-	-- the floor list: everything, then each one, highest first; only when there is more than one in reach
+	-- the floor list: everything, then each one, highest first; only when there is more than one in reach (and never for
+	-- what always hits the top)
 	local shown = { ALL }
-	if chosen and here then
+	if chosen and here and not info.NoFloors then
 		for i = #levels, 1, -1 do
 			if math.abs(levels[i] - feet.Y) <= info.Climb or i == here then
 				table.insert(shown, i)
@@ -1387,7 +1393,7 @@ local function updateMap()
 	end
 	local title = gui:FindFirstChild("Title") :: TextLabel
 	title.Text = `{NAMES[current.name]}   ·   {#marks} of {info.Marks} marked`
-	mapHints.set({ { "LMB", "MARK / REMOVE" }, { "RMB", `LAUNCH {valid}` }, { current.key, "CANCEL" } })
+	mapHints.set({ { if Keybinds.device() == "Touch" then "TAP" else "LMB", "MARK / REMOVE" }, { "RMB", `LAUNCH {valid}` }, { current.key, "CANCEL" } })
 	local noteLabel = gui:FindFirstChild("Note") :: TextLabel
 	noteLabel.Text = if os.clock() < mapNoteUntil then mapNote else ""
 end
@@ -1426,6 +1432,9 @@ local function mapClick()
 	if not spot.ok then
 		note(spot.why or "CAN'T GO THERE")
 		return
+	end
+	if mapped.Marks == 1 then
+		table.clear(marks)
 	end
 	table.insert(marks, { position = spot.position, want = spot.position, span = spot.span, ok = true })
 	playSound("GrenadeBounce", 0.4, 1.3)
@@ -1597,12 +1606,23 @@ function AbilityAim.press(key: string): boolean
 		send("cast", key, "toggle")
 		return true
 	end
+	if name == "Grapple" and GrappleController:cancel() then
+		return true -- it was out: let go of
+	end
 	if held and held.key == key then
 		cancel(true) -- the same key again puts it away
 		return true
 	end
 	if not ready(key) then
 		nudged[key] = os.clock() + 0.8
+		return true
+	end
+	if name == "Grapple" then
+		if held then
+			cancel(true)
+		end
+		local origin, direction = aimRay()
+		GrappleController:launch(key, origin, direction, send)
 		return true
 	end
 	if INSTANT[name] then
@@ -1892,7 +1912,7 @@ local function updateFeed()
 	-- look around with the mouse, as normal
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		local mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel -- turns like normal
+		local mouse = Look.delta() * Sensitivity.look() * Sensitivity.PerPixel -- turns like normal
 		lookYaw -= mouse.X
 		lookPitch = math.clamp(lookPitch - mouse.Y, -1.35, 1.35)
 	end
@@ -1914,7 +1934,7 @@ local function updateFeed()
 		local key = camKey() or "E"
 		local left = if camEnds then camEnds - now() else nil
 		feedHint.set(
-			if camMode == "mounted" then { { "F", "DROP" }, { "G", "DETONATE" }, { key, "EXIT" } } else { { "G", "DETONATE" }, { key, "EXIT" } },
+			if camMode == "mounted" then { { "@CamDrop", "DROP" }, { "@CamDetonate", "DETONATE" }, { key, "EXIT" } } else { { "@CamDetonate", "DETONATE" }, { key, "EXIT" } },
 			if left then string.format("DROPCAM  %.1f", math.max(left, 0)) else "DROPCAM"
 		)
 		for i, lamp in lamps do
@@ -2062,8 +2082,7 @@ end
 local function updateSteering()
 	local wall = steering
 	if wall then
-		local down = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2)
+		local down = Keybinds.held("Fire")
 		if not down or wall.over or os.clock() >= wall.ends or not living() then
 			steering = nil
 			if not held then
@@ -2299,6 +2318,8 @@ function AbilityAim.state(key: string): (any, string?)
 		doing = `DROPCAM {string.upper(player:GetAttribute("Dropcam") :: string)}`
 	elseif name == "Soothe" and player:GetAttribute("StimDarts") then
 		doing = `{NAMES[name]} {player:GetAttribute("StimDarts")}/{Config.Soothe.Shots}`
+	elseif name == "Grapple" then
+		doing = GrappleController:status()
 	elseif name == "FlameArmor" then
 		local character = player.Character
 		local untilTime = character and character:GetAttribute("FlameArmorUntil")
@@ -2327,14 +2348,11 @@ function AbilityAim.state(key: string): (any, string?)
 end
 
 ---------------------------------------------------------------------
-local function action(context: InputContext, name: string, keys: { Enum.KeyCode }): InputAction
+local function action(context: InputContext, name: string, keys: { string | Enum.KeyCode }): InputAction
 	local new = Instance.new("InputAction")
 	new.Name = name
 	for _, code in keys do
-		local binding = Instance.new("InputBinding")
-		binding.Name = code.Name
-		binding.KeyCode = code
-		binding.Parent = new
+		Keybinds.binding(code, new)
 	end
 	new.Parent = context
 	return new
@@ -2380,10 +2398,10 @@ function AbilityAim.start(_self)
 	useContext.Priority = 2000
 	useContext.Sink = true
 	useContext.Enabled = false
-	local use = action(useContext, "Use", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 })
+	local use = action(useContext, "Use", { "Fire", Enum.KeyCode.ButtonR2 })
 	use.Pressed:Connect(usePressed)
 	use.Released:Connect(useReleased)
-	local putAwayAction = action(useContext, "PutAway", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 })
+	local putAwayAction = action(useContext, "PutAway", { "Aim", Enum.KeyCode.ButtonL2 })
 	putAwayAction.Pressed:Connect(function()
 		if held and MAPPED[held.name] then
 			launchMarks() -- on the map the right button launches; the key again puts it away
@@ -2401,6 +2419,19 @@ function AbilityAim.start(_self)
 		end
 	end)
 	useContext.Parent = script
+	-- on a touch screen the map is tapped where it should land
+	Look.onTap(function(at: Vector2)
+		local panel = mapPanel
+		if not panel or not held or not MAPPED[held.name] or MouseController.free or Keybinds.device() ~= "Touch" then
+			return
+		end
+		local corner, size = panel.AbsolutePosition, panel.AbsoluteSize
+		if at.X >= corner.X and at.Y >= corner.Y and at.X <= corner.X + size.X and at.Y <= corner.Y + size.Y then
+			mapCursor = at
+			updateMap()
+			mapClick()
+		end
+	end)
 
 	-- looking through the Dropcam: E leaves, F drops it, G sets it off. Above everything else, so F and G
 	-- don't pick up or drop a weapon meanwhile.
@@ -2409,20 +2440,20 @@ function AbilityAim.start(_self)
 	viewContext.Priority = 3000
 	viewContext.Sink = true
 	viewContext.Enabled = false
-	for key, code in { Q = Enum.KeyCode.Q, E = Enum.KeyCode.E } do
-		action(viewContext, "Leave" .. key, { code }).Pressed:Connect(function()
+	for key, id in { Q = "AbilityQ", E = "AbilityE" } do
+		action(viewContext, "Leave" .. key, { id, Keybinds.Pad[id] }).Pressed:Connect(function()
 			if camKey() == key then
 				setViewing(false)
 			end
 		end)
 	end
-	action(viewContext, "Drop", { Enum.KeyCode.F, Enum.KeyCode.ButtonX }).Pressed:Connect(function()
+	action(viewContext, "Drop", { "CamDrop", Enum.KeyCode.ButtonX }).Pressed:Connect(function()
 		local key = camKey()
 		if key and cam and camMode == "mounted" then
 			send("cast", key, "drop")
 		end
 	end)
-	action(viewContext, "Detonate", { Enum.KeyCode.G, Enum.KeyCode.ButtonB }).Pressed:Connect(function()
+	action(viewContext, "Detonate", { "CamDetonate", Enum.KeyCode.ButtonB }).Pressed:Connect(function()
 		local key = camKey()
 		if key and cam then
 			send("cast", key, "blow")
@@ -2512,8 +2543,8 @@ function AbilityAim.start(_self)
 				local pose
 				if tossSlam then
 					-- the Scan's rock: an underhand lob, the arm down and back, then swung forward and up
-					local back = PALM * UNDER_BACK
-					local out = PALM * UNDER_OUT
+					local back = PALM * SWING.UnderBack
+					local out = PALM * SWING.UnderOut
 					pose = if t < 0.4 then PALM:Lerp(back, math.sin(t / 0.4 * math.pi / 2)) else back:Lerp(out, math.sin((t - 0.4) / 0.6 * math.pi / 2))
 				else
 					-- a bowling roll: back and down first, then a low swing forward along the floor
@@ -2549,8 +2580,7 @@ function AbilityAim.start(_self)
 			end
 		end
 		-- the button that used it has to come up before the gun fires
-		if waitRelease and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-			and not UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2) then
+		if waitRelease and not Keybinds.held("Fire") then
 			waitRelease = false
 		end
 		-- a Flame Wall's weapon comes back once the flame has run out

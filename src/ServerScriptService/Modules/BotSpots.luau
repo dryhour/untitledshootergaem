@@ -4,13 +4,18 @@
 --   corners: tucked-in spots, walls on two sides, for hiding and waiting (rat tactics)
 --   posts:   where an attacker can watch the planted bomb from
 --   entries: the ways into it (from each spawn and each other site), with spots that watch each
+--   gate:    the barrier attackers go through on their way to it, with places to wait before it
+--   ways:    the site again for each of the attackers' barriers they can come through, with that way's choke, staging, route,
+--            holds and gate (the shortest, which is the site itself, first)
 -- TeamWalls get a PathfindingModifier so paths go through them (they are only up in the buy phase).
 local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 
-export type Spot = { position: Vector3, look: Vector3 } -- where to stand (on the floor), and the point to watch
+-- where to stand (on the floor), and the point to watch. `gate`: for a defender's, the barrier it is behind in the buy phase
+export type Spot = { position: Vector3, look: Vector3, gate: Gate? }
+export type Gate = { wall: BasePart, spots: { any } } -- one of the TeamWalls from one side: Spots to wait in front of it, the nearest first
 export type Entry = {
 	from: string, -- "Attackers", "Defenders", or the letter of another site
 	position: Vector3, -- where that way comes into the site, on the floor
@@ -28,6 +33,8 @@ export type Site = {
 	corners: { Spot },
 	posts: { Spot },
 	entries: { Entry },
+	gate: Gate?,
+	ways: { any }, -- Sites
 }
 export type Layout = {
 	map: Instance,
@@ -40,6 +47,9 @@ local CHOKE_DISTANCE = 26 -- studs from a site's middle, back along the way in
 local STAGING_DISTANCE = 55
 local EYE = 4.5 -- from the floor to a standing head
 local SAMPLES = 90
+local WAY_LONGEST = 1.7 -- times the shortest way in: attackers don't go round further than that
+local GATE_ROWS = { 4, 8, 12 } -- studs from a barrier to wait at
+local GATE_COLUMNS = { 0, -0.3, 0.3 } -- and where along it (a share of its width from the middle)
 
 local BotSpots = {}
 
@@ -47,10 +57,21 @@ local rng = Random.new()
 local layout: Layout? = nil
 local building = false
 
+-- What stands on the map for good: all but the TeamWalls, which are up while it is being read but not once people meet.
+local function solid(map: Instance): { Instance }
+	local list = {}
+	for _, child in map:GetChildren() do
+		if child.Name ~= "TeamWalls" then
+			table.insert(list, child)
+		end
+	end
+	return list
+end
+
 local function mapParams(map: Instance): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { map }
+	params.FilterDescendantsInstances = solid(map)
 	params.RespectCanCollide = true
 	return params
 end
@@ -63,7 +84,7 @@ local function floorAt(map: Instance, params: RaycastParams, at: Vector3, from: 
 	end
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Include
-	overlap.FilterDescendantsInstances = { map }
+	overlap.FilterDescendantsInstances = solid(map)
 	overlap.RespectCanCollide = true
 	if #workspace:GetPartBoundsInBox(CFrame.new(hit.Position + Vector3.yAxis * 3.2), Vector3.new(3.5, 5, 3.5), overlap) > 0 then
 		return nil
@@ -139,6 +160,62 @@ function BotSpots.outAlong(route: { Vector3 }, center: Vector3, distance: number
 	return backAlong(route, center, distance)
 end
 
+-- The first barrier that `route` goes through, from the side it comes from. `known` keeps each, so that everyone waiting
+-- at the same one shares its spots. `team`: only that team's barriers.
+local function findGate(map: Instance, params: RaycastParams, route: { Vector3 }, known: { [string]: Gate }, team: string?): Gate?
+	local walls = map:FindFirstChild("TeamWalls")
+	local parts = {}
+	for _, part in if walls then walls:GetDescendants() else {} do
+		if part:IsA("BasePart") and part.Name ~= "Depth" and not (team and not part:FindFirstAncestor(team)) then
+			table.insert(parts, part)
+		end
+	end
+	local before = route[1]
+	for i = 2, #route do
+		local from, leg = route[i - 1], route[i] - route[i - 1]
+		for step = 1, math.max(math.ceil(leg.Magnitude), 1) do
+			local at = from + leg * step / math.max(math.ceil(leg.Magnitude), 1)
+			for _, wall in parts do
+				local inside = wall.CFrame:PointToObjectSpace(at + Vector3.yAxis * 2.5)
+				local half = wall.Size / 2 + Vector3.one * 0.6
+				if math.abs(inside.X) > half.X or math.abs(inside.Y) > half.Y or math.abs(inside.Z) > half.Z then
+					continue
+				end
+				-- through its thin side: back the way it came
+				local alongZ = wall.Size.Z < wall.Size.X
+				local back = if alongZ then wall.CFrame.LookVector else wall.CFrame.RightVector
+				local thick, width = if alongZ then wall.Size.Z else wall.Size.X, if alongZ then wall.Size.X else wall.Size.Z
+				if back:Dot(before - wall.Position) < 0 then
+					back = -back
+				end
+				local key = tostring(wall.Position) .. (if back:Dot(Vector3.new(1, 0, 0.5)) > 0 then "+" else "-")
+				if known[key] then
+					return known[key]
+				end
+				local side = Vector3.new(-back.Z, 0, back.X)
+				local face = Vector3.new(wall.Position.X, at.Y, wall.Position.Z) + back * thick / 2
+				local look = face - back * 30 + Vector3.yAxis * EYE
+				local spots = {}
+				for _, row in GATE_ROWS do
+					for _, column in GATE_COLUMNS do
+						local spot = floorAt(map, params, face + back * row + side * column * width, 4)
+						if spot and clear(params, spot + Vector3.yAxis * EYE, face + back * 2 + Vector3.yAxis * EYE) then
+							table.insert(spots, { position = spot, look = look })
+						end
+					end
+				end
+				if #spots == 0 then
+					table.insert(spots, { position = before, look = look })
+				end
+				known[key] = { wall = wall, spots = spots }
+				return known[key]
+			end
+			before = at
+		end
+	end
+	return nil
+end
+
 -- Every way into each site, with spots to watch it from.
 local function findEntries(map: Instance, params: RaycastParams, sites: { Site }, attackerSpawn: Vector3, defenderSpawn: Vector3)
 	for _, site in sites do
@@ -190,6 +267,74 @@ local function findEntries(map: Instance, params: RaycastParams, sites: { Site }
 	end
 end
 
+local function long(route: { Vector3 }): number
+	local sum = 0
+	for i = 2, #route do
+		sum += (route[i] - route[i - 1]).Magnitude
+	end
+	return sum
+end
+
+-- The other ways attackers can come into `site`: through each of their barriers its shortest way doesn't go through.
+local function findWays(map: Instance, params: RaycastParams, site: Site, attackerSpawn: Vector3, known: { [string]: Gate })
+	local walls = map:FindFirstChild("TeamWalls")
+	local theirs = walls and walls:FindFirstChild("Attacker")
+	for _, wall in if theirs and site.gate then theirs:GetChildren() else {} do
+		if not wall:IsA("BasePart") or wall == (site.gate :: Gate).wall then
+			continue
+		end
+		local through = if wall.Size.Z < wall.Size.X then wall.CFrame.LookVector else wall.CFrame.RightVector
+		if through:Dot(attackerSpawn - wall.Position) > 0 then
+			through = -through
+		end
+		local foot = Vector3.new(wall.Position.X, wall.Position.Y - wall.Size.Y / 2 + 4, wall.Position.Z)
+		local beyond = floorAt(map, params, foot + through * (math.min(wall.Size.X, wall.Size.Z) / 2 + 6), 4)
+		local route = beyond and BotSpots.route(attackerSpawn, beyond)
+		local rest = beyond and BotSpots.route(beyond, site.center)
+		local gate = route and findGate(map, params, route, known, "Attacker")
+		if not route or not rest or not gate or gate.wall ~= wall or findGate(map, params, rest, known, "Attacker") then
+			continue -- no way through it, or only by coming back through another
+		end
+		table.move(rest, 2, #rest, #route + 1, route)
+		if long(route) > long(site.route) * WAY_LONGEST then
+			continue
+		end
+		local way = table.clone(site)
+		way.route, way.gate = route, gate
+		way.choke = backAlong(route, site.center, CHOKE_DISTANCE)
+		way.staging = backAlong(route, site.center, STAGING_DISTANCE)
+		if (way.choke - site.choke).Magnitude > 10 then -- comes in somewhere else: other places to watch it from
+			local look = way.choke + Vector3.yAxis * 3.5
+			local found = {}
+			for i = 1, SAMPLES do
+				local angle = rng:NextNumber(0, math.pi * 2)
+				local reach = rng:NextNumber(4, math.max(site.part.Size.X, site.part.Size.Z) / 2 + 20)
+				local at = floorAt(map, params, site.center + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach))
+				if i % 15 == 0 then
+					task.wait()
+				end
+				local away = if at then (way.choke - at).Magnitude else 0
+				if at and away > 14 and away < 75 and clear(params, at + Vector3.yAxis * EYE, look) then
+					local blocked = enclosure(params, at, 4)
+					local score = -(at - site.center).Magnitude * 0.5 + blocked * 3 - math.abs(away - 35) * 0.3
+					table.insert(found, { score = score, spot = { position = at, look = look } })
+				end
+			end
+			table.sort(found, function(a, b)
+				return a.score > b.score
+			end)
+			local holds = {}
+			for _, item in spread(found, 4, 8) do
+				table.insert(holds, item.spot)
+			end
+			if #holds > 0 then
+				way.holds = holds
+			end
+		end
+		table.insert(site.ways, way)
+	end
+end
+
 local function study(map: Instance): Layout?
 	local floor = map:FindFirstChild("Floor")
 	local spawns = map:FindFirstChild("Spawns")
@@ -230,6 +375,7 @@ local function study(map: Instance): Layout?
 			corners = {},
 			posts = {},
 			entries = {},
+			ways = {},
 		}
 		local holds, corners, posts = {}, {}, {}
 		local siteRadius = math.max(part.Size.X, part.Size.Z) / 2
@@ -292,6 +438,24 @@ local function study(map: Instance): Layout?
 		return nil
 	end
 	findEntries(map, params, sites, attackerSpawn, defenderSpawn)
+	local known: { [string]: Gate } = {}
+	for _, site in sites do
+		site.gate = findGate(map, params, site.route, known)
+		table.insert(site.ways, site)
+		findWays(map, params, site, attackerSpawn, known)
+		local lists = { site.corners }
+		for _, way in site.ways do
+			if not table.find(lists, way.holds) then
+				table.insert(lists, way.holds)
+			end
+		end
+		for _, list in lists do
+			for _, spot in list do
+				local route = BotSpots.route(defenderSpawn, spot.position)
+				spot.gate = route and findGate(map, params, route, known)
+			end
+		end
+	end
 	return { map = map, sites = sites, attackerSpawn = attackerSpawn, defenderSpawn = defenderSpawn }
 end
 

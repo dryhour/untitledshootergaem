@@ -15,7 +15,7 @@ export type Crate = {
 	Color: Color3,
 	Points: number, -- its price in Seige Points
 	ProductId: number, -- its developer product, for buying it with Robux; 0 = not sold for Robux
-	Guns: { number }, -- the guns its wraps come on (Skins.Weapons), each as likely as the others
+	Guns: { number }, -- the guns its wraps come on, and the default knife (Skins.Weapons), each as likely as the others
 	Wraps: { Drop }, -- how likely each wrap is (Skins.Wraps), on whichever gun
 	Knives: Knives?, -- without it no knife can come out
 	Rewards: { Reward }, -- everything that can come out, one by one: made below from the three above
@@ -34,7 +34,7 @@ local KNIFE_CHANCE = 0.7 -- of any knife, the same in every crate. Changing it, 
 local GUNS = {}
 local KNIVES = {}
 for id, weapon in Skins.Weapons do
-	table.insert(if weapon.Knife then KNIVES else GUNS, id)
+	table.insert(if weapon.Knife and not weapon.Plain then KNIVES else GUNS, id)
 end
 table.sort(GUNS)
 table.sort(KNIVES)
@@ -142,7 +142,7 @@ local RewardTypes: { [string]: (Reward, number?) -> Shown } = {
 			Model = weapon.Model,
 			Wrap = on,
 			Rarity = Rarities[skin.Rarity],
-			Info = if weapon.Knife then "KNIFE" else "WEAPON SKIN",
+			Info = if weapon.Plain then "KNIFE SKIN" elseif weapon.Knife then "KNIFE" else "WEAPON SKIN",
 			Condition = if condition then Skins.Conditions[condition] else nil,
 		}
 	end,

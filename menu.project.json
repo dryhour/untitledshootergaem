@@ -39,6 +39,36 @@
         "GameModes": {
           "$path": "src/ReplicatedStorage/Shared/GameModes.luau"
         },
+        "Audio": {
+          "$path": "src/ReplicatedStorage/Shared/Audio.luau"
+        },
+        "SoundConfig": {
+          "$path": "src/ReplicatedStorage/Shared/SoundConfig.luau"
+        },
+        "Volume": {
+          "$path": "src/ReplicatedStorage/Shared/Volume.luau"
+        },
+        "Acoustics": {
+          "$path": "src/ReplicatedStorage/Shared/Acoustics.luau"
+        },
+        "Keybinds": {
+          "$path": "src/ReplicatedStorage/Shared/Keybinds.luau"
+        },
+        "Sensitivity": {
+          "$path": "src/ReplicatedStorage/Shared/Sensitivity.luau"
+        },
+        "CrosshairSettings": {
+          "$path": "src/ReplicatedStorage/Shared/CrosshairSettings.luau"
+        },
+        "MinimapSettings": {
+          "$path": "src/ReplicatedStorage/Shared/MinimapSettings.luau"
+        },
+        "ViewmodelSettings": {
+          "$path": "src/ReplicatedStorage/Shared/ViewmodelSettings.luau"
+        },
+        "ComfortSettings": {
+          "$path": "src/ReplicatedStorage/Shared/ComfortSettings.luau"
+        },
         "UI": {
           "$path": "src/ReplicatedStorage/Shared/UI"
         },
@@ -68,10 +98,19 @@
         },
         "AnnounceService": {
           "$path": "src/ServerScriptService/Services/AnnounceService.luau"
+        },
+        "SettingsService": {
+          "$path": "src/ServerScriptService/Services/SettingsService.luau"
         }
       },
       "MenuCommands": {
         "$path": "menu/src/ServerScriptService/MenuCommands"
+      }
+    },
+    "StarterGui": {
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
       }
     },
     "StarterPlayer": {
@@ -96,6 +135,9 @@
           "$className": "Folder",
           "Components": {
             "$className": "Folder",
+            "Pop": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Pop.luau"
+            },
             "New": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/New.luau"
             },

@@ -12,7 +12,6 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -20,8 +19,10 @@ local AbilityFx = require(Shared:WaitForChild("AbilityFx")) :: any -- with what 
 local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Agents = require(Shared:WaitForChild("Agents"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local EnemyFlames = require(Shared:WaitForChild("EnemyFlames"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Shop = require(Shared:WaitForChild("Shop"))
-local Volume = require(Shared:WaitForChild("Volume"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent:WaitForChild("Components")
@@ -29,6 +30,7 @@ local New = require(Components:WaitForChild("New"))
 local Parts = require(Components:WaitForChild("Parts"))
 local ItemIcon = require(Components:WaitForChild("ItemIcon"))
 local Hud = require(script.Parent.Hud)
+local GrenadeController = require(script.Parent.Parent.Parent.Controllers.GrenadeController)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 
@@ -64,6 +66,11 @@ local TIMES = 2 -- how many times over, then it is held on its last frame
 -- away. They are given the Character, its place, and that place on the floor.
 type Show = { At: number, Do: (character: Model, place: CFrame, floor: CFrame) -> () }
 type Emote = { Shows: { Show }, Clear: (character: Model) -> () }
+local function strikeBehind(at: CFrame, speed: number)
+	GrenadeController:strikeBlast(at.Position, {}) -- without its sound, which is too loud here
+	AbilityFx.sound(at.Position, "GrenadeExplosion", 0.3, speed)
+end
+
 local EMOTES: { [string]: Emote } = {
 	Fragger1 = { -- in front of a Voltage Rift, electricity on their arms
 		Shows = {
@@ -81,6 +88,7 @@ local EMOTES: { [string]: Emote } = {
 	Fragger2 = { -- in Flame Armor
 		Shows = {
 			{ At = 0, Do = function(character)
+				character:SetAttribute(EnemyFlames.Ours, true) -- orange, as yours will be: never the enemy's blue
 				CollectionService:AddTag(character, "FireArmored")
 			end },
 		},
@@ -139,6 +147,20 @@ local EMOTES: { [string]: Emote } = {
 		Clear = function()
 			AbilityFx.crackersOff(FX)
 		end,
+	},
+	Striker1 = { -- in front of an Airstrike coming down
+		Shows = {
+			{ At = 0.4, Do = function(_, _, floor)
+				strikeBehind(floor * CFrame.new(-6, 0, 12), 1.5)
+			end },
+			{ At = 0.8, Do = function(_, _, floor)
+				strikeBehind(floor * CFrame.new(6, 0, 12), 1.6)
+			end },
+			{ At = 1.3, Do = function(_, _, floor)
+				strikeBehind(floor * CFrame.new(0, 0, 14), 1.2)
+			end },
+		},
+		Clear = function() end,
 	},
 }
 
@@ -486,25 +508,16 @@ local function showKit(id: string)
 		row(index, string.upper(entry.Kind), entry.Gun, price, if entry.Price then Parts.White else UI.Good, Shop.modelOf(entry.Gun))
 	end
 	for order, thing in { agent.Gadget, agent.Ability, agent.Expensive } do
-		local kind = ({ "GADGET  ·  4", "ABILITY  ·  Q", "SIGNATURE  ·  E" })[order]
+		local kind = ({ "GADGET", "ABILITY", "SIGNATURE" })[order]
+		if Keybinds.device() ~= "Touch" then
+			kind ..= "  ·  " .. Keybinds.label(({ "Slot4", "AbilityQ", "AbilityE" })[order])
+		end
 		row(10 + order, kind, thing.Name, UI.credits(thing.Price), Parts.White, nil, thing.Item)
 	end
 end
 
 local function tick()
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(FINAL_TICK)
-	if not source or not source:IsA("Sound") then
-		return
-	end
-	local sound = source:Clone()
-	sound.SoundGroup = Volume.group()
-	sound.Parent = SoundService
-	sound.Ended:Once(function()
-		sound:Destroy()
-	end)
-	sound:Play()
+	Audio.play(FINAL_TICK)
 end
 
 -- Every frame: how long is left, with a warning as it runs out.

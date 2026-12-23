@@ -11,13 +11,15 @@ local camera = workspace.CurrentCamera
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local Held = require(Shared:WaitForChild("Held"))
+local InspectPose = require(Shared:WaitForChild("InspectPose"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
-local Echo = require(Shared:WaitForChild("Echo"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
@@ -42,22 +44,19 @@ local MovementController = require(script.Parent.MovementController)
 local context = Instance.new("InputContext")
 context.Name = "GunContext"
 context.Enabled = false
-local function action(name: string, keyboard: Enum.KeyCode, gamepad: Enum.KeyCode): InputAction
+local function action(name: string, keyboard: string, gamepad: Enum.KeyCode): InputAction
 	local a = Instance.new("InputAction")
 	a.Name = name
 	a.Type = Enum.InputActionType.Bool
-	for bindingName, keyCode in { KeyboardBinding = keyboard, GamepadBinding = gamepad } do
-		local binding = Instance.new("InputBinding")
-		binding.Name = bindingName
-		binding.KeyCode = keyCode
-		binding.Parent = a
-	end
+	Keybinds.binding(keyboard, a)
+	Keybinds.binding(gamepad, a)
 	a.Parent = context
 	return a
 end
-local fireAction = action("Fire", Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2)
-local aimAction = action("Aim", Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2)
-local reloadAction = action("Reload", Enum.KeyCode.R, Enum.KeyCode.ButtonX)
+local fireAction = action("Fire", "Fire", Enum.KeyCode.ButtonR2)
+local aimAction = action("Aim", "Aim", Enum.KeyCode.ButtonL2)
+local reloadAction = action("Reload", "Reload", Enum.KeyCode.ButtonX)
+local inspectAction = action("Inspect", "Inspect", Enum.KeyCode.DPadLeft)
 context.Parent = script
 
 local BASE_FOV = CameraController.BaseFov
@@ -164,8 +163,7 @@ end
 local function play(kind: string)
 	local s = gun and gun.sounds[kind]
 	if s then
-		s.TimePosition = 0
-		s:Play()
+		Audio.again(s, GunSounds.pitch(gun.cfg, kind))
 		ReplayLog.sound(s, camera.CFrame.Position, nil, SoundConfig.Reload.Near, SoundConfig.Reload.Far)
 	end
 end
@@ -181,6 +179,12 @@ local function newSprings(cfg)
 		reload = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
 		aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping), -- 0 hip, 1 sights
 	}
+end
+
+-- Between the right hand and the middle of the gun, as its rear sight (which places it) sees it.
+local function inspectPivot(viewmodel): Vector3
+	local body = viewmodel.body
+	return body.PivotOffset:PointToObjectSpace(body.RightGrip.Position * 0.6)
 end
 
 -- `since` is when it was taken out, if that was before now.
@@ -221,17 +225,12 @@ function equip(tool, swapping, since)
 
 	local sounds = {}
 	for _, kind in { "Reload", "ReloadTactical", "Shell", "Cycle", "Equip", "Rack" } do
-		local s = GunSounds.new(cfg, kind)
-		if s then
-			s.Parent = viewmodel.muzzleFx -- in the world, so it comes from where the gun is
-			sounds[kind] = s
-		end
+		sounds[kind] = GunSounds.own(cfg, kind, viewmodel.muzzleFx)
 	end
 	local fireSounds = {}
 	for _ = 1, FIRE_VOICES do
-		local s = GunSounds.new(cfg, "Fire")
+		local s = GunSounds.own(cfg, "Fire", viewmodel.muzzleFx)
 		if s then
-			s.Parent = viewmodel.muzzleFx
 			table.insert(fireSounds, s)
 		end
 	end
@@ -245,7 +244,6 @@ function equip(tool, swapping, since)
 		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 		motion = ViewmodelMotion.new(cfg.Springs),
 		sounds = sounds,
-		fireSpeed = if fireSounds[1] then fireSounds[1].PlaybackSpeed else 1,
 		fireSounds = fireSounds, -- taken in turn
 		nextVoice = 0,
 		shellAlpha = 0, -- how far the left hand is into loading shells
@@ -259,6 +257,8 @@ function equip(tool, swapping, since)
 		racked = false, -- the hand has begun pulling it
 		wantsReload = false, -- asked for meanwhile
 		turned = cfg.ReloadTilt, -- which way the gun last turned toward the left hand
+		inspector = InspectPose.new(if cfg.Slot == "Sidearm" then "Sidearm" else "Gun"),
+		inspectPivot = inspectPivot(viewmodel), -- what it turns about meanwhile
 	}
 	syncAmmo()
 	table.insert(gun.conns, tool:GetAttributeChangedSignal("Reloading"):Connect(function()
@@ -409,7 +409,9 @@ local function fireShot(now)
 			EffectsController:impact(exit)
 		end
 	end
-	EffectsController:muzzleFlash(gun.muzzleFx, cfg)
+	local shell = gun.viewmodel.shell
+	EffectsController:muzzleFlash(gun.muzzleFx, cfg, shell and ViewmodelController:toWorld(shell.CFrame).Position)
+	EffectsController:kickDust(gun.viewmodel.anchor.Position, cfg, character)
 	gun.slide:fire()
 	if cfg.CycleDelay then
 		gun.cycleAt = now + cfg.CycleDelay
@@ -419,9 +421,8 @@ local function fireShot(now)
 	if #gun.fireSounds > 0 then
 		gun.nextVoice = gun.nextVoice % #gun.fireSounds + 1
 		local voice = gun.fireSounds[gun.nextVoice]
-		Echo.apply(voice, origin, { character })
-		GunSounds.playShot(voice, cfg, gun.fireSpeed)
-		ReplayLog.sound(voice, origin, nil, SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far * cfg.Loudness, true)
+		Audio.again(voice, GunSounds.pitch(cfg, "Fire"))
+		ReplayLog.sound(voice, origin, nil, SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far * cfg.Loudness)
 	end
 
 	-- recoil: strong first shots that settle, with a side-to-side drift
@@ -440,10 +441,11 @@ local function fireShot(now)
 	local loose = 1 - 0.5 * aimAlpha
 	local off = 1 - 0.9 * aimAlpha
 	local springs = gun.springs
-	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3) * off, rng:NextNumber(0.2, 0.6) * off, rng:NextNumber(3, 4) * loose))
+	local hard = r.Kick -- heavier guns more
+	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3) * off, rng:NextNumber(0.2, 0.6) * off, rng:NextNumber(4, 5.2) * loose) * hard)
 	-- the muzzle tips up, a little even on the sights (where the rest of it stays still)
 	local tipUp = rng:NextNumber(105, 130) * (1 - 0.6 * aimAlpha)
-	springs.rot:kick(Vector3.new(tipUp, rng:NextNumber(-20, 20) * off, rng:NextNumber(-45, 45) * off))
+	springs.rot:kick(Vector3.new(tipUp, rng:NextNumber(-20, 20) * off, rng:NextNumber(-45, 45) * off) * hard)
 	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
@@ -556,7 +558,9 @@ local function onRenderStep(dt)
 
 	-- gun model: hip <-> sights, plus how it moves with us, recoil and reload
 	springs.aim.target = if wantAim then 1 else 0
-	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, springs.aim:step(dt))
+	local up = springs.aim:step(dt)
+	local offset = cfg.HipOffset:Lerp(cfg.AimOffset, up)
+	gun.viewmodel.aim = up
 	local lowered, moved = gun.motion:step(dt, rootPart, aimAlpha)
 	local gunPos, gunRot = springs.pos:step(dt), springs.rot:step(dt)
 	moved *= CFrame.new(gunPos) * CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z))
@@ -586,6 +590,15 @@ local function onRenderStep(dt)
 	springs.reload.target = tilt
 	tilt = springs.reload:step(dt)
 	local dip = lowered * CFrame.identity:Lerp(gun.turned, tilt)
+	-- looking it over, until it is needed
+	if wantAim or drawing or gun.reloading or firing or burstLeft > 0 or player:GetAttribute("UsingAbility") then
+		InspectPose.stop(gun.inspector)
+	end
+	local inspected = InspectPose.step(gun.inspector)
+	if inspected then
+		dip *= InspectPose.about(inspected, gun.inspectPivot)
+	end
+	ViewmodelController:letGo(gun.viewmodel, if inspected then inspected[7] else 0)
 	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
 	ViewmodelController:showReticle(gun.viewmodel, GunHud:reticle(aimAlpha))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
@@ -719,6 +732,11 @@ function GunController.start(_self)
 		aiming = false
 	end)
 	reloadAction.Pressed:Connect(requestReload)
+	inspectAction.Pressed:Connect(function()
+		if gun and not aiming and not gun.reloading and not gun.drawnAt and not gun.cycleAt then
+			InspectPose.start(gun.inspector)
+		end
+	end)
 	MouseController:onChanged(refreshInput)
 	BodyViewController:onChanged(function(away)
 		refreshInput()

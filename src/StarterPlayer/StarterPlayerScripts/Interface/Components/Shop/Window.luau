@@ -2,11 +2,17 @@
 -- and the armor beside it. It only has the places for the cards; Interface/Game/Shop puts them in.
 --   window.gui is the screen, and window.shade the one behind it that darkens the game.
 --   window.team, window.columns[1..3], window.items and window.armor are what the cards go in.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 
 local scale = UDim2.fromScale
 local PALE = Color3.fromRGB(233, 240, 255)
+local WIDE, OPEN_TIME = 0.62, 0.28 -- how it opens: see grow()
 
 local Window = {}
 
@@ -51,6 +57,11 @@ local function row(): UIGridLayout
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}
+end
+
+local function closeWords(): string
+	local device = Keybinds.device()
+	return if device == "Touch" then "TAP HERE TO CLOSE" elseif device == "Pad" then "B TO CLOSE" else `{Keybinds.label("Shop")} TO CLOSE`
 end
 
 function Window.new(name: string)
@@ -106,7 +117,7 @@ function Window.new(name: string)
 	-- looks like a line of text, but a click on it closes the shop too
 	local close: TextButton = New "TextButton" {
 		Name = "CloseHint",
-		Text = "B TO CLOSE",
+		Text = closeWords(),
 		FontFace = Parts.Roboto,
 		TextSize = 11,
 		TextColor3 = PALE,
@@ -221,8 +232,45 @@ function Window.new(name: string)
 			},
 		}),
 	}
+	Keybinds.onChanged(function()
+		close.Text = closeWords()
+	end)
+	-- It opens sideways out of the screen's edge, as wide as WIDE of the screen, by when all of it is uncovered.
+	local main = gui:FindFirstChild("Main") :: Frame
+	local panel = main:FindFirstChild("Panel") :: Frame
+	local full = panel.Size
+	local slit = holder("Slit", { Size = scale(1, 1) }) :: Frame
+	panel.Parent = slit
+	slit.Parent = main
+	local growing: RBXScriptConnection? = nil
+	local function grow()
+		if growing then
+			growing:Disconnect()
+		end
+		local began = os.clock()
+		local function step()
+			local t = (os.clock() - began) / OPEN_TIME
+			if t < 1 and gui.Enabled then
+				local wide = math.max(WIDE * TweenService:GetValue(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), 0.001)
+				slit.ClipsDescendants = true
+				slit.Size = scale(wide, 1)
+				panel.Size = UDim2.fromScale(full.X.Scale / wide, full.Y.Scale) -- what is in it keeps its size
+				return
+			end
+			slit.ClipsDescendants = false
+			slit.Size = scale(1, 1)
+			panel.Size = full
+			if growing then
+				growing:Disconnect()
+				growing = nil
+			end
+		end
+		growing = RunService.PreRender:Connect(step)
+		step()
+	end
 	return {
 		gui = gui,
+		grow = grow,
 		shade = shade,
 		timer = timer,
 		credits = credits,

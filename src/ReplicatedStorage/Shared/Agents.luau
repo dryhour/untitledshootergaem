@@ -7,7 +7,7 @@
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
 --     Item says what each one is (AbilityService does them). Buying one gives one use.
 return {
-	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1" },
+	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1", "Striker1" },
 
 	All = {
 		Fragger1 = {
@@ -95,5 +95,22 @@ return {
 			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 150 }, -- Q
 			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
+		Striker1 = { -- no Icon or Character yet: he shows as his initials, in the plain body
+			Name = "Dude",
+			Short = "DU",
+			Kit = "Military",
+			Role = "Initiator",
+			Color = Color3.fromRGB(150, 165, 75),
+			Guns = {
+				{ Gun = "Bernadetta M92FS", Kind = "Pistol" },
+				{ Gun = "Charlie and Satina MP-5", Kind = "SMG", Price = 500 },
+				{ Gun = "Klobb M-16-A1", Kind = "Battle Rifle", Price = 900 },
+			},
+			Gadget = { Name = "Flashbang", Item = "Flash", Price = 125 },
+			Ability = { Name = "Grapple", Item = "Grapple", Price = 150 }, -- Q
+			Expensive = { Name = "Airstrike", Item = "Airstrike", Price = 300 }, -- E
+		},
 	} :: { [string]: any },
+	-- Abilities no agent has yet: only for testing (the `ability` command and the AbilityTest screen)
+	Unassigned = {} :: { { Name: string, Item: string } },
 }

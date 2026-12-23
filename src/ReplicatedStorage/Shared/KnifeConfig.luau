@@ -24,10 +24,6 @@ local KnifeConfig = {
 	Width = 14, -- a swing also catches what is this many degrees to either side, or above and below
 	Interval = 0.55, -- between swings
 	Knock = 18, -- how hard a killed body is thrown
-
-	SwingSound = "GrenadeThrow", -- in Assets.Sounds
-	SoundNear = 8, -- full volume up to here
-	SoundFar = 35, -- and silent past here
 }
 
 -- The skin of that name, or the first.

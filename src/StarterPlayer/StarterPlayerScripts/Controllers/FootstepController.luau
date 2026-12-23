@@ -1,5 +1,5 @@
 -- Plays footsteps from every character near us, to suit what it walks on, and its jumps and landings,
--- in place of Roblox's own sounds. Each client works them out from how the characters move, so nothing is sent.
+-- in place of Roblox's own sounds; landing on sand throws up some dust. Each client works them out from how the characters move, so nothing is sent.
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -8,15 +8,16 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("FootstepConfig"))
+local Ground = require(Shared:WaitForChild("Ground"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local MovementSimulation = require(Shared:WaitForChild("MovementSimulation"))
-local Volume = require(Shared:WaitForChild("Volume"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
+local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
 
 local FULL_SPEED = MovementConfig.RunSpeed * 2 / 3 -- what running gets to against friction; loudest from here on
 
-local rng = Random.new()
 local travelled: { [Model]: number } = byInstance() -- studs since the last step
 -- Whether each character is off the ground, how fast it has fallen since, and how fast it went up last frame
 type Air = { off: boolean, fall: number, rise: number }
@@ -47,28 +48,18 @@ local function findSound(name: string, folderName: string?): Sound?
 	return nil
 end
 
--- What the character stands on, or nil in the air.
-local function floorMaterial(character: Model, humanoid: Humanoid, root: BasePart): Enum.Material?
+-- What the character stands on, or nil in the air. `reach`: how far under its feet that can be.
+local function floorUnder(character: Model, humanoid: Humanoid, root: BasePart, reach: number?): RaycastResult?
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { character }
 	params.CollisionGroup = CharacterCollider.BulletGroup -- not other characters' colliders
 	params.RespectCanCollide = true
 	local legs = humanoid.HipHeight + root.Size.Y / 2
-	local result = workspace:Raycast(root.Position, Vector3.new(0, -legs - 0.5, 0), params)
-	return result and result.Material
+	return workspace:Raycast(root.Position, Vector3.new(0, -legs - (reach or 0.5), 0), params)
 end
 
 local function playFrom(root: Instance, source: Sound, volume: number)
-	local sound = source:Clone()
-	sound.SoundGroup = Volume.group()
-	sound.Volume = source.Volume * volume
-	sound.PlaybackSpeed = source.PlaybackSpeed * (1 + rng:NextNumber(-Config.Pitch, Config.Pitch))
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered -- natural up close, and really silent at the far end
-	sound.RollOffMinDistance = SoundConfig.Footstep.Near
-	sound.RollOffMaxDistance = SoundConfig.Footstep.Far
-	sound.Parent = root
-	sound:Play()
-	Debris:AddItem(sound, 2)
+	Audio.play("Footstep", root, { Sound = source, Volume = volume })
 end
 
 local function playStep(root: Instance, material: Enum.Material, speed: number)
@@ -91,11 +82,16 @@ local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): 
 	local height = root.Position.Y
 	air.rise = rise
 	local landed = false
-	local grounded = floorMaterial(character, humanoid, root) ~= nil
+	local floor = floorUnder(character, humanoid, root)
+	local grounded = floor ~= nil
 	if air.off and (grounded or jumped) then -- hopping on can be too quick to see it on the ground
 		-- only after a real drop: hopping up a small step stays quiet
 		landed = air.peak - height >= Config.LandHeight
 		if landed then
+			local under = floor or floorUnder(character, humanoid, root, 2)
+			if under then
+				EffectsController:landDust(under, air.fall / JUMP_SPEED)
+			end
 			local source = findSound("Land")
 			if source then
 				playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
@@ -155,14 +151,22 @@ local function update(dt: number)
 			travelled[character] = 0
 			continue
 		end
-		local material = floorMaterial(character, humanoid, root)
-		if material then
+		local floor = floorUnder(character, humanoid, root)
+		if floor then
 			travelled[character] = 0
-			playStep(root, material, speed)
+			playStep(root, Ground.material(floor), speed)
 		else
 			travelled[character] = step -- in the air: the next step is the landing
 		end
 	end
+end
+
+-- Under someone in the kill cam.
+local function floorAt(position: Vector3): RaycastResult?
+	local params = RaycastParams.new()
+	params.CollisionGroup = CharacterCollider.BulletGroup
+	params.RespectCanCollide = true
+	return workspace:Raycast(position, Vector3.new(0, -5, 0), params)
 end
 
 -- The steps, jumps and landings of someone in the kill cam, by how they moved when it was recorded. `walk` is theirs,
@@ -203,6 +207,10 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 				playFrom(at, source, volume)
 			end)
 			walk.travelled = 0
+			local floor = not far and floorAt(position)
+			if floor then
+				EffectsController:landDust(floor, (walk.fall or 0) / JUMP_SPEED, true)
+			end
 		end
 		walk.off, walk.peak, walk.fall = false, nil, nil
 	end
@@ -215,13 +223,10 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 	if walk.travelled >= step then
 		walk.travelled = 0
 		if speed > Config.SilentSpeed and not far then
-			local params = RaycastParams.new()
-			params.CollisionGroup = CharacterCollider.BulletGroup
-			params.RespectCanCollide = true
-			local floor = workspace:Raycast(position, Vector3.new(0, -5, 0), params)
+			local floor = floorAt(position)
 			if floor then
 				heard(function(at)
-					playStep(at, floor.Material, speed)
+					playStep(at, Ground.material(floor), speed)
 				end)
 			end
 		end

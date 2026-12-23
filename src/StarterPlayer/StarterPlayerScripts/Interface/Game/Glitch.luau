@@ -4,12 +4,11 @@
 -- (Lobby/Intro) instead of the flicker.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Hud = require(script.Parent.Hud)
-local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 
 local SOUND_GAP = 0.12 -- seconds between glitch sounds, so a whole HUD glitching at once is one sound
@@ -17,35 +16,11 @@ local PART_GAP = 2 -- seconds before the same part can glitch again: one a scrip
 local lastGlitch: { [GuiObject]: number } = setmetatable({}, { __mode = "k" }) :: any
 local lastSound = 0
 
--- Assets.Sounds.Glitch. A few copies are made once and played again, rather than a new one for each glitch.
-local SOUND_COPIES = 4
-local sounds: { Sound } = {}
 local function playSound()
-	if os.clock() - lastSound < SOUND_GAP then
-		return
+	if os.clock() - lastSound >= SOUND_GAP then
+		lastSound = os.clock()
+		Audio.play("Glitch")
 	end
-	lastSound = os.clock()
-	local sound: Sound? = nil
-	for _, copy in sounds do
-		if not copy.IsPlaying then
-			sound = copy
-			break
-		end
-	end
-	if not sound then
-		local folder = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("Sounds")
-		local source = folder and folder:FindFirstChild("Glitch")
-		if #sounds >= SOUND_COPIES or not source or not source:IsA("Sound") then
-			return
-		end
-		sound = source:Clone()
-		sound.Parent = SoundService
-		table.insert(sounds, sound)
-	end
-	local playing = sound :: Sound
-	playing.SoundGroup = Volume.group()
-	playing.TimePosition = 0
-	playing:Play()
 end
 
 local PIECES = 8 -- white frames flickering over each part

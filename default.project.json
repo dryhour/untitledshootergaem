@@ -30,6 +30,12 @@
       "$path": "src/ServerScriptService",
       "$ignoreUnknownInstances": true
     },
+    "StarterGui": {
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      }
+    },
     "StarterPlayer": {
       "StarterPlayerScripts": {
         "$ignoreUnknownInstances": true,

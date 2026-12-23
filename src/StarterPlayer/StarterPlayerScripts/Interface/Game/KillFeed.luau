@@ -6,7 +6,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local CombatReport = require(script.Parent.CombatReport)
 local Hud = require(script.Parent.Hud)
+local MultiKill = require(script.Parent.MultiKill)
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local MAX_ROWS = 5
@@ -19,7 +21,7 @@ local GREY = Color3.fromRGB(190, 190, 190)
 local YOU = Color3.fromRGB(255, 220, 90)
 local RED = Color3.fromRGB(255, 80, 80)
 
-type Kill = { victim: string, victimId: number?, killer: string?, killerId: number?, weapon: string?, head: boolean }
+type Kill = { victim: string, victimId: number?, killer: string?, killerId: number?, weapon: string?, head: boolean, streak: number? }
 
 local player = Players.LocalPlayer
 local list: Frame
@@ -131,6 +133,9 @@ function KillFeed.killed(_self, kill: Kill)
 	row.Parent = list
 	table.insert(rows, row)
 	task.delay(LIFETIME, fade, row)
+	if kill.streak and kill.killerId == player.UserId then
+		MultiKill.show(kill.streak)
+	end
 end
 
 -- Keeps the feed under the Settings button, beside the top bar and above the loadout, as the screen changes.
@@ -152,6 +157,7 @@ local function place()
 	local loadout = parts.loadout.frame :: GuiObject
 	local screen = list.Parent :: ScreenGui
 	local bottom = if loadout.Visible then loadout.AbsolutePosition.Y - GAP else screen.AbsoluteSize.Y * 0.5
+	bottom = math.min(bottom, (CombatReport.top() or math.huge) - GAP)
 	local height = bottom - (list.AbsolutePosition.Y + shift.Y)
 	list.AnchorPoint = Vector2.new(1, 0)
 	list.Position += UDim2.fromOffset(math.round(shift.X), math.round(shift.Y))

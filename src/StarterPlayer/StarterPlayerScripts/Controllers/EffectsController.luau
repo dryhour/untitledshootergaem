@@ -9,14 +9,13 @@ local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local Ground = require(Shared:WaitForChild("Ground"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
-local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
-local Volume = require(Shared:WaitForChild("Volume"))
 local RoundController = require(script.Parent.RoundController)
 
 local camera = workspace.CurrentCamera
@@ -48,9 +47,17 @@ local HOLE_RANGE = 200 -- holes further off than this aren't made
 local MAX_DECAL_HOLES = 6 -- decals are expensive: only this many at once, the oldest is removed for a new one
 local MAX_HOLES_PER_PART = 20 -- each decal is drawn over the whole face, so they add up on a big wall
 local FLESH_EFFECT = "ContactFlesh" -- in Assets.Effects: an Attachment of emitters (EmitCount, EmitDelay) and a sound
-local FLESH_NEAR, FLESH_FAR = 8, 70 -- studs its sound is heard from
 local MAX_FLESH = 24 -- at once; the oldest is taken over when there are more
 local IMPACT_POOL_SIZE = 24 -- a few shotgun blasts' worth
+local CLOUDS = { metal = 1, wood = 1, soft = 3, glass = 0, cloth = 1, hard = 2 } -- big slow puffs of dust off each surface
+local KICK_POOL = 6 -- puffs off the floor under a muzzle at once (kickDust)
+local KICK_REACH = 7 -- studs below the muzzle that it still blows dust up from
+local LAND_POOL = 4 -- people landing on sand at once (landDust)
+local KICK_EVERY = 0.05 -- seconds between them, for everyone's shots together
+local MAX_SLASHES = 10 -- cuts from knives at once
+local CUT_STEPS = 12 -- straight pieces in a cut
+local CUT_WIDTH = 0.045 -- studs, in its middle
+local CUT_SOUNDS = { metal = "Cover/CoverHit", wood = "Cover/WoodHit", glass = "Cover/GlassHit", soft = "Footsteps/Sand", cloth = "Footsteps/Sand", hard = "Cover/CoverHit" }
 local BRASS = Color3.fromRGB(196, 152, 72)
 local SHELL_SCALE = Vector3.new(0.72, 0.82, 0.82) -- the kit's casing is oversized for a .45
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
@@ -77,6 +84,13 @@ local holeLayer = 10 -- ZIndex of the newest hole, so it is drawn over older one
 local lights = {} -- [PointLight] = when to switch it off
 local hotMuzzles = {} -- [muzzle fx] = true while the barrel still smokes
 local impactPool = {}
+local kickPool: { ParticleEmitter } = {}
+local nextKick, kickedAt = 0, 0
+local landPool: { ParticleEmitter } = {}
+local nextLand = 0
+local kickParams = RaycastParams.new()
+kickParams.FilterType = Enum.RaycastFilterType.Exclude
+local slashes: { { on: Instance, pieces: { BasePart } } } = {} -- cuts on walls, oldest first
 local nextImpact = 0
 local muzzleByTool = setmetatable({}, { __mode = "k" })
 local looseParams = RaycastParams.new()
@@ -183,11 +197,28 @@ local function newImpactFx()
 		Acceleration = Vector3.new(0, -1.5, 0),
 		Rotation = NumberRange.new(0, 360),
 		RotSpeed = NumberRange.new(-60, 60),
-		Size = keypoints(0, 0.15, 1, 0.9),
+		Size = keypoints(0, 0.15, 1, 1.1),
 		Transparency = keypoints(0, 0.3, 1, 1),
 		LightInfluence = 1,
 	})
 	dust.Parent = attachment
+	-- and a bigger puff that hangs there a little longer
+	local cloud = emitter({
+		Name = "Cloud",
+		Texture = SMOKE_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.9, 1.7),
+		Speed = NumberRange.new(1, 3.5),
+		SpreadAngle = Vector2.new(35, 35),
+		Drag = 3,
+		Acceleration = Vector3.new(0, -0.5, 0),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-35, 35),
+		Size = keypoints(0, 0.3, 0.3, 1.4, 1, 2.3),
+		Transparency = keypoints(0, 0.6, 0.4, 0.78, 1, 1),
+		LightInfluence = 1,
+	})
+	cloud.Parent = attachment
 	-- off a team barrier: blue electric sparks, and a quick glow where it was hit
 	local zap = emitter({
 		Name = "Zap",
@@ -222,7 +253,31 @@ local function newImpactFx()
 	})
 	zapGlow.Parent = attachment
 	attachment.Parent = workspace.Terrain
-	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust, zap = zap, zapGlow = zapGlow }
+	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust, cloud = cloud, zap = zap, zapGlow = zapGlow }
+end
+
+-- Dust that spreads out low over the floor (kickDust; landDust, `thick`).
+local function newKick(thick: boolean?): ParticleEmitter
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "KickFx"
+	local dust = emitter({
+		Name = "Dust",
+		Texture = SMOKE_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.6, 1.3),
+		Speed = NumberRange.new(4, 10),
+		SpreadAngle = Vector2.one * (if thick then 66 else 78), -- nearly along the floor
+		Drag = 4.5,
+		Acceleration = Vector3.new(0, 0.6, 0),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-40, 40),
+		Size = if thick then keypoints(0, 0.6, 0.3, 1.6, 1, 2.6) else keypoints(0, 0.3, 1, 1.9),
+		Transparency = if thick then keypoints(0, 0.15, 0.35, 0.45, 1, 1) else keypoints(0, 0.72, 0.4, 0.82, 1, 1),
+		LightInfluence = 1,
+	})
+	dust.Parent = attachment
+	attachment.Parent = workspace.Terrain
+	return dust
 end
 
 -- One flat disc of a bullet hole, `lift` studs off the surface frame `base`.
@@ -292,6 +347,14 @@ local function removeHole(index: number)
 	end
 end
 
+local function removeSlash(index: number)
+	local slash = slashes[index]
+	table.remove(slashes, index)
+	for _, piece in slash.pieces do
+		piece:Destroy()
+	end
+end
+
 -- Whether a direction from the camera is on screen (a little margin for the corners).
 local function inView(direction: Vector3): boolean
 	local vertical = math.rad(camera.FieldOfView) / 2
@@ -333,6 +396,9 @@ end
 -- Blocks get decals with discs for a distance; anything else (terrain, meshes, round parts) just discs.
 local function addHole(result: RaycastResult, coreColor: Color3, coreSize: number, rimColor: Color3?, rimSize: number?)
 	local part = result.Instance
+	if part:GetAttribute("NoHoles") then
+		return -- unseen: the Airstrike's jet is drawn on its own
+	end
 	local away = result.Position - camera.CFrame.Position
 	if away.Magnitude > HOLE_RANGE or (away.Magnitude > 3 and not inView(away.Unit)) then
 		return -- not in front of us, so nobody would see it
@@ -451,7 +517,7 @@ local function stepLoose(item, dt: number)
 		if item.sound and hit.Normal.Y > 0.6 then
 			local speed = -v:Dot(hit.Normal)
 			if speed > CASING_MIN_SPEED then
-				WorldSound.play(item.sound, hit.Position, 0.15, 8, 70, math.clamp(speed / 30, 0.25, 1))
+				Audio.play("Casing", hit.Position, { Sound = item.sound, Volume = math.clamp(speed / 30, 0.25, 1) })
 			end
 		end
 		item.velocity = (v - 2 * v:Dot(hit.Normal) * hit.Normal) * 0.3
@@ -480,6 +546,14 @@ local function update(dt: number)
 			updateHole(hole)
 		else
 			table.remove(holes, i) -- faded away
+		end
+	end
+
+	for i = #slashes, 1, -1 do
+		local slash = slashes[i]
+		local on = slash.on
+		if not on:IsDescendantOf(workspace) or (on:IsA("BasePart") and not on.CanQuery) or not slash.pieces[1].Parent then
+			removeSlash(i) -- the wall is gone, or it has faded
 		end
 	end
 
@@ -597,7 +671,59 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 		e.Parent = attachment
 		return e
 	end
+	-- In our own hands (ViewmodelController's anchor) there is more of it, and gas and flame blow back out of the action.
+	local anchor = attachment.Parent
+	local own = anchor ~= nil and anchor.Name == "MuzzleAnchor"
+	local big = if own then 1.5 else 1
+	local port: Attachment? = nil
+	if own then
+		port = Instance.new("Attachment")
+		;(port :: Attachment).Name = "Port"
+		;(port :: Attachment).Parent = anchor
+	end
+	local function atPort(properties): ParticleEmitter?
+		local e = port and emitter(properties)
+		if e then
+			e.Parent = port
+		end
+		return e or nil
+	end
 	local fx = {
+		port = port, -- its -Z points back and out of the action (muzzleFlash)
+		spit = atPort({
+			Name = "PortFlame",
+			Texture = FIREBALL_TEXTURE,
+			LockedToPart = true,
+			EmissionDirection = Enum.NormalId.Front,
+			Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Lifetime = NumberRange.new(0.03, 0.055),
+			Speed = NumberRange.new(4, 9),
+			SpreadAngle = Vector2.new(22, 22),
+			Size = keypoints(0, 0.07, 0.4, 0.1, 1, 0.02),
+			Squash = keypoints(0, 1.2, 1, 1.2),
+			Transparency = keypoints(0, 0.05, 1, 0.75),
+			Color = ColorSequence.new(Color3.fromRGB(255, 205, 140)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 3,
+			ZOffset = 0.2,
+		}),
+		gas = atPort({
+			Name = "PortGas",
+			Texture = SMOKE_TEXTURE,
+			EmissionDirection = Enum.NormalId.Front,
+			Lifetime = NumberRange.new(0.25, 0.55),
+			Speed = NumberRange.new(2.5, 5),
+			SpreadAngle = Vector2.new(20, 20),
+			Drag = 5,
+			Acceleration = Vector3.new(0, 1.2, 0),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-90, 90),
+			Size = keypoints(0, 0.05, 1, 0.5),
+			Transparency = keypoints(0, 0.72, 1, 1),
+			Color = ColorSequence.new(Color3.fromRGB(205, 203, 198)),
+			LightInfluence = 1,
+		}),
 		heat = 0,
 		lastShot = 0,
 		-- a small fireball, gone within two frames
@@ -608,7 +734,7 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 			Lifetime = NumberRange.new(0.03, 0.045),
 			Speed = NumberRange.new(0),
 			Rotation = NumberRange.new(0, 360),
-			Size = keypoints(0, 0.22, 1, 0.38),
+			Size = keypoints(0, 0.22 * big, 1, 0.38 * big),
 			Transparency = keypoints(0, 0, 1, 0.6),
 			Color = ColorSequence.new(Color3.fromRGB(255, 225, 180)),
 			LightEmission = 1,
@@ -623,7 +749,7 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 			LockedToPart = true,
 			Lifetime = NumberRange.new(0.02, 0.03),
 			Speed = NumberRange.new(0),
-			Size = keypoints(0, 0.16, 1, 0.1),
+			Size = keypoints(0, 0.16 * big, 1, 0.1 * big),
 			Color = ColorSequence.new(Color3.fromRGB(255, 240, 210)),
 			LightEmission = 1,
 			LightInfluence = 0,
@@ -638,9 +764,9 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 			EmissionDirection = Enum.NormalId.Front,
 			Orientation = Enum.ParticleOrientation.VelocityParallel,
 			Lifetime = NumberRange.new(0.02, 0.035),
-			Speed = NumberRange.new(9, 15),
+			Speed = NumberRange.new(9 * big, 15 * big),
 			SpreadAngle = Vector2.new(12, 12),
-			Size = keypoints(0, 0.12, 1, 0.05),
+			Size = keypoints(0, 0.12 * big, 1, 0.05 * big),
 			Squash = keypoints(0, 1.5, 1, 1.5),
 			Transparency = keypoints(0, 0.05, 1, 0.7),
 			Color = ColorSequence.new(Color3.fromRGB(255, 210, 150)),
@@ -714,17 +840,27 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 	return fx
 end
 
--- `cfg` is the gun's; with no Flash there is only smoke.
-function EffectsController.muzzleFlash(_self, fx, cfg)
+-- `cfg` is the gun's; with no Flash there is only smoke. `action`: where the casings come out of a gun in our own hands,
+-- in the world, for what blows back out of it.
+function EffectsController.muzzleFlash(_self, fx, cfg, action: Vector3?)
 	local flash = not cfg or cfg.Flash
 	if flash then
 		fx.flash:Emit(1)
 		fx.core:Emit(1)
-		fx.flames:Emit(rng:NextInteger(2, 4))
+		fx.flames:Emit(if fx.port then rng:NextInteger(4, 7) else rng:NextInteger(2, 4))
 		fx.vent:Emit(rng:NextInteger(1, 3))
 	end
-	if rng:NextNumber() < 0.5 then
+	if fx.port or rng:NextNumber() < 0.5 then
 		fx.smoke:Emit(1)
+	end
+	if fx.port and action then
+		local view = camera.CFrame
+		local out = view.RightVector * 0.75 + view.UpVector * 0.5 - view.LookVector * 0.45
+		fx.port.WorldCFrame = CFrame.lookAlong(action, out.Unit)
+		if flash then
+			fx.spit:Emit(rng:NextInteger(2, 4))
+		end
+		fx.gas:Emit(rng:NextInteger(2, 3))
 	end
 	if flash then
 		fx.light.Enabled = true
@@ -740,7 +876,7 @@ end
 -- (fleshFree, with no parent) to be put on the next hit, rather than cloned and destroyed every time; one that
 -- has finished, or whose body is gone, comes back to the cache. False when there is no such effect, and the
 -- caller makes do.
-type Flesh = { effect: Attachment, emitters: { ParticleEmitter }, sounds: { { sound: Sound, speed: number } }, longest: number, token: number }
+type Flesh = { effect: Attachment, emitters: { ParticleEmitter }, sounds: { Sound }, longest: number, token: number }
 local fleshFree: { Flesh } = {}
 local fleshBusy: { Flesh } = {} -- on someone now, oldest first
 
@@ -754,12 +890,7 @@ local function newFlesh(source: Attachment): Flesh
 			table.insert(flesh.emitters, item)
 			flesh.longest = math.max(flesh.longest, ((item:GetAttribute("EmitDelay") or 0) :: number) + item.Lifetime.Max)
 		elseif item:IsA("Sound") then
-			item.SoundGroup = Volume.group()
-			item.RollOffMode = Enum.RollOffMode.InverseTapered
-			item.RollOffMinDistance = FLESH_NEAR
-			item.RollOffMaxDistance = FLESH_FAR
-			item.Looped = false
-			table.insert(flesh.sounds, { sound = item, speed = item.PlaybackSpeed })
+			table.insert(flesh.sounds, item)
 			flesh.longest = math.max(flesh.longest, item.TimeLength)
 		end
 	end
@@ -780,9 +911,6 @@ local function releaseFlesh(flesh: Flesh)
 	local ok = pcall(function()
 		for _, emitter in flesh.emitters do
 			emitter:Clear()
-		end
-		for _, item in flesh.sounds do
-			item.sound:Stop()
 		end
 		flesh.effect.Parent = nil
 	end)
@@ -822,10 +950,10 @@ local function flesh(result: RaycastResult): boolean
 		end)
 	end
 	for _, item in use.sounds do
-		item.sound.PlaybackSpeed = item.speed * (1 + rng:NextNumber(-0.1, 0.1))
-		item.sound.TimePosition = 0
-		item.sound:Play()
-		ReplayLog.sound(item.sound, result.Position)
+		local sound = Audio.play("Flesh", effect, { Sound = item })
+		if sound then
+			ReplayLog.sound(sound, result.Position)
+		end
 	end
 	task.delay(use.longest + 1, function()
 		if use.token == token then
@@ -846,7 +974,7 @@ end
 
 -- What a bullet does to the surface it hit: metal sparks, stone chips, wood splinters,
 -- dirt sprays, glass shards; dust, and a hole. Characters only get a puff.
-function EffectsController.impact(_self, result: RaycastResult)
+function EffectsController.impact(_self, result: RaycastResult, bare: boolean?)
 	if EffectsController.muted then
 		return -- no sparks or bullet holes
 	end
@@ -865,41 +993,182 @@ function EffectsController.impact(_self, result: RaycastResult)
 		return
 	end
 
+	local sand, up = Ground.sand(result)
+	if sand then
+		-- a burst of it thrown up where it is seen, over whatever is under it. No hole: it closes again
+		fx.attachment.WorldCFrame = facing(sand, up)
+		fx.dust.Color = ColorSequence.new(Ground.SandColor)
+		fx.cloud.Color = fx.dust.Color
+		fx.chips.Color = ColorSequence.new(Ground.SandColor:Lerp(BLACK, 0.25))
+		fx.chips.Orientation = Enum.ParticleOrientation.FacingCamera
+		fx.chips.Squash = NumberSequence.new(0)
+		fx.chips:Emit(rng:NextInteger(10, 15))
+		fx.dust:Emit(rng:NextInteger(11, 15))
+		fx.cloud:Emit(4)
+		return
+	end
+
 	local kind = surfaceKind[result.Material] or "hard"
+	local function hole(...)
+		if not bare then
+			addHole(result, ...)
+		end
+	end
+	fx.cloud.Color = fx.dust.Color
+	fx.cloud:Emit(CLOUDS[kind])
 	local light, dark = color:Lerp(WHITE, 0.35), color:Lerp(BLACK, 0.4)
 	fx.chips.Color = ColorSequence.new(dark)
 	fx.chips.Orientation = Enum.ParticleOrientation.FacingCamera
 	fx.chips.Squash = NumberSequence.new(0)
 	if kind == "metal" then
 		fx.sparks:Emit(rng:NextInteger(8, 14))
-		fx.dust:Emit(1)
-		addHole(result, Color3.new(0.05, 0.05, 0.05), 0.06, color:Lerp(WHITE, 0.55), 0.11)
+		fx.dust:Emit(2)
+		hole(Color3.new(0.05, 0.05, 0.05), 0.06, color:Lerp(WHITE, 0.55), 0.11)
 	elseif kind == "wood" then
 		fx.chips.Color = ColorSequence.new(light)
 		fx.chips.Orientation = Enum.ParticleOrientation.VelocityParallel
 		fx.chips.Squash = NumberSequence.new(2.5) -- splinters
 		fx.chips:Emit(rng:NextInteger(4, 7))
-		fx.dust:Emit(2)
-		addHole(result, dark:Lerp(BLACK, 0.6), 0.065, light, 0.13)
+		fx.dust:Emit(4)
+		hole(dark:Lerp(BLACK, 0.6), 0.065, light, 0.13)
 	elseif kind == "soft" then
 		fx.dust.Color = ColorSequence.new(color)
 		fx.chips:Emit(rng:NextInteger(5, 9))
-		fx.dust:Emit(rng:NextInteger(4, 6))
-		addHole(result, dark:Lerp(BLACK, 0.5), 0.11)
+		fx.dust:Emit(rng:NextInteger(7, 10))
+		hole(dark:Lerp(BLACK, 0.5), 0.11)
 	elseif kind == "glass" then
 		fx.chips.Color = ColorSequence.new(Color3.fromRGB(230, 240, 245))
 		fx.chips:Emit(rng:NextInteger(5, 8))
-		addHole(result, Color3.new(0.1, 0.1, 0.1), 0.05, Color3.new(0.92, 0.95, 1), 0.17)
+		hole(Color3.new(0.1, 0.1, 0.1), 0.05, Color3.new(0.92, 0.95, 1), 0.17)
 	elseif kind == "cloth" then
 		fx.dust:Emit(2)
-		addHole(result, dark:Lerp(BLACK, 0.6), 0.07)
+		hole(dark:Lerp(BLACK, 0.6), 0.07)
 	else -- concrete, brick, stone, plastic
 		if rng:NextNumber() < 0.5 then
 			fx.sparks:Emit(rng:NextInteger(1, 3))
 		end
 		fx.chips:Emit(rng:NextInteger(4, 7))
-		fx.dust:Emit(rng:NextInteger(3, 5))
-		addHole(result, dark:Lerp(BLACK, 0.7), 0.07, light, 0.15)
+		fx.dust:Emit(rng:NextInteger(6, 9))
+		hole(dark:Lerp(BLACK, 0.7), 0.07, light, 0.15)
+	end
+end
+
+-- The dust a shot blows up off the floor under the muzzle: more the closer the muzzle is to it, and for heavier guns.
+-- `ignore`: whoever fired it.
+function EffectsController.kickDust(_self, from: Vector3, cfg: any, ignore: Instance?)
+	local now = os.clock()
+	if EffectsController.muted or now - kickedAt < KICK_EVERY then
+		return
+	end
+	kickParams.FilterDescendantsInstances = if ignore then { camera, ignore } else { camera }
+	local hit = workspace:Raycast(from, Vector3.yAxis * -KICK_REACH, kickParams)
+	if not hit or Ballistics.humanoidFromPart(hit.Instance) then
+		return
+	end
+	kickedAt = now
+	nextKick = nextKick % #kickPool + 1
+	local dust = kickPool[nextKick]
+	local near = 1 - hit.Distance / KICK_REACH
+	local heavy = cfg and cfg.Recoil and cfg.Recoil.Kick or 1
+	local sand, up = Ground.sand(hit)
+	local soft = sand ~= nil or surfaceKind[hit.Material] == "soft"
+	dust.Color = ColorSequence.new(if sand then Ground.SandColor else surfaceColor(hit):Lerp(WHITE, if soft then 0.15 else 0.4))
+	;(dust.Parent :: Attachment).WorldCFrame = facing((sand or hit.Position) + up * 0.1, up)
+	dust:Emit(math.clamp(math.round((2 + 9 * near) * heavy * (if soft then 1.5 else 1)), 1, 14))
+end
+
+-- A little dust off the sand that someone lands on. `hard`: 1 for a jump on the flat, more the further they fell;
+-- `replay`: in the kill cam.
+function EffectsController.landDust(_self, floor: RaycastResult, hard: number, replay: boolean?)
+	if EffectsController.muted and not replay then
+		return
+	end
+	local sand, up = Ground.sand(floor)
+	if not sand then
+		return
+	end
+	nextLand = nextLand % #landPool + 1
+	local dust = landPool[nextLand]
+	;(dust.Parent :: Attachment).WorldCFrame = facing(sand + up * 0.1, up)
+	dust:Emit(math.clamp(math.round(16 * hard), 10, 32))
+end
+
+-- A thin strip of a cut, from `from` to `to` on a surface.
+local function strip(from: Vector3, to: Vector3, normal: Vector3, color: Color3, width: number, lift: number): Part
+	local part = Instance.new("Part")
+	part.Name = "Slash"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = color
+	part.Size = Vector3.new(width, 0.01, (to - from).Magnitude + 0.01)
+	part.CFrame = CFrame.lookAt((from + to) / 2 + normal * lift, to + normal * lift, normal)
+	part.Parent = camera
+	return part
+end
+
+-- What a knife leaves on the walls it is swung across: a cut that follows the blade, with sparks or dust off it, and the
+-- sound of it. A stab leaves a short one. `style` and `backhand` are KnifeSwing's; `ignore` is whoever swung it.
+function EffectsController.slash(_self, origin: Vector3, direction: Vector3, style: string, backhand: boolean, ignore: Instance?)
+	if EffectsController.muted or ReplayLog.ignoring() then
+		return
+	end
+	local ignored: { Instance } = if ignore then { camera, ignore } else { camera }
+	local middle = Ballistics.cast(origin, direction, KnifeConfig.Range, ignored)
+	if not middle or Ballistics.humanoidFromPart(middle.Instance) then
+		return -- thin air, or somebody: the server says what that did
+	end
+	EffectsController:impact(middle, true)
+	if middle.Instance:FindFirstAncestor("TeamWalls") then
+		return
+	end
+	local kind = surfaceKind[middle.Material] or "hard"
+	local sound = Audio.play("KnifeWall", middle.Position, { Sound = CUT_SOUNDS[kind] or CUT_SOUNDS.hard })
+	if sound then
+		ReplayLog.sound(sound, middle.Position)
+	end
+
+	-- the blade's way over the wall, as seen from the eyes: a shallow arc, falling to the left, or to the right going back
+	local across, fall = if style == "Stab" then 3 else 19, if style == "Hook" then 13 else 6
+	local side = if backhand then -1 else 1
+	local aim = CFrame.lookAlong(origin, direction)
+	local color = surfaceColor(middle)
+	local cut, rim = color:Lerp(BLACK, 0.75), color:Lerp(WHITE, 0.45)
+	local pieces: { BasePart } = {}
+	local last: RaycastResult? = nil
+	for step = 0, CUT_STEPS do
+		local along = step / CUT_STEPS * 2 - 1 -- -1 to 1
+		local yaw = math.rad(-along * across * side)
+		local pitch = math.rad(-along * fall + (1 - along * along) * 2)
+		local hit = Ballistics.cast(origin, (aim * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector, KnifeConfig.Range, ignored)
+		local part = hit and hit.Instance
+		if hit and part and (not part.Anchored and part ~= workspace.Terrain or part:GetAttribute("NoHoles") or Ballistics.humanoidFromPart(part)) then
+			hit = nil
+		end
+		if hit and last and hit.Normal:Dot(last.Normal) > 0.95 and (hit.Position - last.Position).Magnitude > 0.02 then
+			local width = CUT_WIDTH * math.sqrt(math.max(1 - (along - 1 / CUT_STEPS) ^ 2, 0.06)) -- to a point at both ends
+			table.insert(pieces, strip(last.Position, hit.Position, hit.Normal, rim, width * 2.2, 0.006))
+			table.insert(pieces, strip(last.Position, hit.Position, hit.Normal, cut, width, 0.01))
+			if step % 3 == 0 then
+				EffectsController:impact(hit, true) -- it throws up bits all along it
+			end
+		end
+		last = hit
+	end
+	if #pieces == 0 then
+		return
+	end
+	if #slashes >= MAX_SLASHES then
+		removeSlash(1)
+	end
+	table.insert(slashes, { on = middle.Instance, pieces = pieces })
+	local fade = TweenInfo.new(1.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, HOLE_LIFETIME - 1.5)
+	for _, piece in pieces do
+		TweenService:Create(piece, fade, { Transparency = 1 }):Play()
+		Debris:AddItem(piece, HOLE_LIFETIME)
 	end
 end
 
@@ -1002,9 +1271,6 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 	end
 end
 
--- Studs: other people's shots are at full volume up to the first, silent past the second
-local SHOT_NEAR, SHOT_FAR = SoundConfig.Gunshot.Near, SoundConfig.Gunshot.Far
-
 -- Other players' shots: flash on their gun, and a tracer and an impact for each bullet or pellet.
 -- Each of `shots` is one bullet: where it ended, then the position and normal of every surface it
 -- went into or came out of.
@@ -1026,6 +1292,7 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 	self:muzzleFlash(fx, cfg)
 
 	local from = muzzle.WorldPosition
+	self:kickDust(from, cfg, tool.Parent)
 	local traced = self:isTracer(cfg, tool:GetAttribute("Ammo") or 0)
 	for _, shot in shots do
 		if traced then
@@ -1046,16 +1313,9 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 	end
 	whizz(from, shots)
 
-	local s = cfg and GunSounds.new(cfg, "Fire")
-	if s then
-		s.RollOffMode = Enum.RollOffMode.InverseTapered
-		s.RollOffMinDistance = SHOT_NEAR
-		s.RollOffMaxDistance = SHOT_FAR * cfg.Loudness
-		s.Parent = body
-		Echo.apply(s, from, { tool.Parent })
-		GunSounds.playShot(s, cfg, s.PlaybackSpeed)
-		ReplayLog.sound(s, from, tool.Parent.Name, nil, nil, true)
-		Debris:AddItem(s, 4)
+	local sound = cfg and GunSounds.play(cfg, "Fire", body)
+	if sound then
+		ReplayLog.sound(sound, from, tool.Parent.Name)
 	end
 end
 
@@ -1071,25 +1331,22 @@ function EffectsController.heardShot(_self, from: Vector3, attrs: { [string]: an
 	end
 	local cfg = GunStats.of(standIn)
 	standIn:Destroy()
-	local s = cfg and GunSounds.new(cfg, "Fire")
-	if not s then
-		return
+	if cfg then
+		GunSounds.play(cfg, "Fire", from)
 	end
-	local holder = Instance.new("Attachment")
-	holder.Position = from
-	holder.Parent = workspace.Terrain
-	s.RollOffMode = Enum.RollOffMode.InverseTapered
-	s.RollOffMinDistance = SHOT_NEAR
-	s.RollOffMaxDistance = SHOT_FAR * cfg.Loudness
-	s.Parent = holder
-	Echo.apply(s, from, {})
-	GunSounds.playShot(s, cfg, s.PlaybackSpeed)
-	Debris:AddItem(holder, 4)
 end
 
 function EffectsController.init(_self)
 	for _ = 1, IMPACT_POOL_SIZE do
 		table.insert(impactPool, newImpactFx())
+	end
+	for _ = 1, KICK_POOL do
+		table.insert(kickPool, newKick())
+	end
+	for _ = 1, LAND_POOL do
+		local dust = newKick(true)
+		dust.Color = ColorSequence.new(Ground.SandColor:Lerp(WHITE, 0.25)) -- to show against the sand
+		table.insert(landPool, dust)
 	end
 end
 

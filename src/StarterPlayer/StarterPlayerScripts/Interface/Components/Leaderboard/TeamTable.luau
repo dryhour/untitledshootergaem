@@ -6,7 +6,7 @@ local PlayerRow = require(script.Parent.PlayerRow)
 
 local HEADING = 26
 
-local TeamTable = {}
+local TeamTable = { Heading = HEADING }
 
 local function heading(title: string, color: Color3): (Frame, TextLabel)
 	local columns = Theme.Columns

@@ -13,6 +13,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
@@ -30,7 +31,11 @@ local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchCon
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local ViewmodelController = require(script.Parent.Parent.Parent.Controllers.ViewmodelController)
 
-local HINT = "CLICK BUYS  ·  RIGHT CLICK SELLS BACK, OR ASKS YOUR TEAM FOR A GUN"
+local HINTS = {
+	Keys = "CLICK BUYS  ·  RIGHT CLICK SELLS BACK, OR ASKS YOUR TEAM FOR A GUN",
+	Pad = "A BUYS  ·  X SELLS BACK, OR ASKS YOUR TEAM FOR A GUN  ·  B CLOSES",
+	Touch = "TAP BUYS  ·  HOLD SELLS BACK, OR ASKS YOUR TEAM FOR A GUN",
+}
 local KINDS = { "gadget", "ability", "expensive" } -- the row of items, as me.gadget, me.gadgetFresh, ...
 local THINGS = { gadget = "Gadget", ability = "Ability", expensive = "Expensive" } -- and what Agents calls them
 local TEAM_MAX = 5 -- cards down the side
@@ -254,6 +259,7 @@ function ShopScreen.setOpen(self, open: boolean)
 	window.gui.Enabled = open
 	window.shade.Enabled = open
 	if open then
+		window.grow()
 		preview.show(bestGun)
 	else
 		preview.hide()
@@ -266,7 +272,7 @@ end
 ---------------------------------------------------------------------
 local function build()
 	window = Window.new("ShopScreen")
-	window.message.Text = HINT
+	window.message.Text = HINTS[Keybinds.device()]
 	window.close.Activated:Connect(function()
 		ShopScreen:setOpen(false)
 	end)
@@ -312,10 +318,17 @@ function ShopScreen.start(self)
 	local action = Instance.new("InputAction")
 	action.Name = "Shop"
 	action.Parent = context
-	local binding = Instance.new("InputBinding")
-	binding.Name = "KeyboardBinding"
-	binding.KeyCode = Enum.KeyCode.B
-	binding.Parent = action
+	Keybinds.binding("Shop", action)
+	-- on a controller it only opens it: the d-pad moves about in it, and B closes it (PadMenus)
+	local pad = Instance.new("InputAction")
+	pad.Name = "OpenShop"
+	Keybinds.binding(Keybinds.Pad.Shop, pad)
+	pad.Parent = context
+	pad.Pressed:Connect(function()
+		if not MouseController.free then
+			self:setOpen(true)
+		end
+	end)
 	context.Parent = script
 	action.Pressed:Connect(function()
 		self:setOpen(not self.open)
@@ -342,7 +355,7 @@ function ShopScreen.start(self)
 			return
 		end
 		window.timer.Text = string.format("Ends in %02d:%02d", left // 60, left % 60)
-		window.message.Text = if canBuy(state) then HINT else "YOU CAN'T BUY WHILE DEAD"
+		window.message.Text = if canBuy(state) then HINTS[Keybinds.device()] else "YOU CAN'T BUY WHILE DEAD"
 	end)
 end
 

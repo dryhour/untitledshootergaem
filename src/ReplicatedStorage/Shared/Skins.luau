@@ -2,7 +2,7 @@
 -- (condition - 1) * 100000 + weapon * 100 + wrap. So never reuse or change the id of a weapon, a wrap or a condition;
 -- new ones get the next number (wraps up to 99, weapons up to 999).
 export type Wrap = { Name: string, Rarity: string, Material: string, Image: string, Knife: string, Rest: Color3?, Grip: boolean?, KnifeOnly: boolean? }
-export type Weapon = { Name: string, Model: string, Knife: boolean? }
+export type Weapon = { Name: string, Model: string, Knife: boolean?, Plain: boolean? }
 export type Skin = { Name: string, Rarity: string, Weapon: Weapon?, Wrap: Wrap?, Condition: Condition? }
 -- How worn a skin is. Chance: in percent, of any skin out of a crate. Material: what is added to the name of the wrap's
 -- material: those are copies with a scratched NormalMap, made by tools/skinwear.py (run it after adding a wrap).
@@ -65,7 +65,8 @@ Skins.Wraps = {
 	[39] = { Name = "Neon Drip", Rarity = "Legendary", Material = "Neon Drip", Image = "rbxassetid://96285826314860", Knife = "Blade", Rest = Color3.fromRGB(44, 12, 70) },
 } :: { [number]: Wrap }
 
--- The agents' guns (Agents), and the knives apart from the one everyone starts with (KnifeConfig).
+-- The agents' guns (Agents), and the knives (KnifeConfig). Plain: the knife everyone starts with. A skin for it is worth
+-- what its wrap is, and comes out of crates as the guns' do; only the other knives are rare finds in themselves.
 -- Model: its name in Assets.Models.Guns or Knives, and in WeaponModels.
 Skins.Weapons = {
 	[1] = { Name = "Charlie and Satina USP .45", Model = "Charlie and Satina USP .45" },
@@ -87,6 +88,7 @@ Skins.Weapons = {
 	[101] = { Name = "Skeleton Knife", Model = "Skeleton", Knife = true },
 	[102] = { Name = "T-Dagger", Model = "TDagger", Knife = true },
 	[103] = { Name = "Karambit", Model = "Karambit", Knife = true },
+	[104] = { Name = "Default Knife", Model = "Default", Knife = true, Plain = true },
 } :: { [number]: Weapon }
 
 Skins.KNIFE_SLOT = "Knife"
@@ -99,7 +101,7 @@ Skins.Conditions = {
 
 local CONDITION = 100000 -- what a condition is worth in an id
 
-local KNIFE_RARITY = "Mythic" -- every knife's, whatever is on it
+local KNIFE_RARITY = "Mythic" -- every knife's but the plain one's, whatever is on it
 
 -- Without a condition: fine.
 function Skins.id(weapon: number, wrap: number, condition: number?): number
@@ -168,7 +170,7 @@ for weaponId, weapon in Skins.Weapons do
 		for conditionId, condition in Skins.Conditions do
 			Skins.All[Skins.id(weaponId, wrapId, conditionId)] = {
 				Name = `{condition.Name} {wrap.Name} {weapon.Name}`,
-				Rarity = if weapon.Knife then KNIFE_RARITY else wrap.Rarity,
+				Rarity = if weapon.Knife and not weapon.Plain then KNIFE_RARITY else wrap.Rarity,
 				Weapon = weapon,
 				Wrap = wrap,
 				Condition = condition,

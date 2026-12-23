@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
+local Look = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Look"))
 local MouseController = require(script.Parent.MouseController)
 local CameraController = require(script.Parent.CameraController)
 
@@ -48,7 +49,10 @@ function SensitivityController.start(_self)
 		before = nil
 		-- Roblox's own camera has already turned by its MouseSensitivity; this multiplies that
 		local scale = Sensitivity.scale
-		if not start or math.abs(scale - 1) < 1e-3 or not ours() then
+		-- a finger that holds FIRE turns the view as well, which Roblox's camera leaves out
+		local drag = Look.buttonDrag() * Sensitivity.PerPixel
+		local dragged = drag.Magnitude > 0
+		if not start or (math.abs(scale - 1) < 1e-3 and not dragged) or not ours() then
 			return
 		end
 		local now = camera.CFrame
@@ -56,11 +60,11 @@ function SensitivityController.start(_self)
 		local yaw1, pitch1 = angles(now)
 		local turned = (yaw1 - yaw0 + math.pi) % (2 * math.pi) - math.pi
 		local tilted = pitch1 - pitch0
-		if math.abs(turned) < 1e-6 and math.abs(tilted) < 1e-6 then
+		if math.abs(turned) < 1e-6 and math.abs(tilted) < 1e-6 and not dragged then
 			return
 		end
-		local pitch = math.clamp(pitch0 + tilted * scale, -MAX_PITCH, MAX_PITCH)
-		camera.CFrame = CFrame.new(now.Position) * CFrame.fromOrientation(pitch, yaw0 + turned * scale, 0)
+		local pitch = math.clamp(pitch0 + (tilted - drag.Y) * scale, -MAX_PITCH, MAX_PITCH)
+		camera.CFrame = CFrame.new(now.Position) * CFrame.fromOrientation(pitch, yaw0 + (turned - drag.X) * scale, 0)
 	end
 	RunService:BindToRenderStep("SensitivityController", Enum.RenderPriority.Camera.Value + 1, function()
 		turn()

@@ -15,6 +15,7 @@ local BLUE = { -- each fire picture's blue one
 
 local EnemyFlames = {
 	Pictures = BLUE, -- fetched ahead of time (ContentController)
+	Ours = "OwnFlames", -- on a body that is nobody's, but shown as ours: agent select's
 	Tag = "EnemyFlames", -- on what the server makes of fire itself (the armor's orb), with its owner's id as Owner
 }
 
@@ -38,6 +39,9 @@ end
 -- The same for whoever this body belongs to; a target dummy is an enemy.
 function EnemyFlames.isEnemyBody(body: Instance?): boolean
 	if not body then
+		return false
+	end
+	if body:GetAttribute(EnemyFlames.Ours) then
 		return false
 	end
 	return body:HasTag("Dummy") or EnemyFlames.isEnemy(Bodies.idOfBody(body))

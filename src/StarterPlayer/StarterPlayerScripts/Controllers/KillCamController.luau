@@ -1,7 +1,6 @@
 -- The kill cam (FLAGS.KILL_CAM, 1v1s): after you are killed, a replay of the last few seconds through your killer's
 -- eyes, with everyone who was alive drawn as plain figures moving, crouching and holding their guns the way they did. ReplayService sends what was recorded.
 -- Then the view goes back to the normal one for your body (DeathCameraController).
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,6 +14,7 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local Held = require(Shared:WaitForChild("Held"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
@@ -24,7 +24,7 @@ local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Volume = require(Shared:WaitForChild("Volume"))
-local Echo = require(Shared:WaitForChild("Echo"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local Game = script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game")
@@ -246,21 +246,6 @@ local function stepSounds(walk: any, at: Vector3, velocity: Vector3, off: boolea
 	Volume.inReplay(function()
 		FootstepController:replay(walk, at, velocity, off, dt)
 	end)
-end
-
--- Something that was heard when it happened, again from the same place.
-local function playAgain(sound: Sound, position: Vector3, echo: boolean?)
-	local at = Instance.new("Attachment")
-	at.Position = position
-	at.Parent = workspace.Terrain
-	if echo then
-		Echo.apply(sound, position, {})
-	else
-		sound.SoundGroup = Volume.group()
-	end
-	sound.Parent = at
-	sound:Play()
-	Debris:AddItem(at, 8)
 end
 
 -- Puts in its hand what it held in `frame`, doing what it did. `gunOf` finds the copy of it, once that is here.
@@ -508,7 +493,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	-- the killer's gun is heard from where we are, in their head
 	local function gunSound(cfg: any, kind: string)
 		Volume.inReplay(function()
-			GunSounds.playAt(cfg, kind, camera.CFrame.Position)
+			GunSounds.play(cfg, kind, camera.CFrame.Position)
 		end)
 	end
 	local failed: { [number]: boolean } = {}
@@ -544,12 +529,12 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 				KnifeSwing.swing(now.swinger)
 			elseif now and not now.item and shot[2] == viewId then
 				if now.fx then
-					pcall(EffectsController.muzzleFlash, EffectsController, now.fx, now.cfg)
+					pcall(EffectsController.muzzleFlash, EffectsController, now.fx, now.cfg, now.vm.shell and ViewmodelController:toWorld(now.vm.shell.CFrame).Position)
 				end
 				now.slide:fire()
 				gunSound(now.cfg, "Fire")
 				now.cycleAt = if now.cfg.CycleDelay then clock + now.cfg.CycleDelay else nil
-				now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)))
+				now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))
 				now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
 			end
 		end
@@ -643,6 +628,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		tilt = now.tilt:step(dt)
 		local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
 		ViewmodelController:setSlide(now.vm, now.slide:step(dt, frame[10] == 1 and not reloading))
+		now.vm.aim = aimAlpha
 		ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
 		if step == "in" then
 			now.pos:kick(Vector3.new(0, 1, 0))
@@ -662,7 +648,8 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	skip.TextColor3 = Color3.new(1, 1, 1)
 	skip.TextTransparency = 0.2
 	skip.TextStrokeTransparency = 0.5
-	skip.Text = "SPACE to skip"
+	local skips = { Keys = "SPACE to skip", Pad = "A to skip", Touch = "TAP to skip" }
+	skip.Text = skips[Keybinds.device()]
 	skip.Visible = false
 	skip.Parent = gui
 
@@ -747,7 +734,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		if entry.kind == "sound" then
 			-- (the killer's own gun is played as they heard it)
 			if entry.by ~= account then
-				playAgain(entry.sound :: Sound, entry.position :: Vector3, entry.echo)
+				Audio.replay(entry.sound :: Audio.Memory, entry.position :: Vector3)
 			end
 		elseif entry.kind == "tracer" then
 			local from = data.from
@@ -813,7 +800,9 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	respawned = Players.LocalPlayer.CharacterAdded:Connect(finish) -- a new life ends it
 	skipping = UserInputService.InputBegan:Connect(function(input)
 		-- jumping uses space too, so it may count as already handled; only typing matters
-		if input.KeyCode == Enum.KeyCode.Space and not UserInputService:GetFocusedTextBox() and os.clock() - startedAt >= SKIP_AFTER then
+		local wanted = input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA
+			or input.UserInputType == Enum.UserInputType.Touch
+		if wanted and not UserInputService:GetFocusedTextBox() and os.clock() - startedAt >= SKIP_AFTER then
 			finish()
 		end
 	end)

@@ -187,4 +187,48 @@ function CoverBreak.spherecast(origin: Vector3, radius: number, move: Vector3, p
 	return ray
 end
 
+-- Whether any of `part` is really in a box, for one that has been broken: overlap checks go by the whole box a part
+-- fits in, so they still find a wall where there is only a hole. Rays through the box, both ways as a ray doesn't see
+-- what it starts inside, and raycast() above goes through the holes.
+local ACROSS = { Vector2.zero, Vector2.new(-0.9, -0.9), Vector2.new(-0.9, 0.9), Vector2.new(0.9, -0.9), Vector2.new(0.9, 0.9) }
+local function fills(part: BasePart, box: CFrame, size: Vector3): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { part }
+	local half = size / 2
+	local function hit(a: Vector3, b: Vector3): boolean
+		local from, to = box * a, box * b
+		return CoverBreak.raycast(from, to - from, params) ~= nil or CoverBreak.raycast(to, from - to, params) ~= nil
+	end
+	for _, at in ACROSS do
+		local x, z = at.X * half.X, at.Y * half.Z
+		if hit(Vector3.new(x, -half.Y, z), Vector3.new(x, half.Y, z)) then
+			return true
+		end
+	end
+	for level = -0.9, 0.9, 0.45 do
+		local y = level * half.Y
+		if
+			hit(Vector3.new(-half.X, y, 0), Vector3.new(half.X, y, 0))
+			or hit(Vector3.new(0, y, -half.Z), Vector3.new(0, y, half.Z))
+		then
+			return true
+		end
+	end
+	return false
+end
+
+-- Marks a piece a client's cut left standing: the box it fits in is still the whole wall's (CoverController).
+CoverBreak.Piece = "CutPiece"
+
+-- Whether anything solid is in a box: workspace:GetPartBoundsInBox, but not what has been blown out of it.
+function CoverBreak.blocked(box: CFrame, size: Vector3, overlap: OverlapParams): boolean
+	for _, part in workspace:GetPartBoundsInBox(box, size, overlap) do
+		if not (holes[part] or part:GetAttribute(CoverBreak.Piece)) or fills(part, box, size) then
+			return true
+		end
+	end
+	return false
+end
+
 return CoverBreak

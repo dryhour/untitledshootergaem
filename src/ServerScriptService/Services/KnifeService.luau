@@ -159,7 +159,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	end
 	nextSwing[player] = math.max(now, nextSwing[player] or 0) + Config.Interval
 	BombService:stopUse(player) -- no defusing meanwhile
-	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style)
+	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style, direction)
 	if GunService.onFire then
 		GunService.onFire(player, tool) -- for the kill cam
 	end
@@ -174,7 +174,10 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	local behind = root ~= nil
 		and flat.Magnitude > 0.05
 		and flat.Unit:Dot((root.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit) > math.cos(math.rad(Config.BackAngle))
-	DamageService:damage(victim, if behind then Config.BackDamage else Config.Damage, player)
+	DamageService:damage(victim, if behind then Config.BackDamage else Config.Damage, player, {
+		weapon = "KNIFE",
+		source = if behind then "BACKSTAB" else "MELEE",
+	})
 	DamageService:hurt(victim, origin)
 	local killed = victim.Health <= 0
 	if killed then

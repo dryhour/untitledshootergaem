@@ -5,11 +5,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
-local Volume = require(Shared:WaitForChild("Volume"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 
 local SmokeFog = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SmokeFog"))
 
@@ -75,12 +73,10 @@ local function billow(cloud: Cloud, seconds: number, quiet: boolean?)
 			if quiet then
 				continue
 			end
-			item.SoundGroup = Volume.group()
-			item.RollOffMode = Enum.RollOffMode.InverseTapered
-			item.RollOffMinDistance = SoundConfig.SmokePop.Near
-			item.RollOffMaxDistance = SoundConfig.SmokePop.Far
-			item:Play()
-			ReplayLog.sound(item, cloud.position)
+			local sound = Audio.play("SmokeHiss", holder, { Sound = item })
+			if sound then
+				ReplayLog.sound(sound, cloud.position)
+			end
 		end
 	end
 end
@@ -118,7 +114,7 @@ function SmokeController.spawn(_self, id: number, position: Vector3, seconds: nu
 	clouds[id] = cloud
 	billow(cloud, seconds, quiet)
 	if not quiet then
-		WorldSound.play("SmokePop", position, Config.BouncePitch, SoundConfig.SmokePop.Near, SoundConfig.SmokePop.Far)
+		Audio.play("SmokePop", position)
 	end
 
 	task.delay(math.max(seconds - Config.SmokeFadeTime, 0), function()

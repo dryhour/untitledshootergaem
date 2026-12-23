@@ -6,19 +6,21 @@ local Theme = require(script.Parent.Theme)
 local Header = require(script.Parent.Header)
 local TeamTable = require(script.Parent.TeamTable)
 
-local OPEN = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local CLOSE = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-local CLOSED_SCALE = 0.97
+-- It opens as every popup does (Components/Pop): sideways out of its middle. Quicker, as it is held open.
+local OPEN = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local CLOSE = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local DISPLAY_ORDER = 28
-local SCREEN_SHARE = 0.85
-local MAX_SCALE = 2
-local DESIGN_HEIGHT = 640
+local MOST = Vector2.new(0.5, 0.6) -- of the screen, at most (its height never goes over two thirds)
+local SCREEN = 1080 -- it is drawn at its own size on a screen this high, however few are in it
+local GAP = 10 -- between the header and the teams
 
 local Window = {}
 
-local function fitScale(): number
-	local size = workspace.CurrentCamera.ViewportSize * SCREEN_SHARE
-	return math.clamp(math.min(size.X / Theme.Width, size.Y / DESIGN_HEIGHT), 0.1, MAX_SCALE)
+-- With this many rows in it.
+local function fitScale(rows: number): number
+	local size = workspace.CurrentCamera.ViewportSize
+	local height = Theme.Margin * 2 + Header.Height + (GAP + TeamTable.Heading) * 2 + rows * (Theme.RowHeight + Theme.RowGap)
+	return math.max(math.min(size.X * MOST.X / Theme.Width, size.Y * MOST.Y / height, size.Y / SCREEN), 0.1)
 end
 
 function Window.new(parent: Instance)
@@ -26,7 +28,7 @@ function Window.new(parent: Instance)
 	local allies = TeamTable.new(2, "ALLIES", Theme.Ally)
 	local enemies = TeamTable.new(3, "ENEMIES", Theme.Enemy)
 	local margin = UDim.new(0, Theme.Margin)
-	local scale: UIScale = New "UIScale" { Scale = CLOSED_SCALE }
+	local scale: UIScale = New "UIScale" { Scale = 1 }
 	local panel: CanvasGroup = New "CanvasGroup" {
 		Name = "Panel",
 		Active = false,
@@ -34,15 +36,24 @@ function Window.new(parent: Instance)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = Color3.fromRGB(12, 15, 20),
 		BackgroundTransparency = 0.2,
-		GroupTransparency = 1,
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(Theme.Width, 0),
 		scale,
 		New "UIPadding" { PaddingLeft = margin, PaddingRight = margin, PaddingTop = margin, PaddingBottom = margin },
-		New "UIListLayout" { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder },
+		New "UIListLayout" { Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder },
 		header,
 		allies,
 		enemies,
+	}
+	-- what it is uncovered by, from the middle out
+	local slit: Frame = New "Frame" {
+		Name = "Slit",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0, 1),
+		panel,
 	}
 	local gui: ScreenGui = New "ScreenGui" {
 		Name = "Leaderboard",
@@ -51,36 +62,36 @@ function Window.new(parent: Instance)
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.None,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		panel,
+		slit,
 	}
 	gui.Parent = parent
 
-	local tweens: { Tween } = {}
-	local function animate(info: TweenInfo, transparency: number, size: number): Tween
-		for _, tween in tweens do
+	local tween: Tween? = nil
+	local isOpen, rows = false, 0
+	local function slide(info: TweenInfo, width: number): Tween
+		if tween then
 			tween:Cancel()
 		end
-		tweens = {
-			TweenService:Create(scale, info, { Scale = size }),
-			TweenService:Create(panel, info, { GroupTransparency = transparency }),
-		}
-		for _, tween in tweens do
-			tween:Play()
-		end
-		return tweens[2]
+		local new = TweenService:Create(slit, info, { Size = UDim2.new(0, width, 1, 0) })
+		tween = new
+		new:Play()
+		return new
+	end
+
+	-- Its size for who is in it and the screen, and open that wide.
+	local function fit()
+		scale.Scale = fitScale(rows)
+		slide(OPEN, math.ceil(Theme.Width * scale.Scale))
 	end
 
 	local function setOpen(open: boolean)
-		local fit = fitScale()
+		isOpen = open
 		if open then
-			if not gui.Enabled then
-				scale.Scale = fit * CLOSED_SCALE
-			end
 			gui.Enabled = true
-			animate(OPEN, 0, fit)
+			fit()
 			return
 		end
-		animate(CLOSE, 1, fit * CLOSED_SCALE).Completed:Once(function(result)
+		slide(CLOSE, 0).Completed:Once(function(result)
 			if result == Enum.PlaybackState.Completed then
 				gui.Enabled = false
 			end
@@ -91,6 +102,13 @@ function Window.new(parent: Instance)
 		header.set(view)
 		allies.set(view.allies, view.localId)
 		enemies.set(view.enemies, view.localId)
+		local count = #view.allies + #view.enemies
+		if count ~= rows then
+			rows = count
+			if isOpen then
+				fit() -- someone came or went
+			end
+		end
 	end
 
 	return { set = set, setTime = header.setTime, setOpen = setOpen }

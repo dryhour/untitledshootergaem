@@ -1,9 +1,10 @@
 -- Settings: a button at the top right that opens a panel in the middle of the screen, over a darkened game as
--- the shop is, with sliders for the volume, the mouse sensitivity (looking, aiming down sights, and the cursor on a
+-- the shop is, with sliders for the volumes (Shared/Volume), the mouse sensitivity (looking, aiming down sights, and the cursor on a
 -- placement map) and the minimap, switches for what is only on or off, and the way to the crosshair editor
--- (CrosshairEditor), which takes the panel's place. A slider's value can also be typed in exactly: click the number. They are saved (SettingsService) and come back next time.
+-- (CrosshairEditor) and the keybind editor (KeybindEditor), each of which takes the panel's place. A slider's value can also be typed in exactly: click the number. They are saved (SettingsService) and come back next time.
 -- The mouse has to be free (V) to click it; locking it again, or clicking outside the panel, closes it. It grows
 -- out sideways as it opens (Pop).
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,17 +15,20 @@ local UserInputService = game:GetService("UserInputService")
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
 local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
+local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 local Style = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Crates"):WaitForChild("Style"))
 local Hud = require(script.Parent.Hud)
 local CrosshairEditor = require(script.Parent:WaitForChild("CrosshairEditor"))
+local KeybindEditor = require(script.Parent:WaitForChild("KeybindEditor"))
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -33,7 +37,7 @@ local SAVE_AFTER = 1 -- seconds without a change before they are sent to be save
 local WIDTH = 420 -- of the panel
 local SLIDER_ROW, TOGGLE_ROW = 52, 34 -- how tall each is
 local FLIP = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- of a switch
-local MARGIN = 120 -- pixels kept free above and below it, on a short screen (it scrolls then)
+local ROOM = 0.8 -- of the screen's height it can have, on a short screen (it scrolls then)
 
 local Settings = {}
 
@@ -72,10 +76,9 @@ type Toggle = {
 }
 local toggles: { Toggle } = {}
 
-local volume = Volume.master().Volume -- as they set it; what is heard is nothing while muted
 local focused = true -- the game's window is the one in front
-local function applyVolume()
-	Volume.master().Volume = if ComfortSettings.mutefocus and not focused then 0 else volume
+local function applyMute()
+	Volume.mute(ComfortSettings.mutefocus and not focused)
 end
 
 local function label(name: string, text: string, size: number, font: Enum.Font): TextLabel
@@ -128,6 +131,21 @@ local function saveCrosshair()
 	end)
 end
 
+-- And for the keys.
+local keysId = 0
+local function saveKeybinds()
+	if not loaded or not networker then
+		return
+	end
+	keysId += 1
+	local id = keysId
+	task.delay(SAVE_AFTER, function()
+		if id == keysId then
+			networker:fire("saveKeybinds", Keybinds.pack())
+		end
+	end)
+end
+
 local function setSlider(slider: Slider, value: number)
 	if value ~= value then
 		value = slider.read() -- not a number
@@ -157,11 +175,10 @@ local function isPress(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
--- Our own sounds are put in the volume group when they are made (GunSounds, Echo, FootstepController);
--- this catches everything else, such as Roblox's own character sounds.
+-- Our own sounds don't use these (Shared/Audio): it is for what is left, Roblox's own character sounds.
 local function adopt(instance: Instance)
 	if instance:IsA("Sound") and instance.SoundGroup == nil then
-		instance.SoundGroup = Volume.group()
+		instance.SoundGroup = Volume.robloxSounds()
 	end
 end
 
@@ -250,6 +267,28 @@ local function addSlider(name: string, spec: any)
 	end)
 end
 
+-- A slider for one of the volumes of Shared/Volume, saved as `key`.
+local function addVolume(name: string, key: string, group: string)
+	addSlider(name, {
+		key = key,
+		min = 0,
+		max = 1,
+		read = function()
+			return Volume.get(group)
+		end,
+		write = function(value)
+			Volume.set(group, value)
+		end,
+		show = function(value)
+			return `{math.round(value * 100)}%`
+		end,
+		parse = function(text)
+			local number = tonumber((string.gsub(text, "%%", "")))
+			return if number then number / 100 else nil
+		end,
+	})
+end
+
 -- A heading over the settings under it.
 local function addHeader(text: string)
 	local heading = label(text .. "Header", text, 12, Enum.Font.GothamBold)
@@ -326,7 +365,7 @@ local function addComfort(name: string, key: string)
 		return values[key]
 	end, function(on)
 		values[key] = on
-		applyVolume() -- one of them is about the sound
+		applyMute() -- one of them is about the sound
 	end)
 end
 
@@ -371,26 +410,13 @@ function Settings.init(_self)
 	title.Position = UDim2.fromOffset(12, 8)
 	title.Size = UDim2.new(1, -24, 0, 22)
 	content = 38
-	addHeader("SOUND AND MOUSE")
-	addSlider("Volume", {
-		key = "volume",
-		min = 0,
-		max = 1,
-		read = function()
-			return volume
-		end,
-		write = function(value)
-			volume = value
-			applyVolume()
-		end,
-		show = function(value)
-			return `{math.round(value * 100)}%`
-		end,
-		parse = function(text)
-			local number = tonumber((string.gsub(text, "%%", "")))
-			return if number then number / 100 else nil
-		end,
-	})
+	addHeader("SOUND")
+	addVolume("Master volume", "volume", "Master")
+	addVolume("Music", "music", "Music")
+	addVolume("Sound effects", "sfx", "SFX")
+	addVolume("Ambient", "ambient", "Ambient")
+	addVolume("Interface", "ui", "UI")
+	addHeader("LOOKING")
 	addSlider("Sensitivity", {
 		key = "hip",
 		min = Sensitivity.MinHip,
@@ -467,6 +493,26 @@ function Settings.init(_self)
 		MinimapSettings.zoomed = on
 	end)
 	addHeader("GAMEPLAY")
+	addSlider("Weapon left / right", { -- of what is in our hands, from where it is held by itself
+		key = "viewside",
+		min = ViewmodelSettings.MinSide,
+		max = ViewmodelSettings.MaxSide,
+		read = function()
+			return ViewmodelSettings.side
+		end,
+		write = function(value)
+			-- easy to put back in the middle
+			ViewmodelSettings.side = if math.abs(value) < ViewmodelSettings.MaxSide * 0.03 then 0 else value
+		end,
+		show = function(value)
+			local percent = math.round(value / ViewmodelSettings.MaxSide * 100)
+			return if math.abs(percent) < 3 then "0" else tostring(percent)
+		end,
+		parse = function(text)
+			local number = tonumber(text)
+			return if number then number / 100 * ViewmodelSettings.MaxSide else nil
+		end,
+	})
 	addComfort("Reload by itself when empty", "autoreload")
 	addComfort("Mouse wheel changes weapon", "scrollswap")
 	addComfort("Mute when the game isn't in focus", "mutefocus")
@@ -483,7 +529,7 @@ function Settings.init(_self)
 		VignetteSettings.enabled = on
 	end)
 	addComfort("Headshot kill flash", "headflash")
-	-- under them, the way to the crosshair editor
+	-- under them, the way to the two editors
 	Style.button("EDIT CROSSHAIR", true, {
 		Name = "EditCrosshair",
 		Position = UDim2.fromOffset(12, content + 4),
@@ -493,6 +539,17 @@ function Settings.init(_self)
 		dragging = nil
 		Pop.close(panel)
 		CrosshairEditor:setOpen(true)
+	end)
+	content += 42
+	Style.button("EDIT KEYBINDS", true, {
+		Name = "EditKeybinds",
+		Position = UDim2.fromOffset(12, content + 4),
+		Size = UDim2.new(1, -24, 0, 34),
+		Parent = panel,
+	}).Activated:Connect(function()
+		dragging = nil
+		Pop.close(panel)
+		KeybindEditor:setOpen(true)
 	end)
 	content += 50
 	panel.CanvasSize = UDim2.fromOffset(0, content)
@@ -524,6 +581,9 @@ function Settings.init(_self)
 	CrosshairEditor:build(gui, saveCrosshair, function()
 		Settings:setOpen(false)
 	end)
+	KeybindEditor:build(gui, saveKeybinds, function()
+		Settings:setOpen(false)
+	end)
 	shade.Parent = playerGui
 	gui.Parent = playerGui
 end
@@ -534,12 +594,27 @@ function Settings.setOpen(_self, open: boolean)
 	shade.Enabled = open
 	if open then
 		-- all of it, or as much as the screen has room for, and it scrolls
-		local room = workspace.CurrentCamera.ViewportSize.Y - MARGIN * 2
+		local room = workspace.CurrentCamera.ViewportSize.Y * ROOM
 		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, math.min(content, 150), content)))
 	else
 		Pop.close(panel)
 		CrosshairEditor:setOpen(false)
+		KeybindEditor:setOpen(false)
 	end
+end
+
+function Settings.isOpen(): boolean
+	return shade ~= nil and shade.Enabled
+end
+
+-- What is open of it: the panel, or the editor in its place.
+function Settings.panel(): GuiObject
+	for _, child in gui:GetChildren() do
+		if child:IsA("GuiObject") and child ~= button and child.Visible then
+			return child
+		end
+	end
+	return panel
 end
 
 -- Called by SettingsService: what they saved last time (nil for each one they never changed).
@@ -557,6 +632,9 @@ function Settings.loaded(_self, values: any)
 				setToggle(toggle, value)
 			end
 		end
+		if values.keybinds then
+			Keybinds.unpack(values.keybinds)
+		end
 		local saved = CrosshairSettings.unpack(values.crosshair)
 		if saved then
 			CrosshairSettings.mine = saved
@@ -569,11 +647,11 @@ end
 function Settings.start(self)
 	UserInputService.WindowFocusReleased:Connect(function()
 		focused = false
-		applyVolume()
+		applyMute()
 	end)
 	UserInputService.WindowFocused:Connect(function()
 		focused = true
-		applyVolume()
+		applyMute()
 	end)
 	task.spawn(function() -- it waits for SettingsService
 		networker = Networker.client.new("SettingsService", self)
@@ -582,7 +660,18 @@ function Settings.start(self)
 	button.Activated:Connect(function()
 		self:setOpen(not shade.Enabled)
 	end)
+	-- on a controller, the d-pad moves the slider that is selected
+	UserInputService.InputBegan:Connect(function(input)
+		local way = if input.KeyCode == Enum.KeyCode.DPadRight then 1 elseif input.KeyCode == Enum.KeyCode.DPadLeft then -1 else 0
+		for _, slider in if way ~= 0 then sliders else {} do
+			if GuiService.SelectedObject == slider.hitbox then
+				setSlider(slider, math.clamp(slider.read() + way * (slider.max - slider.min) / 20, slider.min, slider.max))
+			end
+		end
+	end)
 	for _, slider in sliders do
+		slider.hitbox.NextSelectionLeft, slider.hitbox.NextSelectionRight = slider.hitbox, slider.hitbox
+		slider.value.Selectable = false
 		slider.hitbox.InputBegan:Connect(function(input)
 			if isPress(input) then
 				dragging = slider

@@ -14,6 +14,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local BombService = require(script.Parent.BombService)
 local GrenadeService = require(script.Parent.GrenadeService)
+local KillFeedService = require(script.Parent.KillFeedService)
 local TeamService = require(script.Parent.TeamService)
 local AbilityService = require(script.Parent.AbilityService)
 local InventoryService = require(script.Parent.InventoryService)
@@ -157,7 +158,7 @@ function RoundService.watch(_self, player: Player, given: any)
 end
 
 -- Called by SpectateController: a dead attacker with nobody left to watch looks at the planted bomb. What is loaded
--- for them goes by a part of our own, as the bomb's goes away when the round ends.
+-- for them goes by a part of our own, as the bomb's goes away when it explodes.
 local bombFocus: Part? = nil
 function RoundService.watchBomb(_self, player: Player)
 	local position = BombService:where()
@@ -189,6 +190,7 @@ function RoundService.play(self)
 	GrenadeService:reset() -- cover whole again
 	AbilityService:reset()
 	InventoryService:clear()
+	KillFeedService:newRound()
 	if not FLAGS.MATCHES_ENABLED then
 		TeamService:balance() -- in a match the teams stay as they are (MatchService)
 	end
@@ -218,7 +220,7 @@ function RoundService.play(self)
 			BombService:finish("timeUp") -- nobody planted it in time
 		elseif not BombService:isPlanted() and eliminated("Attackers") then
 			BombService:finish("attackersDead")
-		elseif eliminated("Defenders") then -- planted or not: nobody is left to defuse it
+		elseif eliminated("Defenders") then -- planted or not: nobody is left to defuse it (it ticks on: BombService)
 			BombService:finish("defendersDead")
 		end
 		task.wait(0.1)

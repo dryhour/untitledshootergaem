@@ -2,7 +2,9 @@
 -- sides. Each has its picture, its key, and how long until it is ready again.
 --   bar.Q, bar.E, bar.Gadget: box.set(state), nil hides it.
 local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local ItemIcon = require(script.Parent.Parent.ItemIcon)
@@ -94,7 +96,7 @@ local function box(name: string, look: Look)
 			icon.set(state.item, state.name)
 		end
 		icon.fade(if state.ready then 0 else 0.65)
-		key.Text = state.key
+		key.Text = if Keybinds.device() == "Touch" then "" else Keybinds.hint(state.key) -- (there it is tapped itself)
 		key.TextTransparency = if state.ready then 0 else 0.5
 		note.Visible = state.note ~= nil
 		note.Text = state.note or ""

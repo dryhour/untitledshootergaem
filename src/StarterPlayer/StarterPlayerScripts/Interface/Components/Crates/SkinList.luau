@@ -1,6 +1,6 @@
 -- The skins a player owns, a card for each kind, to put on and take off: a section for each gun, and one for the knives.
---   SkinList.new(list, toggle) -> { set(skins, equipped) }: `list` is a ScrollingFrame with a list layout; toggle(id) is called
---   when a card's button is pressed. `skins` is how many of each, by id (Skins); `equipped` what is on, by Skins.slot.
+--   SkinList.new(list, toggle, inspect) -> { set(skins, equipped) }: `list` is a ScrollingFrame with a list layout; toggle(id) is called
+--   when a card's button is pressed, and inspect(reward) by the one next to it (InspectPanel). `skins` is how many of each, by id (Skins); `equipped` what is on, by Skins.slot.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local New = require(script.Parent.Parent.New)
@@ -11,11 +11,12 @@ local SkinList = {}
 
 local TILE = Vector2.new(244, 158)
 local BUTTON = 36
+local INSPECT = 84 -- how wide the button to look at it is
 local CELL = TILE + Vector2.new(0, BUTTON + 6) -- how big a card is
 local GAP = 14
 local HEADER = 30 -- the bar with the weapon's name
 
-function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
+function SkinList.new(list: ScrollingFrame, toggle: (number) -> (), inspect: (any) -> ())
 	local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins")) :: any
 	local Rarities = require(ReplicatedStorage.Shared:WaitForChild("Rarities")) :: any
 
@@ -89,14 +90,15 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 
 	local function make(id: number, parent: Frame): Card
 		local skin = Skins.All[id]
-		local tile = RewardTile.new({
+		local reward = {
 			Name = skin.Wrap.Name,
 			Weapon = skin.Weapon.Name,
 			Model = skin.Weapon.Model,
 			Wrap = skin.Wrap,
 			Rarity = Rarities[skin.Rarity],
 			Condition = skin.Condition,
-		}, TILE, {})
+		}
+		local tile = RewardTile.new(reward, TILE, {})
 		local outline = New "UIStroke" { Color = Style.Good, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter, Parent = tile.frame }
 		local count = Style.text(13, {
 			Name = "Count",
@@ -111,9 +113,19 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 		local button = Style.button("EQUIP", true, {
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.fromScale(0, 1),
-			Size = UDim2.new(1, 0, 0, BUTTON),
+			Size = UDim2.new(1, -INSPECT - 6, 0, BUTTON),
 			Parent = frame,
 		})
+		local look = Style.button("INSPECT", false, {
+			Name = "Inspect",
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.fromScale(1, 1),
+			Size = UDim2.fromOffset(INSPECT, BUTTON),
+			Parent = frame,
+		})
+		look.Activated:Connect(function()
+			inspect(reward)
+		end)
 		button.Activated:Connect(function()
 			toggle(id)
 		end)
@@ -181,7 +193,7 @@ function SkinList.new(list: ScrollingFrame, toggle: (number) -> ())
 			local knives = slot == Skins.KNIFE_SLOT
 			section.on.Text = if on
 				then `{if knives then Skins.All[on].Name else `{Skins.All[on].Condition.Name} {Skins.All[on].Wrap.Name}`} EQUIPPED`
-				elseif knives and not ownsKnife then "NONE YET: A RARE DROP FROM CASES"
+				elseif knives and not ownsKnife then "NONE YET: THEY COME OUT OF CASES"
 				elseif knives then "DEFAULT KNIFE EQUIPPED"
 				else "NO SKIN EQUIPPED"
 			section.on.TextColor3 = if on then Style.Good else Style.Soft

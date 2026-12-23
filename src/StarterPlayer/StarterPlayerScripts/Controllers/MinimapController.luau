@@ -6,11 +6,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Minimap = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Minimap"))
 local CoverController = require(script.Parent.CoverController)
 local MouseController = require(script.Parent.MouseController)
 
-local KEYS = { Enum.KeyCode.M, Enum.KeyCode.ButtonSelect }
+local TAP = 0.3 -- seconds: View on a controller opens the map when tapped; held, it shows the leaderboard (Leaderboard)
 local KEEP = { MapContext = true, PingContext = true } -- the open map's own: M to close it, Z and clicks to ping
 
 local player = Players.LocalPlayer
@@ -60,18 +61,27 @@ function MinimapController.start(_self)
 	context.Name = "MapContext"
 	local action = Instance.new("InputAction")
 	action.Name = "Map"
-	for _, key in KEYS do
-		local binding = Instance.new("InputBinding")
-		binding.Name = key.Name
-		binding.KeyCode = key
-		binding.Parent = action
-	end
+	Keybinds.binding("Map", action)
 	action.Parent = context
-	action.Pressed:Connect(function()
+	local function toggle()
 		if Minimap.isOpen() then
 			Minimap.setOpen(false)
 		elseif Minimap.canOpen() then
 			Minimap.setOpen(true)
+		end
+	end
+	action.Pressed:Connect(toggle)
+	local pad = Instance.new("InputAction")
+	pad.Name = "MapTap"
+	Keybinds.binding(Keybinds.Pad.Map, pad)
+	pad.Parent = context
+	local since = 0
+	pad.Pressed:Connect(function()
+		since = os.clock()
+	end)
+	pad.Released:Connect(function()
+		if os.clock() - since < TAP then
+			toggle()
 		end
 	end)
 	context.Parent = script

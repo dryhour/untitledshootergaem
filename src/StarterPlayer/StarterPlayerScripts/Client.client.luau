@@ -2,6 +2,11 @@
 -- The main menu place has no Assets or Map, so the game's controllers would error there. Only the menu's own run.
 local MENU_PLACE = 90881652790568
 local MENU_MODULES = { InterfaceController = true, CmdrController = true, AnnounceController = true }
+
+-- phones and tablets are held sideways, whichever way round (the project sets it for StarterGui too, from the start)
+local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
+playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+
 local controllers = {}
 for _, module in script.Parent:WaitForChild("Controllers"):GetChildren() do
 	if game.PlaceId ~= MENU_PLACE or MENU_MODULES[module.Name] then

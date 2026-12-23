@@ -12,6 +12,7 @@ local GAP = 14
 local SIZE = Vector2.new(CARD.X * 4 + GAP * 3 + 40, CARD.Y + 100)
 
 local gui: ScreenGui? = nil
+local window: Frame -- the panel in it
 
 local function comma(number: number): string
 	local text = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -53,6 +54,7 @@ local function build(): ScreenGui
 		scale,
 	})
 	panel.Parent = shade
+	window = panel
 
 	Style.text(22, { Text = "GET SEIGE POINTS", Position = UDim2.fromOffset(20, 18), Size = UDim2.new(1, -80, 0, 26), Parent = panel })
 	Style.text(13, {
@@ -69,6 +71,7 @@ local function build(): ScreenGui
 		Parent = panel,
 	})
 	close.Activated:Connect(function()
+		panel.Visible = false -- so that it grows out again next time (Pop)
 		screen.Enabled = false
 	end)
 
@@ -153,6 +156,8 @@ function PointsShop.open()
 	local screen = gui or build()
 	gui = screen
 	screen.Enabled = true
+	local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop")) :: any
+	Pop.open(window, UDim2.fromOffset(SIZE.X, SIZE.Y))
 end
 
 return PointsShop

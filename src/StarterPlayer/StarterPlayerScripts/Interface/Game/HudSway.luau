@@ -95,4 +95,28 @@ function HudSway.add(part: GuiObject, strength: number?)
 	end
 end
 
+-- Where `part` rests, without its drift.
+local function find(part: GuiObject): Part?
+	for _, item in parts do
+		if item.part == part or (item.part == part.Parent and item.part:GetAttribute("GlitchWrap")) then
+			return item
+		end
+	end
+	return nil
+end
+
+function HudSway.rest(part: GuiObject): UDim2
+	local item = find(part)
+	return if item then item.base else part.Position
+end
+
+-- Puts it somewhere else, for good.
+function HudSway.place(part: GuiObject, position: UDim2)
+	local item = find(part)
+	if item then
+		item.base = position
+	end
+	(if item then item.part else part).Position = position
+end
+
 return HudSway

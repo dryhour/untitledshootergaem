@@ -190,7 +190,9 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 		table.insert(shots, shot)
 
 		for _, hit in path.hits do -- drones and cameras can be shot
-			AbilityService:shot(hit.result.Instance, cfg.Damage.Body, player)
+			if AbilityService:shot(hit.result.Instance, cfg.Damage.Body, player, shots) then
+				self.networker:fire(player, "hitConfirm", false, false, hit.result.Position) -- the Airstrike's jet
+			end
 			GrenadeService:shootCover(hit.result.Instance, hit.result.Position, cfg.Damage.Body, player)
 		end
 
@@ -202,13 +204,14 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 				continue
 			end
 			local zone = Ballistics.zone(result.Instance)
-			local hit = hits[humanoid] or { damage = 0, seen = false, head = false, part = result.Instance, position = result.Position, normal = result.Normal, direction = pellet }
+			local hit = hits[humanoid] or { damage = 0, zones = { Head = 0, Body = 0, Legs = 0 }, seen = false, head = false, part = result.Instance, position = result.Position, normal = result.Normal, direction = pellet }
 			hits[humanoid] = hit
 			-- the marker is for shots that went straight to them: not through a wall, nor through smoke
 			if not struck.walled and not GrenadeService:smokeBetween(origin, result.Position) then
 				hit.seen = true
 			end
 			hit.damage += cfg.Damage[zone] * Ballistics.falloff(struck.distance, cfg) * struck.kept
+			hit.zones[zone] += 1
 			if zone == "Head" then
 				hit.head = true
 				hit.position = result.Position
@@ -219,7 +222,14 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 	local markers = {} -- hitmarkers for the shooter
 	for humanoid, hit in hits do
 		local damage = math.round(hit.damage)
-		DamageService:damage(humanoid, damage, player)
+		DamageService:damage(humanoid, damage, player, {
+			weapon = cfg.DisplayName,
+			gun = tool:GetAttribute("GunType"),
+			source = "GUN",
+			head = hit.zones.Head,
+			body = hit.zones.Body,
+			legs = hit.zones.Legs,
+		})
 		DamageService:hurt(humanoid, origin, true)
 		if humanoid.Health <= 0 and humanoid.Parent then
 			local knock = KNOCK + KNOCK_PER_DAMAGE * math.min(damage, 150)

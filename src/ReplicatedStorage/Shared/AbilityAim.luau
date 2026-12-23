@@ -2,8 +2,11 @@
 -- marker that shows cyan is one the server accepts.
 local Shared = script.Parent
 local Config = require(Shared:WaitForChild("AbilityConfig"))
+local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
+
+type Hit = CoverBreak.Hit -- (its rays go through the holes blown in cover)
 
 local AbilityAim = {}
 
@@ -19,6 +22,14 @@ function AbilityAim.overlap(): OverlapParams
 	overlap.FilterDescendantsInstances = GrenadeFlight.params().FilterDescendantsInstances
 	overlap.RespectCanCollide = true
 	return overlap
+end
+
+-- Whether this is one of the walls of light between the teams in the buy phase (TeamWalls). They stop abilities, but
+-- nothing goes on them: they are gone a moment later.
+function AbilityAim.barrier(part: Instance?): boolean
+	local map = CurrentMap.get()
+	local walls = map and map:FindFirstChild("TeamWalls")
+	return part ~= nil and walls ~= nil and part:IsDescendantOf(walls)
 end
 
 -- Where the feet of a character are.
@@ -44,16 +55,16 @@ AbilityAim.flat = flat
 -- The spot a look at the world picks: a floor, or the top of a ledge whose side the look meets.
 function AbilityAim.riftPick(origin: Vector3, direction: Vector3): Vector3?
 	local params = GrenadeFlight.params()
-	local hit = workspace:Raycast(origin, direction.Unit * (Config.Rift.Range + 60), params)
+	local hit = CoverBreak.raycast(origin, direction.Unit * (Config.Rift.Range + 60), params)
 	if not hit then
 		return nil
 	end
-	if hit.Normal.Y > FLOOR then
+	if hit.Normal.Y > FLOOR or AbilityAim.barrier(hit.Instance) then
 		return hit.Position
 	end
 	-- the face of a ledge: snap onto its top
 	local over = hit.Position - hit.Normal * 0.9 + Vector3.yAxis * 5
-	local top = workspace:Raycast(over, Vector3.yAxis * -6, params)
+	local top = CoverBreak.raycast(over, Vector3.yAxis * -6, params)
 	if top and top.Normal.Y > FLOOR then
 		return top.Position
 	end
@@ -87,9 +98,12 @@ function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?, slack: number?): (b
 		return false, "NO TARGET", nil
 	end
 	local params = GrenadeFlight.params()
-	local floor = workspace:Raycast(spot + Vector3.yAxis * 1.2, Vector3.yAxis * -2.6, params)
+	local floor = CoverBreak.raycast(spot + Vector3.yAxis * 1.2, Vector3.yAxis * -2.6, params)
 	if not floor or floor.Normal.Y < FLOOR then
 		return false, "NO FLOOR", spot
+	end
+	if AbilityAim.barrier(floor.Instance) then
+		return false, "NOT ON BARRIERS", spot
 	end
 	local landing = floor.Position
 	if (landing - feet).Magnitude > Config.Rift.Range + extra then
@@ -103,14 +117,14 @@ function AbilityAim.riftCheck(feet: Vector3, spot: Vector3?, slack: number?): (b
 	end
 	-- room for the feet: floor under each side of them
 	for _, off in { Vector3.new(1.1, 0, 0), Vector3.new(-1.1, 0, 0), Vector3.new(0, 0, 1.1), Vector3.new(0, 0, -1.1) } do
-		local under = workspace:Raycast(landing + off + Vector3.yAxis * 1, Vector3.yAxis * -2.2, params)
+		local under = CoverBreak.raycast(landing + off + Vector3.yAxis * 1, Vector3.yAxis * -2.2, params)
 		if not under then
 			return false, "TOO SMALL", landing
 		end
 	end
 	-- and for the body above them
 	local box = CFrame.new(landing + Vector3.yAxis * 3.2)
-	if #workspace:GetPartBoundsInBox(box, Vector3.new(2.2, 5.6, 2.2), AbilityAim.overlap()) > 0 then
+	if CoverBreak.blocked(box, Vector3.new(2.2, 5.6, 2.2), AbilityAim.overlap()) then
 		return false, "BLOCKED", landing
 	end
 	return true, nil, landing
@@ -126,7 +140,7 @@ function AbilityAim.riftBest(origin: Vector3, direction: Vector3, feet: Vector3,
 	end
 	local params = GrenadeFlight.params()
 	local reach = Config.Rift.Range
-	local hit = workspace:Raycast(origin, direction.Unit * reach, params)
+	local hit = CoverBreak.raycast(origin, direction.Unit * reach, params)
 	if hit then
 		reach = math.min(reach, Vector3.new(hit.Position.X - feet.X, 0, hit.Position.Z - feet.Z).Magnitude + 1.5)
 	end
@@ -135,12 +149,12 @@ function AbilityAim.riftBest(origin: Vector3, direction: Vector3, feet: Vector3,
 	while distance >= 3 do
 		local column = feet + way * distance
 		-- the floor in that column, from a little above the highest it may be
-		local down = workspace:Raycast(column + Vector3.yAxis * (rise + 1), Vector3.yAxis * -(rise * 2 + 4), params)
+		local down = CoverBreak.raycast(column + Vector3.yAxis * (rise + 1), Vector3.yAxis * -(rise * 2 + 4), params)
 		if down and down.Normal.Y > FLOOR then
 			local ok, _, landing = AbilityAim.riftCheck(feet, down.Position)
 			if ok and landing then
-				local blocked = workspace:Raycast(head, landing + Vector3.yAxis * 2.5 - head, params) ~= nil
-					and workspace:Raycast(head, landing + Vector3.yAxis * 4.5 - head, params) ~= nil
+				local blocked = CoverBreak.raycast(head, landing + Vector3.yAxis * 2.5 - head, params) ~= nil
+					and CoverBreak.raycast(head, landing + Vector3.yAxis * 4.5 - head, params) ~= nil
 				if not blocked then
 					return landing
 				end
@@ -160,21 +174,21 @@ end
 ---------------------------------------------------------------------
 -- Shock and Dropcam: on a wall
 ---------------------------------------------------------------------
-function AbilityAim.wall(origin: Vector3, direction: Vector3, reach: number): RaycastResult?
-	local hit = workspace:Raycast(origin, direction.Unit * reach, GrenadeFlight.params())
-	if hit and math.abs(hit.Normal.Y) < WALL then
+function AbilityAim.wall(origin: Vector3, direction: Vector3, reach: number): Hit?
+	local hit = CoverBreak.raycast(origin, direction.Unit * reach, GrenadeFlight.params())
+	if hit and math.abs(hit.Normal.Y) < WALL and not AbilityAim.barrier(hit.Instance) then
 		return hit
 	end
 	return nil
 end
 
 -- Straight down from a point, onto whatever is below.
-function AbilityAim.below(point: Vector3, depth: number?): RaycastResult?
-	return workspace:Raycast(point, Vector3.yAxis * -(depth or 60), GrenadeFlight.params())
+function AbilityAim.below(point: Vector3, depth: number?): Hit?
+	return CoverBreak.raycast(point, Vector3.yAxis * -(depth or 60), GrenadeFlight.params())
 end
 
 -- Where a Dropcam sits on a wall: lens out, off the wall by enough that it falls clear of it.
-function AbilityAim.mount(hit: RaycastResult): CFrame
+function AbilityAim.mount(hit: Hit): CFrame
 	local out = flat(hit.Normal) or hit.Normal
 	return CFrame.lookAlong(hit.Position + out * 0.55, out)
 end
@@ -184,17 +198,17 @@ end
 ---------------------------------------------------------------------
 -- Where a throw this way lands, and whether that is a floor it can stick to.
 function AbilityAim.floorPick(origin: Vector3, direction: Vector3, reach: number): (Vector3, boolean)
-	local hit = workspace:Raycast(origin, direction.Unit * reach, GrenadeFlight.params())
+	local hit = CoverBreak.raycast(origin, direction.Unit * reach, GrenadeFlight.params())
 	if not hit then
 		return origin + direction.Unit * reach, false
 	end
-	return hit.Position, hit.Normal.Y > 0.6
+	return hit.Position, hit.Normal.Y > 0.6 and not AbilityAim.barrier(hit.Instance)
 end
 
 -- The floor at a point it was thrown to, if it can stick there.
-function AbilityAim.floorAt(point: Vector3): RaycastResult?
-	local hit = workspace:Raycast(point + Vector3.yAxis * 1.5, Vector3.yAxis * -3, GrenadeFlight.params())
-	if hit and hit.Normal.Y > 0.6 then
+function AbilityAim.floorAt(point: Vector3): Hit?
+	local hit = CoverBreak.raycast(point + Vector3.yAxis * 1.5, Vector3.yAxis * -3, GrenadeFlight.params())
+	if hit and hit.Normal.Y > 0.6 and not AbilityAim.barrier(hit.Instance) then
 		return hit
 	end
 	return nil
@@ -213,11 +227,11 @@ end
 local MAP_DROP = 30 -- how far below the level a floor still belongs to it
 local MAP_ROOFS = 6 -- the most roofs over each other it looks under
 
-local function mapColumn(x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
+local function mapColumn(x: number, z: number, level: number, rise: number, ceiling: number): (Hit?, string?)
 	local params = GrenadeFlight.params()
 	local from, bottom = level + rise, level - MAP_DROP
 	for _ = 0, MAP_ROOFS do
-		local hit = workspace:Raycast(Vector3.new(x, from, z), Vector3.yAxis * (bottom - from), params)
+		local hit = CoverBreak.raycast(Vector3.new(x, from, z), Vector3.yAxis * (bottom - from), params)
 		if not hit then
 			break
 		end
@@ -226,7 +240,7 @@ local function mapColumn(x: number, z: number, level: number, rise: number, ceil
 			from = hit.Position.Y - 0.05 -- a roof: on down from inside it
 		elseif hit.Normal.Y <= 0.6 then
 			break
-		elseif not AbilityAim.clearAbove(hit.Position) then
+		elseif AbilityAim.barrier(part) or not AbilityAim.clearAbove(hit.Position) then
 			return nil, "BLOCKED"
 		else
 			return hit, nil
@@ -236,12 +250,12 @@ local function mapColumn(x: number, z: number, level: number, rise: number, ceil
 end
 
 local NEAR = 0.9 -- studs round the spot it looks for one that works: a sill or a rail is thin on the map
-function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
+function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, ceiling: number): (Hit?, string?)
 	local floor, why = mapColumn(x, z, level, rise, ceiling)
 	if floor then
 		return floor, nil
 	end
-	local best: RaycastResult? = nil
+	local best: Hit? = nil
 	for i = 0, 7 do
 		local angle = i * math.pi / 4
 		local near = mapColumn(x + math.cos(angle) * NEAR, z + math.sin(angle) * NEAR, level, rise, ceiling)
@@ -252,9 +266,12 @@ function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, 
 	return best, if best then nil else why
 end
 
--- The same, but no further from feet at `feet` than Fire Crackers reach: past that, the furthest floor toward the spot.
-function AbilityAim.mapReach(feet: Vector3, x: number, z: number, level: number, rise: number, ceiling: number): (RaycastResult?, string?)
-	local reach = Config.Crackers.Reach - 0.5
+-- What is placed from the map: its part of AbilityConfig (Fire Crackers' where none is given).
+type Placed = { Reach: number, Climb: number }
+
+-- The same, but no further from feet at `feet` than it reaches: past that, the furthest floor toward the spot.
+function AbilityAim.mapReach(feet: Vector3, x: number, z: number, level: number, rise: number, ceiling: number, rules: Placed?): (Hit?, string?)
+	local reach = (rules or Config.Crackers).Reach - 0.5
 	local away = Vector3.new(x - feet.X, 0, z - feet.Z)
 	if away.Magnitude <= reach then
 		return AbilityAim.mapFloor(x, z, level, rise, ceiling)
@@ -273,13 +290,13 @@ end
 
 -- Whether there is room to stand on a floor here.
 function AbilityAim.clearAbove(point: Vector3): boolean
-	return #workspace:GetPartBoundsInBox(CFrame.new(point + Vector3.yAxis * 1.6), Vector3.new(0.8, 2.4, 0.8), AbilityAim.overlap()) == 0
+	return not CoverBreak.blocked(CFrame.new(point + Vector3.yAxis * 1.6), Vector3.new(0.8, 2.4, 0.8), AbilityAim.overlap())
 end
 
 -- Whether a marked spot is in reach of feet at `feet`, or why not. `slack`: studs more to allow (the server,
 -- as they may have moved a little since).
-function AbilityAim.mapCheck(feet: Vector3, spot: Vector3, slack: number?): (boolean, string?)
-	local info = Config.Crackers
+function AbilityAim.mapCheck(feet: Vector3, spot: Vector3, slack: number?, rules: Placed?): (boolean, string?)
+	local info = rules or Config.Crackers
 	local extra = slack or 0
 	if Vector3.new(spot.X - feet.X, 0, spot.Z - feet.Z).Magnitude > info.Reach + extra then
 		return false, "NO FLOOR"
@@ -306,7 +323,7 @@ end
 local MUD_STEP = 1 / 40
 
 -- One throw, `strength` (0 to 1) of its full speed. Also how far off along the ground it lands.
-local function mudThrow(origin: Vector3, direction: Vector3, strength: number, params: RaycastParams): ({ Vector3 }, RaycastResult?, number)
+local function mudThrow(origin: Vector3, direction: Vector3, strength: number, params: RaycastParams): ({ Vector3 }, Hit?, number)
 	local info = Config.Mud
 	local position = origin + direction * 1.5
 	local velocity = direction * info.Speed * strength + Vector3.yAxis * info.Lift
@@ -314,11 +331,11 @@ local function mudThrow(origin: Vector3, direction: Vector3, strength: number, p
 	for _ = 1, math.floor(3 / MUD_STEP) do
 		velocity += Vector3.yAxis * -info.Gravity * MUD_STEP
 		local move = velocity * MUD_STEP
-		local hit = workspace:Spherecast(position, 0.35, move, params)
+		local hit = CoverBreak.spherecast(position, 0.35, move, params)
 		if hit then
 			position += move.Unit * math.max(hit.Distance - 0.02, 0)
 			table.insert(points, position)
-			if hit.Normal.Y >= FLOOR then
+			if hit.Normal.Y >= FLOOR and not AbilityAim.barrier(hit.Instance) then
 				return points, hit, Vector3.new(hit.Position.X - origin.X, 0, hit.Position.Z - origin.Z).Magnitude
 			end
 			-- off a wall (or a ceiling), losing some speed
@@ -335,7 +352,7 @@ end
 -- The points the ball passes through (MUD_STEP apart) and the floor it bursts on; why not, if it meets none. Aimed
 -- further than its Range it is thrown softer, to land inside it. Server and client run the same steps.
 local MUD_TRIES = 6
-function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, RaycastResult?, string?)
+function AbilityAim.mudPath(origin: Vector3, direction: Vector3): ({ Vector3 }, Hit?, string?)
 	local range = Config.Mud.Range
 	local params = GrenadeFlight.params()
 	local strength = 1
@@ -353,18 +370,20 @@ end
 AbilityAim.MUD_STEP = MUD_STEP
 
 ---------------------------------------------------------------------
--- Shock: thrown like a grenade, it sticks to the first thing it touches
+-- Shock: thrown like a grenade, it sticks to the first thing it touches (but bounces off the barriers)
 ---------------------------------------------------------------------
 local SHOCK_STEP = 1 / 40
 
 -- The points the ball passes through (SHOCK_STEP apart) and what it sticks to, if it touches anything in
 -- time; why not otherwise. Server and client run the same steps.
-function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?): ({ Vector3 }, RaycastResult?, string?)
+function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?): ({ Vector3 }, Hit?, string?)
 	local info = Config.Shock
 	local params = GrenadeFlight.params()
 	-- right up against a wall: it sticks there
-	local close = workspace:Raycast(origin, direction * 1.5, params)
-	if close then
+	local close = CoverBreak.raycast(origin, direction * 1.5, params)
+	if close and AbilityAim.barrier(close.Instance) then
+		return { origin, close.Position }, nil, "NOT ON BARRIERS"
+	elseif close then
 		return { origin, close.Position }, close, nil
 	end
 	local position = origin + direction * 1.5
@@ -375,12 +394,18 @@ function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?
 	for _ = 1, math.floor(info.Flight / SHOCK_STEP) do
 		velocity += Vector3.yAxis * -info.Gravity * SHOCK_STEP
 		local move = velocity * SHOCK_STEP
-		local hit = workspace:Spherecast(position, 0.3, move, params)
+		local hit = CoverBreak.spherecast(position, 0.3, move, params)
 		if hit then
-			table.insert(points, position + move.Unit * math.max(hit.Distance - 0.02, 0))
-			return points, hit, nil
+			position += move.Unit * math.max(hit.Distance - 0.02, 0)
+			if not AbilityAim.barrier(hit.Instance) then
+				table.insert(points, position)
+				return points, hit, nil
+			end
+			velocity = (velocity - hit.Normal * 2 * velocity:Dot(hit.Normal)) * 0.5
+			position += hit.Normal * 0.05
+		else
+			position += move
 		end
-		position += move
 		table.insert(points, position)
 	end
 	return points, nil, "NO LANDING"
@@ -424,8 +449,8 @@ end
 
 -- The floor for it at `x`, `z` when it runs at the height `y`: up a ramp or a step, or whatever is under it, however far.
 local function flameFloor(rays: FlameRays, x: number, y: number, z: number): number?
-	local climb = workspace:Raycast(Vector3.new(x, y + FLAME_CLIMB, z), Vector3.yAxis * -(FLAME_CLIMB + FLAME_DOWN), rays.floors)
-	local under = workspace:Raycast(Vector3.new(x, y + 1, z), Vector3.yAxis * -300, rays.ground)
+	local climb = CoverBreak.raycast(Vector3.new(x, y + FLAME_CLIMB, z), Vector3.yAxis * -(FLAME_CLIMB + FLAME_DOWN), rays.floors)
+	local under = CoverBreak.raycast(Vector3.new(x, y + 1, z), Vector3.yAxis * -300, rays.ground)
 	if climb and under then
 		return math.max(climb.Position.Y, under.Position.Y)
 	end
@@ -437,13 +462,13 @@ end
 -- on the floor; where it ran into a wall, if it did, a little way in; and whether it fell off an edge on the way.
 function AbilityAim.flameStep(rays: FlameRays, position: Vector3, heading: Vector3, step: number, lift: number): (Vector3, Vector3?, boolean)
 	local ahead = position + heading * step
-	local blocked = workspace:Raycast(position + Vector3.yAxis * lift, heading * (step + lift), rays.walls)
+	local blocked = CoverBreak.raycast(position + Vector3.yAxis * lift, heading * (step + lift), rays.walls)
 	if blocked then
 		ahead = Vector3.new(blocked.Position.X, position.Y, blocked.Position.Z) - heading * lift
 	end
 	local y = flameFloor(rays, ahead.X, position.Y, ahead.Z) or position.Y
 	local fell = position.Y - y > FLAME_DOWN
-	if fell and not blocked and not workspace:Raycast(ahead + Vector3.yAxis * lift, heading * lift * 2, rays.walls) then
+	if fell and not blocked and not CoverBreak.raycast(ahead + Vector3.yAxis * lift, heading * lift * 2, rays.walls) then
 		ahead += heading * lift -- clear of the edge
 		y = flameFloor(rays, ahead.X, position.Y, ahead.Z) or y
 	end
@@ -455,8 +480,8 @@ end
 function AbilityAim.flameToss(params: RaycastParams, position: Vector3, velocity: Vector3, radius: number, dt: number): (Vector3, Vector3, boolean)
 	velocity -= Vector3.yAxis * AbilityAim.FLAME_GRAVITY * dt
 	local move = velocity * dt
-	local hit = if move.Magnitude > 1e-4 then workspace:Raycast(position, move + move.Unit * radius, params) else nil
-	if hit and hit.Normal.Y > 0.6 then
+	local hit = if move.Magnitude > 1e-4 then CoverBreak.raycast(position, move + move.Unit * radius, params) else nil
+	if hit and hit.Normal.Y > 0.6 and not AbilityAim.barrier(hit.Instance) then
 		return hit.Position, velocity, true
 	elseif hit then
 		-- off a wall (or a ceiling): it bounces back with half the speed

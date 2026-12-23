@@ -12,6 +12,7 @@ local Bots = require(Shared:WaitForChild("Bots"))
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GameModes = require(Shared:WaitForChild("GameModes"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local LeaderboardState = require(Shared:WaitForChild("Leaderboard"):WaitForChild("LeaderboardState"))
 local BombHud = require(script.Parent.BombHud)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
@@ -175,6 +176,7 @@ function Leaderboard.setState(self, newState: any)
 	end
 end
 
+local PAD_HOLD = 0.3 -- seconds
 local function bindInput()
 	context = Instance.new("InputContext")
 	context.Name = "LeaderboardContext"
@@ -185,11 +187,30 @@ local function bindInput()
 	action.Name = "ShowLeaderboard"
 	action.Type = Enum.InputActionType.Bool
 	action.Parent = context
-	local binding = Instance.new("InputBinding")
-	binding.Name = "KeyboardBinding"
-	binding.KeyCode = Enum.KeyCode.Tab
-	binding.Parent = action
+	Keybinds.binding("Leaderboard", action)
 	context.Parent = script
+
+	-- on a controller, held: the same button tapped is the map's (MinimapController), so it isn't kept from it
+	local padContext = Instance.new("InputContext")
+	padContext.Name = "LeaderboardPad"
+	local pad = Instance.new("InputAction")
+	pad.Name = "ShowLeaderboard"
+	Keybinds.binding(Keybinds.Pad.Leaderboard, pad)
+	pad.Parent = padContext
+	padContext.Parent = script
+	local presses = 0
+	pad.Pressed:Connect(function()
+		presses += 1
+		local this = presses
+		task.delay(PAD_HOLD, function()
+			if this == presses and pad:GetState() then
+				Leaderboard:setOpen(true)
+			end
+		end)
+	end)
+	pad.Released:Connect(function()
+		Leaderboard:setOpen(false)
+	end)
 
 	action.StateChanged:Connect(function(held)
 		Leaderboard:setOpen(held)

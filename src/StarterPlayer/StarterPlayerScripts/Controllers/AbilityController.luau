@@ -6,6 +6,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Held = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Held"))
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -19,6 +20,8 @@ local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local Bodies = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bodies"))
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
 local ViewmodelMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelMotion"))
+local Look = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Look"))
+local Simulation = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MovementSimulation"))
 local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
 local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
@@ -396,12 +399,12 @@ local function update(dt: number)
 	local mouse = Vector2.zero
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		mouse = UserInputService:GetMouseDelta() * Sensitivity.look() * Sensitivity.PerPixel * Config.Drone.Look
+		mouse = Look.delta() * Sensitivity.look() * Sensitivity.PerPixel * Config.Drone.Look
 	end
 	yaw -= mouse.X
 	pitch = math.clamp(pitch - mouse.Y, -1.3, 1.3)
 	part.LocalTransparencyModifier = 1 -- we're inside it, so it would fill the view
-	for _, piece in part:GetChildren() do
+	for _, piece in part:GetDescendants() do
 		if piece:IsA("BasePart") then
 			piece.LocalTransparencyModifier = 1
 		end
@@ -409,7 +412,9 @@ local function update(dt: number)
 	local facing = CFrame.fromOrientation(pitch, yaw, 0)
 	-- along the floor, any way: W and S along where we look, A and D across it
 	local level = CFrame.fromOrientation(0, yaw, 0)
-	local move = level.LookVector * moving.Y + level.RightVector * moving.X
+	local stick = Simulation.moveState(player) -- (a controller's, or the thumbstick on the screen)
+	local way = if stick.Magnitude > moving.Magnitude then stick else moving
+	local move = level.LookVector * way.Y + level.RightVector * way.X
 	if move.Magnitude > 1 then
 		move = move.Unit
 	end
@@ -434,14 +439,11 @@ local function update(dt: number)
 	end
 end
 
-local function action(context: InputContext, name: string, keys: { Enum.KeyCode }): InputAction
+local function action(context: InputContext, name: string, keys: { string | Enum.KeyCode }): InputAction
 	local new = Instance.new("InputAction")
 	new.Name = name
 	for _, key in keys do
-		local binding = Instance.new("InputBinding")
-		binding.Name = key.Name
-		binding.KeyCode = key
-		binding.Parent = new
+		Keybinds.binding(key, new)
 	end
 	new.Parent = context
 	return new
@@ -466,8 +468,8 @@ function AbilityController.start(_self)
 	local context = Instance.new("InputContext")
 	context.Name = "AbilityContext"
 	-- Q and E take the ability out, like a gadget (Interface/Game/AbilityAim does the rest)
-	for key, code in { Q = Enum.KeyCode.Q, E = Enum.KeyCode.E } do
-		local input = action(context, if key == "Q" then "Cheap" else "Expensive", { code })
+	for key, id in { Q = "AbilityQ", E = "AbilityE" } do
+		local input = action(context, if key == "Q" then "Cheap" else "Expensive", { id, Keybinds.Pad[id] })
 		input.Pressed:Connect(function()
 			local character = living()
 			if character and character:GetAttribute("Rifting") then
@@ -481,7 +483,7 @@ function AbilityController.start(_self)
 			AgentAim.release(key)
 		end)
 	end
-	action(context, "Gadget", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()
+	action(context, "Gadget", { "Fire", Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()
 		if piloting then
 			AbilityController.networker:fire("blowDrone") -- the same button that sent it out sets it off
 			return
@@ -503,7 +505,7 @@ function AbilityController.start(_self)
 	fly.StateChanged:Connect(function(value: Vector2)
 		moving = value
 	end)
-	action(context, "DroneJump", { Enum.KeyCode.Space, Enum.KeyCode.ButtonA }).Pressed:Connect(jump)
+	action(context, "DroneJump", { "Jump", Enum.KeyCode.ButtonA }).Pressed:Connect(jump)
 	context.Parent = script
 	buildDroneGui()
 

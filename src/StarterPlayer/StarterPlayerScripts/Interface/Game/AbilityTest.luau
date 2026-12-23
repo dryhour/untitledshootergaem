@@ -27,6 +27,10 @@ function AbilityTest.start(_self)
 		end
 	end
 
+	for _, entry in Agents.Unassigned do -- made, but no agent has it yet
+		table.insert(entries, { item = entry.Item, name = entry.Name, agent = "-" })
+	end
+
 	local gui = UI.gui("AbilityTest", 4, player:WaitForChild("PlayerGui"))
 	gui.Enabled = false
 	local open = Vector2.new(250, TOP + (#entries + 2) * ROW + 8)

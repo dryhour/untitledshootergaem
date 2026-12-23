@@ -1,5 +1,6 @@
 -- How the gadgets look: the models in Assets.Models.Gadgets (Flashbang, Smoke, Drone, Dropcam and the DropcamWheel, StimPistol with its StimSlide and StimCartridge, C4 and the C4Detonator), each
 -- one mesh. Made on the server for the tool and what is put down, and on the client for the loadout's picture.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 -- what stands in for one without a model, by item key: size and colour
@@ -10,6 +11,8 @@ local Looks = {
 }
 
 local GadgetLooks = {}
+
+GadgetLooks.WHEEL = "RollingWheel" -- the tag of a wheel that turns as what it is on drives (WheelController)
 
 -- How a body holds one (Tool.Grip), by model name, for those not simply held by the middle.
 GadgetLooks.Grips = {
@@ -59,6 +62,26 @@ function GadgetLooks.stimPistol(): (MeshPart?, MeshPart?, MeshPart?)
 	return body, cartridge, slide
 end
 
+-- Holds `wheel` where it is on `body`, by a weld each screen can turn (WheelController).
+function GadgetLooks.axle(body: BasePart, wheel: BasePart)
+	for _, child in wheel:GetChildren() do
+		if child:IsA("WeldConstraint") then
+			child:Destroy()
+		end
+	end
+	local weld = Instance.new("Weld")
+	weld.Name = "Axle"
+	weld.Part0, weld.Part1 = body, wheel
+	weld.C0 = body.CFrame:ToObjectSpace(wheel.CFrame)
+	weld.Parent = wheel
+	wheel.Anchored = false
+	wheel.CanCollide = false
+	wheel.CanQuery = false
+	wheel.CanTouch = false
+	wheel.Massless = true
+	CollectionService:AddTag(wheel, GadgetLooks.WHEEL)
+end
+
 -- Welds the model called `name` onto `body`, `offset` from its middle. Returns it, or nil without one.
 function GadgetLooks.fix(body: BasePart, name: string, offset: CFrame?): MeshPart?
 	local copy = GadgetLooks.model(name)
@@ -67,6 +90,11 @@ function GadgetLooks.fix(body: BasePart, name: string, offset: CFrame?): MeshPar
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0, weld.Part1 = body, copy
 		weld.Parent = copy
+		for _, piece in copy:GetDescendants() do
+			if piece:IsA("BasePart") and string.find(string.lower(piece.Name), "wheel") then
+				GadgetLooks.axle(body, piece) -- a wheel of its own, inside the model
+			end
+		end
 		copy.Parent = body
 	end
 	return copy

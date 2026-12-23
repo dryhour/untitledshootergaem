@@ -20,6 +20,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local AbilityFx = require(Shared:WaitForChild("AbilityFx"))
 local AbilityConfig = require(Shared:WaitForChild("AbilityConfig"))
 local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
@@ -46,6 +47,7 @@ local COLORS = {
 	Shock = Color3.fromHex("FFE23D"),
 	WaterWall = Color3.fromHex("33E6FF"),
 	Crackers = Color3.fromHex("FF7829"),
+	Airstrike = Color3.fromHex("FF3B30"),
 	Dropcam = Color3.fromHex("36E4FF"),
 	Mud = Color3.fromHex("8C7560"),
 	Scan = Color3.fromHex("A9825A"),
@@ -81,23 +83,9 @@ local function still(item: BasePart)
 	item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch, item.CastShadow = true, false, false, false, false
 end
 
--- One of the sounds in Assets.Sounds, looping in a part until it is stopped or the part goes.
-local function loopSound(on: BasePart, name: string, volume: number, pitch: number?, range: number?): Sound?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if not source or not source:IsA("Sound") then
-		return nil
-	end
-	local copy = source:Clone()
-	copy.Looped = true
-	copy.Volume = volume
-	copy.PlaybackSpeed = pitch or 1
-	copy.RollOffMinDistance = 6
-	copy.RollOffMaxDistance = range or 80
-	copy.Parent = on
-	copy:Play()
-	return copy
+-- One of the loops in SoundConfig, in a part until it is stopped or the part goes.
+local function loopSound(on: BasePart, name: string, volume: number, pitch: number?, range: number?): AudioPlayer?
+	return Audio.play(name, on, { Level = volume, Speed = pitch, Far = range, Loop = true })
 end
 
 ---------------------------------------------------------------------
@@ -261,7 +249,7 @@ type Span = {
 	along: number, -- studs of the wall before it
 	lit: boolean,
 	done: boolean,
-	flow: Sound?,
+	flow: AudioPlayer?,
 }
 type Wall = {
 	kind: string,
@@ -680,9 +668,9 @@ local function waterWallState(id: string, state: string)
 	for _, span in wall.spans do
 		if span.flow then
 			if up then
-				span.flow:Resume()
+				span.flow:Play()
 			else
-				span.flow:Pause()
+				span.flow:Stop()
 			end
 		end
 		if span.look then
@@ -739,7 +727,7 @@ local DAZE_SWAY = 5 -- degrees our view swings about, slowly
 local DAZE_JITTER = 1.3 -- degrees it twitches, at first
 local DAZE_BLUR = 16
 
-type Shock = { gadget: BasePart?, pieces: { [BasePart]: CFrame }, wall: BasePart?, at: Vector3, hum: Sound? }
+type Shock = { gadget: BasePart?, pieces: { [BasePart]: CFrame }, wall: BasePart?, at: Vector3, hum: AudioPlayer? }
 local shocks: { [string]: Shock } = {}
 
 -- The gadget, with the Shock's electricity on its front, `scale` times the size. Only the electricity if there is
@@ -774,36 +762,7 @@ end
 
 -- One of the sounds in Assets.Sounds, once, at a place or in a part.
 local function playSound(at: Vector3 | BasePart, name: string, volume: number, pitch: number?, range: number?)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if not source or not source:IsA("Sound") then
-		return
-	end
-	local copy = source:Clone()
-	copy.Looped = false
-	copy.Volume = volume
-	copy.PlaybackSpeed = pitch or 1
-	copy.RollOffMinDistance = 6
-	copy.RollOffMaxDistance = range or 100
-	local holder: Instance
-	if typeof(at) == "Vector3" then
-		local spot = Instance.new("Attachment")
-		spot.WorldPosition = at
-		spot.Parent = workspace.Terrain
-		holder = spot
-	else
-		holder = at
-	end
-	copy.Parent = holder
-	copy:Play()
-	task.delay(copy.TimeLength / copy.PlaybackSpeed + 0.2, function()
-		if holder ~= at then
-			holder:Destroy()
-		else
-			copy:Destroy()
-		end
-	end)
+	Audio.play("Ability", at, { Sound = name, Level = volume, Speed = pitch, Near = 6, Far = range or 100 })
 end
 
 local function emittersOff(root: Instance)
@@ -831,7 +790,7 @@ local function shockThrow(id: string, points: { Vector3 }, step: number, at: Vec
 	shocks[id] = record
 	playSound(points[1], "GrenadeThrow", 0.7, 1.1, 60)
 	local gadget = shockGadget(SHOCK_FLYING)
-	local whir: Sound? = nil
+	local whir: AudioPlayer? = nil
 	if gadget then
 		gadget.CFrame = CFrame.new(points[1])
 		gadget.Parent = home()
@@ -1252,7 +1211,7 @@ end
 
 -- Fire Crackers: the Firecrackers made in Studio, as made, where they land (with what they landed on if that
 -- moves); each pop bursts it.
-type Crackers = { look: BasePart, surface: BasePart?, offset: CFrame?, fizz: Sound? }
+type Crackers = { look: BasePart, surface: BasePart?, offset: CFrame?, fizz: AudioPlayer? }
 local crackerLooks: { [string]: Crackers } = {}
 
 local function crackersOn(id: string, at: Vector3, surface: Instance?)
@@ -1405,7 +1364,7 @@ local function armorOff(character: Instance)
 		for _, item in copy:GetDescendants() do
 			if item:IsA("ParticleEmitter") then
 				item.Enabled = false
-			elseif item:IsA("Sound") then
+			elseif item:IsA("AudioPlayer") then
 				tween(item, 1, { Volume = 0 })
 			end
 		end

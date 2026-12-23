@@ -28,12 +28,18 @@ local function characterContext(player: Player): Instance?
 	end
 	return contexts and contexts:FindFirstChild("CharacterContext")
 end
+Simulation.characterContext = characterContext
+
+-- Something that moves us in place of all this for a while (GrappleController): called every step with the character,
+-- its humanoid, its root part and dt, it returns true while it does.
+Simulation.driver = nil :: ((Model, Humanoid, BasePart, number) -> boolean)?
 
 local function moveState(player: Player): Vector2
 	local context = characterContext(player)
 	local action = context and context:FindFirstChild("MoveAction")
 	return if action then (action :: InputAction):GetState() else Vector2.zero
 end
+Simulation.moveState = moveState
 
 local function held(player: Player, name: string): boolean
 	local context = player:FindFirstChild(Simulation.ContextName)
@@ -161,16 +167,19 @@ local function updateCrouch(player: Player, humanoid: Humanoid, root: BasePart, 
 	return crouching
 end
 
+-- The knife out, or nothing in hand: quicker on the ground, but slower at bunny hopping.
+local function lightHanded(player: Player): boolean
+	local tool = Held.get(player)
+	return not tool or tool:HasTag("Knife")
+end
+
 -- Also returns whether crouching or aiming is what limits it.
 local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (number, boolean)
 	local slowed = crouching
 	local sneaking = held(player, "Walk")
 	local speed = if crouching then Config.CrouchSpeed elseif sneaking then Config.WalkSpeed else Config.RunSpeed
-	if not crouching and not sneaking then
-		local tool = Held.get(player)
-		if not tool or tool:HasTag("Knife") then
-			speed = Config.EmptyHandsSpeed -- no gun in hand: quicker
-		end
+	if not crouching and not sneaking and lightHanded(player) then
+		speed = Config.EmptyHandsSpeed
 	end
 
 	if held(player, "Aim") then
@@ -212,6 +221,15 @@ function Simulation.step(player: Player, dt: number)
 	end
 	root:SetAttribute("LastHealth", humanoid.Health)
 
+	local driver = Simulation.driver
+	if driver and driver(character :: Model, humanoid, root, dt) then
+		local _, facing = cameraCFrame(player):ToOrientation()
+		root:SetAttribute("LastYaw", facing)
+		root:SetAttribute("JumpHeld", jumpHeld(player)) -- a press now is the driver's, not a jump
+		humanoid.Jump = false
+		return
+	end
+
 	updateJump(player, humanoid, root, grounded)
 	-- A jump counts as in the air until the feet are down again, and so does waiting out the cooldown
 	-- with the next jump already pressed, so hopping on doesn't lose speed to the ground
@@ -249,11 +267,21 @@ function Simulation.step(player: Player, dt: number)
 				else Config.Accelerate * target
 			velocity = accelerate(velocity, wish.Unit, target, push * dt)
 		end
-	elseif pushing then
+	else
 		-- air strafing: push toward the held direction, whichever it is, up to AirCap that way
-		velocity = accelerate(velocity, wish.Unit, Config.AirCap, Config.AirAcceleration * dt)
-		if velocity.Magnitude > Config.MaxAirSpeed then
-			velocity = velocity.Unit * Config.MaxAirSpeed
+		local limit = Config.MaxAirSpeed
+		if lightHanded(player) then
+			-- eased down to, for who was going faster with a gun a moment ago
+			limit = math.clamp(velocity.Magnitude - Config.AirBrake * dt, Config.KnifeAirSpeed, limit)
+		end
+		if time() < ((root:GetAttribute("CarryUntil") or 0) :: number) then
+			limit = math.max(limit, velocity.Magnitude - Config.CarryBrake * dt) -- flung by a Grapple
+		end
+		if pushing then
+			velocity = accelerate(velocity, wish.Unit, Config.AirCap, Config.AirAcceleration * dt)
+		end
+		if velocity.Magnitude > limit then
+			velocity = velocity.Unit * limit
 		end
 	end
 	root:SetAttribute("Velocity", velocity)

@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LimbIK = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("LimbIK"))
 local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RackPose"))
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
+local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local CameraController = require(script.Parent.CameraController)
 
 local camera = workspace.CurrentCamera
@@ -298,6 +299,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		magRest = mag and body.CFrame:ToObjectSpace(mag.CFrame), -- where it sits, in the body's space
 		magPose = nil, -- while reloading: where it is instead
 		left = nil, -- while reloading: the left hand's pose in the body's space
+		letGo = 0, -- how far the left hand has let go of the gun, 0 to 1
 		right = nil, -- while working a lever: the right hand's
 		reloadAnim = nil,
 		shellAnim = nil,
@@ -379,6 +381,8 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 	return viewmodel
 end
 
+local LET_GO = CFrame.new(-1.1, -2.1, -0.9) -- where the left hand is once it has let go: out of sight (in camera space)
+
 local RETICLE_SEEN = math.cos(math.rad(1.5)) -- the eye this near the sight's line sees all of its reticle
 local RETICLE_GONE = math.cos(math.rad(5)) -- and none of it this far off
 
@@ -425,8 +429,25 @@ function ViewmodelController.toWorld(_self, cframe: CFrame): CFrame
 	return cframe.Rotation + camera.CFrame:PointToWorldSpace(Vector3.new(at.X, at.Y, at.Z * ratio))
 end
 
--- Puts the gun's rear sight at `cframe`, then poses the magazine and the arms onto it.
+local LOWERED = CFrame.new(0.15, -1.9, 0.3) * CFrame.Angles(math.rad(-35), 0, 0) -- where what is held goes, put down
+
+-- Puts the gun's rear sight at `cframe`, then poses the magazine and the arms onto it. `viewmodel.aim`, if set, is how far
+-- it is up at the eye (0 to 1): the player's own place for it, to the left or right (ViewmodelSettings), is for the hip.
 function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
+	if ViewmodelController.jolt ~= CFrame.identity and not viewmodel.loneLeft then
+		cframe = camera.CFrame * ViewmodelController.jolt * camera.CFrame:ToObjectSpace(cframe)
+	end
+	local view = camera.CFrame
+	local side = CFrame.identity
+	if not viewmodel.loneLeft then
+		side = CFrame.new(ViewmodelSettings.side * (1 - math.clamp(viewmodel.aim or 0, 0, 1)), 0, 0)
+		local seen = side * view:ToObjectSpace(cframe)
+		local down = ViewmodelController.putDown
+		if down > 0 and not viewmodel.staysUp then
+			seen = CFrame.identity:Lerp(LOWERED, down) * seen
+		end
+		cframe = view * seen
+	end
 	viewmodel.gun:PivotTo(cframe)
 	local body = viewmodel.body.CFrame
 	if viewmodel.mag then
@@ -440,15 +461,18 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		local back = if s.byHand then viewmodel.pulled else math.max(viewmodel.slide, viewmodel.pulled)
 		s.part.CFrame = (body * s.rest) + body.ZVector * (s.travel * back)
 	end
-	local view = camera.CFrame
 	screenCamera.CFrame = view
 	screenCamera.FieldOfView = CameraController:viewmodelFov()
 	for _, arm in viewmodel.arms do
 		local pose = if arm.side == "Left" then viewmodel.left else viewmodel.right
 		local target = if pose then body * pose else arm.grip.WorldCFrame
+		local letGo = if viewmodel.loneLeft then 0 else math.max(viewmodel.letGo, ViewmodelController.leftAway)
+		if arm.side == "Left" and letGo > 0 then
+			target = target:Lerp(view * LET_GO * view:ToObjectSpace(target).Rotation, letGo)
+		end
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		arm.upper.CFrame, arm.lower.CFrame =
-			LimbIK.solve(arm, arm.hand.CFrame, view * arm.shoulder, view:VectorToWorldSpace(arm.pole))
+			LimbIK.solve(arm, arm.hand.CFrame, view * side * arm.shoulder, view:VectorToWorldSpace(arm.pole))
 	end
 	if viewmodel.muzzle then
 		viewmodel.anchor.CFrame = ViewmodelController:toWorld(viewmodel.muzzle.WorldCFrame)
@@ -534,6 +558,22 @@ function ViewmodelController.pullBack(_self, viewmodel, progress: number?): numb
 	viewmodel.right = RackPose.right(viewmodel.rack, progress)
 	viewmodel.pulled = RackPose.pull(progress, viewmodel.rack.lever ~= nil)
 	return RackPose.tilt(progress)
+end
+
+-- How far the left hand is off whatever is held, 0 to 1, because it is busy: GrappleArmController's own arm (a viewmodel
+-- with `loneLeft`) is up instead.
+ViewmodelController.leftAway = 0
+
+-- How far what is held is down out of sight, 0 to 1, because both hands are busy with something else: a viewmodel with
+-- `staysUp` (BombController's, defusing).
+ViewmodelController.putDown = 0
+
+-- How far what is held is thrown about, in camera space (GrappleWhipController).
+ViewmodelController.jolt = CFrame.identity
+
+-- Takes the left hand off the gun, down out of sight: how far, 0 to 1, from the next pivotTo on.
+function ViewmodelController.letGo(_self, viewmodel, amount: number)
+	viewmodel.letGo = math.clamp(amount, 0, 1)
 end
 
 -- How far back the slide is (0 to 1), for the next pivotTo.

@@ -10,7 +10,9 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Audio = require(Shared.Audio)
 local Held = require(Shared.Held)
+local AbilityAim = require(Shared.AbilityAim)
 local Config = require(Shared.AbilityConfig)
 local FLAGS = require(Shared.FLAGS)
 local GrenadeConfig = require(Shared.GrenadeConfig)
@@ -28,7 +30,7 @@ local AgentAbilities = require(script.Parent.Parent.Modules.AgentAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
 
-type Device = { part: BasePart, owner: Player, health: number, gone: ((shooter: any) -> ())?, sees: boolean, mine: boolean, range: number? }
+type Device = { part: BasePart, owner: Player, health: number, gone: ((shooter: any) -> ())?, sees: boolean, mine: boolean, range: number?, bullets: boolean?, last: any }
 type Pilot = {
 	part: BasePart,
 	move: Vector3, -- flat, the way the pilot wants it to walk
@@ -46,6 +48,7 @@ local rng = Random.new()
 local folder: Folder
 local round = 0 -- anything still running from an earlier one stops
 local devices: { [BasePart]: Device } = {}
+local unsent: Camera -- see bulletTarget
 local pilots: { [Player]: Pilot } = {}
 local charges: { [Tool]: BasePart } = {} -- C4 that has been thrown, waiting to be set off
 local chargeOwners: { [Tool]: Player } = {} -- whose each of them is
@@ -77,21 +80,14 @@ local function part(props: { [string]: any }): Part
 	for key, value in props do
 		(new :: any)[key] = value
 	end
-	new.Parent = folder
+	if not new.Parent then
+		new.Parent = folder
+	end
 	return new
 end
 
 local function sound(at: BasePart, name: string, volume: number?)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local source = sounds and sounds:FindFirstChild(name, true)
-	if source and source:IsA("Sound") then
-		local copy = source:Clone()
-		copy.Volume *= volume or 1
-		copy.RollOffMaxDistance = 140
-		copy.Parent = at
-		copy:Play()
-	end
+	Audio.play("Ability", at, { Sound = name, Volume = volume })
 end
 
 local function burst(position: Vector3, color: Color3, radius: number)
@@ -136,8 +132,21 @@ local function device(owner: Player, at: CFrame, size: Vector3, color: Color3, h
 	return new
 end
 
--- Called by GunService for everything a bullet hits.
-function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Player)
+-- Something unseen that enemies' bullets hit (the Airstrike's jet): gone after `bullets` of them, whatever they are.
+-- What is in a Camera here isn't sent to clients, so it can move every frame for nothing; they make their own.
+local function bulletTarget(owner: Player, at: CFrame, size: Vector3, bullets: number, gone: () -> ()): BasePart
+	local new = part({ Size = size, CFrame = at, Transparency = 1, Material = Enum.Material.Metal, CanQuery = true, Parent = unsent })
+	local mine = owner:GetAttribute("FreeAbilities") == true -- (alone in a test, there is nobody else to shoot it)
+	devices[new] = { part = new, owner = owner, health = bullets, gone = gone, sees = false, mine = mine, bullets = true }
+	new.Destroying:Once(function()
+		devices[new] = nil
+	end)
+	return new
+end
+
+-- Called by GunService for everything a bullet hits. `shot` is the same for all the pellets of one shot. Returns whether
+-- it counted against something that takes a number of bullets.
+function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Player, shot: any): boolean?
 	-- a C4 that is shot goes off where it lies, and the one who threw it gets the kill
 	for tool, charge in charges do
 		if charge == hit and charge.Parent then
@@ -161,6 +170,13 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 	if if shooter == found.owner then not found.mine else TeamService:areTeammates(shooter, found.owner) then
 		return
 	end
+	if found.bullets then
+		if shot ~= nil and found.last == shot then
+			return -- another pellet of the same shot
+		end
+		found.last = shot
+		damage = 1
+	end
 	found.health -= damage
 	if found.health <= 0 then
 		devices[found.part] = nil
@@ -169,6 +185,7 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 		end
 		found.part:Destroy()
 	end
+	return found.bullets
 end
 
 -- The drone going off: a small blast (at most Blast damage, none past BlastReach) that blows out the cover
@@ -359,9 +376,10 @@ local function lob(cast: Cast, name: string, size: Vector3, info: { Speed: numbe
 				flown += GrenadeFlight.STEP
 				local from, going = state.position, state.velocity
 				if GrenadeFlight.step(state, params) then
-					state.resting = true
 					local hit = CoverBreak.spherecast(from, 0.5, going * GrenadeFlight.STEP + going.Unit * 0.3, params)
-					if hit then
+					-- (off the barriers it bounces: nothing sticks to them)
+					state.resting = not (hit and AbilityAim.barrier(hit.Instance))
+					if hit and state.resting then
 						up = hit.Normal
 						state.position = hit.Position + up * size.Y / 2
 					end
@@ -384,7 +402,7 @@ end
 function abilities.Breach(cast: Cast)
 	local info = Config.Breach
 	local hit = CoverBreak.raycast(cast.origin, cast.direction * info.Reach, GrenadeFlight.params())
-	if not hit then
+	if not hit or AbilityAim.barrier(hit.Instance) then
 		return false
 	end
 	local mark = part({ Size = Vector3.new(1.4, 1.4, 0.4), CFrame = CFrame.lookAlong(hit.Position, hit.Normal), Color = Color3.fromRGB(110, 200, 255) })
@@ -507,7 +525,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 		end
 		local info = Config.Drone
 		-- set down just ahead (not through a wall), facing the way they look; it drops to the floor
-		local ahead = workspace:Raycast(from.head.Position, from.direction * 3, GrenadeFlight.params())
+		local ahead = CoverBreak.raycast(from.head.Position, from.direction * 3, GrenadeFlight.params())
 		local at = from.head.Position + from.direction * (if ahead then math.max(ahead.Distance - 1, 0) else 2)
 		local facing = flat(from.direction) or from.root.CFrame.LookVector
 		local drone = device(player, CFrame.lookAlong(at, facing), Vector3.new(1.4, 0.6, 1.6), Color3.fromRGB(60, 175, 120), info.Health)
@@ -534,6 +552,9 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			local weld = Instance.new("WeldConstraint")
 			weld.Part0, weld.Part1 = drone, piece
 			weld.Parent = piece
+			if look[4] == Enum.PartType.Cylinder then
+				GadgetLooks.axle(drone, piece)
+			end
 			piece.Parent = drone
 		end
 		tool:Destroy()
@@ -836,6 +857,9 @@ function AbilityService.init(self)
 	folder = Instance.new("Folder")
 	folder.Name = "Abilities"
 	folder.Parent = workspace
+	unsent = Instance.new("Camera")
+	unsent.Name = "Unsent"
+	unsent.Parent = workspace
 	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone })
 	-- pressing Play in Studio: every ability free, any of them on Q or E (the AbilityTest screen)
 	local function testing(player: Player)
@@ -858,6 +882,7 @@ function AbilityService.init(self)
 			return folder
 		end,
 		device = device,
+		target = bulletTarget,
 		devices = devices,
 		walls = walls,
 		networker = self.networker,

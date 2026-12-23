@@ -2,7 +2,7 @@
 -- and bots') really goes: while it is off the ground it remembers the highest point, and when it lands, a drop of
 -- more than MovementConfig.FallSafe studs takes MovementConfig.FallDamage health for each stud beyond that.
 -- A body moved further in one step than it could move by itself (a spawn, a teleport) starts over from where it is,
--- and so does one inside a Voltage Rift.
+-- and so does one inside a Voltage Rift, or pulled by a Grapple until a moment after it (NoFallUntil).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -34,7 +34,7 @@ end
 local function landed(humanoid: Humanoid, drop: number)
 	local beyond = drop - Config.FallSafe
 	if beyond > 0 then
-		DamageService:damage(humanoid, math.round(beyond * Config.FallDamage))
+		DamageService:damage(humanoid, math.round(beyond * Config.FallDamage), nil, { weapon = "FALL", source = "FALL" })
 	end
 end
 
@@ -50,7 +50,8 @@ local function step()
 		end
 		local at = root.Position
 		local track = tracks[character]
-		if not track or (at - track.last).Magnitude > JUMPED_TOO_FAR or character:GetAttribute("Phased") then
+		local spared = workspace:GetServerTimeNow() < ((root:GetAttribute("NoFallUntil") or 0) :: number)
+		if not track or spared or (at - track.last).Magnitude > JUMPED_TOO_FAR or character:GetAttribute("Phased") then
 			tracks[character] = { peak = at.Y, grounded = true, last = at }
 			continue
 		end

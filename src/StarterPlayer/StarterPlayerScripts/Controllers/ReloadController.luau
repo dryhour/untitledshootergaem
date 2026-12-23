@@ -3,12 +3,10 @@
 -- Their arms are posed by CharacterPose; our own reload is GunController's and ViewmodelController's.
 -- It all goes by the Reloading and Ammo attributes that GunService keeps on every gun, which the copy of it in their
 -- hand (Shared/Held) keeps too: that copy is what is watched here, and what "tool" means in this file.
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Held = require(Shared:WaitForChild("Held"))
@@ -21,8 +19,6 @@ local EffectsController = require(script.Parent.EffectsController)
 local RoundController = require(script.Parent.RoundController)
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
-local NEAR, FAR = SoundConfig.Reload.Near, SoundConfig.Reload.Far
-
 local ReloadController = {}
 
 -- Whoever else is holding the gun, or nil.
@@ -31,24 +27,17 @@ local function holder(tool: Instance): Model?
 	return if character and Bodies.isPuppet(character) then character :: Model else nil -- (a puppet: Shared/Bodies)
 end
 
-local function play(tool: Instance, kind: string): Sound?
+local function play(tool: Instance, kind: string)
 	local owner = Bodies.ownerOf(tool.Parent)
 	if RoundController:isMuted(if owner and owner:IsA("Player") then owner else nil) then
-		return nil
+		return
 	end
 	local cfg = GunStats.of(tool)
 	local body = tool:FindFirstChild("gun")
-	local sound = cfg and body and GunSounds.new(cfg, kind)
+	local sound = cfg and body and GunSounds.play(cfg, kind, body)
 	if sound then
-		sound.RollOffMode = Enum.RollOffMode.InverseTapered
-		sound.RollOffMinDistance = NEAR
-		sound.RollOffMaxDistance = FAR
-		sound.Parent = body
-		sound:Play()
 		ReplayLog.sound(sound, (body :: BasePart).Position, if tool.Parent then tool.Parent.Name else nil)
-		Debris:AddItem(sound, 6)
 	end
-	return sound
 end
 
 -- Puts `part` in the left hand, at `offset` from the hand's grip.

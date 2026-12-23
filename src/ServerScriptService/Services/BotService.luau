@@ -5,7 +5,8 @@
 -- how well it aims, how it moves in a fight and how much it uses its abilities (LEVELS).
 --
 -- What a bot does, each round:
---   buy phase: buys for the team's economy (MatchService.botBuy), then waits behind the walls
+--   buy phase: buys for the team's economy (MatchService.botBuy) while it gets into place (prepare): attackers wait at the
+--     barrier on the way to the site they picked, defenders at the spot they will hold on theirs
 --   attacking: the team picks a site. The carrier takes the bomb there and plants it; the rest gather at a
 --     staging point on the way, go in together (with walls, smokes and the like) and stay by the carrier.
 --     A dropped bomb is picked up by the nearest attacker. Sometimes one lurks at the other site. Once planted,
@@ -51,6 +52,7 @@ local BotAim = require(Modules.BotAim)
 local BotConfig = require(Modules.BotConfig)
 local BotSpots = require(Modules.BotSpots)
 local Roster = require(Modules.Roster)
+local Spawner = require(Modules.Spawner)
 
 local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
@@ -78,7 +80,7 @@ local HEARING = 90 -- studs a shot is heard from
 local BANG_HEARING = 170 -- studs an explosion is heard from
 local CURIOSITY = { 0.4, 0.6, 0.85 } -- by difficulty: how often a bot goes to look at a noise it hears
 local LEAD_TIME = 7 -- seconds a bot keeps going toward a noise before giving up
-local TEAM_SIZE = #Agents.Order
+local TEAM_SIZE = 5 -- (there are more agents than that)
 local ENTRY_LEAD = 4 -- seconds the entry is on the site before the planter follows
 
 local rng = Random.new()
@@ -93,6 +95,8 @@ local brains: { [any]: Brain } = {}
 local intel: { [string]: { [string]: any } } = {}
 local liveAt = 0 -- os.clock() the walls dropped this round
 local wasLocked = false
+local lockedAt = 0 -- os.clock() the buy phase began
+local SET_OFF = 2 -- seconds into it that bots start moving, once everyone has spawned
 local made = 0
 
 local function newIntel(): { [string]: any }
@@ -380,7 +384,7 @@ local function perceive(brain: Brain, now: number)
 	local bot, level = brain.bot, brain.level
 	local side = sideOf(bot)
 	local head, root = brain.head, brain.root
-	if ((bot:GetAttribute("BlindUntil") or 0) :: number) > now then
+	if DamageService.ceasefire or ((bot:GetAttribute("BlindUntil") or 0) :: number) > now then
 		brain.target = nil
 		return
 	end
@@ -1588,14 +1592,14 @@ local function places(spots: { BotSpots.Spot }): { Vector3 }
 	return list
 end
 
--- A spot from `options` nobody on the team has taken, and takes it.
-local function claim(brain: Brain, side: string, options: { BotSpots.Spot }): BotSpots.Spot?
+-- A spot from `options` nobody on the team has taken (or one right by it), and takes it. If all are, one from `spare`.
+local function claim(brain: Brain, side: string, options: { BotSpots.Spot }, spare: { BotSpots.Spot }?): BotSpots.Spot?
 	local claims = intel[side].claims
 	local free = {}
 	for _, spot in options do
 		local taken = false
 		for owner, other in claims do
-			if other == spot and owner ~= brain.bot and brains[owner] and living(owner) then
+			if owner ~= brain.bot and (other == spot or (other.position - spot.position).Magnitude < 3.5) and brains[owner] and living(owner) then
 				taken = true
 				break
 			end
@@ -1604,13 +1608,16 @@ local function claim(brain: Brain, side: string, options: { BotSpots.Spot }): Bo
 			table.insert(free, spot)
 		end
 	end
+	if #free == 0 and spare then
+		return claim(brain, side, spare)
+	end
 	local pick = free[rng:NextInteger(1, math.max(math.min(#free, 3), 1))] or options[rng:NextInteger(1, #options)]
 	claims[brain.bot] = pick
 	return pick
 end
 
--- The attackers' plan this round: the site, and when they go in.
-local function attackPlan(layout: BotSpots.Layout, now: number): { [string]: any }
+-- The attackers' plan this round (made in the buy phase): the site, and when they go in.
+local function attackPlan(layout: BotSpots.Layout): { [string]: any }
 	local info = intel.Attackers
 	if info.plan then
 		return info.plan
@@ -1618,8 +1625,8 @@ local function attackPlan(layout: BotSpots.Layout, now: number): { [string]: any
 	local level = difficulty()
 	local site = layout.sites[rng:NextInteger(1, #layout.sites)]
 	local plan = {
-		site = site,
-		executeAt = liveAt + rng:NextNumber(level.executeDelay.Min, level.executeDelay.Max),
+		site = site.ways[rng:NextInteger(1, #site.ways)], -- and which of their barriers they come through
+		delay = rng:NextNumber(level.executeDelay.Min, level.executeDelay.Max), -- after the walls drop
 		executing = false,
 	}
 	-- sometimes one of them lurks at another site, to catch defenders rotating
@@ -1897,7 +1904,7 @@ end
 
 local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any })
 	local bot, level = brain.bot, brain.level
-	local plan = attackPlan(layout, now)
+	local plan = attackPlan(layout)
 	if not intel.Attackers.tasked then
 		intel.Attackers.tasked = true
 		assignAttackers(bomb)
@@ -1906,7 +1913,9 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	local order = intel.Attackers.order
 	if order and not order.taken then
 		order.taken = true
-		plan.site = order.site
+		if plan.site.name ~= order.site.name then
+			plan.site = order.site
+		end
 		plan.executing = true
 		plan.goneAt = now - ENTRY_LEAD -- no waiting for the entry
 		for _, other in brains do
@@ -1924,8 +1933,9 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		site = BotSpots.nearestSite(carrierRoot.Position) or site -- a person has the bomb: back them up
 	end
 	if not plan.executing then
-		local carrierClose = carrierRoot and (carrierRoot.Position - site.staging).Magnitude < 18
-		if now >= plan.executeAt or carrierClose or bomb.phase == "planted" then
+		-- (not at once: some barriers are right by it)
+		local carrierClose = carrierRoot and now - liveAt > 5 and (carrierRoot.Position - site.staging).Magnitude < 18
+		if now >= liveAt + plan.delay or carrierClose or bomb.phase == "planted" then
 			plan.executing = true
 			plan.goneAt = now
 			plan.quiet = rng:NextNumber() < BotConfig.Sneak.QuietAttack
@@ -2192,9 +2202,87 @@ local function flank(brain: Brain, hot: BotSpots.Site?): boolean
 	return true
 end
 
+-- Gives a defender its job, its site and a spot there, whichever it doesn't have yet. `early`: in the buy phase, one it can
+-- get to if there is any.
+local function defendSpot(brain: Brain, layout: BotSpots.Layout, early: boolean?)
+	local info = intel.Defenders
+	if not info.tasked then
+		info.tasked = true
+		assignDefenders(layout)
+	end
+	if not brain.site then
+		info.taken = info.taken or {}
+		brain.site = chooseSite(layout, info.taken)
+	end
+	local site: BotSpots.Site = brain.site
+	if brain.spot and brain.spotFor == site then
+		return
+	end
+	local options = site.holds
+	if brain.rat then
+		options = site.corners
+	elseif brain.job == "Rotator" and #site.holds > 1 then
+		options = { site.holds[#site.holds], site.holds[#site.holds - 1] } -- back, with room to move
+	elseif brain.job == "Scout" then
+		options = { site.holds[1] } -- forward
+	else -- an anchor watches one of the ways in
+		options = site.ways[rng:NextInteger(1, #site.ways)].holds
+	end
+	if early then
+		local open = {}
+		for _, list in { options, site.holds, site.corners } do
+			for _, spot in list do
+				if #open < 6 and not spot.gate and not table.find(open, spot) then
+					table.insert(open, spot)
+				end
+			end
+			if #open > 0 then
+				break
+			end
+		end
+		options = if #open > 0 then open else options
+	end
+	local spare = {}
+	for _, way in site.ways do
+		table.move(way.holds, 1, #way.holds, #spare + 1, spare)
+	end
+	table.move(site.corners, 1, #site.corners, #spare + 1, spare)
+	brain.spot = claim(brain, "Defenders", options, spare)
+	brain.spotFor = site
+	brain.holdSince = nil
+end
+
+-- The buy phase: into place, ready for the walls to drop.
+local function prepare(brain: Brain, now: number, layout: BotSpots.Layout, side: string)
+	local spot, gate: BotSpots.Gate? = nil, nil
+	if side == "Attackers" then
+		local plan, order = attackPlan(layout), intel.Attackers.order
+		local site = brain.lurk or plan.site
+		if order and order.site.name ~= plan.site.name then
+			site = order.site
+		end
+		gate = site.gate
+	else
+		defendSpot(brain, layout, true)
+		spot, gate = brain.spot, brain.spot.gate
+	end
+	if gate then
+		if brain.gate ~= gate then
+			brain.gate, brain.gateSpot = gate, claim(brain, side, gate.spots)
+		end
+		spot = brain.gateSpot
+	end
+	if not spot then -- no barriers on this map: attackers stay at their spawn
+		go(brain, nil)
+		brain.look = layout.defenderSpawn + Vector3.yAxis * 4
+		return
+	end
+	hold(brain, spot, false)
+	brain.walk = false -- nobody is near enough to hear
+end
+
 local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any })
 	local bot, level = brain.bot, brain.level
-	local info = intel.Defenders
 	local root = brain.root
 	if bomb.phase == "planted" then
 		brain.flank = nil
@@ -2255,16 +2343,9 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		end
 	end
 
-	if not info.tasked then
-		info.tasked = true
-		assignDefenders(layout)
-	end
+	defendSpot(brain, layout)
 	local job = brain.job or "Anchor"
 	brain.character:SetAttribute("BotJob", job)
-	if not brain.site then
-		info.taken = info.taken or {}
-		brain.site = chooseSite(layout, info.taken)
-	end
 	-- rotating to where the attackers are
 	local hot = hottestSite(layout, now)
 	considerFlank(brain, now, layout, hot)
@@ -2284,20 +2365,8 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		brain.rotateWhen = nil
 	end
 	local site: BotSpots.Site = brain.site
-	brain.mayMeet = if now - liveAt > 8 then site.choke else nil -- nobody can have got there before that
-	if not brain.spot or brain.spotFor ~= site then
-		local options = site.holds
-		if brain.rat then
-			options = site.corners
-		elseif job == "Rotator" and #site.holds > 1 then
-			options = { site.holds[#site.holds], site.holds[#site.holds - 1] } -- back, with room to move
-		elseif job == "Scout" then
-			options = { site.holds[1] } -- forward
-		end
-		brain.spot = claim(brain, "Defenders", options)
-		brain.spotFor = site
-		brain.holdSince = nil
-	end
+	brain.mayMeet = if now - liveAt > 4 then site.choke else nil -- nobody can have got there before that
+	defendSpot(brain, layout) -- (another site, or time for another angle)
 	hold(brain, brain.spot, brain.rat or level.crouchHold)
 	-- after a long quiet hold, a better player moves to another angle
 	if level.reposition and brain.holdSince and now - brain.holdSince > 22 and now - (brain.lastSawEnemy or 0) > 22 then
@@ -2661,6 +2730,10 @@ local function think(brain: Brain, now: number)
 			end
 		end
 		equipBest(brain)
+		if layout and now >= lockedAt + SET_OFF + (brain.slot % 5) * 0.35 then
+			prepare(brain, now, layout, side)
+			return
+		end
 		go(brain, nil)
 		if layout then
 			brain.look = (if side == "Attackers" then layout.defenderSpawn else layout.attackerSpawn) + Vector3.yAxis * 4
@@ -2932,7 +3005,7 @@ local function step(brain: Brain, dt: number, now: number)
 	if not character or not humanoid then
 		if isFfa() then -- practice: out for a few seconds, then back in
 			brain.deadAt = brain.deadAt or now
-			if now - brain.deadAt >= RESPAWN_TIME then
+			if now - brain.deadAt >= RESPAWN_TIME and not Spawner.held then
 				brain.deadAt = nil
 				task.spawn(function()
 					pcall(brain.bot.LoadCharacterAsync, brain.bot)
@@ -2970,6 +3043,7 @@ local function newRound()
 	for _, brain in brains do
 		brain.bought = false
 		brain.site, brain.spot, brain.spotFor = nil, nil, nil
+		brain.gate, brain.gateSpot = nil, nil
 		brain.lurk, brain.job, brain.cover, brain.coverFor = nil, nil, nil, nil
 		brain.useAt, brain.tactic = {}, nil
 		brain.revealedAt, brain.wonAt, brain.sneakUntil, brain.sneakTime, brain.lead = nil, nil, nil, 0, nil
@@ -3102,9 +3176,13 @@ function BotService.init(_self)
 	RunService.Heartbeat:Connect(function(dt)
 		local locked = GrenadeService:isLocked()
 		if locked and not wasLocked then
+			lockedAt = os.clock()
 			newRound()
 		elseif wasLocked and not locked then
 			liveAt = os.clock()
+			for _, brain in brains do
+				brain.holdSince = nil -- the wait before doesn't count
+			end
 		end
 		wasLocked = locked
 		local now = os.clock()

@@ -4,13 +4,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Volume = require(Shared:WaitForChild("Volume"))
 
 local KEEP = 4 -- seconds
 
 -- by = the name of the character it came from, where that matters.
--- kind "sound": sound, position, and echo for gunshots. The others: data, for whoever draws it (KillCamController).
-export type Entry = { at: number, kind: string, by: string?, sound: Sound?, position: Vector3?, echo: boolean?, data: any }
+-- kind "sound": sound and position. The others: data, for whoever draws it (KillCamController).
+export type Entry = { at: number, kind: string, by: string?, sound: Audio.Memory?, position: Vector3?, data: any }
 local log: { Entry } = {}
 
 local ReplayLog = {
@@ -29,19 +30,12 @@ local function add(entry: Entry)
 	end
 end
 
--- `sound` has just started at `position`. `near` and `far` are how far it carries, if not what it says itself;
--- `shot` is for gunshots, which echo.
-function ReplayLog.sound(sound: Sound, position: Vector3, by: string?, near: number?, far: number?, shot: boolean?)
+-- `sound` has just started at `position`. `near` and `far` are how far it carries, if not what it says itself.
+function ReplayLog.sound(sound: AudioPlayer, position: Vector3, by: string?, near: number?, far: number?)
 	if not FLAGS.KILL_CAM or Volume.isReplay() then
 		return
 	end
-	local copy = sound:Clone()
-	if near and far then
-		copy.RollOffMode = Enum.RollOffMode.InverseTapered
-		copy.RollOffMinDistance = near
-		copy.RollOffMaxDistance = far
-	end
-	add({ at = os.clock(), kind = "sound", by = by, sound = copy, position = position, echo = shot == true, data = nil })
+	add({ at = os.clock(), kind = "sound", by = by, sound = Audio.remember(sound, near, far), position = position, data = nil })
 end
 
 -- Something else that can be drawn again.

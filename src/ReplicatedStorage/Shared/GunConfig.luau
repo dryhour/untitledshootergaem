@@ -16,6 +16,9 @@ local function suppressed(head: number, body: number, legs: number, meters: numb
 	return { Damage = { Head = head, Body = body, Legs = legs }, Falloff = falloff(meters) }
 end
 
+-- Pistols weigh little, so every bit of it counts for more (see WeightRecoil)
+local PISTOL_WEIGHT = { From = 0.9, PerKilo = 2, Most = 2.3 }
+
 -- What every gun starts from
 local Base: { [string]: any } = {
 	-- Names of sounds in ReplicatedStorage.Assets.Sounds
@@ -86,6 +89,11 @@ local Base: { [string]: any } = {
 		ResetTime = 0.35, -- pause that restarts the pattern
 	},
 
+	-- What it weighs, in kilograms (Weights has each gun's), and what that does: each kilogram over From adds PerKilo of
+	-- the recoil on top of what Recoil says, up to Most times it. Lighter ones kick as Recoil says.
+	Weight = 3.5,
+	WeightRecoil = { From = 3.5, PerKilo = 0.33, Most = 2 },
+
 	-- How the gun moves in the hands, and the camera with each shot. Speed: how fast it reacts. Damping: 1 settles without
 	-- overshooting, less swings more.
 	Springs = {
@@ -131,6 +139,8 @@ local Categories: { [string]: any } = {
 	["Pistols"] = {
 		Loudness = 0.8, -- heavier guns carry further
 		Slot = "Sidearm",
+		Weight = 0.9,
+		WeightRecoil = PISTOL_WEIGHT,
 		Sounds = { Fire = "Pistol Fire", Reload = "Pistol Reload" },
 		Penetration = 2,
 		FireInterval = 0.17,
@@ -158,6 +168,7 @@ local Categories: { [string]: any } = {
 		AimFov = 45,
 	},
 	["Battle Rifles"] = {
+		Weight = 4.4,
 		Loudness = 1.5, -- heavier guns carry further
 		Sounds = { Fire = "DMR Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
 		FireInterval = 0.12,
@@ -168,6 +179,7 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 1.3, VerticalMin = 0.8 },
 	},
 	["Snipers"] = {
+		Weight = 6,
 		Loudness = 2.2, -- heavier guns carry further
 		Sounds = { Fire = "Bolt Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
 		ModelScale = 0.6,
@@ -200,6 +212,7 @@ local Categories: { [string]: any } = {
 		AimWalkSpeed = 13,
 	},
 	["Light Machine Guns"] = {
+		Weight = 8,
 		Loudness = 1.7, -- heavier guns carry further
 		Sounds = { Fire = "LMGFire" },
 		FireInterval = 0.095,
@@ -268,6 +281,7 @@ local Overrides: { [string]: any } = {
 	-- a machine pistol that fires three rounds for each pull of the trigger
 	["Tecci"] = {
 		Slot = "Sidearm",
+		WeightRecoil = PISTOL_WEIGHT,
 		Burst = 3,
 		BurstInterval = 0.07,
 		FireInterval = 0.4, -- from the last round of one burst to the next
@@ -286,6 +300,59 @@ local Overrides: { [string]: any } = {
 	},
 }
 
+-- Loaded, in kilograms: heavier ones kick harder (WeightRecoil). One that isn't here weighs what its category does.
+local Weights: { [string]: number } = {
+	["AceShot .45"] = 2.2,
+	["Klobb M1911"] = 1.35,
+	["CGS Takedown .30"] = 1.3,
+	["Charlie and Satina USP .45"] = 1.2,
+	["Bernadetta M92FS"] = 1.2,
+	["Singuard Arms PBX-45"] = 1.2,
+	["Kastet (One Hand)"] = 1.15,
+	["Hawk & Little P226"] = 1.1,
+	["L35"] = 1.1,
+	["XRK Blox-Kite"] = 1.0,
+	["AM D151"] = 1.0,
+	["Hawk & Little PX9109L"] = 1.0,
+	["Bloxxing Hi-Power"] = 0.95,
+	["Geist 17"] = 0.9,
+	["Makarova"] = 0.8,
+	["Wolfram PP7"] = 0.65,
+	["E22"] = 3.6,
+	["KPFD-408"] = 3.6,
+	["Forge Tac SCAR L"] = 3.8,
+	["Kalash-200"] = 4.3,
+	["Forge Tac SCAR H"] = 4.2,
+	["FAL"] = 4.8,
+	["Bernadetta LK-160"] = 4.5,
+	["RC BALLISTA"] = 4.9,
+	["AWPer"] = 6.5,
+	["Forge Tac Inception"] = 7.5,
+	["M-82"] = 13.5,
+	["U-100 MK II"] = 5.4,
+	["M-60"] = 10.5,
+	["M1014"] = 4.2,
+	["1887"] = 3.8,
+	["Tecci"] = 1.4,
+}
+
+-- The recoil of a gun as heavy as it is. Kick is how much harder it bucks in the hands (GunController).
+local function weighted(cfg: any): any
+	local by = cfg.WeightRecoil
+	local times = math.clamp(1 + (cfg.Weight - by.From) * by.PerKilo, 1, by.Most)
+	local r = cfg.Recoil
+	return merge(cfg, {
+		Recoil = {
+			Vertical = r.Vertical * times,
+			VerticalMin = r.VerticalMin * times,
+			Horizontal = r.Horizontal * times,
+			HorizontalRandom = r.HorizontalRandom * times,
+			EasyMultiplier = math.min(r.EasyMultiplier * times, 1),
+			Kick = times,
+		},
+	})
+end
+
 -- Guns that behave like another category than the folder they are in
 local CategoryOf: { [string]: string } = {
 	["1887"] = "Shotguns",
@@ -303,6 +370,7 @@ return setmetatable(Guns :: any, {
 		end
 		local cfg = merge(Base, { DisplayName = gunType:upper(), ModelScale = 0.65 })
 		cfg = merge(merge(cfg, category), Overrides[gunType] or {})
+		cfg = weighted(merge(cfg, { Weight = Weights[gunType] or cfg.Weight }))
 		rawset(Guns, gunType, cfg)
 		return cfg
 	end,

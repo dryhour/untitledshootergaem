@@ -1,15 +1,12 @@
 -- Shows how much buy time is left until the TeamWalls drop, with FLAGS.TEAMS_ENABLED. RoundService
 -- runs the rounds.
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
-local SoundConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SoundConfig"))
-local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BuyTimer"))
@@ -26,15 +23,7 @@ end
 
 -- Called by RoundService when a round starts, not when we join.
 function RoundController.started(_self)
-	local source = ReplicatedStorage.Assets.Sounds:FindFirstChild("Suspense") :: Sound?
-	if not source then
-		return
-	end
-	local sound = source:Clone()
-	sound.SoundGroup = Volume.group()
-	sound.Parent = SoundService
-	SoundService:PlayLocalSound(sound) -- only we hear it, from nowhere in particular
-	Debris:AddItem(sound, sound.TimeLength + 1)
+	Audio.play("Suspense") -- only we hear it, from nowhere in particular
 end
 
 -- Whether what this player does can't be heard yet: they are on the other team, with the walls still up.
@@ -75,14 +64,14 @@ function RoundController.watchBomb(self)
 	self.networker:fire("watchBomb")
 end
 
--- The barriers hum while they are up (TeslaLoop) and buzz as they go (TeslaEnd): each sound is a child of the
+-- The barriers hum while they are up (BarrierHum) and buzz as they go (BarrierEnd): each sound is a child of the
 -- barrier part itself, so it is heard from wherever that part is. Their hexagons (the Textures on them) scroll upward.
 local LIST_EVERY = 0.5 -- seconds between looks for them: the map streams in and out around us
 local SCROLL = 1.6 -- studs a second the hexagons climb, unless the Texture has its own Scroll attribute
 local walls: { BasePart } = {}
 local pictures: { [Texture]: number } = {} -- and how fast each climbs
 local listAt = 0
-local hums: { [BasePart]: Sound } = {}
+local hums: { [BasePart]: AudioPlayer } = {}
 local humming = false
 
 local function listWalls()
@@ -102,21 +91,6 @@ local function listWalls()
 	end
 end
 
-local function newSound(name: string, config: any, parent: Instance): Sound?
-	local source = ReplicatedStorage.Assets.Sounds:FindFirstChild(name) :: Sound?
-	if not source then
-		return nil
-	end
-	local sound = source:Clone()
-	sound.SoundGroup = Volume.group()
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = config.Near
-	sound.RollOffMaxDistance = config.Far
-	sound.Volume *= config.Volume
-	sound.Parent = parent
-	return sound
-end
-
 local function startHums()
 	for wall, sound in hums do
 		if not sound.Parent or not wall:IsDescendantOf(workspace) then
@@ -124,14 +98,8 @@ local function startHums()
 		end
 	end
 	for _, wall in walls do
-		if hums[wall] then
-			continue
-		end
-		local sound = newSound("TeslaLoop", SoundConfig.TeslaLoop, wall)
-		if sound then
-			sound.Looped = true
-			sound:Play()
-			hums[wall] = sound
+		if not hums[wall] then
+			hums[wall] = Audio.play("BarrierHum", wall, { Loop = true }) :: any
 		end
 	end
 end
@@ -142,11 +110,7 @@ local function stopHums()
 	end
 	table.clear(hums)
 	for _, wall in walls do
-		local sound = newSound("TeslaEnd", SoundConfig.TeslaEnd, wall)
-		if sound then
-			sound:Play()
-			game:GetService("Debris"):AddItem(sound, 8)
-		end
+		Audio.play("BarrierEnd", wall)
 	end
 end
 

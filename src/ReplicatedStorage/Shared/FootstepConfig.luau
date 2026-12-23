@@ -7,10 +7,9 @@ local Movement = require(script.Parent:WaitForChild("MovementConfig"))
 local WALK_TOP_SPEED = Movement.WalkSpeed * math.min(Movement.Accelerate / Movement.Friction, 1)
 
 return {
-	-- How far they carry is in SoundConfig.
+	-- How far they carry, and how much each one differs, is in SoundConfig.
 
 	Volume = 1, -- multiplies each sound's own Volume
-	Pitch = 0.15, -- each step sounds up to this much higher or lower (0.15 = 15%)
 	SilentSpeed = WALK_TOP_SPEED + 1.5, -- studs/second; walking, crouching and anything slower make no sound. 0 for never silent
 
 	-- Jumping and landing (Jump and Land in Assets.Sounds), heard from as far as footsteps

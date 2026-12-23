@@ -19,7 +19,12 @@ end
 -- The normal vertical field of view at 16:9 (about 70.5). Aim FOVs are tuned against this.
 CameraController.BaseFov = math.deg(2 * math.atan(tanHalf(HORIZONTAL_FOV) / DESIGN_ASPECT))
 
+-- Turns our own view for what is drawn, after everything else has placed it (GrappleWhipController): given it and the
+-- root part, it returns what it should be.
+CameraController.jolt = nil :: ((CFrame, BasePart) -> CFrame)?
+
 local current = CameraController.BaseFov
+local surge = 0 -- degrees wider for a moment, on top of that (setSurge)
 
 -- Sets the field of view, given as the vertical angle at 16:9. Wider windows see no further to the
 -- sides; narrower ones (phones held upright, say) keep the height.
@@ -27,7 +32,13 @@ function CameraController.setFov(_self, fov: number)
 	current = fov
 	local size = camera.ViewportSize
 	local aspect = math.max(size.X / math.max(size.Y, 1), DESIGN_ASPECT)
-	camera.FieldOfView = math.deg(2 * math.atan(tanHalf(fov) * DESIGN_ASPECT / aspect))
+	camera.FieldOfView = math.deg(2 * math.atan(tanHalf(fov + surge) * DESIGN_ASPECT / aspect))
+end
+
+-- Widens the view of the world by `degrees`, whatever else sets it, but not the gun in hand's; 0 when it is over.
+function CameraController.setSurge(self, degrees: number)
+	surge = degrees
+	self:setFov(current)
 end
 
 -- The field of view before it was narrowed for a wide window. The gun in hand is drawn with this one,
@@ -55,7 +66,9 @@ function CameraController.place(_self)
 	if flat.Magnitude > 1e-3 then
 		root.CFrame = CFrame.lookAlong(root.Position, flat)
 	end
-	camera.CFrame = at.Rotation + root.Position + EYE_OFFSET + flat * EYE_FORWARD
+	local placed = at.Rotation + root.Position + EYE_OFFSET + flat * EYE_FORWARD
+	local jolt = CameraController.jolt
+	camera.CFrame = if jolt then jolt(placed, root) else placed
 end
 
 function CameraController.start(self)

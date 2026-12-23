@@ -1,7 +1,7 @@
 -- Starts every service in the Services folder.
 -- The main menu place has no Assets or Map, so the game's services would error there. Only the menu's own run.
 local MENU_PLACE = 90881652790568
-local MENU_MODULES = { DataService = true, QueueService = true, MarketService = true, PointsService = true, CharacterService = true, CrateService = true, EquipService = true, PartyService = true, CareerService = true, CmdrService = true, AnnounceService = true }
+local MENU_MODULES = { DataService = true, QueueService = true, MarketService = true, PointsService = true, CharacterService = true, CrateService = true, EquipService = true, PartyService = true, CareerService = true, CmdrService = true, AnnounceService = true, SettingsService = true }
 
 -- Practice (the menu's button sends one player alone with { mode = "practice" }): no teams and no matches, random
 -- spawns and guns, and bots at difficulty 2: gun game. The flags have to be set before the services start, so

@@ -1,5 +1,8 @@
 -- V frees the mouse so the cursor can move and click (the gun won't fire meanwhile);
 -- V again locks it back to the centre.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local MouseHint = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("MouseHint"))
 
 local MouseController = { free = false }
@@ -12,10 +15,7 @@ function MouseController.init(self)
 	local action = Instance.new("InputAction")
 	action.Name = "FreeMouse"
 	action.Parent = context
-	local binding = Instance.new("InputBinding")
-	binding.Name = "KeyboardBinding"
-	binding.KeyCode = Enum.KeyCode.V
-	binding.Parent = action
+	Keybinds.binding("FreeMouse", action)
 	context.Parent = script
 	action.Pressed:Connect(function()
 		self:setFree(not self.free)

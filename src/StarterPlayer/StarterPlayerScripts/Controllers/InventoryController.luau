@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Held = require(Shared:WaitForChild("Held"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
@@ -26,6 +27,8 @@ local Hud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild(
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
 
 local LAST_SLOT = 7
+local GADGET_SLOT = 4 -- and up: the bomb and gadgets
+local DROP_HOLD = 0.5 -- seconds, on a controller
 local REACH = 8 -- a little under the server's, so what is offered can be taken
 
 local player = Players.LocalPlayer
@@ -169,22 +172,21 @@ local function update()
 		end
 		shown[slot] = { name = table.concat(names, " + "), active = active }
 	end
-	offered = if MouseController.free then nil else nearest()
-	local prompt = if offered then `F  PICK UP {string.upper(tostring(offered:GetAttribute("Label") or offered.Name))}` else nil
-	if not prompt and not MouseController.free and BombController:canPickUp() then
-		prompt = "F  PICK UP BOMB" -- a dropped bomb, for an attacker (BombController)
+	-- a dropped bomb comes before anything beside it: a dead carrier's gun falls right by it (BombController)
+	local spike = not MouseController.free and BombController:canPickUp()
+	offered = if MouseController.free or spike then nil else nearest()
+	local prompt = if offered then `{Keybinds.label("PickUp")}  PICK UP {string.upper(tostring(offered:GetAttribute("Label") or offered.Name))}` else nil
+	if spike then
+		prompt = `{Keybinds.label("PickUp")}  PICK UP BOMB`
 	end
 	InventoryHud.set(shown, prompt)
 end
 
-local function action(context: InputContext, name: string, keys: { Enum.KeyCode }, pressed: () -> ())
+local function action(context: InputContext, name: string, keys: { string | Enum.KeyCode }, pressed: () -> ()): InputAction
 	local new = Instance.new("InputAction")
 	new.Name = name
 	for _, key in keys do
-		local binding = Instance.new("InputBinding")
-		binding.Name = key.Name
-		binding.KeyCode = key
-		binding.Parent = new
+		Keybinds.binding(key, new)
 	end
 	new.Parent = context
 	new.Pressed:Connect(function()
@@ -192,6 +194,12 @@ local function action(context: InputContext, name: string, keys: { Enum.KeyCode 
 			pressed()
 		end
 	end)
+	return new
+end
+
+-- Whether there is something at our feet to pick up (for the button on the screen).
+function InventoryController.offering(_self): boolean
+	return offered ~= nil or BombController:canPickUp()
 end
 
 function InventoryController.init(self)
@@ -214,22 +222,50 @@ end
 function InventoryController.start(self)
 	local context = Instance.new("InputContext")
 	context.Name = "InventoryContext"
-	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven }
-	for slot, key in keys do
-		action(context, `Slot{slot}`, { key }, function()
+	for slot = 1, 7 do
+		local id = `Slot{slot}`
+		action(context, id, { id }, function()
 			-- on a site with the bomb, or beside it, 4 is for planting and defusing (BombController)
-			if slot ~= 4 or not BombController:claims() then
+			if Keybinds.get(id) ~= Keybinds.get("Use") or not BombController:claims() then
 				self:select(slot)
 			end
 		end)
 	end
-	action(context, "Drop", { Enum.KeyCode.G }, function()
+	local function drop()
 		if usable() and held() then
 			local camera = workspace.CurrentCamera
 			self.networker:fire("drop", if camera then camera.CFrame.LookVector else nil)
 		end
+	end
+	action(context, "Drop", { "Drop" }, drop)
+	-- on a controller, by holding the button that opens the shop
+	local holds = 0
+	local dropHeld: InputAction
+	dropHeld = action(context, "DropHeld", { Keybinds.Pad.Drop }, function()
+		holds += 1
+		local this = holds
+		task.delay(DROP_HOLD, function()
+			if this == holds and dropHeld:GetState() and not MouseController.free and not Hud.covered then
+				drop()
+			end
+		end)
 	end)
-	action(context, "PickUp", { Enum.KeyCode.F }, function()
+	-- a controller's and the screen's: the next weapon, and the gadget
+	Keybinds.register("Swap", action(context, "Swap", { Keybinds.Pad.Swap }, function()
+		self:cycle(1)
+	end))
+	Keybinds.register("Gadget", action(context, "Gadget", { Keybinds.Pad.Gadget }, function()
+		if Keybinds.device() == "Pad" and BombController:claims() then
+			return -- the same button plants and defuses
+		end
+		for slot, tools in slots() do
+			if slot >= GADGET_SLOT and tools[1] and tools[1].Name ~= "Bomb" then
+				self:select(slot)
+				return
+			end
+		end
+	end))
+	action(context, "PickUp", { "PickUp", Keybinds.Pad.PickUp }, function()
 		if usable() and offered then
 			self.networker:fire("pickup", offered)
 		elseif usable() then

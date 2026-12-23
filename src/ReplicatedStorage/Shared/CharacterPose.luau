@@ -1,7 +1,8 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
 -- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
 -- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm swings the knife, and the knees
--- bend when crouching so that the feet stay on the floor. A bullet that hurts them makes the body jerk (flinch).
+-- bend when crouching so that the feet stay on the floor. Planting and defusing the bomb, they lean over it with their
+-- hands at work on it. A bullet that hurts them makes the body jerk (flinch).
 -- (Your own first-person arms are separate: see ViewmodelController.)
 -- It runs on every client, on top of the animations (AnimationController), and on the server, which plays none, so that
 -- heads, bodies and crouched legs are there where people see them for bullets to hit.
@@ -37,6 +38,21 @@ local KNIFE_ELBOW = Vector3.new(0.8, -1, 0.3)
 local KNIFE_TWIST, KNIFE_MIDDLE = math.rad(20), 0.25 -- the body turns this much for each stud the knife is off here
 local KNIFE_IN, KNIFE_OUT = 0.07, 0.3 -- seconds the arm takes to go into a swing and back out
 
+-- Throwing a Grapple and being pulled by it: the left arm goes back, then out to the hook, and the legs trail.
+local REACH_IN, REACH_OUT = 0.1, 0.25 -- seconds the arm takes to leave what it did, and to go back to it
+local REACH_BACK, REACH_THROW = 0.12, 0.1 -- drawing back, and throwing
+local REACH_COCKED = Vector3.new(-0.25, 0.75, 0.6) -- which way the arm points, drawn back
+local REACH_ELBOW = Vector3.new(-0.8, -1, 0.3)
+local TRAIL_SPEED = 45 -- studs/second at which the legs trail all the way
+local TRAIL = { Left = math.rad(38), Right = math.rad(18) } -- how far back each goes
+
+-- Planting and defusing: leaning over the bomb, both hands on it (only the left with a gun in the other).
+local WORK_TIME = 0.3 -- seconds to lean down to it, and to come back up
+local WORK_LEAN = math.rad(-48)
+local WORK_APART = 0.42 -- studs between each hand and the middle of what they work on
+local WORK_ELBOW = Vector3.new(0.9, -0.6, 0.5) -- the right one's
+local WORK_REACH = 0.96 -- of the arm's length, at most
+
 local JOINTS = { "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist" }
 
 -- Crouching, for a body with legs LEG_LENGTH long. Standing still, one foot goes ahead and the other
@@ -66,7 +82,8 @@ local CharacterPose = {}
 
 CharacterPose.Attribute = "LookPitch" -- on each character, set by PoseService: radians, up is positive
 CharacterPose.CrouchAttribute = "Crouched" -- likewise
-CharacterPose.BombCrouchAttribute = "BombCrouch" -- set by BombService while they plant or defuse: crouched over it
+CharacterPose.ReachAttribute = "Reaching" -- a point their left arm is held out to (CharacterPose.reach): the hook of a Grapple
+CharacterPose.BombCrouchAttribute = "BombCrouch" -- set by BombService while they plant or defuse, crouched over it: the point their hands are at
 
 -- Either kind of joint (Motor6D or AnimationConstraint), with where it sits on both its parts.
 type Joint = { instance: any, c0: CFrame, c1: CFrame, base: CFrame, set: CFrame? }
@@ -110,6 +127,11 @@ type Rig = {
 	stance: number,
 	drop: number, -- how far crouching has lowered the body, studs
 	flinch: Flinch?, -- while they jerk from being shot
+	reach: { at: Vector3, since: number }?, -- what the left arm is held out to
+	reaching: number, -- 0 arm as it was, 1 held out
+	work: { at: Vector3, since: number }?, -- the bomb they are planting or defusing
+	working: number, -- 0 as they were, 1 leaning over it
+	trailing: number, -- 0 legs as animated, 1 streaming out behind them
 }
 local rigs: { [Model]: Rig } = byInstance()
 
@@ -183,6 +205,9 @@ local function buildRig(character: Model): Rig?
 		swinging = 0,
 		stance = 0,
 		drop = 0,
+		reaching = 0,
+		working = 0,
+		trailing = 0,
 	}
 end
 
@@ -356,6 +381,60 @@ local function knifeJoints(rig: Rig, knife: KnifeSwing.Swinger): ({ [string]: CF
 	}, (KNIFE_MIDDLE - pose[1]) * KNIFE_TWIST
 end
 
+-- The left arm's joints with it held out to `reach.at`. `torso`: how the upper torso is turned, from the root part.
+local function reachJoints(rig: Rig, reach: { at: Vector3, since: number }, torso: CFrame): { [string]: CFrame }
+	local arm = armOf(rig, "Left")
+	local shoulder, elbow, wrist = rig.joints.LeftShoulder, rig.joints.LeftElbow, rig.joints.LeftWrist
+	local from = shoulder.c0.Position
+	local seen = rig.root.CFrame:PointToObjectSpace(reach.at) - Vector3.yAxis * rig.size.Y / 2
+	local way = torso:Inverse() * seen - from
+	way = if way.Magnitude > 0.5 then way.Unit else -Vector3.zAxis
+	way = Vector3.new(math.min(way.X, 0.5), way.Y, math.min(way.Z, 0.2)).Unit -- not through their own chest
+	local t = math.clamp((os.clock() - reach.since - REACH_BACK) / REACH_THROW, 0, 1)
+	way = REACH_COCKED:Lerp(way, math.sin(t * math.pi / 2)).Unit
+	local up = -way -- the hand's fingers point along its -Y
+	local side = up:Cross(if math.abs(up.Y) > 0.95 then Vector3.zAxis else Vector3.yAxis).Unit
+	local turned = CFrame.fromMatrix(Vector3.zero, side, up)
+	local length = (arm.upperLength + arm.lowerLength) * (0.7 + 0.27 * t)
+	local hand = turned + (from + way * length - turned * arm.wristC)
+	local upper, lower = LimbIK.solve(arm, hand, from, REACH_ELBOW)
+	return {
+		LeftShoulder = shoulder.c0:Inverse() * upper * shoulder.c1,
+		LeftElbow = (upper * elbow.c0):Inverse() * lower * elbow.c1,
+		LeftWrist = (lower * wrist.c0):Inverse() * hand * wrist.c1,
+	}
+end
+
+-- The arm joints with the hands at the bomb, busy with it. `torso`: as in reachJoints. `both`: or the left hand only.
+local function workJoints(rig: Rig, work: { at: Vector3, since: number }, torso: CFrame, both: boolean): { [string]: CFrame }
+	local joints: { [string]: CFrame } = {}
+	local seen = rig.root.CFrame:PointToObjectSpace(work.at) - Vector3.yAxis * rig.size.Y / 2
+	local time = os.clock() - work.since
+	for side, sign in { Right = 1, Left = -1 } do
+		if side == "Right" and not both then
+			continue
+		end
+		local arm = armOf(rig, side)
+		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+		local from = shoulder.c0.Position
+		-- the hands take turns: one steadies while the other fiddles
+		local beat = math.sin(time * 5 + (if sign > 0 then 0 else math.pi))
+		local fiddle = Vector3.new(math.sin(time * 11 + sign) * 0.05, math.max(beat, 0) * 0.14, math.cos(time * 9 + sign) * 0.05)
+		local way = torso:Inverse() * (seen + Vector3.new(sign * WORK_APART, 0, 0) + fiddle) - from
+		local length = math.clamp(way.Magnitude, 0.5, (arm.upperLength + arm.lowerLength) * WORK_REACH)
+		way = if way.Magnitude > 0.1 then way.Unit else -Vector3.yAxis
+		local up = -way -- the hand's fingers point along its -Y
+		local across = up:Cross(if math.abs(up.Y) > 0.95 then Vector3.zAxis else Vector3.yAxis).Unit
+		local turned = CFrame.fromMatrix(Vector3.zero, across, up)
+		local hand = turned + (from + way * length - turned * arm.wristC)
+		local upper, lower = LimbIK.solve(arm, hand, from, WORK_ELBOW * Vector3.new(sign, 1, 1))
+		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
+		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
+		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	end
+	return joints
+end
+
 -- The joint as the animations left it. They don't always run (far away, say), and then it still
 -- holds what we set last time, which must not be added to again.
 local function animated(joint: Joint): CFrame
@@ -380,7 +459,7 @@ local function currentDrop(character: Model, rig: Rig, dt: number): number
 		return known
 	end
 	local crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true
-		or character:GetAttribute(CharacterPose.BombCrouchAttribute) == true
+		or character:GetAttribute(CharacterPose.BombCrouchAttribute) ~= nil
 	if not crouched and rig.drop <= 0 then
 		return 0
 	end
@@ -555,6 +634,34 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 	local swinging = if slash then rig.swinging * rig.swinging * (3 - 2 * rig.swinging) else 0
 
+	-- the left arm out to the hook of a Grapple, and the legs trailing as it pulls
+	local point = character:GetAttribute(CharacterPose.ReachAttribute)
+	if typeof(point) == "Vector3" then
+		if not rig.reach or rig.reach.at ~= point then
+			rig.reach = { at = point, since = os.clock() }
+		end
+	end
+	local out = typeof(point) == "Vector3"
+	rig.reaching = math.clamp(rig.reaching + (if out then dt / REACH_IN else -dt / REACH_OUT), 0, 1)
+	if rig.reaching <= 0 then
+		rig.reach = nil
+	end
+	local fast = if out then math.clamp(rig.root.AssemblyLinearVelocity.Magnitude / TRAIL_SPEED, 0, 1) else 0
+	rig.trailing += (fast * fast - rig.trailing) * (1 - math.exp(-8 * dt))
+
+	-- leaning over the bomb
+	local bomb = character:GetAttribute(CharacterPose.BombCrouchAttribute)
+	local busy = typeof(bomb) == "Vector3"
+	if busy and (not rig.work or rig.work.at ~= bomb) then
+		rig.work = { at = bomb :: Vector3, since = os.clock() }
+	end
+	rig.working = math.clamp(rig.working + (if busy then dt else -dt) / WORK_TIME, 0, 1)
+	if rig.working <= 0 then
+		rig.work = nil
+	end
+	local working = rig.working * rig.working * (3 - 2 * rig.working)
+	pitch += (WORK_LEAN - pitch) * working
+
 	-- The torso faces where the camera does, whatever the legs and hips are doing.
 	local joints = rig.joints
 	local tilt = CFrame.Angles(pitch, 0, 0)
@@ -575,6 +682,9 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	set(joints.Neck, neck)
 
 	local hold = if raised > 0 and rig.hold then holdJoints(rig, rig.hold, dt) else nil
+	local reached = if rig.reach then reachJoints(rig, rig.reach, torso) else nil
+	local reaching = rig.reaching * rig.reaching * (3 - 2 * rig.reaching)
+	local worked = if rig.work then workJoints(rig, rig.work, torso, not holding) else nil
 	for _, name in JOINTS do
 		local joint = joints[name]
 		local base = animated(joint)
@@ -584,10 +694,22 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 		if slash and slash[name] then
 			base = base:Lerp(slash[name], swinging)
 		end
+		if reached and reached[name] then
+			base = base:Lerp(reached[name], reaching)
+		end
+		if worked and worked[name] then
+			base = base:Lerp(worked[name], working)
+		end
 		set(joint, base)
 	end
 
 	poseLegs(rig)
+	if rig.trailing > 0.01 then
+		local from = placed(CFrame.identity, joints.Root)
+		for side, back in TRAIL do
+			turnJoint(from, joints[side .. "Hip"], CFrame.Angles(-back * rig.trailing, 0, 0))
+		end
+	end
 	if rig.flinch then
 		poseFlinch(rig, rig.flinch, dt)
 	end
@@ -600,6 +722,19 @@ local function push(spring: any, peak: Vector3, most: number)
 	if speed > most * FLINCH_MOST * perUnit then
 		spring.velocity *= most * FLINCH_MOST * perUnit / speed
 	end
+end
+
+local function flinchOf(rig: Rig): Flinch
+	local flinch = rig.flinch
+	if not flinch then
+		flinch = {
+			chest = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+			head = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+			hips = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+		} :: Flinch
+		rig.flinch = flinch
+	end
+	return flinch
 end
 
 -- Client: a bullet hurt someone else on `part`, at `position`, where the surface faces `normal` (GunController). They
@@ -617,15 +752,7 @@ function CharacterPose.flinch(part: BasePart, position: Vector3, normal: Vector3
 	away = away.Unit
 	local at = rig.root.CFrame:PointToObjectSpace(position)
 
-	local flinch = rig.flinch
-	if not flinch then
-		flinch = {
-			chest = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
-			head = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
-			hips = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
-		} :: Flinch
-		rig.flinch = flinch
-	end
+	local flinch = flinchOf(rig)
 	local name = part.Name
 	local over = Vector3.yAxis:Cross(away) -- turning about this tips them away
 	local twist = Vector3.yAxis * math.clamp(at:Cross(away).Y, -1, 1) * FLINCH_TWIST
@@ -640,6 +767,21 @@ function CharacterPose.flinch(part: BasePart, position: Vector3, normal: Vector3
 	push(flinch.hips, away * FLINCH_HIPS, FLINCH_HIPS)
 end
 
+-- Client: the rope of someone else's Grapple snaps tight, pulling them to `at`: the head and chest are left behind.
+function CharacterPose.whip(character: Model?, at: Vector3)
+	local rig = character and rigs[character]
+	if not rig then
+		return
+	end
+	local way = rig.root.CFrame:PointToObjectSpace(at) * Vector3.new(1, 0, 1)
+	local away = if way.Magnitude > 0.1 then -way.Unit else Vector3.zAxis
+	local flinch = flinchOf(rig)
+	local over = Vector3.yAxis:Cross(away)
+	push(flinch.head, over * FLINCH_HEAD * 1.4, FLINCH_HEAD)
+	push(flinch.chest, over * FLINCH_CHEST * 1.4, FLINCH_CHEST)
+	push(flinch.hips, away * FLINCH_HIPS, FLINCH_HIPS)
+end
+
 -- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).
 function CharacterPose.swingKnife(character: Model?, style: string?)
 	local rig = character and rigs[character]
@@ -651,6 +793,11 @@ function CharacterPose.swingKnife(character: Model?, style: string?)
 		rig.knife = knife
 		KnifeSwing.swing(knife)
 	end
+end
+
+-- Server: holds their left arm out to `at` (a Grapple's hook), or lets it down again.
+function CharacterPose.reach(character: Model, at: Vector3?)
+	character:SetAttribute(CharacterPose.ReachAttribute, at)
 end
 
 -- Bodies that are no player's or bot's, posed like theirs (the shop's preview), and how far up each one looks.

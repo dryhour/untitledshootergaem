@@ -1,12 +1,33 @@
--- Tells everyone who killed whom, and with what, for the feed on their screens (KillFeedController).
+-- Tells everyone who killed whom, and with what, for the feed on their screens (Interface/Game/KillFeed), and which of
+-- the killer's kills this round it was (MultiKill).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local KillFeedService = {}
 
-local listeners: { (any, any, Model) -> () } = {}
+local listeners: { (any, any, Model, any) -> () } = {}
+local kills: { [any]: number } = {} -- enemies killed this round; without rounds, in this life (bots too, which are tables: not byInstance)
+
+-- Counts it for the killer. Nil if it wasn't an enemy of theirs.
+local function count(victim: any, killer: any): number?
+	if victim and not FLAGS.TEAMS_ENABLED then
+		kills[victim] = nil
+	end
+	if not victim or not killer or victim == killer or (killer.Team ~= nil and killer.Team == victim.Team) then
+		return nil
+	end
+	kills[killer] = (kills[killer] or 0) + 1
+	return kills[killer]
+end
+
+-- Everyone starts from none again (RoundService).
+function KillFeedService.newRound(_self)
+	table.clear(kills)
+end
 
 export type Kill = { killer: Player, weapon: string, head: boolean? }
 
@@ -21,19 +42,23 @@ function KillFeedService.report(self, character: Model, kill: Kill?)
 		killerId = if killer and not Roster.isBot(killer) then killer.UserId else nil,
 		weapon = kill and kill.weapon,
 		head = kill ~= nil and kill.head == true,
+		streak = count(victim, killer),
 	})
 	for _, listener in listeners do
-		task.spawn(listener, victim, killer, character)
+		task.spawn(listener, victim, killer, character, kill)
 	end
 end
 
--- Calls `listener(victim, killer, body)` for every death. The victim is nil for a dummy, the killer when nobody did it.
-function KillFeedService.onKilled(_self, listener: (any, any, Model) -> ())
+-- Calls `listener(victim, killer, body, kill)` for every death. The victim is nil for a dummy, the killer when nobody did it.
+function KillFeedService.onKilled(_self, listener: (any, any, Model, any) -> ())
 	table.insert(listeners, listener)
 end
 
 function KillFeedService.init(self)
 	self.networker = Networker.server.new("KillFeedService", self, {})
+	Players.PlayerRemoving:Connect(function(player)
+		kills[player] = nil
+	end)
 end
 
 return KillFeedService

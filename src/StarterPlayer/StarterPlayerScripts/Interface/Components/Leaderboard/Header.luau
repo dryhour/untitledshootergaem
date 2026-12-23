@@ -9,7 +9,7 @@ local Theme = require(script.Parent.Theme)
 
 local HEIGHT = 60
 
-local Header = {}
+local Header = { Height = HEIGHT }
 
 local function line(name: string, size: number, x: number, y: number, align: Enum.TextXAlignment, color: Color3?): TextLabel
 	return Style.text(size, {

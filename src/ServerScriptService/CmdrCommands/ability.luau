@@ -13,6 +13,10 @@ for _, id in Agents.Order do
 	end
 end
 
+for _, entry in Agents.Unassigned do
+	table.insert(names, entry.Item)
+end
+
 -- One of a fixed list, case ignored, the start is enough.
 local function choice(name: string, values: { string })
 	return {

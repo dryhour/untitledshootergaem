@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local Hud = require(script.Parent.Hud)
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
@@ -299,6 +300,7 @@ end
 -- Calls `listener` when the map is clicked (or tapped): the open map, or the minimap in the corner with the mouse
 -- free. Where, is Minimap.pointed().
 local clickListeners: { () -> () } = {}
+local tappedAt: Vector2? = nil -- where it was last touched
 function Minimap.onClicked(listener: () -> ())
 	table.insert(clickListeners, listener)
 end
@@ -314,7 +316,7 @@ function Minimap.pointed(): Vector3?
 		return nil
 	end
 	-- the mouse is measured from the top of the screen, the map from under Roblox's bar at the top
-	local mouse = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+	local mouse = if tappedAt and Keybinds.device() == "Touch" then tappedAt else UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
 	local at = (mouse - holder.AbsolutePosition) / size - Vector2.new(0.5, 0.5)
 	if math.abs(at.X) > 0.5 or math.abs(at.Y) > 0.5 then
 		return nil
@@ -489,6 +491,7 @@ local ZONE_LOOKS = { -- colour, and how see-through
 	Smoke = { Color3.fromRGB(215, 218, 224), 0.35 },
 	Mud = { Color3.fromRGB(150, 112, 74), 0.45 },
 	Crackers = { Color3.fromRGB(255, 125, 60), 0.55 },
+	Airstrike = { Color3.fromRGB(255, 60, 50), 0.45 },
 	FlameWall = { Color3.fromRGB(255, 125, 40), 0 },
 	WaterWall = { Color3.fromRGB(70, 165, 255), 0 },
 	WaterWallDown = { Color3.fromRGB(70, 165, 255), 0.6 },
@@ -1628,6 +1631,11 @@ function Minimap.start(_self)
 	clicks.Size = UDim2.fromScale(1, 1)
 	clicks.ZIndex = 6 -- over everything drawn on it
 	clicks.Parent = holder
+	clicks.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			tappedAt = Vector2.new(input.Position.X, input.Position.Y)
+		end
+	end)
 	clicks.Activated:Connect(function()
 		for _, listener in clickListeners do
 			task.spawn(listener)

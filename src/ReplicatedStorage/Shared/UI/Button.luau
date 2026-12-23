@@ -3,11 +3,10 @@
 -- part. An ImageLabel called Texture, with a UIGradient, is shown only while hovered, the gradient sweeping
 -- across it each time the mouse comes on. The sounds in Assets.Sounds.Interface play on hover and click.
 -- Button.new makes one; Button.animate gives any button that already exists the same behaviour.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
+local Audio = require(script.Parent.Parent:WaitForChild("Audio"))
 local Springs = require(script.Parent.Parent:WaitForChild("Utils"):WaitForChild("Springs"))
 
 local HOVER = .98 -- times its normal size
@@ -101,25 +100,7 @@ local function step(dt: number)
 end
 
 local function play(name: string)
-	local object: Instance? = ReplicatedStorage
-	for _, step in { "Assets", "Sounds", "Interface", name } do
-		object = object and object:FindFirstChild(step)
-	end
-	if not object or not object:IsA("Sound") then
-		return
-	end
-	local volume = script.Parent.Parent:FindFirstChild("Volume") -- the menu place has none
-	if not volume then
-		SoundService:PlayLocalSound(object)
-		return
-	end
-	local sound = object:Clone()
-	sound.SoundGroup = (require(volume) :: any).group() -- so the Settings slider turns it down too
-	sound.Parent = SoundService
-	sound.Ended:Once(function()
-		sound:Destroy()
-	end)
-	sound:Play()
+	Audio.play("Button", nil, { Sound = "Interface/" .. name })
 end
 
 -- UIScale grows a thing about its AnchorPoint, so move that to the middle without moving the button.

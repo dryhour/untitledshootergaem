@@ -46,7 +46,7 @@ end
 
 return {
 	Name = "setskin",
-	Description = "Puts a wrap on all of these players' guns and their knife (the default knife can't have one) until they leave.",
+	Description = "Puts a wrap on all of these players' guns and their knife until they leave.",
 	Group = "Admin",
 	Args = {
 		{ Type = "players", Name = "players", Description = "who" },

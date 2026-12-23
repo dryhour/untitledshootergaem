@@ -35,6 +35,8 @@ type Self = {
 	across: number, -- studs it may still go along the ground
 	up: number,
 	heard: number,
+	boost: number, -- studs/second they may go meanwhile (SelfService.boost), until boostEnds
+	boostEnds: number,
 }
 
 local SelfService = {}
@@ -82,6 +84,15 @@ function SelfService.push(self, player: Player, velocity: Vector3)
 	end
 end
 
+-- Lets `player` go as fast as `speed`, any way, for `seconds`: an ability is pulling them (GrappleAbility). Walls still
+-- stop them.
+function SelfService.boost(_self, player: Player, speed: number, seconds: number)
+	local s = selves[player]
+	if s then
+		s.boost, s.boostEnds = speed * 1.25 + 6, os.clock() + seconds
+	end
+end
+
 function SelfService.sendSpawned(self, player: Player)
 	local s = selves[player]
 	if not s or player.Character ~= s.body then
@@ -115,6 +126,8 @@ local function onBody(self, player: Player, body: Model)
 		across = ACROSS * BANKED,
 		up = UP * BANKED,
 		heard = os.clock(),
+		boost = 0,
+		boostEnds = 0,
 	}
 	selves[player] = s
 	-- moved by the server (SpawnService, abilities): their client follows
@@ -155,8 +168,10 @@ local function report(self, player: Player, seq: any, position: any, velocity: a
 	local now = os.clock()
 	local passed = math.min(now - s.heard, BANKED)
 	s.heard = now
-	s.across = math.min(s.across + ACROSS * passed, ACROSS * BANKED)
-	s.up = math.min(s.up + UP * passed, UP * BANKED)
+	local boost = if now < s.boostEnds then s.boost else 0
+	local acrossMost, upMost = math.max(ACROSS, boost), math.max(UP, boost)
+	s.across = math.min(s.across + acrossMost * passed, acrossMost * BANKED)
+	s.up = math.min(s.up + upMost * passed, upMost * BANKED)
 	local from = s.set.Position
 	local moved = position - from
 	-- inside a Rift they are carried, through walls and fast (AgentAbilities.warp)

@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local GameModes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameModes")) :: any
 local New = require(script.Parent.Parent.New)
+local Pop = require(script.Parent.Parent.Pop)
 local Parts = require(script.Parent.Parent.Parts)
 local PlayerRow = require(script.Parent.PlayerRow)
 local Style = require(script.Parent.Parent.Crates.Style)
@@ -151,7 +152,6 @@ function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?
 		list,
 		message,
 	}
-	local scale = New "UIScale" { Scale = 0.92, Parent = box }
 	local cover = New "TextButton" {
 		Name = "Career",
 		Text = "",
@@ -179,7 +179,7 @@ function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?
 		Parent = box,
 	}).Activated:Connect(close)
 	TweenService:Create(cover, TweenInfo.new(0.15), { BackgroundTransparency = 0.45 }):Play()
-	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	Pop.open(box, box.Size)
 
 	task.spawn(function()
 		local career, why = view()

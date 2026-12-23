@@ -10,14 +10,13 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Held = require(Shared:WaitForChild("Held"))
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
-local Volume = require(Shared:WaitForChild("Volume"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local CoverController = require(script.Parent.CoverController)
 local MouseController = require(script.Parent.MouseController)
@@ -39,21 +38,15 @@ context.Name = "GrenadeContext"
 context.Enabled = false
 local throwAction = Instance.new("InputAction")
 throwAction.Name = "Throw"
-for name, keyCode in { KeyboardBinding = Enum.KeyCode.MouseLeftButton, GamepadBinding = Enum.KeyCode.ButtonR2 } do
-	local binding = Instance.new("InputBinding")
-	binding.Name = name
-	binding.KeyCode = keyCode
-	binding.Parent = throwAction
+for _, key in { "Fire", Enum.KeyCode.ButtonR2 } :: { any } do
+	Keybinds.binding(key, throwAction)
 end
 throwAction.Parent = context
 -- right click lobs it: the same, but an underhand toss
 local lobAction = Instance.new("InputAction")
 lobAction.Name = "Lob"
-for name, keyCode in { KeyboardBinding = Enum.KeyCode.MouseRightButton, GamepadBinding = Enum.KeyCode.ButtonL2 } do
-	local binding = Instance.new("InputBinding")
-	binding.Name = name
-	binding.KeyCode = keyCode
-	binding.Parent = lobAction
+for _, key in { "Aim", Enum.KeyCode.ButtonL2 } :: { any } do
+	Keybinds.binding(key, lobAction)
 end
 lobAction.Parent = context
 context.Parent = script
@@ -151,8 +144,8 @@ end
 
 -- The explosion from Assets.Effects, plus a flash of light. Each emitter in it says how many
 -- particles it throws (EmitCount) and how late (EmitDelay).
--- `range` is how far off it can be heard (see SoundConfig). `name` picks another effect than the grenade's.
-local function blast(position: Vector3, silent: boolean?, range: { Near: number, Far: number }?, name: string?)
+-- `sound` is which it makes (SoundConfig), if not a grenade's. `name` picks another effect than the grenade's.
+local function blast(position: Vector3, silent: boolean?, sound: string?, name: string?)
 	local source = ReplicatedStorage.Assets.Effects:FindFirstChild(name or "ExplosionVFX") :: Attachment?
 	local effect = if source then source:Clone() else Instance.new("Attachment")
 	effect.Position = position
@@ -178,8 +171,7 @@ local function blast(position: Vector3, silent: boolean?, range: { Near: number,
 	Debris:AddItem(effect, longest + 1)
 
 	if not silent then
-		local heard = range or SoundConfig.GrenadeExplosion
-		WorldSound.play("GrenadeExplosion", position, 0.08, heard.Near, heard.Far)
+		Audio.play(sound or "GrenadeExplosion", position)
 	end
 end
 
@@ -211,7 +203,7 @@ local function fly(dt: number)
 			grenade.last = grenade.state.position
 			local hit = GrenadeFlight.step(grenade.state, params)
 			if id > 0 and hit and hit > Config.RestSpeed and not RoundController:isMuted(grenade.thrower) then
-				WorldSound.play("GrenadeBounce", grenade.state.position, Config.BouncePitch, SoundConfig.GrenadeBounce.Near, SoundConfig.GrenadeBounce.Far)
+				Audio.play("GrenadeBounce", grenade.state.position)
 			end
 		end
 		if not grenade.state.resting then
@@ -325,12 +317,10 @@ local function flickerPart(part: BasePart)
 	flicker.ends = now + FLICKER_TIME
 end
 
-local COVER_PITCH = 0.2 -- how far the pitch of a cover hit is off, either way
-
 -- A bullet hit cover: the sound of what it is made of.
 function GrenadeController.coverShot(_self, position: Vector3, sound: string)
 	if typeof(position) == "Vector3" and type(sound) == "string" and sound:sub(1, 6) == "Cover/" then
-		WorldSound.play(sound, position, COVER_PITCH, 20, 130)
+		Audio.play("CoverShot", position, { Sound = sound })
 	end
 end
 
@@ -355,7 +345,7 @@ local function feel(position: Vector3)
 	if distance < Config.RingRadius then
 		blurView(1 - 0.5 * distance / Config.RingRadius)
 		-- let the bang itself through first
-		task.delay(Config.RingDelay, Volume.deafen, Config.RingTime, Config.RingRecovery)
+		task.delay(Config.RingDelay, Audio.deafen, Config.RingTime, Config.RingRecovery)
 	end
 	local near = 1 - distance / Config.ShakeRadius
 	shake = math.max(shake, math.clamp(near, 0, 1))
@@ -373,13 +363,34 @@ function GrenadeController.exploded(_self, id: number, position: Vector3, throwe
 	feel(position)
 end
 
+-- For the Airstrike (AirstrikeController): one of its blasts. `name` picks another effect than the grenade's, `sound` is
+-- which it makes (none: silent), `haze` how big a cloud it leaves, `feel` whether it shakes us like a grenade.
+function GrenadeController.strikeBlast(_self, position: Vector3, how: { name: string?, sound: string?, haze: number?, feel: boolean? })
+	if ReplayLog.active then
+		return
+	end
+	ReplayLog.event("blast", nil, { position = position, name = how.name })
+	blast(position, how.sound == nil, how.sound, how.name)
+	if how.haze then
+		SmokeController:haze(position, how.haze)
+	end
+	if how.feel then
+		feel(position)
+	end
+end
+
+-- Keeps our view shaking at least this hard (0 to 1), called every frame while it should.
+function GrenadeController.rumble(_self, strength: number)
+	shake = math.max(shake, math.clamp(strength, 0, 1))
+end
+
 -- For the bomb: its own effect, and heard all over the map.
 function GrenadeController.bombExploded(_self, position: Vector3)
 	if ReplayLog.active then
 		return
 	end
 	ReplayLog.event("blast", nil, { position = position, name = "BombExplosionVFX" })
-	blast(position, false, SoundConfig.BombExplosion, "BombExplosionVFX")
+	blast(position, false, "BombExplosion", "BombExplosionVFX")
 	SmokeController:haze(position, 2) -- twice the size
 	feel(position)
 end

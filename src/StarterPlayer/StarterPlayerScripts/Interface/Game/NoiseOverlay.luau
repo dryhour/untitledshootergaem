@@ -3,9 +3,8 @@
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 
-local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 local Noise = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("Noise"))
 
 local FPS = 14 -- frames a second; grain that changes slower than the picture looks like dirt
@@ -19,21 +18,11 @@ local last = 0
 local clock = 0
 local connection: RBXScriptConnection? = nil
 
-local hiss: Sound? = nil -- Assets.Sounds.VHSNoise, looping while any grain is on screen
+local hiss: AudioPlayer? = nil -- looping while any grain is on screen
 
 local function setHiss(on: boolean)
 	if on and not hiss then
-		local sounds = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("Sounds")
-		local source = sounds and sounds:FindFirstChild("VHSNoise")
-		if not source or not source:IsA("Sound") then
-			return
-		end
-		local sound = source:Clone()
-		sound.Looped = true
-		sound.SoundGroup = Volume.group()
-		sound.Parent = SoundService
-		sound:Play()
-		hiss = sound
+		hiss = Audio.play("CameraNoise", nil, { Loop = true })
 	elseif not on and hiss then
 		hiss:Destroy()
 		hiss = nil

@@ -1,6 +1,8 @@
 -- The player's side of the bomb, with FLAGS.TEAMS_ENABLED. 4 takes it out; hold 4 on a site to plant it
--- (the mouse does nothing), and hold 4 next to it to defuse it. Shows who has it and how long is left,
--- but not where: that takes looking, or listening for the ticking. BombService decides what really happens.
+-- (the mouse does nothing), and hold 4 next to it to defuse it. Planting, we type the code in and drive it into the
+-- floor; defusing, what we hold goes down and a little defuse kit comes up. Shows who has it and how long is left,
+-- but not where: that takes looking, or listening for the ticking. It ticks on after the round is over, until the next
+-- one. BombService decides what really happens.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,21 +10,22 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Held = require(Shared:WaitForChild("Held"))
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Bomb = require(Shared:WaitForChild("Bomb"))
+local BombFx = require(Shared:WaitForChild("BombFx"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local GrenadeController = require(script.Parent.GrenadeController)
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
-local BuyTimer = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BuyTimer"))
 local BombHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("BombHud"))
+local RoundResult = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("RoundResult"))
 local SiteOutline = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SiteOutline"))
 
 local player = Players.LocalPlayer
@@ -35,6 +38,22 @@ local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.43, -0.1, 0.02), V
 local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.43, -0.1, 0.02), Vector3.new(-0.35, -0.35, 0.9), Vector3.new(0.1, 1, 0.3))
 local NOTICE_TIME = 5
 
+-- Planting, in shares of PlantTime: it comes up close, the right hand types on its panel, then both drive it down.
+local CODE_FROM, CODE_TO = 0.14, 0.68
+local CODE_KEYS = 6
+local CODE_AT = CFrame.new(0.1, -0.72, -1.75) * CFrame.Angles(math.rad(-4), math.rad(8), 0)
+local LIFTED_AT = CFrame.new(0.1, -0.45, -2) * CFrame.Angles(math.rad(12), 0, 0) -- before it goes down
+local FLOOR_AT = CFrame.new(0.05, -2.35, -2.3) * CFrame.Angles(math.rad(-22), 0, 0)
+local PANEL = Vector3.new(0.06, 0.14, 0.42) -- where the hand hovers over the panel, on the bomb as it is drawn
+local PRESS = 0.1 -- studs in to a key
+
+-- Defusing: the kit in the left hand, the right one working on it.
+local KIT_AT = CFrame.new(-0.08, -0.78, -1.75) * CFrame.Angles(math.rad(48), math.rad(6), 0)
+local KIT_UP = 0.28 -- seconds it takes to come up, and to go
+local KIT_LEFT = ViewmodelController.gripPose(Vector3.new(-0.46, -0.02, 0.1), Vector3.new(-0.5, -0.4, 0.75), Vector3.new(0.2, 1, -0.2))
+local KIT_BAR = 0.62 -- studs long, how far along it is
+local KIT_TAPS = 3.1 -- a second
+
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 80)
 local BLUE = Color3.fromRGB(90, 160, 255)
@@ -42,7 +61,8 @@ local BLUE = Color3.fromRGB(90, 160, 255)
 type Snapshot = {
 	phase: string,
 	position: Vector3,
-	result: string,
+	over: boolean, -- the round is
+	result: string, -- and how
 	ends: number, -- workspace:GetServerTimeNow() when it explodes
 	carrierId: number?,
 	carrier: string?,
@@ -54,6 +74,11 @@ local nextTick = 0
 
 type Using = { kind: "plant" | "defuse", since: number, root: BasePart, input: InputAction }
 local using: Using? = nil
+
+-- The defuse kit, while it is up: `up` is how far, 0 to 1
+type Kit = { viewmodel: any, screen: BasePart?, bar: BasePart?, up: number, taps: number }
+local kit: Kit? = nil
+local typed = 0 -- keys pressed of the code so far
 
 local heldTool: Tool? = nil -- the bomb in our own hand
 local viewmodel: any = nil -- from ViewmodelController
@@ -103,7 +128,7 @@ end
 -- What holding E would do here.
 local function available(root: BasePart?): ("plant" | "defuse")?
 	local now = bomb
-	if not now or not root then
+	if not now or not root or now.over then
 		return nil
 	end
 	if now.phase == "carried" and now.carrierId == player.UserId and Bomb.plantSpot(root.Position) then
@@ -146,6 +171,7 @@ end
 local function release()
 	if using then
 		using.root:SetAttribute("Busy", nil)
+		using.root:SetAttribute("KeepCrouch", nil)
 		using = nil
 	end
 end
@@ -169,6 +195,8 @@ local function begin(input: InputAction)
 		Held.equip(player, tool)
 	end
 	root:SetAttribute("Busy", true) -- MovementSimulation stands still
+	root:SetAttribute("KeepCrouch", true) -- and crouches over it
+	typed = 0
 	using = { kind = kind, since = os.clock(), root = root, input = input }
 	BombController.networker:fire("startUse")
 end
@@ -196,23 +224,40 @@ function BombController.changed(_self, now: Snapshot)
 	local before = bomb
 	bomb = now
 	release()
-	if now.phase == "carried" then
+	local was = before and before.phase
+	if now.phase == "carried" and not now.over then
 		if now.carrierId == player.UserId then
 			notify("YOU HAVE THE BOMB  ·  PLANT IT ON A SITE", RED)
+			if before and was ~= "carried" then
+				Audio.play("BombTaken")
+			end
 		elseif isOn("Attackers") then
 			notify(`{now.carrier} HAS THE BOMB`, WHITE)
 		end
-	elseif now.phase == "dropped" then
-		if isOn("Attackers") and not (before and before.phase == "dropped") then -- (told again once it has landed)
-			notify(if now.waiting then "THE BOMB IS AT SPAWN  ·  PRESS F BESIDE IT TO PICK IT UP" else "THE BOMB WAS DROPPED  ·  PRESS F BESIDE IT TO PICK IT UP", RED)
+	elseif now.phase == "dropped" and not now.over then
+		if was == "carried" then
+			Audio.play("BombDropped", now.position)
+		end
+		if isOn("Attackers") and was ~= "dropped" then -- (told again once it has landed)
+			notify(if now.waiting then `THE BOMB IS AT SPAWN  ·  PRESS {Keybinds.label("PickUp")} BESIDE IT TO PICK IT UP` else `THE BOMB WAS DROPPED  ·  PRESS {Keybinds.label("PickUp")} BESIDE IT TO PICK IT UP`, RED)
 		end
 	elseif now.phase == "planted" then
 		endsAt = os.clock() + now.ends - workspace:GetServerTimeNow()
-		nextTick = 0
-		if before and before.phase ~= "planted" then -- not for whoever has just joined
-			WorldSound.play("BombPlanted", now.position, 0, SoundConfig.BombPlanted.Near, SoundConfig.BombPlanted.Far)
+		if was ~= "planted" then
+			nextTick = 0
 		end
-	elseif now.phase == "over" and before then -- not for whoever has just joined
+		if before and was ~= "planted" then -- not for whoever has just joined
+			Audio.play("BombPlanted", now.position)
+			Audio.play("BombSet", now.position)
+			BombFx.planted(now.position)
+		end
+	elseif now.phase == "defused" and before and was ~= "defused" then
+		Audio.play("BombDefused", now.position)
+		BombFx.defused(now.position)
+	elseif now.phase == "exploded" and was == "planted" then -- (even with the round over)
+		GrenadeController:bombExploded(now.position)
+	end
+	if now.over and before and not before.over then -- not for whoever has just joined
 		local winner = "Attackers" -- who won the round; the line says it from our side
 		local reason = "BOMB EXPLODED"
 		if now.result == "defused" then
@@ -227,16 +272,17 @@ function BombController.changed(_self, now: Snapshot)
 		if now.result == "restart" then
 			notify("BOTH TEAMS ARE HERE  ·  NEW ROUND STARTING", WHITE)
 		else
-			local won = isOn(winner)
+			notice = "" -- the result has the screen to itself
+			noticeUntil = 0
 			if player.Team == nil then
-				BuyTimer.result(`{winner:upper()} WIN  ·  {reason}`, WHITE, NOTICE_TIME)
+				RoundResult.show(nil, `{winner:upper()} WIN`, reason)
 			else
-				BuyTimer.result(`{if won then "ROUND WON" else "ROUND LOST"}  ·  {reason}`, if won then BLUE else RED, NOTICE_TIME)
-			end
-			if now.result ~= "defused" and now.result ~= "attackersDead" and now.result ~= "defendersDead" and now.result ~= "timeUp" then
-				GrenadeController:bombExploded(now.position)
+				local won = isOn(winner)
+				RoundResult.show(won, if won then "ROUND WON" else "ROUND LOST", reason)
 			end
 		end
+	elseif not now.over then
+		RoundResult.hide() -- the next one has begun
 	end
 end
 
@@ -248,14 +294,14 @@ end
 -- Called by BombService: the carrier has started planting it. Two quiet beeps, for whoever is near; the whole map only hears
 -- it once it is planted (changed).
 function BombController.planting(_self, position: Vector3)
-	local heard = SoundConfig.BombPlanting
-	WorldSound.play("BombTick", position, 0, heard.Near, heard.Far)
-	task.delay(0.18, WorldSound.play, "BombTick", position, 0, heard.Near, heard.Far)
+	Audio.play("BombPlanting", position)
+	task.delay(0.18, Audio.play, "BombPlanting", position)
 end
 
 -- Called by BombService: a defender has started on it.
 function BombController.defusing(_self, position: Vector3)
-	WorldSound.play("BombDefuse", position, 0, SoundConfig.BombDefuse.Near, SoundConfig.BombDefuse.Far, SoundConfig.BombDefuse.Volume)
+	Audio.play("BombDefuse", position)
+	BombFx.defusing(position)
 end
 
 ---------------------------------------------------------------------
@@ -301,6 +347,114 @@ local function watch(character: Model)
 	end)
 end
 
+local function smooth(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- Where the bomb is in our hands `progress` (0 to 1) of the way through planting it, and the right hand on it while
+-- that types (nil while it holds on).
+local function plantPose(progress: number): (CFrame, CFrame?)
+	if progress < CODE_TO then
+		local near = smooth(progress / CODE_FROM)
+		local place = HELD:Lerp(CODE_AT, near)
+		local along = (progress - CODE_FROM) / (CODE_TO - CODE_FROM) * CODE_KEYS
+		-- the hand comes over to the panel, and goes back to its handle at the end
+		local over = smooth(along * 2) * smooth((CODE_KEYS - along) * 2)
+		if over <= 0 then
+			return place, nil
+		end
+		local key = math.floor(along)
+		local push = math.sin(math.pi * math.clamp((along % 1 - 0.35) / 0.45, 0, 1)) -- once for each key
+		if along % 1 > 0.55 and typed <= key then
+			typed = key + 1
+			Audio.play("BombKey")
+		end
+		local spot = PANEL + Vector3.new(((key * 5) % 3 - 1) * 0.09, ((key * 7) % 4 - 1.5) * 0.06, -PRESS * push)
+		local hand = ViewmodelController.gripPose(spot, Vector3.new(0.45, -0.55, 0.9), Vector3.new(-0.7, 0.6, 0))
+		return place * CFrame.new(0, 0, -0.03 * push), RIGHT_HAND:Lerp(hand, over)
+	end
+	-- lifted a little, then driven into the floor
+	local down = (progress - CODE_TO) / (1 - CODE_TO)
+	if down < 0.35 then
+		return CODE_AT:Lerp(LIFTED_AT, smooth(down / 0.35)), nil
+	end
+	local fall = math.clamp((down - 0.35) / 0.5, 0, 1)
+	return LIFTED_AT:Lerp(FLOOR_AT, fall * fall), nil
+end
+
+-- A small tablet with a screen, keys and a bar for how far along it is. Its parts are only for ViewmodelController to copy.
+local function buildKit(): Kit?
+	local model = Instance.new("Model")
+	local function piece(name: string, size: Vector3, at: Vector3, color: Color3, material: Enum.Material): Part
+		local new = Instance.new("Part")
+		new.Name = name
+		new.Size = size
+		new.CFrame = CFrame.new(at)
+		new.Color = color
+		new.Material = material
+		new.Parent = model
+		return new
+	end
+	local dark, grey = Color3.fromRGB(38, 42, 50), Color3.fromRGB(92, 98, 110)
+	local body = piece("Handle", Vector3.new(0.86, 0.1, 0.6), Vector3.zero, dark, Enum.Material.SmoothPlastic)
+	piece("Rim", Vector3.new(0.92, 0.06, 0.66), Vector3.new(0, -0.01, 0), grey, Enum.Material.Metal)
+	piece("Screen", Vector3.new(0.7, 0.02, 0.24), Vector3.new(0, 0.05, -0.13), Color3.fromRGB(24, 74, 112), Enum.Material.Neon)
+	piece("Bar", Vector3.new(KIT_BAR, 0.02, 0.05), Vector3.new(0, 0.062, -0.07), BLUE, Enum.Material.Neon)
+	piece("Aerial", Vector3.new(0.05, 0.05, 0.34), Vector3.new(0.34, 0, -0.42), grey, Enum.Material.Metal)
+	for index = 0, 7 do
+		local at = Vector3.new(-0.27 + (index % 4) * 0.18, 0.055, 0.08 + (index // 4) * 0.13)
+		piece("Key", Vector3.new(0.12, 0.03, 0.08), at, if index == 7 then BLUE else grey, Enum.Material.SmoothPlastic)
+	end
+	local right = ViewmodelController.gripPose(Vector3.new(0.1, 0.25, 0.15), Vector3.new(0.6, 0.5, 0.7), Vector3.new(-0.6, 0.6, 0))
+	local viewmodel: any = ViewmodelController:buildItem(model :: any, body, 1, right, KIT_LEFT)
+	model:Destroy()
+	if not viewmodel then
+		return nil
+	end
+	viewmodel.staysUp = true -- while what we hold goes down
+	return { viewmodel = viewmodel, screen = viewmodel.gun:FindFirstChild("Screen"), bar = viewmodel.gun:FindFirstChild("Bar"), up = 0, taps = 0 }
+end
+
+local function updateKit(dt: number, time: number)
+	local current = using
+	local working = current ~= nil and current.kind == "defuse"
+	if working and not kit then
+		kit = buildKit()
+	end
+	local now = kit
+	if not now then
+		return
+	end
+	now.up = math.clamp(now.up + (if working then dt else -dt) / KIT_UP, 0, 1)
+	local up = smooth(now.up)
+	ViewmodelController.putDown = up
+	if now.up <= 0 and not working then
+		ViewmodelController:destroy(now.viewmodel)
+		kit = nil
+		return
+	end
+	local progress = if current then math.clamp((time - current.since) / Config.DefuseTime, 0, 1) else 0
+	local beat = time * KIT_TAPS
+	local push = math.sin(math.pi * math.clamp((beat % 1 - 0.3) / 0.4, 0, 1))
+	local key = math.floor(beat)
+	if working and beat % 1 > 0.5 and now.taps ~= key then
+		now.taps = key
+		Audio.play("DefuseKey")
+	end
+	local spot = Vector3.new(-0.2 + ((key * 5) % 4) * 0.17, 0.24 - 0.12 * push, 0.12 + (key * 3 % 2) * 0.12)
+	now.viewmodel.right = ViewmodelController.gripPose(spot, Vector3.new(0.6, 0.5, 0.7), Vector3.new(-0.6, 0.6, 0))
+	local sway = CFrame.new(math.sin(time * 1.7) * 0.012, math.sin(time * 2.3) * 0.01 - 1.5 * (1 - up), 0.3 * (1 - up))
+	ViewmodelController:pivotTo(now.viewmodel, camera.CFrame * sway * KIT_AT)
+	local bar, screen = now.bar, now.screen
+	if bar and screen then
+		local long = math.max(KIT_BAR * progress, 0.02)
+		bar.Size = Vector3.new(long, bar.Size.Y, bar.Size.Z)
+		bar.CFrame = screen.CFrame * CFrame.new((long - KIT_BAR) / 2, 0.012, 0.06)
+		bar.Color = if math.floor(time * 6) % 2 == 0 or progress < 0.85 then BLUE else WHITE
+	end
+end
+
 ---------------------------------------------------------------------
 -- Every frame
 ---------------------------------------------------------------------
@@ -310,7 +464,8 @@ local function updateTick(now: Snapshot?, time: number)
 	end
 	local rush = math.clamp((endsAt - time) / Config.RushTime, 0, 1)
 	nextTick = time + Config.FastestTick + (Config.TickTime - Config.FastestTick) * rush
-	WorldSound.play("BombTick", now.position, 0, SoundConfig.BombTick.Near, SoundConfig.BombTick.Far)
+	Audio.play("BombTick", now.position)
+	BombFx.tick(now.position, 1 - rush)
 end
 
 -- A dropped one floats, bobbing and turning, and attackers see it through walls.
@@ -372,8 +527,14 @@ local function update(dt: number)
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local lowered, moved = motion:step(dt, root, 0)
-		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * lowered * moved)
+		local place = HELD
+		viewmodel.right = nil
+		if using and using.kind == "plant" then
+			place, viewmodel.right = plantPose((time - using.since) / Config.PlantTime)
+		end
+		ViewmodelController:pivotTo(viewmodel, camera.CFrame * place * lowered * moved)
 	end
+	updateKit(dt, time)
 
 	-- the bomb's time left goes in the clock at the top (TopBar); the banner is for what just happened
 	local planted = now ~= nil and now.phase == "planted"
@@ -388,21 +549,18 @@ local function update(dt: number)
 		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
 		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))
 	else
-		BombHud.prompt(if kind == "plant" then "HOLD 4 TO PLANT THE BOMB" elseif kind then "HOLD 4 TO DEFUSE THE BOMB" else nil)
+		BombHud.prompt(if kind == "plant" then `HOLD {Keybinds.label("Use")} TO PLANT THE BOMB` elseif kind then `HOLD {Keybinds.label("Use")} TO DEFUSE THE BOMB` else nil)
 		BombHud.progress(nil)
 	end
 end
 
 ---------------------------------------------------------------------
 
-local function action(context: InputContext, name: string, keys: { Enum.KeyCode }): InputAction
+local function action(context: InputContext, name: string, keys: { string | Enum.KeyCode }): InputAction
 	local new = Instance.new("InputAction")
 	new.Name = name
 	for _, key in keys do
-		local binding = Instance.new("InputBinding")
-		binding.Name = key.Name
-		binding.KeyCode = key
-		binding.Parent = new
+		Keybinds.binding(key, new)
 	end
 	new.Parent = context
 	new.Pressed:Connect(function()
@@ -437,7 +595,7 @@ function BombController.start(self)
 	end
 	local context = Instance.new("InputContext")
 	context.Name = "BombContext"
-	action(context, "Use", { Enum.KeyCode.Four, Enum.KeyCode.DPadUp })
+	action(context, "Use", { "Use", Enum.KeyCode.DPadUp })
 	context.Parent = script
 	MouseController:onChanged(function(free)
 		if free then

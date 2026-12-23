@@ -7,9 +7,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Config = require(Shared:WaitForChild("PingConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local MouseController = require(script.Parent.MouseController)
 local Minimap = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Minimap"))
@@ -30,7 +31,7 @@ local function show(position: Vector3)
 		Debris:AddItem(effect, Config.Duration)
 	end
 	Minimap.ping(position, Config.Duration)
-	WorldSound.play(Config.Sound, position, 0, Config.HearRange, Config.HearRange * 2)
+	Audio.play("Ping", position)
 end
 
 -- Called by PingService: a teammate pinged.
@@ -88,10 +89,7 @@ function PingController.start(_self)
 	local action = Instance.new("InputAction")
 	action.Name = "Ping"
 	for _, key in Config.Keys do
-		local binding = Instance.new("InputBinding")
-		binding.Name = key.Name
-		binding.KeyCode = key
-		binding.Parent = action
+		Keybinds.binding(key, action)
 	end
 	action.Parent = context
 	action.Pressed:Connect(function()

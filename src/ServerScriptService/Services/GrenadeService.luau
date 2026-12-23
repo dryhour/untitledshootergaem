@@ -163,7 +163,10 @@ function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale:
 			continue
 		end
 		local share = math.clamp((outer - distance) / (outer - inner), 0, 1)
-		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)), thrower)
+		DamageService:damage(humanoid, math.round(Config.Damage * share * (scale or 1)), thrower, {
+			weapon = weapon or "GRENADE",
+			source = "EXPLOSION",
+		})
 		DamageService:hurt(humanoid, position)
 		local killed = humanoid.Health <= 0
 		if killed then

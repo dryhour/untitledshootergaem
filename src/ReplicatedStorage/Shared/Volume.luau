@@ -1,64 +1,148 @@
--- The master volume. Every sound plays through one SoundGroup, so the Settings menu can turn them all
--- up or down together. Client only: each player sets their own.
--- Inside it sit two more: Live, with everything that is going on, and Replay, with what the kill cam plays again.
--- Only one of them is heard at a time. Inside Live is the World group, with every sound but the ringing in your
--- ears, so a blast can deafen you.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+-- How loud everything is: the player's own volumes (Settings), a kill cam taking over, and a blast deafening you.
+-- SoundGroups do nothing to AudioPlayers, so the groups are AudioFaders, wired one into the next:
+--   Music, SFX, Ambient, UI -> World -> Live -> Master -> the speakers
+--   Music, SFX, Ambient, UI -> Replay ---------^
+-- Live has everything that is going on and Replay what the kill cam plays again: only one is heard at a time. World is
+-- all of Live but the ringing in your ears (Ears), so a blast can deafen you.
+-- Sounds in the world get to their group through the air: their AudioEmitter is only heard by the group's own
+-- AudioListener, at the camera. Client only, but for Volume.air.
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
-local DEFAULT = 0.5 -- full volume was too loud; players change it in Settings
-local RINGING = "EarRinging" -- in Assets.Sounds
-local RINGING_SKIP = 3 -- seconds; the recording takes about this long to build up
-local RINGING_VOLUME = 3 -- times its own Volume
+local Acoustics = require(script.Parent:WaitForChild("Acoustics"))
 
 local Volume = {}
 
-local master: SoundGroup? = nil
-local live: SoundGroup? = nil
-local world: SoundGroup? = nil
-local replay: SoundGroup? = nil
+-- What Settings has a slider for: Master is over all the others. These are what they are until the player changes them.
+Volume.Defaults = { Master = 0.5, Music = 1, SFX = 1, Ambient = 1, UI = 1 } -- (full volume was too loud)
+local GROUPS = { "Music", "SFX", "Ambient", "UI" }
+
+type Scene = { name: string, fader: AudioFader, groups: { [string]: AudioFader } }
+local levels: { [string]: number } = table.clone(Volume.Defaults)
+local muted = false
 local replaying = false -- inside Volume.inReplay
-local ringing: Sound? = nil
+local replayOn = false
 local deafenings = 0 -- counts them, so a newer one takes over from an older one
 
--- The group the Settings slider turns up and down. Sounds go in Volume.group() instead.
-function Volume.master(): SoundGroup
-	local group = master
-	if not group then
-		group = Instance.new("SoundGroup")
-		group.Name = "Master"
-		group.Volume = DEFAULT
-		group.Parent = SoundService
-		master = group
+local home: Folder
+local master: AudioFader
+local live: AudioFader
+local ears: AudioFader
+local world: Scene
+local replay: Scene
+local legacy: SoundGroup
+local listeners: { [string]: AudioListener } = {}
+
+local function wire(from: Instance, to: Instance)
+	local new = Instance.new("Wire")
+	new.SourceInstance = from
+	new.TargetInstance = to
+	new.Parent = from
+end
+
+local function fader(name: string, into: Instance): AudioFader
+	local new = Instance.new("AudioFader")
+	new.Name = name
+	new.Parent = home
+	wire(new, into)
+	return new
+end
+
+local function scene(name: string, into: Instance): Scene
+	local main = fader(name, into)
+	local groups = {}
+	for _, group in GROUPS do
+		groups[group] = fader(name .. group, main)
 	end
-	return group
+	return { name = name, fader = main, groups = groups }
 end
 
-local function inside(name: string, parent: SoundGroup, volume: number): SoundGroup
-	local group = Instance.new("SoundGroup")
-	group.Name = name
-	group.Volume = volume
-	group.Parent = parent
-	return group
+local function refresh()
+	master.Volume = if muted then 0 else levels.Master
+	for _, group in GROUPS do
+		world.groups[group].Volume = levels[group]
+		replay.groups[group].Volume = levels[group]
+	end
+	ears.Volume = levels.SFX
+	live.Volume = if replayOn then 0 else 1
+	replay.fader.Volume = if replayOn then 1 else 0
+	legacy.Volume = master.Volume * live.Volume * world.fader.Volume * levels.SFX
 end
 
-local function liveGroup(): SoundGroup
-	local group = live or inside("Live", Volume.master(), 1)
-	live = group
-	return group
+-- The listener that hears this group in this scene, made when something first needs it.
+local function listen(of: Scene, group: string)
+	local name = of.name .. group
+	if listeners[name] then
+		return
+	end
+	local listener = Instance.new("AudioListener")
+	listener.Name = name
+	listener.AudioInteractionGroup = name
+	Acoustics.listener(listener)
+	listener.Parent = workspace.CurrentCamera -- it hears from where it is
+	wire(listener, of.groups[group])
+	listeners[name] = listener
 end
 
-local function replayGroup(): SoundGroup
-	local group = replay or inside("Replay", Volume.master(), 0)
-	replay = group
-	return group
+local function build()
+	if home then
+		return
+	end
+	home = Instance.new("Folder")
+	home.Name = "Mixer"
+	local output = Instance.new("AudioDeviceOutput")
+	output.Parent = home
+	master = fader("Master", output)
+	live = fader("Live", master)
+	ears = fader("Ears", live)
+	world = scene("World", live)
+	replay = scene("Replay", master)
+	legacy = Instance.new("SoundGroup")
+	legacy.Name = "RobloxSounds"
+	legacy.Parent = home
+	world.fader:GetPropertyChangedSignal("Volume"):Connect(refresh)
+	refresh()
+	-- sounds the server starts are heard by these, so they have to be there from the start
+	listen(world, "SFX")
+	listen(world, "Ambient")
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		for _, listener in listeners do
+			listener.Parent = workspace.CurrentCamera
+		end
+	end)
+	home.Parent = SoundService
+end
+
+-- Client: makes the mixer. Anything that needs it does too, but what the server plays is only heard once it is there.
+function Volume.start()
+	build()
+end
+
+-- One of the player's volumes, 0 to 1: "Master" or one of the groups.
+function Volume.get(name: string): number
+	return levels[name]
+end
+
+function Volume.set(name: string, level: number)
+	assert(levels[name], name)
+	build()
+	levels[name] = math.clamp(level, 0, 1)
+	refresh()
+end
+
+-- Silences everything, whatever the volumes are (the game's window isn't in front).
+function Volume.mute(on: boolean)
+	build()
+	muted = on
+	refresh()
 end
 
 -- A kill cam starts or ends: while it plays, only its own sounds are heard.
 function Volume.setReplay(on: boolean)
-	liveGroup().Volume = if on then 0 else 1
-	replayGroup().Volume = if on then 1 else 0
+	build()
+	replayOn = on
+	refresh()
 end
 
 -- Calls `play`, with every sound it makes going to the replay. It must not wait.
@@ -75,54 +159,43 @@ function Volume.isReplay(): boolean
 	return replaying
 end
 
--- The SoundGroup every sound goes through. Give it to a Sound before playing it (sound.SoundGroup);
--- SettingsController also puts any sound that has no group into it.
-function Volume.group(): SoundGroup
-	if replaying then
-		return replayGroup()
+-- What a sound from nowhere in particular is wired into. `inHead`: still heard while deafened.
+function Volume.input(group: string, inHead: boolean?): AudioFader
+	build()
+	if inHead then
+		return ears
 	end
-	local group = world or inside("World", liveGroup(), 1)
-	world = group
-	return group
+	return (if replaying then replay else world).groups[group]
 end
 
--- Your ears ring and nothing else is heard for `seconds`; then the ringing fades out as hearing fades
--- back in over `recovery` seconds. Another one meanwhile starts it over.
+-- The AudioInteractionGroup for the emitter of a sound in the world. The server can use it too: everyone hears it live.
+function Volume.air(group: string): string
+	if RunService:IsClient() then
+		build()
+		local of = if replaying then replay else world
+		listen(of, group)
+		return of.name .. group
+	end
+	return "World" .. group
+end
+
+-- For the few Sounds that Roblox's own scripts make (falling, swimming): as loud as SFX.
+function Volume.robloxSounds(): SoundGroup
+	build()
+	return legacy
+end
+
+-- Nothing else is heard for `seconds`; then hearing fades back in over `recovery` seconds. Another one meanwhile
+-- starts it over. Audio.deafen also makes the ears ring.
 function Volume.deafen(seconds: number, recovery: number)
+	build()
 	deafenings += 1
 	local this = deafenings
-	local group = Volume.group()
-	TweenService:Create(group, TweenInfo.new(0), { Volume = 0 }):Play() -- takes over from a recovery still going
-	group.Volume = 0
-
-	if ringing then
-		ringing:Destroy()
-		ringing = nil
-	end
-	local source = ReplicatedStorage.Assets.Sounds:FindFirstChild(RINGING) :: Sound?
-	local sound = if source then source:Clone() else nil
-	if sound then
-		sound.SoundGroup = liveGroup()
-		sound.Parent = SoundService -- not in the world, so it is in your head
-		sound.Volume *= RINGING_VOLUME
-		sound.TimePosition = RINGING_SKIP
-		sound:Play()
-		ringing = sound
-	end
-
+	TweenService:Create(world.fader, TweenInfo.new(0), { Volume = 0 }):Play() -- takes over from a recovery still going
+	world.fader.Volume = 0
 	task.delay(seconds, function()
-		if deafenings ~= this then
-			return
-		end
-		local fade = TweenInfo.new(recovery, Enum.EasingStyle.Linear)
-		TweenService:Create(group, fade, { Volume = 1 }):Play()
-		if sound then
-			TweenService:Create(sound, fade, { Volume = 0 }):Play()
-		end
-		task.wait(recovery)
-		if deafenings == this and sound then
-			sound:Destroy()
-			ringing = nil
+		if deafenings == this then
+			TweenService:Create(world.fader, TweenInfo.new(recovery, Enum.EasingStyle.Linear), { Volume = 1 }):Play()
 		end
 	end)
 end

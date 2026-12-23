@@ -1,7 +1,9 @@
 -- With FLAGS.TEAMS_ENABLED, the one bomb in the game: it starts each round floating at the front of the attackers'
 -- spawn for one of them to pick up (F; bots walk over it), is dropped when its carrier dies or throws it (it flies like
 -- a dropped gun, and hovers where it lands), and is planted on a site, where it explodes unless a defender defuses it.
--- RoundService puts out a new one each round.
+-- How the round ends doesn't take it away: a planted one ticks on (and can still go off) with nobody left to defuse
+-- it, one whose carrier was the last to die still falls, and a defused one stays standing, until RoundService clears
+-- it all away and puts out a new one for the next round.
 -- BombController shows it and asks to plant and defuse; everything is decided here.
 local CollectionService = game:GetService("CollectionService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -20,6 +22,7 @@ local GadgetLooks = require(Shared.GadgetLooks)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
+local DamageService = require(script.Parent.DamageService)
 local DeathService = require(script.Parent.DeathService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
@@ -30,20 +33,25 @@ local TUMBLE = 7 -- radians a second a thrown one turns end over end, as guns do
 local FLIGHT_TIME = 8 -- seconds; one still in the air after this has left the map
 local BODY = 0.5 -- studs, about how far it keeps off what it hits (GrenadeFlight's radius)
 local LYING = CFrame.Angles(math.rad(-90), 0, 0) -- on its back
+local AHEAD = 1.7 -- studs in front of whoever plants it that it goes down, where there is room
+local WORK_HEIGHT = 0.9 -- studs up it that a defuser's hands are
 local BESIDE = 5 -- studs from where it landed to look for floor, when nobody can walk to it there (on a tall crate)
 local LOOK_TIME = 1.5 -- seconds that may take
 
 -- How a round ended. "restart" is for nobody winning.
 type Result = "exploded" | "defused" | "attackersDead" | "defendersDead" | "timeUp" | "restart"
--- "none" until someone gets one this round; "over" once the round is
-type Phase = "none" | "carried" | "dropped" | "planted" | "over"
+-- "none" until someone gets one this round; whether the round is over is `ended`, whatever the bomb is up to
+type Phase = "none" | "carried" | "dropped" | "planted" | "defused" | "exploded"
 -- Someone holding the button, to plant or to defuse.
-type Use = { player: Player, root: BasePart, from: Vector3, done: number, kind: "plant" | "defuse" }
+-- `spot`: where the bomb is, or will stand.
+type Use = { player: Player, root: BasePart, from: Vector3, done: number, kind: "plant" | "defuse", spot: Vector3 }
 
 local rng = Random.new()
 local phase: Phase = "none"
 local position = Vector3.zero -- where it is, or its carrier last was
-local result = "" -- once over: how (see Result)
+local facing = CFrame.identity -- a planted one's: its panel is to whoever planted it
+local ended = false -- the round is over
+local result = "" -- and how (see Result)
 local at = math.huge -- os.clock() when it explodes, or when the next one is given out
 local carrier: Player? = nil
 local planter: Player? = nil
@@ -57,6 +65,8 @@ local use: Use? = nil
 -- `spot`: where it will hover, once that has been worked out.
 type Flight = { state: GrenadeFlight.State, spin: number, yaw: CFrame, since: number, landed: number?, safe: Vector3, spot: Vector3? }
 local flight: Flight? = nil
+local botWait = 0 -- seconds bots leave this one alone once it has landed
+local botsAt = 0 -- os.clock() from when they may take it: not while it is still falling
 local moving = Vector3.zero -- how the carrier was going, and their body's push, for when they die
 
 local BombService = {}
@@ -75,6 +85,7 @@ local function snapshot(): { [string]: any }
 	return {
 		phase = phase,
 		position = position,
+		over = ended,
 		result = result,
 		ends = workspace:GetServerTimeNow() + at - os.clock(), -- a clock clients share
 		carrierId = if carrier and not Roster.isBot(carrier) then carrier.UserId else nil,
@@ -99,12 +110,14 @@ function BombService.enter(self, next: Phase, from: CFrame?)
 	use = nil
 	waiting = false
 	flight = nil
-	if next == "dropped" or next == "planted" then
+	botWait, botsAt = 0, 0
+	if next == "dropped" or next == "planted" or next == "defused" then
 		local new = Bomb.part()
 		new.Anchored = true
 		-- a dropped one floats (and clients bob it and show it to attackers through walls: BombController)
 		local lift = if next == "dropped" then Config.Float else -Bomb.SINK -- (its stakes in the floor)
-		new.Position = position + Vector3.new(0, new.Size.Y / 2 + lift, 0)
+		local turned = if next == "dropped" then CFrame.identity else facing
+		new.CFrame = CFrame.new(position + Vector3.new(0, new.Size.Y / 2 + lift, 0)) * turned
 		if next == "dropped" then
 			if from then
 				new.CFrame = from
@@ -261,6 +274,7 @@ local function launch(self, body: Vector3, from: CFrame, velocity: Vector3)
 	position = groundUnder(body)
 	local safe = position
 	self:enter("dropped", CFrame.new(start) * from.Rotation)
+	botsAt = math.huge
 	flight = {
 		state = { position = start, velocity = velocity, resting = false },
 		spin = if velocity.Magnitude > 12 then TUMBLE else 0,
@@ -303,15 +317,18 @@ function BombService.fly(self, dt: number)
 	end
 	position = item.spot or item.safe
 	flight = nil
+	botsAt = now + botWait
 	local hover = CFrame.new(position + Vector3.new(0, body.Size.Y / 2 + Config.Float, 0))
 	body:SetAttribute("Hover", hover) -- clients raise it from where it lies (BombController)
 	body.CFrame = hover
 	self:tellAll()
 end
 
--- Its carrier died or left: it falls from where they were, with the push a dead player's gun gets.
+-- Its carrier died or left: it falls from where they were, with the push a dead player's gun gets. The bots who were
+-- walking beside them leave it there a while, for everyone to see it and a player to take it.
 function BombService.drop(self)
 	launch(self, position, CFrame.new(position), moving)
+	botWait = Config.BotWait
 end
 
 local dropped: { [Player]: number } = {} -- os.clock() until when they won't pick it straight back up
@@ -349,21 +366,32 @@ function BombService.where(_self): (Vector3?, Player?)
 end
 
 -- For BotService: the phase, where it is (or its carrier), who carries it, the os.clock() it goes off at once
--- planted, and who is holding the button and what for.
+-- planted, and who is holding the button and what for. "over" once the round is, unless it is still ticking.
 function BombService.status(_self): (string, Vector3, any, number, any, string?)
+	if ended and phase ~= "planted" then
+		return "over", position, nil, math.huge, nil, nil
+	end
 	return phase, position, carrier, at, use and use.player, use and use.kind
 end
 
--- Ends the round. RoundService calls it too, when it ends without the bomb.
+-- Ends the round. RoundService calls it too, when it ends without the bomb: then the bomb stays as it is, and a planted
+-- one keeps ticking.
 function BombService.finish(self, how: Result)
-	self:enter("over")
+	ended = true
 	result = how
-	at = math.huge
+	use = nil
+	if how == "exploded" or how == "defused" then
+		self:enter(how)
+	end
+	if phase ~= "planted" then
+		at = math.huge
+	end
 	self:tellAll()
 end
 
 -- Called by RoundService: takes away whatever is left of this round's.
 function BombService.clear(self)
+	ended = false
 	self:enter("none")
 	at = math.huge
 	self:tellAll()
@@ -376,7 +404,7 @@ end
 
 -- Whether the round has ended.
 function BombService.isOver(_self): boolean
-	return phase == "over"
+	return ended
 end
 
 function BombService.isPlanted(_self): boolean
@@ -388,9 +416,15 @@ function BombService.outcome(_self): string
 	return result
 end
 
--- Kills everyone within Config.KillRadius.
+-- Kills everyone within Config.KillRadius. After the round is over, that is all: who won it stays as it is.
 function BombService.explode(self)
-	self:finish("exploded")
+	if ended then
+		self:enter("exploded")
+		at = math.huge
+		self:tellAll()
+	else
+		self:finish("exploded")
+	end
 	local characters = CollectionService:GetTagged("Dummy")
 	for _, player in Roster.all() do
 		if player.Character then
@@ -403,6 +437,7 @@ function BombService.explode(self)
 		if not humanoid or not root or humanoid.Health <= 0 or (root.Position - position).Magnitude > Config.KillRadius then
 			continue
 		end
+		DamageService:note(character :: Model, humanoid.Health, planter, { weapon = "BOMB", source = "EXPLOSION" })
 		humanoid.Health = 0
 		local away = (root.Position - position) * Vector3.new(1, 0, 1)
 		local flat = if away.Magnitude > 1e-3 then away.Unit else Vector3.zero
@@ -422,15 +457,38 @@ end
 ---------------------------------------------------------------------
 -- Holding the button
 ---------------------------------------------------------------------
+-- Where someone at `root` would plant it: just in front of them, unless that is off the site, up or down a step or
+-- through a wall; then right where they stand. Nil if not there either.
+local function plantAt(root: BasePart): Vector3?
+	local under = Bomb.plantSpot(root.Position)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if not under or look.Magnitude < 1e-3 then
+		return under
+	end
+	look = look.Unit
+	local ahead = Bomb.plantSpot(root.Position + look * AHEAD)
+	if not ahead or math.abs(ahead.Y - under.Y) > 0.6 then
+		return under
+	end
+	local params = GrenadeFlight.params()
+	for _, height in { 0.5, 1.5 } do -- the height of the bomb, clear to its far side
+		if CoverBreak.raycast(under + Vector3.yAxis * height, look * (AHEAD + 0.8), params) then
+			return under
+		end
+	end
+	return ahead
+end
+
 -- Called by BombController: they are holding the button. What for depends on who and where they are.
 function BombService.startUse(self, player: Player)
 	local root = living(player)
-	if use and use.player ~= player then -- a teammate is already at it
+	if ended or (use and use.player ~= player) then -- too late, or a teammate is already at it
 		self.networker:fire(player, "stopped")
 		return
 	end
-	if root and phase == "carried" and carrier == player and Bomb.plantSpot(root.Position) then
-		use = { player = player, root = root, from = root.Position, done = os.clock() + Config.PlantTime, kind = "plant" }
+	local spot = if root and phase == "carried" and carrier == player then plantAt(root) else nil
+	if root and spot then
+		use = { player = player, root = root, from = root.Position, done = os.clock() + Config.PlantTime, kind = "plant", spot = spot }
 		self.networker:fireAll("planting", root.Position)
 	elseif
 		root
@@ -438,7 +496,7 @@ function BombService.startUse(self, player: Player)
 		and TeamService:isOn(player, "Defenders")
 		and (root.Position - position).Magnitude < Config.DefuseRange + 1 -- they may see themselves a little closer
 	then
-		use = { player = player, root = root, from = root.Position, done = os.clock() + Config.DefuseTime, kind = "defuse" }
+		use = { player = player, root = root, from = root.Position, done = os.clock() + Config.DefuseTime, kind = "defuse", spot = position }
 		self.networker:fireAll("defusing", position)
 	else
 		self.networker:fire(player, "stopped")
@@ -472,12 +530,9 @@ function BombService.updateUse(self, now: number)
 		self:finish("defused")
 		return
 	end
-	local spot = Bomb.plantSpot(current.root.Position)
-	if not spot then
-		self:stopUse(player)
-		return
-	end
-	position = spot
+	local look = current.root.CFrame.LookVector
+	facing = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
+	position = current.spot
 	at = now + Config.Fuse
 	planter = player
 	self:enter("planted")
@@ -500,7 +555,8 @@ local function syncCrouch()
 	end
 	crouchedOver = who
 	if character then
-		character:SetAttribute(CharacterPose.BombCrouchAttribute, true)
+		local over = use :: Use
+		character:SetAttribute(CharacterPose.BombCrouchAttribute, over.spot + Vector3.yAxis * (if over.kind == "defuse" then WORK_HEIGHT else 0.5))
 	end
 end
 
@@ -522,8 +578,8 @@ function BombService.update(self)
 			self:drop()
 		end
 	elseif phase == "dropped" then
-		for _, player in Roster.all() do -- bots walk over it; players press F (pickUp)
-			local root = Roster.isBot(player) and TeamService:isOn(player, "Attackers") and living(player)
+		for _, player in if now >= botsAt then Roster.bots() else {} do -- bots walk over it; players press F (pickUp)
+			local root = TeamService:isOn(player, "Attackers") and living(player)
 			if root and (root.Position - position).Magnitude < Config.PickupRange and os.clock() >= (dropped[player] or 0) then
 				self:give(player)
 				break

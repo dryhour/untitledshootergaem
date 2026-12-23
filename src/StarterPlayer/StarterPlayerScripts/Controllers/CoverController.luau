@@ -8,11 +8,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
-local WorldSound = require(Shared:WaitForChild("Utils"):WaitForChild("WorldSound"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leaves
@@ -152,6 +151,7 @@ local function hide(block: BasePart)
 	end
 	block.Transparency = 1
 	block.CanCollide = false
+	block.AudioCanCollide = false
 	block.CanQuery = false
 	block.CanTouch = false
 	for _, item in block:GetDescendants() do
@@ -204,6 +204,7 @@ local function swap(made: Cut, blast: Blast, loose: { Loose })
 		if hasRest and result.Index == 1 and volume > CoverBreak.SmallestRest then
 			piece.Name = block.Name
 			piece.Anchored = true
+			piece:SetAttribute(CoverBreak.Piece, true)
 			blockOf[piece] = block
 			table.insert(rest, piece)
 			piece.Parent = standing
@@ -286,7 +287,7 @@ local function follow(pieces: { BasePart }, silent: boolean?)
 			piece.AssemblyLinearVelocity = Vector3.new(velocity.X * 0.55, velocity.Y, velocity.Z * 0.55)
 			piece.AssemblyAngularVelocity *= 0.45
 			if sounds then
-				WorldSound.play("RockHit", piece.AssemblyCenterOfMass, Config.RockPitch, SoundConfig.CoverHit.Near, SoundConfig.CoverHit.Far)
+				Audio.play("CoverHit", piece.AssemblyCenterOfMass)
 			end
 		end)
 	end
@@ -388,7 +389,7 @@ local function doBlast(blast: Blast, show: boolean)
 	end
 	report(cuts)
 	if show and not blast.silent then
-		task.delay(Config.BreakLead, WorldSound.play, "RockBreak", blast.position, Config.RockPitch, SoundConfig.CoverBreak.Near, SoundConfig.CoverBreak.Far)
+		task.delay(Config.BreakLead, Audio.play, "CoverBreak", blast.position)
 	end
 	local near = (workspace.CurrentCamera.CFrame.Position - blast.position).Magnitude < Config.PieceDistance
 	scatter(loose, blast.position, show and near, blast.silent)
@@ -509,6 +510,7 @@ function CoverController.reset(_self)
 	queue(function()
 		for block, was in shown do
 			block.Transparency, block.CanCollide = was.Transparency, was.CanCollide
+			block.AudioCanCollide = was.CanCollide
 			block.CanQuery, block.CanTouch = was.CanQuery, was.CanTouch
 			for decal, transparency in was.decals do
 				decal.Transparency = transparency

@@ -18,7 +18,6 @@ return {
 	Bounce = 0.35, -- how much of the speed into a surface comes back out
 	Friction = 0.45, -- how much of the speed along the ground is kept per bounce
 	RestSpeed = 6, -- a ground bounce weaker than this stops it dead
-	BouncePitch = 0.1, -- GrenadeBounce sounds up to this much higher or lower
 
 	-- Smoke: goes off once it comes to rest, or after SmokeFuse in the air
 	SmokeFuse = 4,
@@ -61,7 +60,6 @@ return {
 
 	-- Sounds of the cover breaking: RockBreak with the blast, RockHit as chunks land
 	HitSounds = 8, -- at most this many landings are heard per blast
-	RockPitch = 0.15, -- each one sounds up to this much higher or lower (0.15 = 15%)
 
 	-- Ears ringing, for anyone this close: they hear nothing else for RingTime
 	RingRadius = 18,

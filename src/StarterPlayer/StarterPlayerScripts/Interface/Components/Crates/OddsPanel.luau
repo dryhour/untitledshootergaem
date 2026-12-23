@@ -4,6 +4,7 @@
 local TweenService = game:GetService("TweenService")
 
 local New = require(script.Parent.Parent.New)
+local Pop = require(script.Parent.Parent.Pop)
 local Parts = require(script.Parent.Parent.Parts)
 local Style = require(script.Parent.Style)
 local WeaponView = require(script.Parent.WeaponView)
@@ -90,7 +91,6 @@ function OddsPanel.show(parent: GuiObject, crate: any, groups: { any }, note: st
 		}),
 		list,
 	}
-	local scale = New "UIScale" { Scale = 0.92, Parent = box }
 	local cover = New "TextButton" {
 		Name = "Odds",
 		Text = "",
@@ -114,7 +114,7 @@ function OddsPanel.show(parent: GuiObject, crate: any, groups: { any }, note: st
 	})
 	button.Activated:Connect(close)
 	TweenService:Create(cover, TweenInfo.new(0.15), { BackgroundTransparency = 0.45 }):Play()
-	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	Pop.open(box, box.Size)
 end
 
 return OddsPanel

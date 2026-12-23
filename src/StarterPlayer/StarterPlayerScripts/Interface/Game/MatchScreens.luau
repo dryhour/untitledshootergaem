@@ -3,20 +3,27 @@
 -- box with a bar down each side, as the pickup prompt) and grow out sideways (Pop).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
 local TextService = game:GetService("TextService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("MatchConfig"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent:WaitForChild("Components")
+local Banner = require(Components:WaitForChild("Banner"))
+local New = require(Components:WaitForChild("New"))
 local Pop = require(Components:WaitForChild("Pop"))
 local Prompt = require(Components:WaitForChild("Hud"):WaitForChild("Prompt"))
 local Parts = require(Components:WaitForChild("Parts"))
+local RoundResult = require(script.Parent:WaitForChild("RoundResult"))
 
 local MatchScreens = {}
 
 local lobby: Frame, lobbyCount: TextLabel
-local ending: Frame, endTitle: TextLabel, endScore: TextLabel
+local ending: Frame, endBanner: any, endScore: TextLabel, endLine: TextLabel, endBlur: BlurEffect
+local ended = false -- the end is on the screen
 local toast: Frame, toastInside: Frame, toastText: TextLabel
 local toastId = 0
 local receipt: Frame, receiptInside: Frame, receiptText: TextLabel
@@ -71,16 +78,50 @@ local function build()
 	})
 	lobbyCount = UI.text(card, "", 14, { Position = UDim2.fromOffset(0, 130), TextColor3 = UI.Ours, TextXAlignment = Enum.TextXAlignment.Center })
 
-	ending = UI.panel(gui, {
+	-- the whole screen goes dark and out of focus behind it; it has a screen of its own, over the rest
+	local endGui = UI.gui("MatchEnd", 31, Players.LocalPlayer:WaitForChild("PlayerGui"))
+	endGui.ScreenInsets = Enum.ScreenInsets.None
+	ending = New "Frame" {
 		Name = "Ending",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.42),
-		Size = UDim2.fromOffset(420, 190),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
 		Visible = false,
-	})
-	endTitle = UI.text(ending, "", 48, { Position = UDim2.fromOffset(0, 26), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
-	endScore = UI.text(ending, "", 30, { Position = UDim2.fromOffset(0, 96), TextXAlignment = Enum.TextXAlignment.Center })
-	UI.text(ending, "BACK TO THE LOBBY SOON", 13, { Position = UDim2.fromOffset(0, 146), TextColor3 = UI.Muted, TextXAlignment = Enum.TextXAlignment.Center })
+		Parent = endGui,
+	}
+	local over = UI.gui("MatchEndBanner", 32, Players.LocalPlayer:WaitForChild("PlayerGui"))
+	over.ScreenInsets = Enum.ScreenInsets.None
+	endBanner = Banner.new(over, { Position = 0.4, Height = 210, Title = 112, Line = 20 })
+	endScore = New "TextLabel" {
+		Name = "Score",
+		FontFace = Parts.Bold,
+		RichText = true,
+		TextScaled = true,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.56),
+		Size = UDim2.fromScale(0.5, 0.085),
+		TextTransparency = 1,
+		ZIndex = 3,
+		Parent = ending,
+	}
+	endLine = New "TextLabel" {
+		Name = "Line",
+		FontFace = Parts.Bold,
+		Text = "BACK TO THE LOBBY SOON",
+		TextScaled = true,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.67),
+		Size = UDim2.fromScale(0.5, 0.019),
+		TextTransparency = 1,
+		ZIndex = 3,
+		Parent = ending,
+	}
+	endBlur = Instance.new("BlurEffect")
+	endBlur.Name = "MatchEndBlur"
+	endBlur.Size = 0
+	endBlur.Enabled = false
+	endBlur.Parent = Lighting
 
 	toast, toastInside, toastText = popup(gui, "Toast", UI.Theirs, UDim2.new(0.5, 0, 1, -150 - HEIGHT))
 	receipt, receiptInside, receiptText = popup(gui, "Receipt", Parts.White, UDim2.new(0.5, 0, 0, 96))
@@ -95,13 +136,77 @@ function MatchScreens.lobby(players: number?)
 	end
 end
 
--- The end of a match; `title` nil hides it.
-function MatchScreens.ending(title: string?, won: boolean?, score: string?)
+local rng = Random.new()
+
+-- Bits that drift over the screen for as long as the end is up: confetti in our colours for a win, a few slow embers
+-- for a loss.
+local function drift(won: boolean)
+	local colors = if won
+		then { UI.Ours, Color3.fromRGB(120, 190, 255), Color3.fromRGB(255, 205, 90), Parts.White }
+		else { UI.Theirs, Color3.fromRGB(150, 50, 45), Color3.fromRGB(110, 110, 116) }
+	task.spawn(function()
+		while ended do
+			local size = if won then rng:NextInteger(6, 13) else rng:NextInteger(2, 5)
+			local x = rng:NextNumber()
+			local seconds = if won then rng:NextNumber(2.4, 4.2) else rng:NextNumber(4, 7)
+			local from, to = if won then -0.03 else 1.03, if won then 1.03 else 0.2
+			local bit = New "Frame" {
+				Name = "Bit",
+				Position = UDim2.fromScale(x, from),
+				Size = UDim2.fromOffset(size, if won then math.ceil(size * 0.5) else size),
+				Rotation = rng:NextNumber(0, 360),
+				BackgroundColor3 = colors[rng:NextInteger(1, #colors)],
+				BackgroundTransparency = 0.15,
+				Parent = ending,
+			}
+			TweenService:Create(bit, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {
+				Position = UDim2.fromScale(x + rng:NextNumber(-0.08, 0.08), to),
+				Rotation = bit.Rotation + rng:NextNumber(-540, 540),
+				BackgroundTransparency = if won then 0.4 else 1,
+			}):Play()
+			task.delay(seconds, bit.Destroy, bit)
+			task.wait(if won then 0.035 else 0.12)
+		end
+	end)
+end
+
+-- The end of a match, for us: `won` nil for someone who only watched. `title` nil takes it down. It may be told again
+-- while it is up. `line`: what is under the title.
+function MatchScreens.ending(title: string?, won: boolean?, mine: number?, theirs: number?, line: string?)
 	build()
-	ending.Visible = title ~= nil
-	endTitle.Text = title or ""
-	endTitle.TextColor3 = if won then UI.Ours else UI.Theirs
-	endScore.Text = score or ""
+	if not title then
+		if ended then
+			ended = false
+			ending.Visible = false
+			endBlur.Enabled = false
+			endBanner:hide()
+		end
+		return
+	end
+	endScore.Text = `<font color="#{UI.Ours:Lerp(Parts.White, 0.25):ToHex()}">{mine or 0}</font>  –  <font color="#{UI.Theirs:Lerp(Parts.White, 0.25):ToHex()}">{theirs or 0}</font>`
+	if ended then
+		return
+	end
+	ended = true
+	RoundResult.hide(true)
+	local slow = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	ending.BackgroundTransparency = 1
+	ending.Visible = true
+	TweenService:Create(ending, slow, { BackgroundTransparency = if won == false then 0.3 else 0.45 }):Play()
+	endBlur.Size = 0
+	endBlur.Enabled = true
+	TweenService:Create(endBlur, slow, { Size = 16 }):Play()
+	endBanner:show(title, line or "THE MATCH IS OVER", if won == false then UI.Theirs else UI.Ours)
+	for wait, label in { [0.6] = endScore, [1] = endLine } do
+		label.TextTransparency = 1
+		TweenService:Create(label, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, wait), {
+			TextTransparency = if label == endLine then 0.35 else 0,
+		}):Play()
+	end
+	if won ~= nil then
+		drift(won)
+	end
+	Audio.play(if won == false then "MatchLost" else "MatchWon")
 end
 
 -- What the last round paid, at the top of the screen. With `seconds`, it is put up for that long; without, the

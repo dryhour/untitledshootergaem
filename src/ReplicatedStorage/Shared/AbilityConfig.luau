@@ -73,6 +73,68 @@ return {
 		Pause = 0.6,
 		Cooldown = 18,
 	},
+	-- Airstrike: marked on the same map as Fire Crackers, one spot, one use a round. After Delay a jet (Assets.Models
+	-- .FighterJet, Scale times its size) comes into being Approach studs short of the spot and High above its lowest,
+	-- flies in slowly (Slow) for everyone to shoot at, and is over it Height above the floor (or Clear above the map's roofs, if that is higher), then
+	-- on for Exit. Lead seconds before it is over the spot it lets go its Bombs, which fall for Fall seconds and land Stagger
+	-- apart; with the last of them gone it speeds off, up to Fast over Boost seconds. Enemies within Radius lose Damage, falling
+	-- from the edge of Full (share of Radius) to Edge of it, once; walls keep them safe. Hits bullets from the other
+	-- side bring the jet down; before its first bomb lands, there is no strike. It comes down (at FallSpeed) Margin outside the map and
+	-- hurts nobody. Where a map has a skyline round it, it turns up to Turn degrees or goes higher to miss it. Shake: how near it has to pass to shake someone's view, and how hard (1 is a grenade at their feet).
+	Airstrike = {
+		Reach = 110,
+		Climb = 40,
+		Marks = 1,
+		NoFloors = true, -- its map has no list of floors: it hits whatever is on top
+		Radius = 25, -- (a grenade reaches 32)
+		Damage = 100,
+		Full = 0.45,
+		Edge = 0.35,
+		Delay = 0.4,
+		Slow = 150,
+		Fast = 330,
+		Boost = 1.4,
+		FallSpeed = 160,
+		Approach = 560,
+		High = 170,
+		Height = 60,
+		Clear = 28,
+		Exit = 560,
+		Scale = 3.2,
+		Bombs = 4,
+		Lead = 0.5,
+		Fall = 1.4,
+		Stagger = 0.09,
+		Hits = 10,
+		Margin = 70,
+		Turn = 36,
+		Shake = 190,
+		ShakeMost = 0.75,
+	},
+	-- Grapple: a hook thrown from the left hand Windup seconds after the press, up to Range studs, flying at HookSpeed. It
+	-- takes hold of the first surface it meets (Shared/GrappleRules: not people, team walls or anything loose, nor closer
+	-- than Nearest) and pulls at up to Pull studs/second, taken up over PullEase seconds; Response: how sharply the pull
+	-- turns what speed they had. It lets go Arrive studs from the end, slowed to about ArriveSpeed, with a Hop up. Letting go
+	-- on the way keeps the speed (HopMost of it upwards), which fades over Tail seconds. SoftLanding: seconds after it in
+	-- which falling doesn't count. MissCooldown: when it takes hold of nothing.
+	Grapple = {
+		Signature = true,
+		Range = 90,
+		Nearest = 7,
+		Windup = 0.12,
+		HookSpeed = 190,
+		Pull = 62,
+		PullEase = 0.22,
+		Response = 13,
+		Arrive = 2.5,
+		ArriveSpeed = 16,
+		Hop = 27,
+		HopMost = 40,
+		Tail = 1.2,
+		SoftLanding = 1.5,
+		Cooldown = 18,
+		MissCooldown = 4,
+	},
 	-- Dropcam: mounted Reach away at most; Fuse = seconds from its first landing; on the ground it drives on at
 	-- Speed, turning (at most Turn radians a second) to where its owner looks. It goes off as a grenade's blast
 	-- times Damage: cover breaks, and close up it kills.

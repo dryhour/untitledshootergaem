@@ -1,5 +1,5 @@
--- The agent abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Stim Pistol (Soothe), Fire Crackers, Dropcam, Mud
--- Puddle and Scan. AbilityService hands each of them a phase: "equip" when Q or E takes it out (an orb in
+-- The agent abilities: Voltage Rift, Shock, Flame Armor, Water Wall, Stim Pistol (Soothe), Fire Crackers, Airstrike, Dropcam, Mud
+-- Puddle, Scan and the Grapple (its own module, GrappleAbility). AbilityService hands each of them a phase: "equip" when Q or E takes it out (an orb in
 -- hand), "use" when the left button uses it (with what the player aimed at), "cancel" when it is put away,
 -- and for the ones already out: "toggle" (Water Wall), "drop" and "blow" (Dropcam).
 -- Everything they make goes in Workspace.Abilities so everyone sees it. Tuning is in Shared/AbilityConfig,
@@ -15,11 +15,16 @@ local Config = require(Shared.AbilityConfig)
 local Bodies = require(Shared.Bodies)
 local Aim = require(Shared.AbilityAim)
 local Lightning = require(Shared.Lightning)
+local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local AbilityLooks = require(Shared.AbilityLooks)
 local Ballistics = require(Shared.Ballistics)
+local AirstrikePath = require(Shared.AirstrikePath)
+local DeathmatchConfig = require(Shared.DeathmatchConfig)
+local GrenadeFlight = require(Shared.GrenadeFlight)
 local EnemyFlames = require(Shared.EnemyFlames)
 local GadgetLooks = require(Shared.GadgetLooks)
+local GrenadeConfig = require(Shared.GrenadeConfig)
 
 local Services = script.Parent.Parent:WaitForChild("Services")
 local DamageService = require(Services.DamageService)
@@ -29,6 +34,7 @@ local TeamService = require(Services.TeamService)
 local SelfService = require(Services.SelfService)
 local Roster = require(script.Parent.Roster)
 local BotMover = require(script.Parent.BotMover)
+local GrappleAbility = require(script.Parent.GrappleAbility)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -47,6 +53,7 @@ export type Cast = {
 export type Kit = {
 	folder: () -> Folder,
 	device: (Player, CFrame, Vector3, Color3, number, ((shooter: any) -> ())?) -> BasePart,
+	target: (Player, CFrame, Vector3, number, () -> ()) -> BasePart, -- unseen, and gone after that many bullets
 	devices: { [BasePart]: any },
 	walls: { BasePart },
 	networker: any,
@@ -249,14 +256,14 @@ end
 
 -- Nothing solid between the two points.
 local function clear(from: Vector3, to: Vector3): boolean
-	return workspace:Raycast(from, to - from, Aim.params()) == nil
+	return CoverBreak.raycast(from, to - from, Aim.params()) == nil
 end
 
 local function hurt(target: Target, amount: number, from: Vector3, killer: Player, weapon: string)
 	if target.humanoid.Health <= 0 then
 		return
 	end
-	DamageService:damage(target.humanoid, amount, killer)
+	DamageService:damage(target.humanoid, amount, killer, { weapon = weapon, source = "ABILITY" })
 	DamageService:hurt(target.humanoid, from)
 	if target.humanoid.Health <= 0 then
 		DeathService:die(target.character, target.root, Vector3.yAxis * 10, nil, { killer = killer, weapon = weapon })
@@ -567,7 +574,7 @@ end
 -- (AbilityLooksController: the gadget, its electricity, the spark that runs to whoever it catches, the explosion);
 -- here are only where it is, who it stuns and who its explosion hurts.
 local shockCount = 0
-local function shock(player: Player, points: { Vector3 }, hit: RaycastResult)
+local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
 	local info = Config.Shock
 	local this = round
 	shockCount += 1
@@ -745,7 +752,7 @@ local function orb(killer: Player, at: Vector3)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { CurrentMap.get() or workspace.Terrain, workspace.Terrain }
-	local blocked = workspace:Raycast(at, offset, params)
+	local blocked = CoverBreak.raycast(at, offset, params)
 	local spot = if blocked then blocked.Position - offset.Unit * (info.OrbSize / 2 + 0.3) else at + offset
 	local ball: BasePart
 	ball = kit.device(killer, CFrame.new(spot), Vector3.one * info.OrbSize, C.orbCore, 1, function(shooter)
@@ -895,13 +902,13 @@ end
 -- circle), and the cluster drops in from above it, below any ceiling. Every screen shows it landing and going
 -- off (AbilityLooksController: the Firecrackers made in Studio); here are the ring, the sounds and the hits.
 local crackCount = 0
-local function crackers(player: Player, floor: RaycastResult)
+local function crackers(player: Player, floor: CoverBreak.Hit)
 	local info = Config.Crackers
 	local this = round
 	local landing = floor.Position + Vector3.yAxis * 0.35
 	local ringAnchor, ring = groundRing(floor.Position + Vector3.yAxis * 0.06, info.Radius, C.crackRing)
 	ring.Visible = false -- no circle on the ground: only the Firecrackers' particles show where it lands
-	local above = workspace:Raycast(landing, Vector3.yAxis * info.Drop, Aim.params())
+	local above = CoverBreak.raycast(landing, Vector3.yAxis * info.Drop, Aim.params())
 	local height = if above then math.max(above.Distance - 1, 1) else info.Drop
 	local seconds = 0.25 + height / 70
 	local began = os.clock()
@@ -1019,6 +1026,403 @@ handlers.Crackers = function(phase: string, cast: Cast)
 end
 
 ---------------------------------------------------------------------
+-- 06b Airstrike
+---------------------------------------------------------------------
+-- A jet flies in over the marked spot, drops its bombs on it and leaves (Shared/AirstrikePath). Every screen draws the
+-- jet, the bombs and the blasts for itself (AirstrikeController); here is only what decides whether bullets hit it, moved
+-- along the same path and never sent to anyone, and the damage.
+local SHOT_LAG = 0.05 -- seconds behind the jet that part is: about how old what a shooter sees is by the time it gets here
+local INSIDE = 16 -- studs above or below the spot the blast reaches
+
+-- The box the map fills (its floors, walls and cover: not the barriers over it) and the height of its ground.
+type Bounds = { low: Vector3, high: Vector3, ground: number }
+local boundsOf: { [Instance]: Bounds } = setmetatable({}, { __mode = "k" }) :: any
+local function mapBounds(target: Vector3): Bounds
+	local map = CurrentMap.get()
+	local known = map and boundsOf[map]
+	if known then
+		return known
+	end
+	local low, high = target, target
+	local ground = target.Y
+	for _, name in { "Floor", "Walls", "Cover", "Ramps" } do
+		local group = map and map:FindFirstChild(name)
+		for _, item in if group then group:GetDescendants() else {} do
+			if item:IsA("BasePart") then
+				local half = item.Size / 2
+				local frame = item.CFrame
+				local reach = frame.XVector:Abs() * half.X + frame.YVector:Abs() * half.Y + frame.ZVector:Abs() * half.Z
+				low, high = low:Min(item.Position - reach), high:Max(item.Position + reach)
+				if name == "Floor" and item.Size.X * item.Size.Z >= 600 then
+					ground = math.min(ground, item.Position.Y + reach.Y)
+				end
+			end
+		end
+	end
+	local bounds = { low = low, high = high, ground = ground }
+	if map then
+		boundsOf[map] = bounds
+	end
+	return bounds
+end
+
+-- The buildings round the map that are only there to be seen (its Look), each part as an upright box.
+type Box = { position: Vector3, half: Vector3 }
+local skylineOf: { [Instance]: { Box } } = setmetatable({}, { __mode = "k" }) :: any
+local function skyline(): { Box }
+	local map = CurrentMap.get()
+	local look = map and map:FindFirstChild("Look")
+	if not map or not look then
+		return {}
+	end
+	local boxes = skylineOf[map]
+	if not boxes then
+		boxes = {}
+		for _, item in look:GetDescendants() do
+			if item:IsA("BasePart") and item.Transparency < 1 then
+				local half, frame = item.Size / 2, item.CFrame
+				local reach = frame.XVector:Abs() * half.X + frame.YVector:Abs() * half.Y + frame.ZVector:Abs() * half.Z
+				table.insert(boxes, { position = item.Position, half = reach })
+			end
+		end
+		skylineOf[map] = boxes
+	end
+	return boxes
+end
+
+-- How far along `way` from `from` a line goes into the box (seen from above) and comes out of it again.
+local function crossing(bounds: Bounds, from: Vector3, way: Vector3): (number?, number?)
+	local enter, leave = -math.huge, math.huge
+	for _, axis in { "X", "Z" } do
+		local at, speed = (from :: any)[axis], (way :: any)[axis]
+		local a, b = (bounds.low :: any)[axis] - at, (bounds.high :: any)[axis] - at
+		if math.abs(speed) < 1e-4 then
+			if a > 0 or b < 0 then
+				return nil, nil
+			end
+		else
+			enter = math.max(enter, math.min(a / speed, b / speed))
+			leave = math.min(leave, math.max(a / speed, b / speed))
+		end
+	end
+	if leave <= enter or leave <= 0 then
+		return nil, nil
+	end
+	return enter, leave
+end
+
+-- Where the jet comes down when it is shot at `from`: always outside the map, and over its roofs until then.
+local function crash(run: AirstrikePath.Run, from: Vector3, speed: number): AirstrikePath.Fall
+	local info = Config.Airstrike
+	local bounds = mapBounds(run.target)
+	local enter, leave = crossing(bounds, from, run.way)
+	local distance = info.FallSpeed * 1.6
+	local outside = 0 -- how far along it is out of the map for good
+	if enter and leave then
+		if enter - info.Margin >= info.FallSpeed then
+			distance = enter - info.Margin -- still on its way in: short of the map
+		else
+			local over = math.max(from.Y - (bounds.high.Y + 10), 1) -- what it may lose before it is past the last roof
+			distance = math.max(leave + info.Margin, leave * math.sqrt((from.Y - bounds.ground) / over))
+			outside = leave + 20
+		end
+	end
+	local seconds = distance / info.FallSpeed
+	local fall: AirstrikePath.Fall = {
+		from = from,
+		way = run.way,
+		distance = distance,
+		ground = bounds.ground,
+		starts = now(),
+		seconds = seconds,
+		turn = (if rng:NextNumber() < 0.5 then -1 else 1) * math.pi * 2.6,
+		ends = seconds,
+		speed = speed,
+	}
+	-- a building of the skyline in its way: it goes up against that
+	local buildings = skyline()
+	for t = 0, seconds, 0.05 do
+		local at = AirstrikePath.fall(fall, t).Position
+		if (at - from):Dot(run.way) < outside then
+			continue
+		end
+		for _, box in buildings do
+			local off = at - box.position
+			if math.abs(off.X) < box.half.X + 4 and math.abs(off.Y) < box.half.Y + 4 and math.abs(off.Z) < box.half.Z + 4 then
+				fall.ends = t
+				return fall
+			end
+		end
+	end
+	return fall
+end
+
+-- The way to fly, near `way`, and how high to be over the target, to miss the roofs and the skyline: the lowest it can,
+-- turning no more than it has to. (The skyline has no CanQuery, so rays don't find it.)
+local function course(target: Vector3, way: Vector3): (Vector3, number)
+	local info = Config.Airstrike
+	local least = math.max(target.Y + info.Height, mapBounds(target).high.Y + info.Clear)
+	local buildings = skyline()
+	local best, bestLow, bestCost = way, least, math.huge
+	for _, share in { 0, 1 / 3, -1 / 3, 2 / 3, -2 / 3, 1, -1 } do
+		local try = CFrame.Angles(0, math.rad(info.Turn * share), 0) * way
+		local side = Vector3.new(-try.Z, 0, try.X)
+		local low = least
+		for _, box in buildings do
+			local off = box.position - target
+			local along = off:Dot(try)
+			local wide = 5.1 * info.Scale + math.abs(side.X) * box.half.X + math.abs(side.Z) * box.half.Z
+			if math.abs(off:Dot(side)) < wide and along > -info.Approach and along < info.Exit then
+				-- its nearest edge to the target is where the jet is lowest
+				local long = math.abs(try.X) * box.half.X + math.abs(try.Z) * box.half.Z + 7.6 * info.Scale
+				local near = math.max(math.abs(along) - long, 0) / info.Approach
+				low = math.max(low, box.position.Y + box.half.Y + 10 - info.High * near * near)
+			end
+		end
+		local cost = low + math.abs(share) * 20
+		if cost < bestCost then
+			best, bestLow, bestCost = try, low, cost
+		end
+	end
+	return best, bestLow
+end
+
+-- The bombs: each enemy in the ring takes it once, unless walls are between them and every blast.
+local function strikeHurts(player: Player, target: Vector3, spots: { Vector3 })
+	local info = Config.Airstrike
+	for _, foe in bodies() do
+		if not isFoe(player, foe) or foe.character:FindFirstChildOfClass("ForceField") then
+			continue
+		end
+		local at = foe.root.Position
+		local off = at - target
+		local away = Vector3.new(off.X, 0, off.Z).Magnitude
+		if away > info.Radius or math.abs(off.Y) > INSIDE then
+			continue
+		end
+		local open = false
+		for _, spot in spots do
+			open = open or clear(spot + Vector3.yAxis * 1.5, at)
+		end
+		if open then
+			local past = math.clamp((away / info.Radius - info.Full) / (1 - info.Full), 0, 1)
+			hurt(foe, math.round(info.Damage * (1 + (info.Edge - 1) * past)), target, player, "AIRSTRIKE")
+		end
+	end
+end
+
+local strikeCount = 0
+local function airstrike(player: Player, floor: Vector3, way: Vector3)
+	local info = Config.Airstrike
+	local this = round
+	strikeCount += 1
+	local id = "strike" .. strikeCount
+	local heading, low = course(floor, way)
+	local run: AirstrikePath.Run = {
+		target = floor,
+		way = heading,
+		low = low,
+		starts = now() + info.Delay,
+	}
+	fx("airstrike", id, run)
+	local landing = true -- its bombs are still to come
+	mapMarks[id] = {
+		id = id,
+		kind = "Airstrike",
+		owner = player,
+		position = floor,
+		radius = info.Radius,
+		alive = function()
+			return round == this and landing
+		end,
+	}
+	local dropped, down = false, false
+	local fallen = 0 -- bombs that have landed
+	local body: BasePart
+	body = kit.target(player, AirstrikePath.jet(run, 0), AirstrikePath.HitSize, info.Hits, function()
+		if down or round ~= this then
+			return
+		end
+		down = true
+		if fallen == 0 then -- no strike, even with its bombs on their way: they go off in the air (AirstrikeController)
+			landing, dropped = false, false
+		end
+		local t = math.max(now() - run.starts, 0)
+		fx("airstrikeDown", id, crash(run, AirstrikePath.jet(run, t).Position, AirstrikePath.speed(t)))
+	end)
+	local spots = AirstrikePath.spots(floor)
+	while round == this do
+		local t = now() - run.starts
+		dropped = dropped or (not down and t >= AirstrikePath.Release)
+		if not down and body.Parent then
+			body.CFrame = AirstrikePath.jet(run, math.max(t - SHOT_LAG, 0))
+		end
+		while dropped and fallen < #spots and t >= AirstrikePath.lands(fallen + 1) do
+			fallen += 1
+			if fallen == 1 then
+				strikeHurts(player, floor, spots) -- first, while the cover is still there to hide behind
+			end
+			GrenadeService:breakAt(spots[fallen], player)
+			GrenadeService:blowAwaySmokes(spots[fallen])
+			if GrenadeService.onBang then
+				GrenadeService.onBang(spots[fallen], player)
+			end
+			landing = fallen < #spots
+		end
+		if (down or t >= AirstrikePath.Finish) and not landing then
+			break
+		end
+		task.wait()
+	end
+	landing = false
+	if round ~= this then
+		fx("airstrikeOff", id)
+	end
+	if body.Parent then
+		body:Destroy()
+	end
+end
+
+-- "use" comes with the one spot marked on the map (cast.b), as Fire Crackers' do.
+handlers.Airstrike = function(phase: string, cast: Cast)
+	if phase ~= "use" or not cast.ready() or type(cast.b) ~= "table" then
+		return
+	end
+	local info = Config.Airstrike
+	local spot = cast.b[1]
+	if typeof(spot) ~= "Vector3" or spot.X ~= spot.X or spot.Y ~= spot.Y or spot.Z ~= spot.Z then
+		return
+	end
+	local _, humanoid = living(cast.player)
+	local floor = Aim.floorAt(spot)
+	if not floor or not Aim.mapCheck(Aim.feet(cast.root, humanoid), floor.Position, 4, info) or not Aim.clearAbove(floor.Position) then
+		return
+	end
+	cast.spend(nil)
+	-- it comes from behind whoever called it, over their head
+	local off = floor.Position - cast.root.Position
+	local flat = Vector3.new(off.X, 0, off.Z)
+	local look = cast.root.CFrame.LookVector
+	local way = if flat.Magnitude > 6 then flat.Unit else Aim.flat(look) or Vector3.zAxis
+	task.spawn(airstrike, cast.player, floor.Position, way)
+end
+
+-- The end of a deathmatch (DeathmatchService): a formation of jets flies over, and then one after another bombs the map from
+-- end to end. Only what is seen is the Airstrike's; everyone near where bombs land is killed, but for the winner. Returns
+-- when the last have landed.
+local function finaleKill(target: Target, at: Vector3)
+	if target.humanoid.Health <= 0 then
+		return
+	end
+	local away = target.root.Position - at
+	local knock = Vector3.new(away.X, 0, away.Z)
+	knock = (if knock.Magnitude > 0.1 then knock.Unit else Vector3.xAxis) * 45 + Vector3.yAxis * 40
+	DeathService:die(target.character, target.root, knock, {
+		limbs = GrenadeService:blownLimbs(),
+		from = at,
+		speed = GrenadeConfig.LimbSpeed,
+	})
+	target.humanoid.Health = 0
+end
+
+-- Where the bombs go: evenly over the map, on whatever is on top there, from the end the jets come from to the other.
+local function finaleSpots(bounds: Bounds, way: Vector3): { Vector3 }
+	local info = DeathmatchConfig
+	local size = bounds.high - bounds.low
+	local step = math.max(info.Spacing, math.sqrt(size.X * size.Z / info.Strikes))
+	local across, along = math.max(math.round(size.X / step), 1), math.max(math.round(size.Z / step), 1)
+	local spots = {}
+	for i = 1, across do
+		for j = 1, along do
+			local x = bounds.low.X + size.X * (i - 0.5 + rng:NextNumber(-0.2, 0.2)) / across
+			local z = bounds.low.Z + size.Z * (j - 0.5 + rng:NextNumber(-0.2, 0.2)) / along
+			local hit = CoverBreak.raycast(Vector3.new(x, bounds.high.Y + 10, z), Vector3.yAxis * -(size.Y + 30), GrenadeFlight.params())
+			if hit then
+				table.insert(spots, hit.Position)
+			end
+		end
+	end
+	table.sort(spots, function(a, b)
+		return a:Dot(way) < b:Dot(way)
+	end)
+	while #spots > info.Strikes do
+		table.remove(spots, rng:NextInteger(1, #spots))
+	end
+	return spots
+end
+
+function AgentAbilities.finale(winner: any)
+	local info = DeathmatchConfig
+	local this = round
+	local map = CurrentMap.get()
+	local floor = map and map:FindFirstChild("Floor")
+	local first = floor and floor:FindFirstChildWhichIsA("BasePart", true)
+	if not first then
+		return
+	end
+	local bounds = mapBounds(first.Position)
+	local size = bounds.high - bounds.low
+	local way = if size.X > size.Z then Vector3.xAxis else Vector3.zAxis -- along its longer side
+	way *= if rng:NextNumber() < 0.5 then -1 else 1
+	local side = Vector3.new(-way.Z, 0, way.X)
+	local middle = (bounds.low + bounds.high) / 2
+	middle = Vector3.new(middle.X, bounds.ground, middle.Z)
+	local begins = now()
+
+	-- one of them, on its way at `starts`; screens are only told then, so they don't have to make them all at once
+	local function send(run: AirstrikePath.Run)
+		strikeCount += 1
+		local id = "finale" .. strikeCount
+		run.many = true
+		run.rate = info.Speed
+		task.delay(run.starts - now() - 0.3, function()
+			if round == this then
+				fx("airstrike", id, run)
+			end
+		end)
+	end
+
+	local heading, low = course(middle, way)
+	for i = 1, info.Wing do
+		local place = math.floor(i / 2) -- 0 for the one in front, then a pair at a time
+		local out = place * (if i % 2 == 0 then 1 else -1)
+		send({
+			target = middle + side * out * info.Apart,
+			way = heading,
+			low = low + 14 + place * 5,
+			starts = begins + info.Flyby + place * info.Behind,
+			silent = i > 3,
+			empty = true,
+		})
+	end
+
+	local spots = finaleSpots(bounds, way)
+	for i, spot in spots do
+		local towards, height = course(spot, way)
+		local starts = begins + info.Bombing + (i - 1) * info.Gap
+		send({ target = spot, way = towards, low = height, starts = starts, silent = i % 3 ~= 1 })
+		task.delay(starts + AirstrikePath.lands(1) / info.Speed - now(), function()
+			if round ~= this then
+				return
+			end
+			for _, target in bodies() do
+				local off = target.root.Position - spot
+				-- (not every dummy at the end: agent select's is one, far off the map)
+				local last = i == #spots and target.player ~= nil
+				if target.player ~= winner and (last or Vector3.new(off.X, 0, off.Z).Magnitude < info.Kill) then
+					finaleKill(target, spot)
+				end
+			end
+			GrenadeService:breakAt(spot, winner)
+			GrenadeService:blowAwaySmokes(spot)
+		end)
+	end
+	task.wait(info.Bombing + math.max(#spots - 1, 0) * info.Gap + AirstrikePath.lands(Config.Airstrike.Bombs) / info.Speed)
+end
+
+handlers.Grapple = GrappleAbility.handle
+
+---------------------------------------------------------------------
 -- 07 Dropcam
 ---------------------------------------------------------------------
 type Cam = {
@@ -1066,7 +1470,7 @@ local function blow(player: Player, cam: Cam?)
 	kit.cooldown(player, cam.key, info.Cooldown)
 end
 
-local function mount(player: Player, key: string, hit: RaycastResult)
+local function mount(player: Player, key: string, hit: CoverBreak.Hit)
 	local frame = Aim.mount(hit)
 	local cam: Cam
 	local body = kit.device(player, frame, Vector3.new(0.9, 0.8, 0.7), Color3.fromRGB(38, 42, 56), 1, function()
@@ -1096,14 +1500,16 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 			if wheel then
 				wheel.Transparency = 1
 			end
-			table.insert(wheels, wheel or attach({
+			local made: BasePart = wheel or attach({
 				Shape = Enum.PartType.Cylinder,
 				Size = Vector3.new(0.18, 0.42, 0.42),
 				CFrame = frame * CFrame.new(x, -0.3, z),
 				Color = Color3.fromRGB(25, 25, 30),
 				Material = Enum.Material.SmoothPlastic,
 				Transparency = 1,
-			}))
+			})
+			GadgetLooks.axle(body, made) -- it turns as it drives
+			table.insert(wheels, made)
 		end
 	end
 	for i = 1, 4 do
@@ -1136,7 +1542,7 @@ local function mount(player: Player, key: string, hit: RaycastResult)
 	setMode(player, cam)
 end
 
-local function land(player: Player, cam: Cam, floor: RaycastResult)
+local function land(player: Player, cam: Cam, floor: CoverBreak.Hit)
 	local first = cam.ends == nil
 	cam.mode = "driving"
 	cam.velocity = Vector3.zero
@@ -1181,7 +1587,7 @@ local function updateCam(player: Player, cam: Cam, dt: number)
 		-- straight down, or on along the way it rolled off; nothing steers it in the air
 		cam.velocity += Vector3.yAxis * -workspace.Gravity * dt
 		local step = cam.velocity * dt
-		local hit = workspace:Spherecast(position, 0.3, step, params)
+		local hit = CoverBreak.spherecast(position, 0.3, step, params)
 		if hit then
 			position += step.Unit * math.max(hit.Distance - 0.02, 0)
 			cam.body.CFrame = CFrame.lookAlong(position, forward)
@@ -1198,12 +1604,12 @@ local function updateCam(player: Player, cam: Cam, dt: number)
 		cam.yaw += math.clamp(turn, -info.Turn * dt, info.Turn * dt)
 		forward = Vector3.new(-math.sin(cam.yaw), 0, -math.cos(cam.yaw))
 		local step = forward * info.Speed * dt
-		local blocked = workspace:Spherecast(position + Vector3.yAxis * 0.1, 0.3, step, params)
+		local blocked = CoverBreak.spherecast(position + Vector3.yAxis * 0.1, 0.3, step, params)
 		if blocked and blocked.Normal.Y < 0.6 then
 			step = Vector3.zero -- against a wall: it waits there for a turn
 		end
 		local nextPosition = position + step
-		local ground = workspace:Raycast(nextPosition + Vector3.yAxis * 0.6, Vector3.yAxis * -1.6, params)
+		local ground = CoverBreak.raycast(nextPosition + Vector3.yAxis * 0.6, Vector3.yAxis * -1.6, params)
 		if ground and ground.Normal.Y > 0.6 then
 			cam.body.CFrame = CFrame.lookAlong(Vector3.new(nextPosition.X, ground.Position.Y + 0.45, nextPosition.Z), forward)
 		else
@@ -1507,7 +1913,7 @@ end
 local function moving(target: Target): boolean
 	local root = target.root
 	local velocity = root.AssemblyLinearVelocity
-	local floor = workspace:Raycast(root.Position, Vector3.yAxis * -(Aim.rootHeight(root, target.humanoid) + 0.8), Aim.params())
+	local floor = CoverBreak.raycast(root.Position, Vector3.yAxis * -(Aim.rootHeight(root, target.humanoid) + 0.8), Aim.params())
 	if not floor or math.abs(velocity.Y) > 2 then
 		return true
 	end
@@ -1540,7 +1946,7 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 	-- the rock in the hand is tossed onto the ground just ahead and breaks (each screen: AbilityLooksController)
 	local hand = root.Parent and (root.Parent:FindFirstChild("RightHand") or root.Parent:FindFirstChild("Right Arm"))
 	local toss = SCAN_TOSS
-	local blocked = workspace:Raycast(start, forward * (toss + 1), Aim.params())
+	local blocked = CoverBreak.raycast(start, forward * (toss + 1), Aim.params())
 	if blocked then
 		toss = math.max(blocked.Distance - 1, 0.5)
 	end
@@ -1741,7 +2147,7 @@ local function toss(ball: BasePart, hand: Vector3, heading: Vector3, this: numbe
 		move(position)
 	end
 	if not landed then
-		local floor = workspace:Raycast(position, Vector3.yAxis * -30, floorParams())
+		local floor = CoverBreak.raycast(position, Vector3.yAxis * -30, floorParams())
 		if floor then
 			position = floor.Position
 		end
@@ -2010,7 +2416,7 @@ handlers.FlameWall = function(phase: string, cast: Cast)
 	cast.spend(Config.FlameWall.Cooldown) -- from the click
 	-- out of the hand it is held in, unless that is through a wall
 	local from = heldAt(character, root)
-	if workspace:Raycast(root.Position, from - root.Position, mapParams()) then
+	if CoverBreak.raycast(root.Position, from - root.Position, mapParams()) then
 		from = root.Position
 	end
 	task.spawn(flameWall, player, from, level)
@@ -2089,17 +2495,17 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 	-- from there to the first thing under it (floor, crate, the top of a wall), however far down that is, and never
 	-- through anything. Where something stands taller than the top, there is no water.
 	local first = hand + heading * 2
-	local ground = workspace:Raycast(first + Vector3.yAxis * 2, Vector3.yAxis * -30, params)
+	local ground = CoverBreak.raycast(first + Vector3.yAxis * 2, Vector3.yAxis * -30, params)
 	local level = (if ground then ground.Position.Y else hand.Y - 3) + height
 	local solid = mapParams()
 	local inside = OverlapParams.new()
 	inside.FilterType = Enum.RaycastFilterType.Include
 	inside.FilterDescendantsInstances = solid.FilterDescendantsInstances
 	local function under(x: number, z: number, last: number): number
-		if #workspace:GetPartBoundsInBox(CFrame.new(x, level - 0.3, z), Vector3.new(0.3, 0.4, 0.3), inside) > 0 then
+		if CoverBreak.blocked(CFrame.new(x, level - 0.3, z), Vector3.new(0.3, 0.4, 0.3), inside) then
 			return level -- something taller than the wall stands here
 		end
-		local hit = workspace:Raycast(Vector3.new(x, level, z), Vector3.yAxis * -WATER_REACH, solid)
+		local hit = CoverBreak.raycast(Vector3.new(x, level, z), Vector3.yAxis * -WATER_REACH, solid)
 		return if hit then hit.Position.Y else last
 	end
 	-- where the floor steps up or down between two points (onto a crate, off a ledge), the edge is found and the
@@ -2201,7 +2607,7 @@ handlers.WaterWall = function(phase: string, cast: Cast)
 	cast.spend(nil) -- its cooldown starts when it is gone
 	-- out of the hand the drone is held in, unless that is through a wall
 	local from = heldAt(character, root)
-	if workspace:Raycast(root.Position, from - root.Position, mapParams()) then
+	if CoverBreak.raycast(root.Position, from - root.Position, mapParams()) then
 		from = root.Position
 	end
 	task.spawn(waterWall, player, cast.key, from, level)
@@ -2247,6 +2653,7 @@ end
 -- Every frame, and a new round
 ---------------------------------------------------------------------
 function AgentAbilities.update(dt: number)
+	GrappleAbility.update()
 	for _, portal in table.clone(portals) do
 		follow(portal)
 	end
@@ -2308,6 +2715,7 @@ end
 function AgentAbilities.reset()
 	round += 1
 	fx("wallsClear") -- every screen's walls go
+	GrappleAbility.reset()
 	table.clear(portals)
 	for player in aiming do
 		stopAim(player)
@@ -2343,6 +2751,7 @@ function AgentAbilities.reset()
 end
 
 function AgentAbilities.forget(player: Player)
+	GrappleAbility.stop(player)
 	stopAim(player)
 	AgentAbilities.hold(player, nil)
 	waters[player] = nil
@@ -2360,6 +2769,7 @@ function AgentAbilities.init(given: Kit)
 	kit = given
 	AbilityLooks.store() -- the looks made in Studio, out of the world
 	DamageService.absorbed = absorbed
+	GrappleAbility.init(given.networker)
 end
 
 return AgentAbilities

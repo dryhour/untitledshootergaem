@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shop = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Shop"))
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local GadgetLooks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GadgetLooks"))
 local Bomb = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bomb"))
 local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
@@ -13,6 +14,7 @@ local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitFor
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Agents = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Agents"))
 local ModelView = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("ModelView"))
+local CombatReport = require(script.Parent.CombatReport)
 local Hud = require(script.Parent.Hud)
 local HudSway = require(script.Parent.HudSway)
 
@@ -218,8 +220,9 @@ end
 function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup: string?)
 	build()
 	wantLoadout = slots ~= nil
-	loadout.Visible = wantLoadout and Hud.picked()
-	bar.frame.Visible = loadout.Visible
+	bar.frame.Visible = wantLoadout and Hud.picked()
+	-- (the combat report is where it goes, and so are the buttons on a touch screen)
+	loadout.Visible = bar.frame.Visible and not CombatReport.top() and Keybinds.device() ~= "Touch"
 	bar.Gadget.set(gadgetState(slots))
 	status.Visible = bar.frame.Visible and status.Text ~= ""
 	Hud.parts().pickupPrompt.set(pickup)

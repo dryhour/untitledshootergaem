@@ -3,7 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
-local SoundService = game:GetService("SoundService")
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 
 local MatchFound = require(script.Parent.MatchFound)
 
@@ -35,10 +35,7 @@ local function matchFound()
 		end
 	end
 	if found then
-		local copy = found:Clone()
-		copy.Parent = SoundService
-		copy:Play()
-		task.delay(math.max(copy.TimeLength, 3) + 1, copy.Destroy, copy)
+		Audio.play("MatchFound", nil, { Sound = found })
 	end
 end
 

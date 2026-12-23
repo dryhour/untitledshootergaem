@@ -1,6 +1,9 @@
--- What every card you can buy has: it is a button that buys on a click and sells on a right click, and it shows
+-- What every card you can buy has: it is a button that buys on a click and sells on a right click (X on a
+-- controller, holding it down on a touch screen), and it shows
 -- whether you have it. The cards set `card.onBuy` and `card.onSell`.
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
@@ -22,15 +25,35 @@ local BOUGHT = Color3.fromRGB(125, 185, 255)
 function Card.new(button: TextButton, stroke: UIStroke, price: TextLabel)
 	local card = { frame = button, onBuy = nil :: (() -> ())?, onSell = nil :: (() -> ())? }
 	Button.animate(button)
+	local held = false -- down for so long that it sold: letting go doesn't buy it again
 	button.Activated:Connect(function()
-		if card.onBuy then
+		if card.onBuy and not held then
 			card.onBuy()
 		end
 	end)
-	button.MouseButton2Click:Connect(function()
+	local function sell()
 		if card.onSell then
 			card.onSell()
 		end
+	end
+	button.MouseButton2Click:Connect(sell)
+	button.TouchLongPress:Connect(function(_, state: Enum.UserInputState)
+		if state == Enum.UserInputState.Begin then
+			held = true
+			sell()
+		elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+			task.delay(0.1, function()
+				held = false
+			end)
+		end
+	end)
+	local pad = UserInputService.InputBegan:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.ButtonX and GuiService.SelectedObject == button then
+			sell()
+		end
+	end)
+	button.Destroying:Once(function()
+		pad:Disconnect()
 	end)
 	local base = stroke.Transparency
 	-- `text` is the price, or what it is now

@@ -8,18 +8,25 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
+local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local STORE = "PlayerSettings"
 local WRITE_AFTER = 6 -- seconds after the last change before it is written
 local LIMITS = {
-	volume = { 0, 1 },
+	volume = { 0, 1 }, -- the master volume, and those of the groups under it (Shared/Volume)
+	music = { 0, 1 },
+	sfx = { 0, 1 },
+	ambient = { 0, 1 },
+	ui = { 0, 1 },
 	hip = { Sensitivity.MinHip, Sensitivity.MaxHip },
 	aim = { Sensitivity.MinAim, Sensitivity.MaxAim },
 	map = { Sensitivity.MinMap, Sensitivity.MaxMap },
 	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
 	mapsize = { MinimapSettings.MinSize, MinimapSettings.MaxSize },
+	viewside = { ViewmodelSettings.MinSide, ViewmodelSettings.MaxSide },
 }
 -- The ones that are only on or off
 local SWITCHES = { "mapmode", "vignette" } -- mapmode: on is zoomed in on you, off the whole map
@@ -29,6 +36,7 @@ end
 
 -- (Crosshairs used to be six numbers among these: CrosshairSettings.fromOld.)
 local CROSSHAIR = "crosshair" -- where they are kept, next to the numbers
+local KEYBINDS = "keybinds" -- and the keys that were changed (Shared/Keybinds)
 
 local SettingsService = {
 	networker = nil :: any,
@@ -103,6 +111,7 @@ local function load(player: Player)
 	local clean: { [string]: any } = {}
 	if typeof(data) == "table" then
 		take(data, clean)
+		clean[KEYBINDS] = Keybinds.clean(data[KEYBINDS])
 	end
 	local saved = if typeof(data) == "table" then CrosshairSettings.unpack(data[CROSSHAIR]) or CrosshairSettings.fromOld(data) else nil
 	if saved then
@@ -149,6 +158,16 @@ function SettingsService.saveCrosshair(_self, player: Player, sent: any)
 	writeSoon(player)
 end
 
+-- Called by the keybind editor: every key that isn't as it comes, after a change (Keybinds.pack).
+function SettingsService.saveKeybinds(_self, player: Player, sent: any)
+	local mine = values[player]
+	if not mine or typeof(sent) ~= "table" then
+		return
+	end
+	mine[KEYBINDS] = Keybinds.clean(sent)
+	writeSoon(player)
+end
+
 -- Called by the Settings panel: all its values, after a change.
 function SettingsService.save(_self, player: Player, sent: any)
 	local mine = values[player]
@@ -170,7 +189,7 @@ function SettingsService.init(self)
 		return DataStoreService:GetDataStore(STORE)
 	end)
 	store = if ok then result else nil
-	self.networker = Networker.server.new("SettingsService", self, { self.ready, self.save, self.saveCrosshair })
+	self.networker = Networker.server.new("SettingsService", self, { self.ready, self.save, self.saveCrosshair, self.saveKeybinds })
 	Players.PlayerAdded:Connect(load)
 	for _, player in Players:GetPlayers() do
 		task.spawn(load, player)

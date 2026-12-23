@@ -5,6 +5,7 @@ return {
 	DefuseTime = 7, -- holding the button
 	DefuseRange = 7, -- how near the bomb a defender has to be
 	PickupRange = 5, -- how near a dropped one a bot has to walk to take it
+	BotWait = 4, -- seconds bots leave a dead carrier's bomb hovering before one of them may take it
 	PressRange = 8, -- how near one a player has to be to pick it up with F
 	Float = 1.5, -- studs a dropped one hovers off the ground
 	Bob = 0.25, -- and how far it bobs up and down (clients only)

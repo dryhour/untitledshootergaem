@@ -4,7 +4,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -12,7 +11,7 @@ local Agents = require(Shared:WaitForChild("Agents"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
-local Volume = require(Shared:WaitForChild("Volume"))
+local Audio = require(Shared:WaitForChild("Audio"))
 local BombHud = require(script.Parent.BombHud)
 local RollingText = require(script.Parent.RollingText)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
@@ -31,23 +30,6 @@ local showGain: (number) -> ()
 local FINAL_SECONDS = 5 -- the last of these seconds of any timer have the sharper tick
 local lastSecond = 0 -- the whole second the timer last showed, for ticking as it changes
 
--- A sound of the interface (UITick, FinalTicksUI), as the player's own.
-local function playUi(name: string)
-	local source = ReplicatedStorage:FindFirstChild("Assets")
-	source = source and source:FindFirstChild("Sounds")
-	source = source and source:FindFirstChild(name)
-	if not source or not source:IsA("Sound") then
-		return
-	end
-	local sound = source:Clone()
-	sound.SoundGroup = Volume.group()
-	sound.Parent = SoundService
-	sound.Ended:Once(function()
-		sound:Destroy()
-	end)
-	sound:Play()
-end
-
 -- Called as a timer counts down: a tick each time the second changes, and the final one's for the last few.
 local function tickDown(left: number)
 	local second = math.ceil(left)
@@ -56,9 +38,9 @@ local function tickDown(left: number)
 	end
 	lastSecond = second
 	if second >= 1 and second <= FINAL_SECONDS then
-		playUi("FinalTicksUI")
+		Audio.play("FinalTicksUI")
 	elseif second > FINAL_SECONDS then
-		playUi("UITick")
+		Audio.play("UITick")
 	end
 end
 

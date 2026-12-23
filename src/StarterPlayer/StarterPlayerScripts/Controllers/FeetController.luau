@@ -24,6 +24,7 @@ local FeetController = {}
 local folder: Folder
 local pairs_: { { real: BasePart, fake: BasePart, grounded: CFrame? } } = {}
 local shownFor: Model? = nil
+local shownLooks: any = nil -- the agent whose looks they were copied with (Shared/AgentLooks)
 
 local function clear()
 	for _, pair in pairs_ do
@@ -33,30 +34,40 @@ local function clear()
 	shownFor = nil
 end
 
+local function copy(real: BasePart)
+	local fake = real:Clone()
+	for _, child in fake:GetChildren() do
+		if not (child:IsA("SpecialMesh") or child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture")) then
+			child:Destroy() -- joints, attachments, scripts, sounds
+		end
+	end
+	fake.Name = real.Name .. "Fake"
+	fake.Anchored = true
+	fake.CanCollide = false
+	fake.CanQuery = false
+	fake.CanTouch = false
+	fake.CastShadow = false
+	fake.Massless = true
+	fake.Parent = folder
+	table.insert(pairs_, { real = real, fake = fake })
+	return fake
+end
+
 local function build(character: Model)
 	clear()
 	for _, name in COPIED do
 		local real = character:FindFirstChild(name)
 		if real and real:IsA("BasePart") then
-			local fake = real:Clone()
-			for _, child in fake:GetChildren() do
-				if not (child:IsA("SpecialMesh") or child:IsA("SurfaceAppearance") or child:IsA("Decal") or child:IsA("Texture")) then
-					child:Destroy() -- joints, attachments, scripts, sounds
+			copy(real).Transparency = 0
+			for _, worn in real:GetChildren() do
+				if worn:IsA("BasePart") and worn:GetAttribute("AgentLook") then -- what the agent wears on it
+					copy(worn)
 				end
 			end
-			fake.Name = name .. "Fake"
-			fake.Anchored = true
-			fake.CanCollide = false
-			fake.CanQuery = false
-			fake.CanTouch = false
-			fake.CastShadow = false
-			fake.Massless = true
-			fake.Transparency = 0
-			fake.Parent = folder
-			table.insert(pairs_, { real = real, fake = fake })
 		end
 	end
 	shownFor = character
+	shownLooks = character:GetAttribute("AgentLookOf")
 end
 
 local function update()
@@ -77,13 +88,16 @@ local function update()
 		end
 		return
 	end
-	if shownFor ~= character then
+	if shownFor ~= character or shownLooks ~= (character :: Model):GetAttribute("AgentLookOf") then
 		build(character :: Model)
 	end
 	-- in the air the legs hold the pose they had on the ground: the jump and fall animations don't play on them
 	local airborne = humanoid.FloorMaterial == Enum.Material.Air
 	for _, pair in pairs_ do
 		if pair.real.Parent then
+			if pair.fake.Color ~= pair.real.Color then -- the agent's tint comes after the body (BodyTintController)
+				pair.fake.Color = pair.real.Color
+			end
 			if airborne and pair.grounded then
 				pair.fake.CFrame = root.CFrame * pair.grounded * TURN
 			else

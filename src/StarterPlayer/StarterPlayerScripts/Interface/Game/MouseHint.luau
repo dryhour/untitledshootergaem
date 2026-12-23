@@ -1,6 +1,9 @@
 -- Shown while the mouse is unlocked (MouseController): the hint, and the button that lets the cursor move.
 local Players = game:GetService("Players")
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Hud = require(script.Parent.Hud)
 
 local MouseHint = {}
@@ -31,11 +34,16 @@ end
 
 function MouseHint.set(free: boolean)
 	unlocker().Visible = free
-	Hud.parts().mouseHint.set(if free then "MOUSE UNLOCKED  ·  V TO LOCK" else nil)
+	Hud.parts().mouseHint.set(if free and Keybinds.device() == "Keys" then `MOUSE UNLOCKED  ·  {Keybinds.label("FreeMouse")} TO LOCK` else nil)
 end
 
 function MouseHint.init(_self)
 	unlocker()
+	Keybinds.onChanged(function()
+		if unlocker().Visible then
+			MouseHint.set(true)
+		end
+	end)
 end
 
 return MouseHint

@@ -102,7 +102,7 @@ function MatchController.changed(self, state: any)
 		local mine = self:squad()
 		local won = state.winner == mine
 		local title = if not state.me then "MATCH OVER" elseif won then "VICTORY" else "DEFEAT"
-		MatchScreens.ending(title, won, `{state.scores[mine]}  –  {state.scores[3 - mine]}`)
+		MatchScreens.ending(title, if state.me then won else nil, state.scores[mine], state.scores[3 - mine])
 	else
 		MatchScreens.ending(nil)
 	end

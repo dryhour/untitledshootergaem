@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Held = require(Shared:WaitForChild("Held"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
@@ -190,9 +191,10 @@ function SpectateController.shot(_self, tool: Instance?)
 	local clock = os.clock()
 	now.shots = if clock - now.shotAt <= cfg.Recoil.ResetTime then now.shots + 1 else 1
 	now.shotAt = clock
-	EffectsController:muzzleFlash(now.fx, cfg)
+	local shell = now.vm.shell
+	EffectsController:muzzleFlash(now.fx, cfg, shell and ViewmodelController:toWorld(shell.CFrame).Position)
 	now.slide:fire()
-	now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)))
+	now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))
 	now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
 	local template = now.vm.shell
 	if template and not cfg.CycleDelay then
@@ -319,6 +321,7 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
 	local empty = tool:GetAttribute("Ammo") == 0 and not reloading
 	ViewmodelController:setSlide(now.vm, now.slide:step(dt, empty))
+	now.vm.aim = now.aimAlpha
 	ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
 	if step == "in" then
 		now.pos:kick(Vector3.new(0, 1, 0))
@@ -477,6 +480,7 @@ function SpectateController.init(_self)
 			binding.Parent = action
 		end
 		action.Parent = context
+		Keybinds.register("Spectate" .. name, action)
 		action.Pressed:Connect(function()
 			switch(entry.step)
 		end)

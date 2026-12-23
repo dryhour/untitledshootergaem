@@ -32,7 +32,7 @@ local skins: { [string]: number }, equipped: { [string]: number } = {}, {} -- as
 local busy = false -- waiting for the server, or opening
 
 -- These need modules only the menu place has, so they are fetched when the page is first made.
-local Config: any, New: any, Style: any, CrateCard: any, OddsPanel: any, Opening: any, SkinList: any
+local Config: any, New: any, Style: any, CrateCard: any, OddsPanel: any, Opening: any, SkinList: any, InspectPanel: any
 local Skins: any, Rarities: any, WeaponView: any
 
 local toastId = 0
@@ -139,7 +139,7 @@ local function showOdds(crate: any)
 		local wrap = Skins.Wraps[drop.Id]
 		table.insert(groups, {
 			name = wrap.Name,
-			info = `{Config.percent(drop.Chance / #crate.Guns)} FOR EACH GUN`,
+			info = `{Config.percent(drop.Chance / #crate.Guns)} FOR EACH WEAPON`,
 			chance = Config.percent(drop.Chance),
 			rarity = Rarities[wrap.Rarity],
 			image = wrap.Image,
@@ -150,18 +150,18 @@ local function showOdds(crate: any)
 		table.insert(conditions, `{condition.Name} {Config.percent(condition.Chance)}`)
 	end
 	local note = `Whatever comes out is in one of these conditions: {table.concat(conditions, ", ")}.`
-	note ..= `\n\nGuns, each as likely as the others: {namesOf(crate.Guns)}.`
+	note ..= `\n\nWeapons, each as likely as the others: {namesOf(crate.Guns)}.`
 	local knives = crate.Knives
 	if knives then
 		local last = Config.describe(crate.Rewards[#crate.Rewards])
 		table.insert(groups, {
-			name = "Any knife",
-			info = "ANY KNIFE, IN ANY WRAP",
+			name = "Any rare knife",
+			info = "ANY OF THEM, IN ANY WRAP",
 			chance = Config.percent(knives.Chance),
 			rarity = last.Rarity,
 			shown = Config.describe(crate.Rewards[#crate.Guns * #crate.Wraps + 1]),
 		})
-		note ..= `\n\nKnives, each as likely as the others and in any of the wraps above or one that only knives get: {namesOf(knives.Ids)}.`
+		note ..= `\n\nRare knives, each as likely as the others and in any of the wraps above or one that only knives get: {namesOf(knives.Ids)}.`
 	end
 	OddsPanel.show(layer, crate, groups, note)
 end
@@ -277,6 +277,7 @@ function Crates.build(): Frame
 	Opening = require(folder:WaitForChild("Opening")) :: any
 	WeaponView = require(folder:WaitForChild("WeaponView")) :: any
 	SkinList = require(folder:WaitForChild("SkinList")) :: any
+	InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
 
 	local frame = New "Frame" {
 		Name = "CratesPage",
@@ -300,7 +301,9 @@ function Crates.build(): Frame
 	addTab("shop", "CASE SHOP", 1, root, grids[1])
 	addTab("own", "MY CASES (0)", 2, root, grids[2])
 	addTab("skins", "MY SKINS (0)", 3, root, New "UIListLayout" { Padding = UDim.new(0, 26), SortOrder = Enum.SortOrder.LayoutOrder })
-	skinList = SkinList.new(tabs.skins.list, toggleSkin)
+	skinList = SkinList.new(tabs.skins.list, toggleSkin, function(reward)
+		InspectPanel.show(layer, reward)
+	end)
 	noSkins = Style.text(18, {
 		Name = "NoSkins",
 		Text = "NO SKINS YET: THEY COME OUT OF CASES",

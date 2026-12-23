@@ -7,7 +7,9 @@ local StarterPlayer = game:GetService("StarterPlayer")
 
 local Roster = require(script.Parent.Roster)
 
-local Spawner = {}
+local Spawner = {
+	held = false, -- nobody gets a new body (DeathmatchService, as it ends)
+}
 
 -- Where bodies are kept.
 function Spawner.folder(): Instance
@@ -49,6 +51,9 @@ end
 
 -- A new body for `who` (a player or a bot), in place of the one they had: their LoadCharacterAsync.
 function Spawner.spawn(who: any)
+	if Spawner.held then
+		return
+	end
 	if Roster.isBot(who) then
 		who:LoadCharacterAsync() -- BotService makes it, the same way
 		return
