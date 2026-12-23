@@ -10,6 +10,7 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
@@ -109,6 +110,7 @@ local function fall(body: Model, parent: Instance, velocity: Vector3, partName: 
 		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, limited(knock * LAUNCH_SHARE, MAX_KNOCK))
 	end
 	if blown then
+		PlayerBody.cut(body)
 		for _, name in blown.limbs do
 			local off = Ragdoll.sever(body, name)
 			local first = off[1]

@@ -4,6 +4,8 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+local PlayerBody = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("PlayerBody"))
+
 local camera = workspace.CurrentCamera
 local player = Players.LocalPlayer
 
@@ -25,10 +27,16 @@ local folder: Folder
 local pairs_: { { real: BasePart, fake: BasePart, grounded: CFrame? } } = {}
 local shownFor: Model? = nil
 local shownLooks: any = nil -- the agent whose looks they were copied with (Shared/AgentLooks)
+local shownBody: any = nil -- which of the new bodies it wore then (Shared/PlayerBody), nil for the old one
+local skin: any = nil -- that one's legs, drawn over the fakes
 
 local function clear()
 	for _, pair in pairs_ do
 		pair.fake:Destroy()
+	end
+	if skin then
+		PlayerBody.remove(skin)
+		skin = nil
 	end
 	pairs_ = {}
 	shownFor = nil
@@ -60,12 +68,21 @@ local function build(character: Model)
 		if real and real:IsA("BasePart") then
 			copy(real).Transparency = 0
 			for _, worn in real:GetChildren() do
-				if worn:IsA("BasePart") and worn:GetAttribute("AgentLook") then -- what the agent wears on it
+				if worn:IsA("BasePart") and worn:GetAttribute("AgentLook") and not PlayerBody.isSkin(worn) then
+					-- what the agent wears on it (the new body's own meshes are drawn by PlayerBody.legs)
 					copy(worn)
 				end
 			end
 		end
 	end
+	local limbs = {}
+	for _, pair in pairs_ do
+		if pair.real.Parent == character then
+			limbs[pair.real.Name] = pair.fake
+		end
+	end
+	skin = PlayerBody.legs(folder, character, limbs)
+	shownBody = character:GetAttribute(PlayerBody.Attribute)
 	shownFor = character
 	shownLooks = character:GetAttribute("AgentLookOf")
 end
@@ -88,7 +105,11 @@ local function update()
 		end
 		return
 	end
-	if shownFor ~= character or shownLooks ~= (character :: Model):GetAttribute("AgentLookOf") then
+	if
+		shownFor ~= character
+		or shownLooks ~= (character :: Model):GetAttribute("AgentLookOf")
+		or shownBody ~= (character :: Model):GetAttribute(PlayerBody.Attribute)
+	then
 		build(character :: Model)
 	end
 	-- in the air the legs hold the pose they had on the ground: the jump and fall animations don't play on them
@@ -106,6 +127,10 @@ local function update()
 			end
 		end
 		pair.real.LocalTransparencyModifier = 1 -- the real ones stay hidden
+	end
+	if skin then
+		PlayerBody.pose(skin)
+		PlayerBody.hideLegs(character :: Model)
 	end
 end
 
