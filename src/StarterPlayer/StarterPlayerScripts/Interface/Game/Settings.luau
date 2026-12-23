@@ -1,13 +1,14 @@
 -- Settings: a button at the top right that opens a panel in the middle of the screen, over a darkened game as
--- the shop is, with sliders for the volume and the mouse
--- sensitivity (looking, aiming down sights, and the cursor on a placement map). Each value can also be typed
--- in exactly: click the number. They are saved (SettingsService) and come back next time.
+-- the shop is, with sliders for the volume, the mouse sensitivity (looking, aiming down sights, and the cursor on a
+-- placement map) and the minimap, switches for what is only on or off, and the way to the crosshair editor
+-- (CrosshairEditor), which takes the panel's place. A slider's value can also be typed in exactly: click the number. They are saved (SettingsService) and come back next time.
 -- The mouse has to be free (V) to click it; locking it again, or clicking outside the panel, closes it. It grows
 -- out sideways as it opens (Pop).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
@@ -17,16 +18,21 @@ local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Vo
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
+local Style = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Crates"):WaitForChild("Style"))
 local Hud = require(script.Parent.Hud)
+local CrosshairEditor = require(script.Parent:WaitForChild("CrosshairEditor"))
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 local SHEER = 0.4 -- how see-through the black boxes are (the panel, and the Settings button)
 local SAVE_AFTER = 1 -- seconds without a change before they are sent to be saved
 local WIDTH = 420 -- of the panel
+local SLIDER_ROW, TOGGLE_ROW = 52, 34 -- how tall each is
+local FLIP = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- of a switch
 local MARGIN = 120 -- pixels kept free above and below it, on a short screen (it scrolls then)
 
 local Settings = {}
@@ -36,7 +42,7 @@ local saveId = 0
 local loaded = false -- the saved ones have come (or there were none): only then is anything saved
 
 local panel: ScrollingFrame
-local content = 0 -- how tall everything in the panel is
+local content = 0 -- how tall everything in the panel is; while it is built, where the next thing goes
 local shade: ScreenGui
 local gui: ScreenGui
 local button: TextButton
@@ -57,6 +63,20 @@ type Slider = {
 }
 local sliders: { Slider } = {}
 local dragging: Slider? = nil
+
+type Toggle = {
+	key: string, -- what it is called when saved
+	read: () -> boolean,
+	write: (boolean) -> (),
+	show: (boolean) -> (),
+}
+local toggles: { Toggle } = {}
+
+local volume = Volume.master().Volume -- as they set it; what is heard is nothing while muted
+local focused = true -- the game's window is the one in front
+local function applyVolume()
+	Volume.master().Volume = if ComfortSettings.mutefocus and not focused then 0 else volume
+end
 
 local function label(name: string, text: string, size: number, font: Enum.Font): TextLabel
 	local l = Instance.new("TextLabel")
@@ -86,7 +106,25 @@ local function save()
 		for _, slider in sliders do
 			values[slider.key] = slider.read()
 		end
+		for _, toggle in toggles do
+			values[toggle.key] = toggle.read()
+		end
 		networker:fire("save", values)
+	end)
+end
+
+-- The same for the crosshairs.
+local crosshairId = 0
+local function saveCrosshair()
+	if not loaded or not networker then
+		return
+	end
+	crosshairId += 1
+	local id = crosshairId
+	task.delay(SAVE_AFTER, function()
+		if id == crosshairId then
+			networker:fire("saveCrosshair", CrosshairSettings.pack(CrosshairSettings.mine))
+		end
 	end)
 end
 
@@ -127,9 +165,10 @@ local function adopt(instance: Instance)
 	end
 end
 
--- One labelled slider, `row` places down the panel (0 is the first).
-local function addSlider(name: string, row: number, spec: any)
-	local top = 38 + row * 52
+-- One labelled slider, under what is in the panel already.
+local function addSlider(name: string, spec: any)
+	local top = content
+	content += SLIDER_ROW
 	local title = label(name .. "Label", name, 14, Enum.Font.Gotham)
 	title.Position = UDim2.fromOffset(12, top)
 	title.Size = UDim2.fromOffset(150, 18)
@@ -211,9 +250,90 @@ local function addSlider(name: string, row: number, spec: any)
 	end)
 end
 
+-- A heading over the settings under it.
+local function addHeader(text: string)
+	local heading = label(text .. "Header", text, 12, Enum.Font.GothamBold)
+	heading.TextColor3 = Style.Soft
+	heading.Position = UDim2.fromOffset(12, content + 6)
+	heading.Size = UDim2.new(1, -24, 0, 18)
+	content += 30
+end
+
+local function setToggle(toggle: Toggle, on: boolean)
+	toggle.write(on)
+	toggle.show(on)
+	save()
+end
+
+-- A switch, for what is only ever on or off. Clicking anywhere along its row flips it.
+local function addToggle(name: string, key: string, read: () -> boolean, write: (boolean) -> ())
+	local row = Instance.new("TextButton")
+	row.Name = name .. "Toggle"
+	row.Position = UDim2.fromOffset(0, content)
+	row.Size = UDim2.new(1, 0, 0, TOGGLE_ROW)
+	row.BackgroundTransparency = 1
+	row.AutoButtonColor = false
+	row.Text = ""
+	row.Parent = panel
+	local title = label(name .. "Label", name, 14, Enum.Font.Gotham)
+	title.Position = UDim2.fromOffset(12, 0)
+	title.Size = UDim2.new(1, -82, 1, 0)
+	title.Parent = row
+	-- the same switch as the crosshair editor's
+	local switch = Instance.new("Frame")
+	switch.Name = "Switch"
+	switch.AnchorPoint = Vector2.new(1, 0.5)
+	switch.Position = UDim2.new(1, -13, 0.5, 0)
+	switch.Size = UDim2.fromOffset(46, 22)
+	switch.BorderSizePixel = 0
+	switch.Parent = row
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = WHITE
+	stroke.Transparency = 0.6
+	stroke.Parent = switch
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Size = UDim2.fromOffset(16, 16)
+	knob.BackgroundColor3 = WHITE
+	knob.BorderSizePixel = 0
+	knob.Parent = switch
+
+	local toggle: Toggle = {
+		key = key,
+		read = read,
+		write = write,
+		show = function(on)
+			TweenService:Create(switch, FLIP, {
+				BackgroundColor3 = if on then Style.Good else BLACK,
+				BackgroundTransparency = if on then 0.1 else 0.5,
+			}):Play()
+			TweenService:Create(knob, FLIP, { Position = UDim2.new(if on then 1 else 0, if on then -12 else 12, 0.5, 0) }):Play()
+		end,
+	}
+	table.insert(toggles, toggle)
+	toggle.show(read())
+	row.Activated:Connect(function()
+		setToggle(toggle, not toggle.read())
+	end)
+	content += TOGGLE_ROW
+end
+
+-- A switch for one of ComfortSettings.
+local function addComfort(name: string, key: string)
+	local values = ComfortSettings :: { [string]: boolean }
+	addToggle(name, key, function()
+		return values[key]
+	end, function(on)
+		values[key] = on
+		applyVolume() -- one of them is about the sound
+	end)
+end
+
 function Settings.init(_self)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "SettingsGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 20 -- over the HUD and the mouse hint
 
@@ -250,15 +370,18 @@ function Settings.init(_self)
 	local title = label("Title", "Settings", 18, Enum.Font.GothamBold)
 	title.Position = UDim2.fromOffset(12, 8)
 	title.Size = UDim2.new(1, -24, 0, 22)
-	addSlider("Volume", 0, {
+	content = 38
+	addHeader("SOUND AND MOUSE")
+	addSlider("Volume", {
 		key = "volume",
 		min = 0,
 		max = 1,
 		read = function()
-			return Volume.master().Volume
+			return volume
 		end,
 		write = function(value)
-			Volume.master().Volume = value
+			volume = value
+			applyVolume()
 		end,
 		show = function(value)
 			return `{math.round(value * 100)}%`
@@ -268,7 +391,7 @@ function Settings.init(_self)
 			return if number then number / 100 else nil
 		end,
 	})
-	addSlider("Sensitivity", 1, {
+	addSlider("Sensitivity", {
 		key = "hip",
 		min = Sensitivity.MinHip,
 		max = Sensitivity.MaxHip,
@@ -281,7 +404,7 @@ function Settings.init(_self)
 		end,
 		show = exact,
 	})
-	addSlider("ADS sensitivity", 2, {
+	addSlider("ADS sensitivity", {
 		key = "aim",
 		min = Sensitivity.MinAim,
 		max = Sensitivity.MaxAim,
@@ -293,7 +416,7 @@ function Settings.init(_self)
 		end,
 		show = exact,
 	})
-	addSlider("Map sensitivity", 3, {
+	addSlider("Map sensitivity", {
 		key = "map",
 		min = Sensitivity.MinMap,
 		max = Sensitivity.MaxMap,
@@ -305,7 +428,8 @@ function Settings.init(_self)
 		end,
 		show = exact,
 	})
-	addSlider("Map zoom", 4, {
+	addHeader("MINIMAP")
+	addSlider("Map zoom", {
 		key = "mapzoom",
 		min = MinimapSettings.MinZoom,
 		max = MinimapSettings.MaxZoom,
@@ -319,30 +443,7 @@ function Settings.init(_self)
 			return `{math.round(value)}`
 		end,
 	})
-	addSlider("Map view", 5, { -- fixed (the whole map, held still) or zoomed (follows you)
-		key = "mapmode",
-		min = 0,
-		max = 1,
-		read = function()
-			return if MinimapSettings.zoomed then 1 else 0
-		end,
-		write = function(value)
-			MinimapSettings.zoomed = value >= 0.5
-		end,
-		show = function(value)
-			return if value >= 0.5 then "ZOOMED" else "FIXED"
-		end,
-		parse = function(text)
-			local word = string.lower(text)
-			if string.find(word, "fix") then
-				return 0
-			elseif string.find(word, "zoom") or string.find(word, "follow") then
-				return 1
-			end
-			return tonumber(text)
-		end,
-	})
-	addSlider("Map size", 6, { -- how big the minimap in the corner is
+	addSlider("Map size", { -- how big the minimap in the corner is
 		key = "mapsize",
 		min = MinimapSettings.MinSize,
 		max = MinimapSettings.MaxSize,
@@ -360,134 +461,40 @@ function Settings.init(_self)
 			return if number and number > 3 then number / 100 else number
 		end,
 	})
-	-- the crosshair editor
-	local function whole(value: number): string
-		return tostring(math.round(value))
-	end
-	addSlider("Crosshair length", 7, {
-		key = "xlength",
-		min = CrosshairSettings.MinLength,
-		max = CrosshairSettings.MaxLength,
-		read = function()
-			return CrosshairSettings.length
-		end,
-		write = function(value)
-			CrosshairSettings.length = math.round(value)
-		end,
-		show = whole,
-	})
-	addSlider("Crosshair thickness", 8, {
-		key = "xthick",
-		min = CrosshairSettings.MinThickness,
-		max = CrosshairSettings.MaxThickness,
-		read = function()
-			return CrosshairSettings.thickness
-		end,
-		write = function(value)
-			CrosshairSettings.thickness = math.round(value)
-		end,
-		show = whole,
-	})
-	addSlider("Crosshair gap", 9, {
-		key = "xgap",
-		min = CrosshairSettings.MinGap,
-		max = CrosshairSettings.MaxGap,
-		read = function()
-			return CrosshairSettings.gap
-		end,
-		write = function(value)
-			CrosshairSettings.gap = math.round(value)
-		end,
-		show = whole,
-	})
-	addSlider("Crosshair opacity", 10, {
-		key = "xalpha",
-		min = 0,
-		max = 1,
-		read = function()
-			return CrosshairSettings.opacity
-		end,
-		write = function(value)
-			CrosshairSettings.opacity = value
-		end,
-		show = function(value)
-			return `{math.round(value * 100)}%`
-		end,
-		parse = function(text)
-			local number = tonumber((string.gsub(text, "%%", "")))
-			return if number then number / 100 else nil
-		end,
-	})
-	addSlider("Crosshair color", 11, {
-		key = "xcolor",
-		min = 1,
-		max = #CrosshairSettings.COLORS,
-		read = function()
-			return CrosshairSettings.color
-		end,
-		write = function(value)
-			CrosshairSettings.color = math.round(value)
-		end,
-		show = function(value)
-			return CrosshairSettings.COLORS[math.round(value)][1]
-		end,
-		parse = function(text)
-			local word = string.upper(text)
-			for index, entry in CrosshairSettings.COLORS do
-				if entry[1] == word then
-					return index
-				end
-			end
-			return tonumber(text)
-		end,
-	})
-	addSlider("Crosshair dot", 12, {
-		key = "xdot",
-		min = 0,
-		max = 1,
-		read = function()
-			return if CrosshairSettings.dot then 1 else 0
-		end,
-		write = function(value)
-			CrosshairSettings.dot = value >= 0.5
-		end,
-		show = function(value)
-			return if value >= 0.5 then "ON" else "OFF"
-		end,
-		parse = function(text)
-			local word = string.lower(text)
-			if word == "on" then
-				return 1
-			elseif word == "off" then
-				return 0
-			end
-			return tonumber(text)
-		end,
-	})
-	addSlider("Vignette", 13, {
-		key = "vignette",
-		min = 0,
-		max = 1,
-		read = function()
-			return if VignetteSettings.enabled then 1 else 0
-		end,
-		write = function(value)
-			VignetteSettings.enabled = value >= 0.5
-		end,
-		show = function(value)
-			return if value >= 0.5 then "ON" else "OFF"
-		end,
-		parse = function(text)
-			local word = string.lower(text)
-			if word == "on" then
-				return 1
-			elseif word == "off" then
-				return 0
-			end
-			return tonumber(text)
-		end,
-	})
-	content = 40 + 52 * #sliders
+	addToggle("Map follows you", "mapmode", function() -- off: the whole map, held still
+		return MinimapSettings.zoomed
+	end, function(on)
+		MinimapSettings.zoomed = on
+	end)
+	addHeader("GAMEPLAY")
+	addComfort("Reload by itself when empty", "autoreload")
+	addComfort("Mouse wheel changes weapon", "scrollswap")
+	addComfort("Mute when the game isn't in focus", "mutefocus")
+	addHeader("HUD")
+	addComfort("Fade out the loadout", "fadeloadout")
+	addComfort("Hitmarker", "hitmarker")
+	addComfort("HUD moves with the camera", "hudsway")
+	addComfort("HUD glitch effect", "hudglitch")
+	addComfort("Show FPS and ping", "performance")
+	addHeader("SCREEN EFFECTS")
+	addToggle("Vignette", "vignette", function()
+		return VignetteSettings.enabled
+	end, function(on)
+		VignetteSettings.enabled = on
+	end)
+	addComfort("Headshot kill flash", "headflash")
+	-- under them, the way to the crosshair editor
+	Style.button("EDIT CROSSHAIR", true, {
+		Name = "EditCrosshair",
+		Position = UDim2.fromOffset(12, content + 4),
+		Size = UDim2.new(1, -24, 0, 34),
+		Parent = panel,
+	}).Activated:Connect(function()
+		dragging = nil
+		Pop.close(panel)
+		CrosshairEditor:setOpen(true)
+	end)
+	content += 50
 	panel.CanvasSize = UDim2.fromOffset(0, content)
 
 	-- behind it, a screen of its own that darkens the whole game (as the shop's does); clicking it closes the panel
@@ -514,6 +521,9 @@ function Settings.init(_self)
 	end)
 
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	CrosshairEditor:build(gui, saveCrosshair, function()
+		Settings:setOpen(false)
+	end)
 	shade.Parent = playerGui
 	gui.Parent = playerGui
 end
@@ -528,6 +538,7 @@ function Settings.setOpen(_self, open: boolean)
 		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, math.min(content, 150), content)))
 	else
 		Pop.close(panel)
+		CrosshairEditor:setOpen(false)
 	end
 end
 
@@ -540,17 +551,36 @@ function Settings.loaded(_self, values: any)
 				setSlider(slider, value)
 			end
 		end
+		for _, toggle in toggles do
+			local value = values[toggle.key]
+			if type(value) == "boolean" then
+				setToggle(toggle, value)
+			end
+		end
+		local saved = CrosshairSettings.unpack(values.crosshair)
+		if saved then
+			CrosshairSettings.mine = saved
+			CrosshairEditor:refresh()
+		end
 	end
 	loaded = true
 end
 
 function Settings.start(self)
+	UserInputService.WindowFocusReleased:Connect(function()
+		focused = false
+		applyVolume()
+	end)
+	UserInputService.WindowFocused:Connect(function()
+		focused = true
+		applyVolume()
+	end)
 	task.spawn(function() -- it waits for SettingsService
 		networker = Networker.client.new("SettingsService", self)
 		networker:fire("ready")
 	end)
 	button.Activated:Connect(function()
-		self:setOpen(not Pop.isOpen(panel))
+		self:setOpen(not shade.Enabled)
 	end)
 	for _, slider in sliders do
 		slider.hitbox.InputBegan:Connect(function(input)

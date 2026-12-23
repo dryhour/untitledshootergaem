@@ -67,6 +67,11 @@ local function caught(player: Player, why: string)
 	close()
 end
 
+-- Whether the match was ended because of a cheater, so leaving it is nobody's doing.
+function PunishService.isClosing(_self): boolean
+	return closing
+end
+
 -- For the `unban` command. Returns how it went.
 function PunishService.unban(_self, userId: number): string
 	bannedUntil[userId] = nil

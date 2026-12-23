@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local SoundService = game:GetService("SoundService")
 
+local MatchFound = require(script.Parent.MatchFound)
+
 local Queue = {}
 
 local timer: TextLabel, playLabel: TextLabel
@@ -41,9 +43,12 @@ local function matchFound()
 end
 
 local wasTeleporting = false
-function Queue.state(_self, state: string, queued: number?, most: number?, mode: string?)
+function Queue.state(_self, state: string, queued: number?, most: number?, mode: string?, map: string?)
 	if state == "teleporting" and not wasTeleporting then
 		matchFound()
+		MatchFound.show(map or "")
+	elseif state ~= "teleporting" and wasTeleporting then
+		MatchFound.hide()
 	end
 	wasTeleporting = state == "teleporting"
 	playLabel.Text = if state == "queued" and (mode == nil or mode == "match") then "UNQUEUE" else "PLAY"

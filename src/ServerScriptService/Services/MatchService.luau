@@ -100,6 +100,9 @@ local MatchService = {
 	afterPlay = nil :: (() -> ())?, -- and takes them away again once it is over
 	onJoined = nil :: ((Player) -> ())?, -- someone joined a match going on: a bot makes room for them
 	onLeft = nil :: ((Player, Team?) -> ())?, -- someone left one: a bot takes their place
+	onPlaying = nil :: (() -> ())?, -- set by HistoryService: agent select is over and the first round is about to start
+	-- and a player's match is over, or they left it (then `won` is nil): their team's score, the other's, their agent
+	onResult = nil :: ((Player, boolean?, number, number, string?) -> ())?,
 }
 
 local function newGun(fresh: boolean): Gun
@@ -1113,10 +1116,11 @@ local function emptySquad(): number?
 end
 
 function MatchService.play(self)
+	TeamService:gather()
 	if self.beforePlay then
 		self.beforePlay()
 	end
-	-- teams as they are now become the squads
+	-- teams as they are now become the squads (parties were put together before the bots came: gather, above)
 	TeamService:balance()
 	attacking = 1
 	scores = { 0, 0 }
@@ -1184,6 +1188,9 @@ function MatchService.play(self)
 	pickBots()
 
 	phase = "playing"
+	if self.onPlaying then
+		self.onPlaying()
+	end
 	local counted = 0
 	while true do
 		if isOvertime() then
@@ -1228,6 +1235,13 @@ function MatchService.play(self)
 	end
 
 	phase = "ended"
+	if self.onResult then
+		for player, member in members do
+			if not Roster.isBot(player) then
+				self.onResult(player, member.squad == winner, scores[member.squad], scores[3 - member.squad], member.agent)
+			end
+		end
+	end
 	self:tellAll()
 	task.wait(Config.EndTime)
 	for _, player in Roster.all() do
@@ -1298,7 +1312,11 @@ function MatchService.init(self)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		loaded[player] = nil
-		local wasIn = members[player] ~= nil
+		local member = members[player]
+		local wasIn = member ~= nil
+		if member and phase == "playing" and self.onResult then
+			self.onResult(player, nil, scores[member.squad], scores[3 - member.squad], member.agent)
+		end
 		members[player] = nil
 		if wasIn and self.onLeft then
 			self.onLeft(player, player.Team)

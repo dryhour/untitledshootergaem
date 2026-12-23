@@ -4,7 +4,7 @@ return {
 	SmokesPerLife = 1, -- and smoke grenades
 
 	-- Throwing
-	ThrowSpeed = 25, -- goes about 18 studs, standing still
+	ThrowSpeed = 45, -- goes about 18 studs, standing still
 	ThrowLift = 20,
 	LobSpeed = 14, -- a lob (right click) is an underhand toss: shorter (about 13 studs), and up in a high arc
 	LobLift = 28, -- extra upward speed, so it arcs

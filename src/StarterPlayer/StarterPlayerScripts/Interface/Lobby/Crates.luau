@@ -133,8 +133,6 @@ local function namesOf(weapons: { number }): string
 end
 
 -- What can come out of a crate, for its odds: a row for each wrap on a gun, and one for the knives.
--- The knives' chance is kept secret (the owner's choice). TODO(owner): Roblox wants every chance shown for crates that can
--- be bought with Robux, so show it again (Config.percent(knives.Chance)) before giving any crate a ProductId.
 local function showOdds(crate: any)
 	local groups = {}
 	for _, drop in crate.Wraps do
@@ -159,7 +157,7 @@ local function showOdds(crate: any)
 		table.insert(groups, {
 			name = "Any knife",
 			info = "ANY KNIFE, IN ANY WRAP",
-			chance = "???",
+			chance = Config.percent(knives.Chance),
 			rarity = last.Rarity,
 			shown = Config.describe(crate.Rewards[#crate.Guns * #crate.Wraps + 1]),
 		})

@@ -13,7 +13,9 @@ local Held = require(Shared:WaitForChild("Held"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
+local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
+local CrosshairSettings = require(Shared:WaitForChild("CrosshairSettings"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
@@ -33,6 +35,7 @@ local SpectateHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitF
 local BODY_TIME = 3 -- seconds spent on our own body first
 local TURN_FOLLOW = 30 -- how closely the view follows where they look
 local MOVE_FOLLOW = 40 -- and where they are
+local AIR_SPEED = 8 -- studs a second up or down that mean they are off the ground (their crosshair opens up)
 local BOMB_WAIT = 2 -- seconds from the last attacker dying to looking at the bomb
 local BOMB_HEIGHT = 24 -- studs above it, or less under a ceiling
 local BOMB_LEAN = 0.35 -- how far to the side the view is from straight above, for each stud up
@@ -113,11 +116,11 @@ local function approach(current: number, goal: number, dt: number, seconds: numb
 end
 
 -- Puts away the gun we were drawing, and shows the body again.
-local scopeShown = false -- the scope of the one we are watching is on our screen
+local crosshairShown = false -- the crosshair (or scope) of the one we are watching is on our screen
 
 local function clearView()
-	if scopeShown then
-		scopeShown = false
+	if crosshairShown then
+		crosshairShown = false
 		GunHud:hide()
 	end
 	if view then
@@ -171,6 +174,9 @@ local function newView(tool: any, character: Model)
 		shellAlpha = 0,
 		turned = cfg.ReloadTilt,
 		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
+		shots = 0, -- in this spray
+		shotAt = -math.huge, -- os.clock()
+		airAt = -math.huge, -- when they were last off the ground
 	}
 end
 
@@ -181,6 +187,9 @@ function SpectateController.shot(_self, tool: Instance?)
 		return
 	end
 	local cfg = now.cfg
+	local clock = os.clock()
+	now.shots = if clock - now.shotAt <= cfg.Recoil.ResetTime then now.shots + 1 else 1
+	now.shotAt = clock
 	EffectsController:muzzleFlash(now.fx, cfg)
 	now.slide:fire()
 	now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(3, 4)))
@@ -237,6 +246,10 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	end
 	local now = view
 	if not now then
+		if crosshairShown then -- nothing in hand to aim with
+			crosshairShown = false
+			GunHud:hide()
+		end
 		return
 	end
 	local cfg = now.cfg
@@ -257,14 +270,28 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	-- a sniper: through the scope, as they see it
 	local scoped = cfg.Scope == true and now.aimAlpha > 0.85
 	ViewmodelController:setVisible(now.vm, not scoped)
-	if scoped ~= scopeShown then
-		scopeShown = scoped
-		if scoped then
-			GunHud:watchScope(true)
-		else
-			GunHud:hide()
-		end
+	-- and with their crosshair, opening up as theirs does
+	local velocity = root.AssemblyLinearVelocity
+	local clock = os.clock()
+	if math.abs(velocity.Y) > AIR_SPEED then
+		now.airAt = clock
 	end
+	crosshairShown = true
+	GunHud:watch(
+		target and target:GetAttribute(CrosshairSettings.Attribute),
+		GunSpread.parts(cfg, {
+			aim = now.aimAlpha,
+			speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
+			landed = clock - now.airAt,
+			bloom = if clock - now.shotAt <= cfg.Recoil.ResetTime then now.shots else 0,
+			crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true,
+		}),
+		now.aimAlpha,
+		if cfg.Pellets then cfg.PelletSpread or 0 else nil,
+		scoped,
+		ViewmodelController:hasReticle(now.vm)
+	)
+	ViewmodelController:showReticle(now.vm, GunHud:reticle(now.aimAlpha, true, target and target:GetAttribute(CrosshairSettings.Attribute)))
 	local lowered, moved = now.motion:step(dt, root, now.aimAlpha)
 	local rot = now.rot:step(dt)
 	moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))

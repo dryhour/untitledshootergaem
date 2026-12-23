@@ -17,7 +17,10 @@ local LoadoutService = require(script.Parent.LoadoutService)
 local MAINS = 8 -- guns of the ladder that are main weapons, then the sidearms
 local RESTART_TIME = 7 -- seconds the winner is shown before it starts over
 
-local GunGameService = {}
+local GunGameService = {
+	onWon = nil :: ((Player) -> ())?, -- set by HistoryService: this player has won
+	onRestart = nil :: (() -> ())?, -- and everyone is about to start over
+}
 
 local ladder: { string } = {}
 local level: { [any]: number } = {}
@@ -86,7 +89,13 @@ function GunGameService.init(self)
 		end
 		if level[killer] >= #ladder then
 			self.networker:fireAll("won", killer.DisplayName)
+			if self.onWon then
+				self.onWon(killer)
+			end
 			task.wait(RESTART_TIME)
+			if self.onRestart then
+				self.onRestart()
+			end
 			build() -- a new order every game
 			for _, player in Roster.all() do
 				level[player] = 1

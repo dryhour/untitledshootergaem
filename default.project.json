@@ -20,6 +20,12 @@
         "$ignoreUnknownInstances": true
       }
     },
+    "ReplicatedFirst": {
+      "$ignoreUnknownInstances": true,
+      "Arrive": {
+        "$path": "src/ReplicatedFirst/Arrive.client.luau"
+      }
+    },
     "ServerScriptService": {
       "$path": "src/ServerScriptService",
       "$ignoreUnknownInstances": true

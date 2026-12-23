@@ -4,6 +4,7 @@
 -- random), from wherever around it sees the most of it.
 -- The map in the world streams in bit by bit, so while this shows, a copy of the map from Assets.Maps (which is all
 -- there) stands in the same place, on this client only, and goes when it hides.
+-- Coming from the menu, a picture of the map is on the screen already (Interface/Lobby/MatchFound); it fades into this.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,9 +12,9 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local MapViews = require(Shared:WaitForChild("MapViews"))
 local Components = script.Parent.Parent:WaitForChild("Components")
-local New = require(Components:WaitForChild("New"))
-local Parts = require(Components:WaitForChild("Parts"))
+local MapScreen = require(Components:WaitForChild("MapScreen"))
 local Hud = require(script.Parent.Hud)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 
@@ -24,6 +25,8 @@ local AWAY = { 30, 38, 46, 54 }
 local UP = { 10, 14, 18 }
 local TURN = 15 -- degrees between the ways round the site that are tried
 local LOOK_UP = 3 -- it looks this far above the middle of the site
+local FADE = 0.8 -- seconds the screen from the menu takes to fade into this one
+local SETTLE = 0.5 -- seconds the map gets to be drawn first
 local OPEN = 28 -- a wall nearer the camera than this is in the way of the view
 
 local player = Players.LocalPlayer
@@ -32,7 +35,7 @@ local camera = workspace.CurrentCamera
 local LoadingScreen = {}
 
 local gui: ScreenGui
-local title: TextLabel
+local carried: ScreenGui? = nil -- the one that came with them from the menu, until it has faded
 local showing = false
 local view: CFrame? = nil -- of the current map
 local source: Instance? = nil -- the current map's copy in Assets.Maps
@@ -165,57 +168,59 @@ local function setShowing(show: boolean, phase: string?)
 	end
 end
 
-local function build()
-	gui = New "ScreenGui" {
-		Name = "LoadingScreen",
-		DisplayOrder = 40,
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		ScreenInsets = Enum.ScreenInsets.None,
-		Enabled = false,
-		Parent = player:WaitForChild("PlayerGui"),
-	}
-	-- darker at the edges, so the name reads over any map
-	New "Frame" {
-		Name = "Shade",
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0,
-		Size = UDim2.fromScale(1, 1),
-		Parent = gui,
-		New "UIGradient" {
-			Transparency = Parts.fade(0, 0.25, 0.5, 0.75, 1, 0.25),
-			Rotation = 90,
-		},
-	}
-	title = Parts.shopText(64, {
-		Name = "MapName",
-		Text = "",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, 0, 0, 80),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.6,
-		Parent = gui,
-	})
+-- The screen they came with from the menu, the same map in a picture, fades out over what is behind it.
+local function letGo()
+	local screen = carried
+	if screen then
+		carried = nil
+		MapScreen.fade(screen, false, FADE)
+		task.delay(FADE, screen.Destroy, screen)
+	end
+end
+
+-- Finds the screen they came with, if they did (ReplicatedFirst/Arrive puts it up).
+local function findCarried()
+	if player:GetAttribute("Arriving") then -- TeleportService may only hand it out once, and Arrive has had it
+		carried = player:WaitForChild("PlayerGui"):WaitForChild(MapScreen.Carried, 5) :: ScreenGui?
+	end
 end
 
 function LoadingScreen.start(_self)
+	findCarried()
 	if not (FLAGS.MATCHES_ENABLED and FLAGS.TEAMS_ENABLED) or not MatchController.networker then
-		return -- no matches, so no lobby to wait in
+		-- no matches, so no lobby to wait in: only until they are standing in the map
+		if carried then
+			CurrentMap.wait()
+			local character = player.Character or player.CharacterAdded:Wait()
+			character:WaitForChild("HumanoidRootPart", 10)
+			task.wait(SETTLE)
+			letGo()
+		end
+		return
 	end
-	build()
+	gui = MapScreen.new("")
+	gui.Enabled = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local title = gui:FindFirstChild("MapName") :: TextLabel
 	setShowing(true) -- from the start: we are loading in
 	task.spawn(function()
 		local map = CurrentMap.wait()
 		title.Text = string.upper(map:GetAttribute("DisplayName") or map.Name)
 		source = sourceOf(map)
+		if carried and carried:GetAttribute("Map") == map.Name then
+			view = MapViews.camera(map.Name) -- from the same place as the picture, so one fades into the other
+		end
 		putUp()
+		task.delay(SETTLE, letGo)
 		if view then -- the map may be far from anyone, so ask for it
 			pcall(player.RequestStreamAroundAsync, player, view.Position, 10)
 		end
 	end)
 	MatchController:onChanged(function(state)
 		setShowing(state.phase == "lobby", state.phase)
+		if state.phase ~= "lobby" then
+			letGo()
+		end
 	end)
 end
 

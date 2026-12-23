@@ -11,9 +11,11 @@ local camera = workspace.CurrentCamera
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local Held = require(Shared:WaitForChild("Held"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSpread = require(Shared:WaitForChild("GunSpread"))
+local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Echo = require(Shared:WaitForChild("Echo"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
@@ -307,19 +309,23 @@ end
 -- Shooting
 ---------------------------------------------------------------------
 local lastAirTime = -math.huge -- os.clock() when last seen off the ground
-local function currentSpread(): number
+local function currentStance(): GunSpread.Stance
 	local now = os.clock()
 	local velocity = if rootPart then rootPart.AssemblyLinearVelocity else Vector3.zero
 	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
 		lastAirTime = now
 	end
-	return GunSpread.amount(gun.cfg, {
+	return {
 		aim = aimAlpha,
 		speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
 		landed = now - lastAirTime,
 		bloom = if now - lastShotTime <= gun.cfg.Recoil.ResetTime then shotIndex else 0, -- the bloom of firing wears off
 		crouched = MovementController:isCrouching(),
-	})
+	}
+end
+
+local function currentSpread(): number
+	return GunSpread.amount(gun.cfg, currentStance())
 end
 
 local lastDry = 0
@@ -511,6 +517,12 @@ local function onRenderStep(dt)
 		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + wait -- no catching up after a long freeze
 	end
 
+	-- empty: it reloads by itself, for those who want that (Settings)
+	if ComfortSettings.autoreload and gun.ammo <= 0 and not gun.reloading and not drawing and now >= nextShot and not player:GetAttribute("UsingAbility") then
+		burstLeft = 0
+		requestReload()
+	end
+
 	-- working the lever: the gun rocks and the spent casing comes out
 	if gun.cycleAt and now >= gun.cycleAt then
 		gun.cycleAt = nil
@@ -575,6 +587,7 @@ local function onRenderStep(dt)
 	tilt = springs.reload:step(dt)
 	local dip = lowered * CFrame.identity:Lerp(gun.turned, tilt)
 	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
+	ViewmodelController:showReticle(gun.viewmodel, GunHud:reticle(aimAlpha))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
 	if reloadStep == "out" then
 		-- the empty magazine drops out of the hand
@@ -597,12 +610,14 @@ local function onRenderStep(dt)
 
 	-- HUD
 	GunHud:update(
-		currentSpread() + (cfg.PelletSpread or 0),
+		GunSpread.parts(cfg, currentStance()),
+		cfg.PelletSpread or 0,
 		aimAlpha,
 		gun.ammo,
 		gun.tool:GetAttribute("Reserve") or 0,
 		gun.ammo <= cfg.MagSize * 0.25,
-		if gun.reloading then "RELOADING" else ""
+		if gun.reloading then "RELOADING" else "",
+		ViewmodelController:hasReticle(gun.viewmodel)
 	)
 end
 
@@ -646,6 +661,7 @@ function GunController.wound(_self, ref: any, position: any, normal: any)
 	local part = Bodies.partFrom(ref) -- on someone's puppet, if it was a body part
 	if part and typeof(position) == "Vector3" and typeof(normal) == "Vector3" then
 		EffectsController:wound(part, position, normal)
+		CharacterPose.flinch(part, position, normal)
 	end
 end
 

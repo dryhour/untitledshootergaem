@@ -1,8 +1,7 @@
--- The Play and Practice buttons, and parties. Players in this server who queue are sent together to a new server
--- of the game place; Practice sends one player alone. Teleporting doesn't work in Studio.
--- A party is made in chat: "/invite name", and that player types "/accept name" (the name of whoever invited them).
--- Whoever invited is the leader: their Play queues everyone in the party together, and their Practice takes the
--- whole party to the same server. "/leave" leaves a party. The others' buttons do nothing while they are in one.
+-- The Play and Practice buttons. Players in this server who queue are sent together to a new server of the game place;
+-- Practice sends one player alone. Teleporting doesn't work in Studio.
+-- The leader of a party (PartyService) queues everyone in it together, and their Practice takes the whole party to the
+-- same server. The others' buttons do nothing while they are in one.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MemoryStoreService = game:GetService("MemoryStoreService")
@@ -10,13 +9,11 @@ local TeleportService = game:GetService("TeleportService")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage.Shared.MenuConfig)
+local MapPools = require(ReplicatedStorage.Shared.MapPools)
+local MapViews = require(ReplicatedStorage.Shared.MapViews)
+local PartyService = require(script.Parent.PartyService)
 
 local QueueService = {}
-
-local INVITE_TIME = 60 -- seconds an invite can be accepted for
-local parties: { [Player]: { Player } } = {} -- by leader, leader first
-local partyOf: { [Player]: Player } = {} -- member -> leader
-local invites: { [Player]: { [Player]: number } } = {} -- invited -> inviter -> when it runs out
 
 -- The queues are global, kept in MemoryStore for every server of the menu: each queued group (a party, or one
 -- player) is an entry, and every server with someone queued looks at them. The one that finds a full
@@ -33,11 +30,13 @@ local TICKET_TTL = 90
 local CLAIM_TTL = 20 -- a claim older than this is stale (that server went away)
 local SOLO_WAIT = 15 -- seconds alone in the match queue before a match is made with bots
 local TICK = 2.5
+local FADE = 1 -- seconds the map's screen gets to fade in (Interface/Lobby/MatchFound) before anyone is teleported
 
 type Entry = { mode: string, users: { Player }, key: string, at: number }
 local queue: { [Entry]: boolean } = {}
 local queuedBy: { [Player]: Entry } = {}
 local counts: { [string]: number } = {}
+local sending: { [Player]: boolean } = {} -- on their way: their buttons do nothing
 
 local entries = MemoryStoreService:GetSortedMap("Queue")
 local tickets = MemoryStoreService:GetSortedMap("Tickets")
@@ -46,16 +45,42 @@ local function say(self, player: Player, text: string)
 	self.networker:fire(player, "message", text)
 end
 
-local function groupOf(player: Player): { Player }?
-	local leader = partyOf[player] or (if parties[player] then player else nil)
-	return if leader then parties[leader] else nil
+-- The map a new server of that mode is to play: chosen here, so that everyone sees it on the way there.
+local function pickMap(mode: string): string
+	local pool = MapPools[mode] or {}
+	if #pool == 0 then -- any
+		pool = {}
+		for name in MapViews.All do
+			table.insert(pool, name)
+		end
+	end
+	return pool[math.random(#pool)]
+end
+
+local function failed(self, player: Player)
+	if sending[player] then
+		sending[player] = nil
+		self.networker:fire(player, "state", "failed")
+	end
 end
 
 -- Sends these players (one server for all of them) to the game place: into a reserved server by its access code
--- or a new one.
-local function teleport(self, players: { Player }, mode: string, code: string?, bots: boolean?)
-	for _, player in players do
-		self.networker:fire(player, "state", "teleporting")
+-- or a new one. `map` is the one that server plays, if others were told of it already.
+local function teleport(self, everyone: { Player }, mode: string, code: string?, bots: boolean?, map: string?)
+	local playing = map or pickMap(mode)
+	for _, player in everyone do
+		sending[player] = true
+		self.networker:fire(player, "state", "teleporting", 0, 0, mode, playing)
+	end
+	task.wait(FADE)
+	local players = {}
+	for _, player in everyone do
+		if player.Parent then
+			table.insert(players, player)
+		end
+	end
+	if #players == 0 then
+		return
 	end
 	local options = Instance.new("TeleportOptions")
 	if code then
@@ -63,14 +88,20 @@ local function teleport(self, players: { Player }, mode: string, code: string?, 
 	else
 		options.ShouldReserveServer = true
 	end
-	options:SetTeleportData({ mode = mode, map = MODES[mode] and MODES[mode].map, ai = bots })
+	-- who is in a party, by UserId, and whose: the game puts them on one team (its TeamService)
+	local parties: { [string]: number } = {}
+	for _, player in players do
+		local party = PartyService:members(player)
+		if #party > 1 then
+			parties[tostring(player.UserId)] = party[1].UserId
+		end
+	end
+	options:SetTeleportData({ mode = mode, map = playing, ai = bots, parties = parties })
 	local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, Config.GamePlaceId, players, options)
 	if not ok then
 		warn(`Teleport failed: {err}`)
 		for _, player in players do
-			if player.Parent then
-				self.networker:fire(player, "state", "failed")
-			end
+			failed(self, player)
 		end
 	end
 end
@@ -186,9 +217,10 @@ local function matchmake(self, mode: string, list: { any })
 		end
 		return
 	end
+	local map = pickMap(mode)
 	for _, item in claimed do
 		for _, id in item.value.users do
-			pcall(tickets.SetAsync, tickets, tostring(id), { code = code, mode = mode }, TICKET_TTL)
+			pcall(tickets.SetAsync, tickets, tostring(id), { code = code, mode = mode, map = map }, TICKET_TTL)
 		end
 		pcall(entries.RemoveAsync, entries, item.key)
 	end
@@ -196,12 +228,12 @@ end
 
 -- Whoever of ours has a ticket goes now.
 local function collect(self)
-	local byCode: { [string]: { players: { Player }, mode: string } } = {}
+	local byCode: { [string]: { players: { Player }, mode: string, map: string? } } = {}
 	for player, entry in queuedBy do
 		local ok, ticket = pcall(tickets.GetAsync, tickets, tostring(player.UserId))
 		if ok and ticket then
 			pcall(tickets.RemoveAsync, tickets, tostring(player.UserId))
-			local group = byCode[ticket.code] or { players = {}, mode = ticket.mode }
+			local group = byCode[ticket.code] or { players = {}, mode = ticket.mode, map = ticket.map }
 			byCode[ticket.code] = group
 			table.insert(group.players, player)
 			local index = table.find(entry.users, player)
@@ -215,7 +247,7 @@ local function collect(self)
 		end
 	end
 	for code, group in byCode do
-		teleport(self, group.players, group.mode, code)
+		task.spawn(teleport, self, group.players, group.mode, code, nil, group.map)
 	end
 end
 
@@ -247,7 +279,7 @@ local function soloFill(self, list: { any })
 		end
 		local players = table.clone(entry.users)
 		leaveQueue(self, players[1]) -- out of the queue, here and in the MemoryStore
-		teleport(self, players, "match", code, true)
+		task.spawn(teleport, self, players, "match", code, true)
 	end
 end
 
@@ -279,131 +311,11 @@ local function tick(self)
 	end
 end
 
-local function members(player: Player): { Player }
-	return groupOf(player) or { player }
-end
-
-local function leaveParty(self, player: Player)
-	local leader = partyOf[player] or (if parties[player] then player else nil)
-	local party = leader and parties[leader]
-	if not leader or not party then
-		return
-	end
-	leaveQueue(self, player)
-	for _, member in party do
-		partyOf[member] = nil
-	end
-	parties[leader] = nil
-	-- the rest stay together under the next one, unless that leaves one alone
-	table.remove(party, table.find(party, player))
-	if #party >= 2 then
-		local newLeader = party[1]
-		parties[newLeader] = party
-		for _, member in party do
-			if member ~= newLeader then
-				partyOf[member] = newLeader
-			end
-			say(self, member, `{player.DisplayName} left the party. {newLeader.DisplayName} is the leader`)
-		end
-	else
-		for _, member in party do
-			say(self, member, "The party was disbanded")
-		end
-	end
-	say(self, player, "You left the party")
-end
-
--- Whoever a name in chat means: a player in this server whose name or display name starts with it.
-local function find(name: string, except: Player): Player?
-	name = name:lower()
-	local found: Player? = nil
-	for _, player in Players:GetPlayers() do
-		if player ~= except then
-			if player.Name:lower() == name or player.DisplayName:lower() == name then
-				return player
-			elseif not found and (player.Name:lower():sub(1, #name) == name or player.DisplayName:lower():sub(1, #name) == name) then
-				found = player
-			end
-		end
-	end
-	return found
-end
-
-local function invite(self, player: Player, name: string)
-	local other = find(name, player)
-	if not other then
-		say(self, player, `No player called {name} here`)
-		return
-	end
-	if partyOf[player] then
-		say(self, player, "Only the party leader can invite")
-		return
-	end
-	if groupOf(other) then
-		say(self, player, `{other.DisplayName} is already in a party`)
-		return
-	end
-	local party = parties[player]
-	if party and #party >= Config.MaxPlayers then
-		say(self, player, "Your party is full")
-		return
-	end
-	invites[other] = invites[other] or {}
-	invites[other][player] = os.clock() + INVITE_TIME
-	say(self, player, `Invited {other.DisplayName}`)
-	say(self, other, `{player.DisplayName} invited you to a party. Type /accept {player.Name}`)
-end
-
-local function accept(self, player: Player, name: string)
-	local inviter = find(name, player)
-	local until_ = inviter and invites[player] and invites[player][inviter]
-	if not inviter or not until_ or os.clock() > until_ then
-		say(self, player, `{name} hasn't invited you (or it ran out)`)
-		return
-	end
-	invites[player][inviter] = nil
-	if groupOf(player) then
-		say(self, player, "Leave your party first (/leave)")
-		return
-	end
-	if partyOf[inviter] then
-		say(self, player, "They are not the leader any more")
-		return
-	end
-	local party = parties[inviter]
-	if not party then
-		party = { inviter }
-		parties[inviter] = party
-	end
-	if #party >= Config.MaxPlayers then
-		say(self, player, "That party is full")
-		return
-	end
-	leaveQueue(self, inviter) -- they queue again with the new one
-	table.insert(party, player)
-	partyOf[player] = inviter
-	for _, member in party do
-		say(self, member, `{player.DisplayName} joined the party`)
-	end
-end
-
-local function command(self, player: Player, text: string)
-	local word, rest = text:match("^/(%a+)%s*(.-)%s*$")
-	if not word then
-		return
-	end
-	word = word:lower()
-	if word == "invite" and rest ~= "" then
-		invite(self, player, rest)
-	elseif word == "accept" and rest ~= "" then
-		accept(self, player, rest)
-	elseif word == "leave" then
-		leaveParty(self, player)
-	end
-end
-
 function QueueService.toggle(self, player: Player)
-	if partyOf[player] then
+	if sending[player] then
+		return
+	end
+	if PartyService:isFollower(player) then
 		say(self, player, "Only the party leader can queue")
 		return
 	end
@@ -414,13 +326,16 @@ function QueueService.toggle(self, player: Player)
 			return -- it was the match queue: that press is just leaving it
 		end
 	end
-	enter(self, members(player), "match")
+	enter(self, PartyService:members(player), "match")
 end
 
 -- The 1v1 button: a party of two goes straight to a server of their own; alone, you wait in the global queue for
 -- someone else to press it. Both end up on the map Scrims, in a server nobody else can join.
 local function versus(self, player: Player, mode: string)
-	if partyOf[player] then
+	if sending[player] then
+		return
+	end
+	if PartyService:isFollower(player) then
 		say(self, player, "Only the party leader can start a 1v1")
 		return
 	end
@@ -431,7 +346,7 @@ local function versus(self, player: Player, mode: string)
 			return
 		end
 	end
-	local group = members(player)
+	local group = PartyService:members(player)
 	if #group > 2 then
 		say(self, player, "A 1v1 is for a party of two or fewer")
 	elseif #group == 2 then
@@ -455,24 +370,26 @@ function QueueService.gungame(self, player: Player)
 end
 
 function QueueService.practice(self, player: Player)
-	if partyOf[player] then
+	if sending[player] then
+		return
+	end
+	if PartyService:isFollower(player) then
 		say(self, player, "Only the party leader can start practice")
 		return
 	end
 	leaveQueue(self, player)
-	teleport(self, members(player), "practice")
+	teleport(self, PartyService:members(player), "practice")
 end
 
 function QueueService.init(self)
 	self.networker = Networker.server.new("QueueService", self, { self.toggle, self.practice, self.duel, self.gungame })
-	local function watch(player: Player)
-		player.Chatted:Connect(function(text)
-			command(self, player, text)
-		end)
+	PartyService.say = function(player: Player, text: string)
+		say(self, player, text)
 	end
-	Players.PlayerAdded:Connect(watch)
-	for _, player in Players:GetPlayers() do
-		watch(player)
+	PartyService.changing = function(player: Player)
+		if leaveQueue(self, player) and player.Parent then
+			self.networker:fire(player, "state", "idle")
+		end
 	end
 	task.spawn(function()
 		while true do
@@ -483,10 +400,13 @@ function QueueService.init(self)
 			end
 		end
 	end)
+	-- it began, and then they couldn't go after all
+	TeleportService.TeleportInitFailed:Connect(function(player)
+		failed(self, player)
+	end)
 	Players.PlayerRemoving:Connect(function(player)
-		leaveParty(self, player)
 		leaveQueue(self, player)
-		invites[player] = nil
+		sending[player] = nil
 	end)
 end
 

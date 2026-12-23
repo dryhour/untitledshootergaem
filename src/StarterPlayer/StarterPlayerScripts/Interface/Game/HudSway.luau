@@ -1,7 +1,10 @@
 -- Parts of the HUD that drift when the camera turns, then ease back where they were once it stops. They lag behind the
 -- turn: look right and they slide left, a little, then settle. One spring is shared and each part takes a share of it
 -- (its `strength`), so the loadout, the ammo and the credits drift by different amounts.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 
 local KICK = 55 -- pixels/second of drift speed added for each degree turned
 local STIFFNESS = 90 -- how hard the spring pulls back to the middle
@@ -36,6 +39,9 @@ local function step(dt: number)
 			vy += pitch * KICK
 		end
 		lastLook = look
+	end
+	if not ComfortSettings.hudsway then
+		x, y, vx, vy = 0, 0, 0, 0 -- turned off in Settings: everything rests in its place
 	end
 	dt = math.min(dt, 1 / 20)
 	vx += (-STIFFNESS * x - DAMPING * vx) * dt

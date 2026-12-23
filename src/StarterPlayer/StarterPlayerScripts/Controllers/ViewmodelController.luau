@@ -396,7 +396,7 @@ local function placeReticles(viewmodel)
 		local seen = view:PointToObjectSpace(face)
 		local depth = -seen.Z
 		local along = toEye.Unit:Dot(normal)
-		if depth <= 0 or along <= RETICLE_GONE or not viewmodel.model.Parent then
+		if viewmodel.noReticle or depth <= 0 or along <= RETICLE_GONE or not viewmodel.model.Parent then
 			label.Visible = false
 			continue
 		end
@@ -407,6 +407,14 @@ local function placeReticles(viewmodel)
 		label.ImageTransparency = 1 - math.clamp((along - RETICLE_GONE) / (RETICLE_SEEN - RETICLE_GONE), 0, 1)
 		label.Visible = true
 	end
+end
+
+-- Whether it has a holosight, and whether that one's reticle may be seen (GunHud.reticle): from the next pivotTo on.
+function ViewmodelController.hasReticle(_self, viewmodel): boolean
+	return #viewmodel.reticles > 0
+end
+function ViewmodelController.showReticle(_self, viewmodel, shown: boolean)
+	viewmodel.noReticle = not shown
 end
 
 -- Where something on the viewmodel has to be in the world to show up at the same spot and size on

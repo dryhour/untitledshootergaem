@@ -1,12 +1,13 @@
 -- An inset shadow around the screen: the edges are shaded dark, fading out towards the middle. Four soft
 -- bands, one along each side, so the corners are the darkest. Settings turns it on and off (VignetteSettings).
--- The same bands in white flash when you kill someone with a headshot, whatever that setting is.
+-- The same bands in white flash when you kill someone with a headshot, which has a setting of its own (ComfortSettings).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 
 local BAND = 0.22 -- how far in each edge's shadow reaches, as a share of the screen's height (width, for the sides)
 local DARKEST = 0.35 -- transparency right at the edge (0 is black)
@@ -62,6 +63,9 @@ end
 function Vignette.flash(_self)
 	if #flashBands == 0 then
 		return -- not started yet
+	end
+	if not ComfortSettings.headflash then
+		return
 	end
 	if flashFade then
 		flashFade:Cancel()

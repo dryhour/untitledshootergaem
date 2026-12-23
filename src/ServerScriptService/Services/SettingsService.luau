@@ -1,5 +1,5 @@
--- Keeps each player's settings (the Settings panel: volume and mouse sensitivities) in a data store, so they
--- come back next time. The client sends them when they change and asks for them when it starts.
+-- Keeps each player's settings (the Settings panel: volume, mouse sensitivities and so on) and their crosshairs (the
+-- crosshair editor) in a data store, so they come back next time. The client sends them when they change and asks for them when it starts.
 -- Without data stores (Studio with API access off) they last only as long as the session.
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
 local STORE = "PlayerSettings"
@@ -18,23 +19,41 @@ local LIMITS = {
 	aim = { Sensitivity.MinAim, Sensitivity.MaxAim },
 	map = { Sensitivity.MinMap, Sensitivity.MaxMap },
 	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
-	mapmode = { 0, 1 }, -- 1 zoomed, 0 fixed
 	mapsize = { MinimapSettings.MinSize, MinimapSettings.MaxSize },
-	xlength = { CrosshairSettings.MinLength, CrosshairSettings.MaxLength },
-	xthick = { CrosshairSettings.MinThickness, CrosshairSettings.MaxThickness },
-	xgap = { CrosshairSettings.MinGap, CrosshairSettings.MaxGap },
-	xalpha = { 0, 1 },
-	xdot = { 0, 1 },
-	vignette = { 0, 1 }, -- 1 on
-	xcolor = { 1, #CrosshairSettings.COLORS },
 }
+-- The ones that are only on or off
+local SWITCHES = { "mapmode", "vignette" } -- mapmode: on is zoomed in on you, off the whole map
+for name in ComfortSettings do
+	table.insert(SWITCHES, name)
+end
+
+-- (Crosshairs used to be six numbers among these: CrosshairSettings.fromOld.)
+local CROSSHAIR = "crosshair" -- where they are kept, next to the numbers
 
 local SettingsService = {
 	networker = nil :: any,
 }
 
+-- Puts the numbers and the switches of `from` that are what they should be in `into`.
+local function take(from: { [string]: any }, into: { [string]: any })
+	for name, range in LIMITS do
+		local value = from[name]
+		if type(value) == "number" and value == value then
+			into[name] = math.clamp(value, range[1], range[2])
+		end
+	end
+	for _, name in SWITCHES do
+		local value = from[name]
+		if type(value) == "boolean" then
+			into[name] = value
+		elseif type(value) == "number" then
+			into[name] = value >= 0.5 -- saved when they were sliders from 0 to 1
+		end
+	end
+end
+
 local store: DataStore? = nil
-local values: { [Player]: { [string]: number } } = {} -- once loaded
+local values: { [Player]: { [string]: any } } = {} -- once loaded: the numbers, the switches, and the crosshairs
 local waiting: { [Player]: boolean } = {} -- asked for them before they were loaded
 local dirty: { [Player]: number } = {} -- changed and not written yet; counts the changes
 
@@ -43,7 +62,7 @@ local function keyOf(userId: number): string
 	return "User_" .. userId
 end
 
-local function write(player: Player, userId: number, data: { [string]: number })
+local function write(player: Player, userId: number, data: { [string]: any })
 	if not store then
 		return
 	end
@@ -54,6 +73,11 @@ local function write(player: Player, userId: number, data: { [string]: number })
 	if not ok then
 		warn(`SettingsService: couldn't save {player.Name}'s settings: {err}`)
 	end
+end
+
+-- Those spectating them see the crosshair they use.
+local function showCrosshair(player: Player, saved: CrosshairSettings.Saved)
+	player:SetAttribute(CrosshairSettings.Attribute, CrosshairSettings.encode(saved.Profiles[saved.Selected].Look))
 end
 
 local function load(player: Player)
@@ -76,14 +100,14 @@ local function load(player: Player)
 	if not player.Parent then
 		return
 	end
-	local clean = {}
+	local clean: { [string]: any } = {}
 	if typeof(data) == "table" then
-		for name, range in LIMITS do
-			local value = data[name]
-			if type(value) == "number" and value == value then
-				clean[name] = math.clamp(value, range[1], range[2])
-			end
-		end
+		take(data, clean)
+	end
+	local saved = if typeof(data) == "table" then CrosshairSettings.unpack(data[CROSSHAIR]) or CrosshairSettings.fromOld(data) else nil
+	if saved then
+		clean[CROSSHAIR] = CrosshairSettings.pack(saved)
+		showCrosshair(player, saved)
 	end
 	values[player] = clean
 	if waiting[player] then
@@ -101,18 +125,8 @@ function SettingsService.ready(self, player: Player)
 	end
 end
 
--- Called by the Settings panel: all its values, after a change.
-function SettingsService.save(_self, player: Player, sent: any)
-	local mine = values[player]
-	if not mine or typeof(sent) ~= "table" then
-		return
-	end
-	for name, range in LIMITS do
-		local value = sent[name]
-		if type(value) == "number" and value == value then
-			mine[name] = math.clamp(value, range[1], range[2])
-		end
-	end
+-- Has it all written, WRITE_AFTER seconds after the last change.
+local function writeSoon(player: Player)
 	local count = (dirty[player] or 0) + 1
 	dirty[player] = count
 	task.delay(WRITE_AFTER, function()
@@ -123,8 +137,30 @@ function SettingsService.save(_self, player: Player, sent: any)
 	end)
 end
 
+-- Called by the crosshair editor: all their profiles, after a change (CrosshairSettings.pack).
+function SettingsService.saveCrosshair(_self, player: Player, sent: any)
+	local mine = values[player]
+	local saved = CrosshairSettings.unpack(sent)
+	if not mine or not saved then
+		return
+	end
+	mine[CROSSHAIR] = CrosshairSettings.pack(saved)
+	showCrosshair(player, saved)
+	writeSoon(player)
+end
+
+-- Called by the Settings panel: all its values, after a change.
+function SettingsService.save(_self, player: Player, sent: any)
+	local mine = values[player]
+	if not mine or typeof(sent) ~= "table" then
+		return
+	end
+	take(sent, mine)
+	writeSoon(player)
+end
+
 -- One of their settings, if they have it and it has been loaded.
-function SettingsService.get(_self, player: Player, name: string): number?
+function SettingsService.get(_self, player: Player, name: string): (number | boolean)?
 	local mine = values[player]
 	return mine and mine[name]
 end
@@ -134,7 +170,7 @@ function SettingsService.init(self)
 		return DataStoreService:GetDataStore(STORE)
 	end)
 	store = if ok then result else nil
-	self.networker = Networker.server.new("SettingsService", self, { self.ready, self.save })
+	self.networker = Networker.server.new("SettingsService", self, { self.ready, self.save, self.saveCrosshair })
 	Players.PlayerAdded:Connect(load)
 	for _, player in Players:GetPlayers() do
 		task.spawn(load, player)

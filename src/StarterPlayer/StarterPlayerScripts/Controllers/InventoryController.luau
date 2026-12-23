@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Held = require(Shared:WaitForChild("Held"))
+local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local Items = require(Shared:WaitForChild("Items"))
@@ -244,7 +245,7 @@ function InventoryController.start(self)
 	wheel.Parent = scroll
 	scroll.Parent = context
 	scroll.StateChanged:Connect(function(amount: number)
-		if amount ~= 0 and not MouseController.free and not Hud.covered then
+		if amount ~= 0 and ComfortSettings.scrollswap and not MouseController.free and not Hud.covered then
 			self:cycle(if amount < 0 then 1 else -1) -- down is the next tool, up the previous one
 		end
 	end)

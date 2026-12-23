@@ -3,17 +3,18 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
-local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage.Shared.MenuConfig)
 local Skins = require(ReplicatedStorage.Shared.Skins)
 
 local VALUES = { SeigePoints = 0, AccountLevel = 1, AccountXP = 0, MaxAccountXP = 1000 }
 
-local DataService = {
-	beforeSave = {} :: { (Player) -> () }, -- run before a leaving player is saved
-	held = {} :: { (Player) -> { number } }, -- skins that are a player's but not in their list just now
+local DataService = {}
+
+-- The market's (MarketService): the skin they have listed, and purchases that aren't finished yet.
+export type Market = {
+	listing: { id: string, skin: number, currency: string, price: number, expires: number }?,
+	buying: { [string]: any },
 }
 
 local store: DataStore? = nil
@@ -22,6 +23,7 @@ type Profile = {
 	equipped: { [string]: number }, -- the skins they have on, by Skins.slot
 	crates: { [string]: number }, -- how many of each, by CrateConfig's ids
 	receipts: { string }, -- the Robux purchases already given
+	market: Market,
 	loaded: boolean,
 }
 local profiles: { [Player]: Profile } = {}
@@ -81,11 +83,10 @@ function DataService.receipts(_self, player: Player): { string }?
 	return profile and profile.receipts
 end
 
-function DataService.addPoints(self, player: Player)
-	-- free points are for testing; in the real game this has to be a developer product
-	if RunService:IsStudio() and profiles[player] then
-		self:add(player, "SeigePoints", Config.TestPoints)
-	end
+-- Their listing and unfinished purchases, or nil until they have loaded. Change the table to change it.
+function DataService.market(_self, player: Player): Market?
+	local profile = profiles[player]
+	return profile and profile.market
 end
 
 local function load(player: Player)
@@ -114,22 +115,24 @@ local function load(player: Player)
 		equipped = saved.Equipped or {},
 		crates = saved.Crates or {},
 		receipts = saved.Receipts or {},
+		market = { listing = saved.Market and saved.Market.listing, buying = saved.Market and saved.Market.buying or {} },
 		loaded = ok,
 	}
 	folder.Parent = player
 end
 
 -- Writes what they have now; whether it worked.
-local function write(player: Player, profile: Profile, skins: Skins.Counts): boolean
+local function write(player: Player, profile: Profile): boolean
 	-- never write over data that didn't load
 	if not profile.loaded or not store then
 		return false
 	end
 	local data: { [string]: any } = {
-		Skins = skins,
+		Skins = profile.skins,
 		Equipped = profile.equipped,
 		Crates = profile.crates,
 		Receipts = profile.receipts,
+		Market = profile.market,
 	}
 	for name in VALUES do
 		data[name] = DataService:get(player, name)
@@ -147,13 +150,7 @@ function DataService.saveNow(_self, player: Player): boolean
 	if not profile then
 		return false
 	end
-	local skins = table.clone(profile.skins)
-	for _, held in DataService.held do
-		for _, skin in held(player) do
-			count(skins, skin, 1)
-		end
-	end
-	return write(player, profile, skins)
+	return write(player, profile)
 end
 
 local function save(player: Player)
@@ -161,22 +158,17 @@ local function save(player: Player)
 	if not profile then
 		return
 	end
-	for _, callback in DataService.beforeSave do
-		callback(player)
-	end
 	profiles[player] = nil
-	write(player, profile, profile.skins)
+	write(player, profile)
 end
 
-function DataService.init(self)
+function DataService.init(_self)
 	local ok, result = pcall(DataStoreService.GetDataStore, DataStoreService, "PlayerData")
 	if ok then
 		store = result
 	else
 		warn(`No data store, so nothing is saved: {result}`)
 	end
-	self.networker = Networker.server.new("DataService", self, { self.addPoints })
-
 	Players.PlayerAdded:Connect(load)
 	Players.PlayerRemoving:Connect(save)
 	for _, player in Players:GetPlayers() do

@@ -9,6 +9,7 @@ local Shop = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Shop
 local GadgetLooks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GadgetLooks"))
 local Bomb = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bomb"))
 local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KnifeConfig"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Agents = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Agents"))
 local ModelView = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("ModelView"))
@@ -16,6 +17,9 @@ local Hud = require(script.Parent.Hud)
 local HudSway = require(script.Parent.HudSway)
 
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- of a slot dimming or lighting up
+local STAYS = 4 -- seconds the loadout shows after a change of weapon, before it fades away
+local AWAY = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local BACK = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local GADGET_SLOT = 4 -- and up: gadgets and the bomb
 local ALWAYS = 3 -- slots up to this one are shown even when empty; after them only the bomb's is
 local STROKE_SHRINK = 0.35 -- the stroke gradient's Scale of the slot in hand, times its normal one (as a hovered button's)
@@ -23,6 +27,10 @@ local STROKE_SHRINK = 0.35 -- the stroke gradient's Scale of the slot in hand, t
 local InventoryHud = {}
 
 local loadout: Frame
+local lastLook = "" -- what was in the slots and in hand (see fadeLoadout)
+local changedAt = 0 -- os.clock() when that last changed
+local faded = false
+local rests: { [Instance]: { [string]: number } } = {} -- how see-through each piece of it is, when it isn't faded
 local wantLoadout = false -- whether there is anything to show; it also waits for the agent to be picked
 local rows: { { frame: Frame, name: TextLabel, stroke: UIStroke, texture: ImageLabel, scale: UIScale, active: boolean?, shown: boolean?, gradient: UIGradient, icon: ViewportFrame?, iconOf: string? } } = {}
 local status: TextLabel
@@ -135,6 +143,77 @@ local function gadgetState(slots: { { name: string, active: boolean } }?): any
 	return nil
 end
 
+-- Which of a piece's properties say how see-through it is.
+local function sheerness(piece: Instance): { string }
+	if piece:IsA("TextLabel") then
+		return { "TextTransparency", "BackgroundTransparency" }
+	elseif piece:IsA("ImageLabel") or piece:IsA("ViewportFrame") then
+		return { "ImageTransparency", "BackgroundTransparency" }
+	elseif piece:IsA("GuiObject") then
+		return { "BackgroundTransparency" }
+	elseif piece:IsA("UIStroke") or piece.ClassName == "UIShadow" then
+		return { "Transparency" }
+	end
+	return {}
+end
+
+-- Fades every piece of the loadout out, or back in. One by one, as a CanvasGroup does nothing in the HUD (its ZIndexBehavior
+-- is Global). The picture, texture and stroke of each slot come back by themselves (InventoryHud.set).
+local function fadePieces(away: boolean)
+	local own = {}
+	for _, row in rows do
+		own[row.stroke], own[row.texture] = true, true
+		if row.icon then
+			own[row.icon] = true
+		end
+	end
+	for _, piece in loadout:GetDescendants() do
+		local names = sheerness(piece)
+		if #names == 0 or (own[piece] and not away) then
+			continue
+		end
+		local rest = rests[piece]
+		if not rest and away then
+			rest = {}
+			for _, name in names do
+				rest[name] = (piece :: any)[name]
+			end
+			if not own[piece] then -- (those come and go, and are not put back from here)
+				rests[piece] = rest
+			end
+		end
+		if not rest then
+			continue
+		end
+		local goal: { [string]: any } = {}
+		for name, value in rest do
+			if value < 1 then
+				goal[name] = if away then 1 else value
+			end
+		end
+		if next(goal) then
+			TweenService:Create(piece, if away then AWAY else BACK, goal):Play()
+		end
+	end
+end
+
+-- The loadout fades away STAYS seconds after the weapon in hand (or anything in the slots) last changed, and is back at
+-- once with the next change. Called every frame.
+local function fadeLoadout(slots: { { name: string, active: boolean } })
+	local look = ""
+	for slot, info in slots do
+		look ..= `{slot}{info.name}{info.active}|`
+	end
+	if look ~= lastLook or not loadout.Visible or not ComfortSettings.fadeloadout then
+		lastLook, changedAt = look, os.clock()
+	end
+	local away = os.clock() - changedAt > STAYS
+	if away ~= faded then
+		faded = away
+		fadePieces(away)
+	end
+end
+
 -- What is in each slot, or nil to hide it all; and the pickup prompt.
 function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup: string?)
 	build()
@@ -145,8 +224,10 @@ function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup:
 	status.Visible = bar.frame.Visible and status.Text ~= ""
 	Hud.parts().pickupPrompt.set(pickup)
 	if not slots then
+		lastLook = "" -- it shows again when it is next there
 		return
 	end
+	fadeLoadout(slots)
 	for slot, info in slots do
 		local row = rows[slot]
 		local visible = slot <= ALWAYS or (string.split(info.name, " + "))[1] == "Bomb"
@@ -168,6 +249,9 @@ function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup:
 		row.shown, row.active = true, info.active
 		row.name.Text = string.upper(info.name)
 		setIcon(row, info.name)
+		if faded then
+			continue
+		end
 		local dim = if info.active then 0 else 0.5
 		if row.icon and row.icon.ImageTransparency ~= dim then
 			TweenService:Create(row.icon, FADE, { ImageTransparency = dim }):Play()

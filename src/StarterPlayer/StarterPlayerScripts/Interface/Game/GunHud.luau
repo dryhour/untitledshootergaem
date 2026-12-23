@@ -6,19 +6,23 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require(script.Parent.Hud)
 local HudSway = require(script.Parent.HudSway)
+local CrosshairView = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("CrosshairView"))
+local GunSpread = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunSpread"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 
-local camera = workspace.CurrentCamera
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 70)
 local HEAD = Color3.fromRGB(255, 215, 80)
 
 local gui, ammoLabel, statusLabel, scope
-local crossLines = {}
-local crossDot: Frame? -- the dot in the middle, when they want one
+local crosshair: any -- the crosshair as they set it (CrosshairView)
+local scopeDot: Frame
 local markerLines = {} -- the hitmarker: a small X around the middle
-local ring, ringStrokes, ringDot -- the shotguns' round crosshair
-local round = false -- whether the gun in hand uses it
+local round = false -- whether the gun in hand has the shotguns' round crosshair
+local watching = false -- the crosshair is up for someone we are watching
+
+type Spread = GunSpread.Parts -- how far off the aim bullets go, in degrees
 
 local GunHud = {}
 
@@ -89,8 +93,24 @@ local function buildScope()
 	line(UDim2.new(0.3, 0, 0, 4), UDim2.fromScale(0.15, 0.5), black)
 	line(UDim2.new(0.3, 0, 0, 4), UDim2.fromScale(0.85, 0.5), black)
 	line(UDim2.new(0, 4, 0.3, 0), UDim2.fromScale(0.5, 0.85), black)
-	line(UDim2.fromOffset(3, 3), middle, RED)
+
+	scopeDot = Instance.new("Frame") -- as they set it (showScope)
+	scopeDot.Name = "Dot"
+	scopeDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	scopeDot.Position = middle
+	scopeDot.BorderSizePixel = 0
+	scopeDot.ZIndex = 2
+	scopeDot.Parent = lens
 	return f
+end
+
+-- Shows or hides the scope, with the dot of `look` in it.
+local function showScope(visible: boolean, look: CrosshairSettings.Look)
+	scope.Visible = visible
+	scopeDot.Visible = look.ScopeDot
+	scopeDot.Size = UDim2.fromOffset(look.ScopeThickness, look.ScopeThickness)
+	scopeDot.BackgroundColor3 = CrosshairSettings.color(look.ScopeColor)
+	scopeDot.BackgroundTransparency = 1 - look.ScopeOpacity
 end
 
 -- Whether the gun's own HUD (the crosshair, the hitmarker, the scope) shows; never while the shop is open.
@@ -115,18 +135,9 @@ function GunHud.init(_self)
 
 	scope = buildScope()
 
-	-- Crosshair: four lines that open up with the current spread.
-	local crosshair = centered("Crosshair")
-	crossLines = {
-		{ bar(crosshair, 2, 8, WHITE), Vector2.new(0, -1) },
-		{ bar(crosshair, 2, 8, WHITE), Vector2.new(0, 1) },
-		{ bar(crosshair, 8, 2, WHITE), Vector2.new(-1, 0) },
-		{ bar(crosshair, 8, 2, WHITE), Vector2.new(1, 0) },
-	}
-
-	local middle = bar(crosshair, 3, 3, WHITE)
-	middle.Visible = false
-	crossDot = middle
+	crosshair = CrosshairView.new()
+	crosshair.frame.Position = UDim2.fromScale(0.5, 0.5)
+	crosshair.frame.Parent = gui
 
 	-- Hitmarker: an X around the middle that flashes on each hit (GunHud.hit).
 	local marker = centered("Hitmarker")
@@ -139,30 +150,6 @@ function GunHud.init(_self)
 		table.insert(markerLines, line)
 	end
 
-	-- Shotguns get a circle instead, as wide as the pellets spread, with a dot in the middle.
-	ring = centered("Ring")
-	ring.AnchorPoint = Vector2.new(0.5, 0.5)
-	ring.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = ring
-	ringStrokes = {}
-	for _, look in { { Color3.new(0, 0, 0), 4, 0.5 }, { WHITE, 2, 0 } } do -- a dark edge under a white line
-		local holder = Instance.new("Frame")
-		holder.BackgroundTransparency = 1
-		holder.Size = UDim2.fromScale(1, 1)
-		holder.Parent = ring
-		corner:Clone().Parent = holder
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = look[1]
-		stroke.Thickness = look[2]
-		stroke.BorderStrokePosition = Enum.BorderStrokePosition.Center
-		stroke.Parent = holder
-		table.insert(ringStrokes, { stroke, look[3] })
-	end
-	ringDot = bar(ring, 3, 3, WHITE)
-	ringDot.Position = UDim2.fromScale(0.5, 0.5)
-
 	ammoLabel, statusLabel = Hud.parts().ammo, Hud.parts().gunStatus
 	HudSway.add(ammoLabel, 0.8)
 	HudSway.add(statusLabel, 0.8) -- "RELOADING", by the ammo
@@ -172,12 +159,10 @@ end
 -- `circle` picks the round crosshair.
 function GunHud.show(_self, _title: string, circle: boolean?)
 	setOn(true)
+	watching = false
 	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
-	ring.Visible = round
-	for _, entry in crossLines do
-		entry[1].Visible = not round
-	end
+	crosshair.frame.Visible = true
 	statusLabel.Text = "" -- no gun name; it says when it reloads (update)
 end
 
@@ -189,16 +174,10 @@ function GunHud.replay(_self, on: boolean)
 	setOn(on)
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
-	ring.Visible = false
-	for _, entry in crossLines do
-		entry[1].Visible = false
-	end
-	if crossDot then
-		crossDot.Visible = false
-	end
+	crosshair.frame.Visible = false
 end
 
--- The sniper scope alone, for watching someone else through their scope (spectating, the kill cam). hide() puts it away.
+-- The sniper scope alone, for watching someone else through their scope (the kill cam). hide() puts it away.
 function GunHud.watchScope(_self, visible: boolean)
 	if not gui then
 		return
@@ -206,15 +185,9 @@ function GunHud.watchScope(_self, visible: boolean)
 	if visible then
 		setOn(true)
 		ammoLabel.Visible, statusLabel.Visible = false, false
-		ring.Visible = false
-		for _, entry in crossLines do
-			entry[1].Visible = false
-		end
-		if crossDot then
-			crossDot.Visible = false
-		end
+		crosshair.frame.Visible = false
 	end
-	scope.Visible = visible
+	showScope(visible, CrosshairSettings.current())
 end
 
 function GunHud.hide(_self)
@@ -222,13 +195,14 @@ function GunHud.hide(_self)
 		return
 	end
 	setOn(false)
+	watching = false
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 end
 
 -- A shot of ours hit someone: white for the body, gold for the head, red for a kill.
 function GunHud.hit(_self, isHead: boolean, killed: boolean)
-	if not gui then
+	if not gui or not ComfortSettings.hitmarker then
 		return
 	end
 	local color = if killed then RED elseif isHead then HEAD else WHITE
@@ -257,43 +231,41 @@ function GunHud.hit(_self, isHead: boolean, killed: boolean)
 end
 
 function GunHud.scope(_self, visible: boolean)
-	scope.Visible = visible
+	showScope(visible, CrosshairSettings.current())
 end
 
--- Called every frame while a gun is out. spread is the cone half-angle in degrees.
-function GunHud.update(_self, spread: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string)
-	local radius = math.tan(math.rad(spread)) / math.tan(math.rad(camera.FieldOfView / 2)) * camera.ViewportSize.Y / 2
-	if round then
-		ring.Size = UDim2.fromOffset(radius * 2, radius * 2)
-		for _, entry in ringStrokes do
-			entry[1].Transparency = entry[2] + (1 - entry[2]) * aimAlpha
-		end
-		ringDot.BackgroundTransparency = aimAlpha
-		ringDot.UIStroke.Transparency = 0.5 + 0.5 * aimAlpha
+-- The crosshair of someone we are watching, by its code: theirs, or ours if we would rather.
+local function watched(code: any): CrosshairSettings.Look
+	return if CrosshairSettings.mine.Spectated then CrosshairSettings.of(code) else CrosshairSettings.current()
+end
+
+-- Whether a holosight's reticle is to be seen this far into aiming: only while the crosshair isn't. `code`: of the one we
+-- are watching, if we are.
+function GunHud.reticle(_self, aimAlpha: number, watching: boolean?, code: any): boolean
+	local look = if watching then watched(code) else CrosshairSettings.current()
+	return not CrosshairSettings.overSight(look) and aimAlpha >= CrosshairSettings.SightAt
+end
+
+-- Called every frame while watching someone with a gun: their crosshair, or ours if we would rather. `pellets` is how
+-- wide a shotgun's fan out (nil for other guns), `sight` whether theirs has a holosight. hide() puts it away.
+function GunHud.watch(_self, code: any, spread: Spread, aimAlpha: number, pellets: number?, scoped: boolean, sight: boolean)
+	if not gui then
+		return
 	end
-	-- the crosshair as they set it (Settings)
-	local look = CrosshairSettings
-	local length, thickness = look.length, look.thickness
-	local gap = 4 + radius + look.gap
-	local clear = 1 - (1 - aimAlpha) * look.opacity
-	local color = look.COLORS[look.color][2]
-	for _, entry in crossLines do
-		local line = entry[1]
-		local across = entry[2].X ~= 0
-		line.Size = if across then UDim2.fromOffset(length, thickness) else UDim2.fromOffset(thickness, length)
-		line.Position = UDim2.fromOffset(entry[2].X * (gap + length / 2), entry[2].Y * (gap + length / 2))
-		line.BackgroundColor3 = color
-		line.BackgroundTransparency = clear
-		line.UIStroke.Transparency = 0.5 + 0.5 * clear
+	if not watching then
+		watching = true
+		setOn(true)
+		ammoLabel.Visible, statusLabel.Visible = false, false
+		crosshair.frame.Visible = true
 	end
-	local middle = crossDot
-	if middle then
-		middle.Visible = look.dot and not round
-		middle.Size = UDim2.fromOffset(thickness + 1, thickness + 1)
-		middle.BackgroundColor3 = color
-		middle.BackgroundTransparency = clear
-		middle.UIStroke.Transparency = 0.5 + 0.5 * clear
-	end
+	local look = watched(code)
+	showScope(scoped, look)
+	crosshair:update(look, CrosshairView.aim(spread, aimAlpha, pellets or 0), pellets ~= nil, scoped, sight)
+end
+
+-- Called every frame while a gun is out. `pellets` is how wide a shotgun's fan out, in degrees; `sight`: it has a holosight.
+function GunHud.update(_self, spread: Spread, pellets: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string, sight: boolean)
+	crosshair:update(CrosshairSettings.current(), CrosshairView.aim(spread, aimAlpha, pellets), round, scope.Visible, sight)
 	ammoLabel.Text = `{ammo} / {reserve}`
 	ammoLabel.TextColor3 = lowAmmo and Color3.fromRGB(255, 90, 80) or WHITE
 	statusLabel.Text = status

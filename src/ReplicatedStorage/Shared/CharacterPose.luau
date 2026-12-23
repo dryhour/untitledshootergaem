@@ -1,7 +1,7 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
 -- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
 -- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm swings the knife, and the knees
--- bend when crouching so that the feet stay on the floor.
+-- bend when crouching so that the feet stay on the floor. A bullet that hurts them makes the body jerk (flinch).
 -- (Your own first-person arms are separate: see ViewmodelController.)
 -- It runs on every client, on top of the animations (AnimationController), and on the server, which plays none, so that
 -- heads, bodies and crouched legs are there where people see them for bullets to hit.
@@ -18,6 +18,7 @@ local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local Held = require(Shared:WaitForChild("Held"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 
 local MAX_TILT = math.rad(70)
@@ -49,6 +50,18 @@ local FEET = {
 	Right = { Offset = Vector3.new(0.1, 0, 0.75), Heel = math.rad(40), Knee = Vector3.new(0.35, -0.2, -1) },
 }
 
+-- Flinching when shot, only on clients: the server's body, which bullets hit, stays put, so keep these small or people
+-- will aim at a head that isn't there. The hips and chest are knocked away from the bullet, and IK keeps the feet where
+-- they stood and the hands part of the way to where they were.
+local FLINCH_SPEED, FLINCH_DAMPING = 24, 0.5 -- of the springs: at its furthest after 0.05 s, over after about 0.3 s
+local FLINCH_PEAK = 0.546 -- how far a spring damped that much gets, for each unit of push / FLINCH_SPEED
+local FLINCH_CHEST = math.rad(7) -- how far it tips over
+local FLINCH_TWIST = math.rad(8) -- and turns, hit a stud off its middle
+local FLINCH_HEAD = math.rad(14) -- the head snapping back when that is what was hit
+local FLINCH_HIPS = 0.1 -- studs the hips are shoved
+local FLINCH_MOST = 1.4 -- quick hits add up to no more than this many times one
+local FLINCH_HANDS = 0.5 -- how much of the chest's move the hands follow
+
 local CharacterPose = {}
 
 CharacterPose.Attribute = "LookPitch" -- on each character, set by PoseService: radians, up is positive
@@ -72,6 +85,8 @@ type Hold = {
 	rack: RackPose.Poses?,
 	rackTurn: CFrame,
 }
+-- Springs, all as seen from the root part. The turns are an axis times an angle.
+type Flinch = { chest: any, head: any, hips: any }
 type Rig = {
 	joints: { [string]: Joint },
 	root: BasePart,
@@ -94,6 +109,7 @@ type Rig = {
 	swinging: number, -- 0 arm as animated, 1 following the swing
 	stance: number,
 	drop: number, -- how far crouching has lowered the body, studs
+	flinch: Flinch?, -- while they jerk from being shot
 }
 local rigs: { [Model]: Rig } = byInstance()
 
@@ -430,7 +446,85 @@ local function poseLegs(rig: Rig)
 	end
 end
 
+local function turnOf(turn: Vector3): CFrame
+	local angle = turn.Magnitude
+	return if angle > 1e-5 then CFrame.fromAxisAngle(turn / angle, angle) else CFrame.identity
+end
+
+-- Where the part a joint holds is, with the part it hangs from at `parent`.
+local function placed(parent: CFrame, joint: Joint): CFrame
+	return parent * joint.c0 * joint.instance.Transform * joint.c1:Inverse()
+end
+
+-- Turns the part a joint holds about that joint, by `turn` as seen from the root part.
+local function turnJoint(parent: CFrame, joint: Joint, turn: CFrame)
+	local frame = (parent * joint.c0).Rotation
+	set(joint, frame:Inverse() * turn * frame * joint.instance.Transform)
+end
+
+-- Bends a posed limb so that its end goes from where it is to `goal(where it is)`, with what it hangs from moved from
+-- `before` to `after`. It is solved for both and only the difference is added, so the limb keeps its own pose.
+local function carryLimb(before: CFrame, after: CFrame, top: Joint, middle: Joint, tip: Joint, goal: (CFrame) -> CFrame, isLeg: boolean)
+	local upper = placed(before, top)
+	local lower = placed(upper, middle)
+	local last = placed(lower, tip)
+	local target = goal(last)
+
+	local limb = limbOf(top, middle, tip)
+	local from, to = (before * top.c0).Position, (after * top.c0).Position
+	-- it goes on bending the way it does; a straight one has knees go forwards and elbows back
+	local along = (last * limb.wristC - from).Unit
+	local out = upper * limb.elbowA - from
+	local pole = out - along * out:Dot(along) + Vector3.new(0, 0, if isLeg then -0.1 else 0.1)
+	local upperWas, lowerWas = LimbIK.solve(limb, last, from, pole, isLeg)
+	local upperNow, lowerNow = LimbIK.solve(limb, target, to, pole, isLeg)
+	upper = upperNow * upperWas:Inverse() * upper
+	lower = lowerNow * lowerWas:Inverse() * lower
+
+	set(top, (after * top.c0):Inverse() * upper * top.c1)
+	set(middle, (upper * middle.c0):Inverse() * lower * middle.c1)
+	set(tip, (lower * tip.c0):Inverse() * target * tip.c1)
+end
+
+-- On top of the finished pose: the body knocked about by a bullet.
+local function poseFlinch(rig: Rig, flinch: Flinch, dt: number)
+	local chest, head, hips = flinch.chest:step(dt), flinch.head:step(dt), flinch.hips:step(dt)
+	local joints = rig.joints
+	if
+		chest.Magnitude + head.Magnitude + hips.Magnitude < 1e-3
+		and flinch.chest.velocity.Magnitude + flinch.head.velocity.Magnitude + flinch.hips.velocity.Magnitude < 0.02
+	then
+		rig.flinch = nil -- (pose has put the hips back already)
+		return
+	end
+
+	local hipsWas = placed(CFrame.identity, joints.Root)
+	local torsoWas = placed(hipsWas, joints.Waist)
+	-- a shove also sinks them a little, which leaves the legs room to keep the feet down
+	local shove = hips - Vector3.yAxis * hips.Magnitude * 0.6
+	local rootFrame = joints.Root.c0.Rotation
+	set(joints.Root, CFrame.new(rootFrame:Inverse() * shove) * joints.Root.instance.Transform)
+	local hipsNow = placed(CFrame.identity, joints.Root)
+	turnJoint(hipsNow, joints.Waist, turnOf(chest))
+	local torsoNow = placed(hipsNow, joints.Waist)
+	turnJoint(torsoNow, joints.Neck, turnOf(head - chest * 0.5)) -- the head lags behind the chest
+
+	-- both hands move as one, so they stay on the gun
+	local follow = CFrame.identity:Lerp(torsoNow * torsoWas:Inverse(), FLINCH_HANDS)
+	for _, side in { "Right", "Left" } do
+		carryLimb(torsoWas, torsoNow, joints[side .. "Shoulder"], joints[side .. "Elbow"], joints[side .. "Wrist"], function(hand)
+			return follow * hand
+		end, false)
+		carryLimb(hipsWas, hipsNow, joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"], function(foot)
+			return foot
+		end, true)
+	end
+end
+
 local function pose(character: Model, rig: Rig, pitch: number, dt: number)
+	if rig.flinch then
+		set(rig.joints.Root, animated(rig.joints.Root)) -- without last frame's shove
+	end
 	local tool = Held.look(character)
 	if tool ~= rig.tool then
 		rig.tool = tool
@@ -494,6 +588,56 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 
 	poseLegs(rig)
+	if rig.flinch then
+		poseFlinch(rig, rig.flinch, dt)
+	end
+end
+
+local function push(spring: any, peak: Vector3, most: number)
+	local perUnit = FLINCH_SPEED / FLINCH_PEAK
+	spring:kick(peak * perUnit)
+	local speed = spring.velocity.Magnitude
+	if speed > most * FLINCH_MOST * perUnit then
+		spring.velocity *= most * FLINCH_MOST * perUnit / speed
+	end
+end
+
+-- Client: a bullet hurt someone else on `part`, at `position`, where the surface faces `normal` (GunController). They
+-- are knocked straight away from that side.
+function CharacterPose.flinch(part: BasePart, position: Vector3, normal: Vector3)
+	local character = part.Parent
+	local rig = character and rigs[character :: any]
+	if not rig or character == Players.LocalPlayer.Character then
+		return -- our own body stays still under our camera
+	end
+	local away = rig.root.CFrame:VectorToObjectSpace(-normal) * Vector3.new(1, 0, 1)
+	if away.Magnitude < 0.1 then
+		away = Vector3.zAxis -- from right above or below: backwards
+	end
+	away = away.Unit
+	local at = rig.root.CFrame:PointToObjectSpace(position)
+
+	local flinch = rig.flinch
+	if not flinch then
+		flinch = {
+			chest = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+			head = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+			hips = Springs.new(Vector3.zero, FLINCH_SPEED, FLINCH_DAMPING),
+		} :: Flinch
+		rig.flinch = flinch
+	end
+	local name = part.Name
+	local over = Vector3.yAxis:Cross(away) -- turning about this tips them away
+	local twist = Vector3.yAxis * math.clamp(at:Cross(away).Y, -1, 1) * FLINCH_TWIST
+	local tip = 1
+	if name == "Head" then
+		push(flinch.head, over * FLINCH_HEAD, FLINCH_HEAD)
+		tip = 0.6
+	elseif name:find("Leg") or name:find("Foot") then
+		tip = -0.6 -- the legs go from under them: they fold over the hit
+	end
+	push(flinch.chest, over * FLINCH_CHEST * tip + twist, FLINCH_CHEST)
+	push(flinch.hips, away * FLINCH_HIPS, FLINCH_HIPS)
 end
 
 -- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).

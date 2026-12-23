@@ -22,6 +22,8 @@ local HEIGHT = 5.5 -- studs from the feet to the top of the head
 local SKIN = 0.05 -- studs kept off walls
 local FOOT = Config.ColliderRadius * 1.4 -- the square it stands on
 local WIDTH = Config.ColliderRadius * 2
+local EASE_OUT = 12 -- studs/second it is moved out of a wall its side has got into
+local SIDES = { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis }
 
 type Body = {
 	character: Model,
@@ -107,25 +109,45 @@ function BotMover.hold(character: Model, on: boolean)
 	end
 end
 
+-- What `move` runs into, how far off that is and which way it faces.
+-- A cast doesn't see anything its box is in already, and a wall it doesn't see is one it walks through. So the box
+-- never turns with the way it goes (a corner of it would swing into the wall beside it), and rays from its middle
+-- stop it at any wall it has got its side into some other way.
+local function ahead(body: Body, position: Vector3, feet: number, move: Vector3): (number?, Vector3)
+	local size = Vector3.new(WIDTH, HEIGHT - STEP_UP, WIDTH)
+	local middle = feet + STEP_UP + size.Y / 2
+	local distance: number?, normal = nil, Vector3.zero
+	local hit = workspace:Blockcast(CFrame.new(position.X, middle, position.Z), size, move, body.params)
+	if hit then
+		distance, normal = hit.Distance, hit.Normal
+	end
+	local way = move.Unit
+	for _, height in { feet + STEP_UP + 0.2, middle } do
+		local ray = workspace:Raycast(Vector3.new(position.X, height, position.Z), way * (move.Magnitude + WIDTH / 2), body.params)
+		if ray and ray.Distance - WIDTH / 2 < (distance or math.huge) then
+			distance, normal = ray.Distance - WIDTH / 2, ray.Normal
+		end
+	end
+	return distance, normal
+end
+
 -- Moves `position` by `move` along the ground, sliding along whatever is in the way. Returns where it got to and
 -- the part of `velocity` that wasn't into a wall.
 local function slide(body: Body, position: Vector3, feet: number, move: Vector3, velocity: Vector3): (Vector3, Vector3)
-	local size = Vector3.new(WIDTH, HEIGHT - STEP_UP, WIDTH)
-	local middle = feet + STEP_UP + size.Y / 2
 	for _ = 1, 3 do
 		if move.Magnitude < 1e-4 then
 			break
 		end
-		local from = CFrame.lookAlong(Vector3.new(position.X, middle, position.Z), move.Unit)
-		local hit = workspace:Blockcast(from, size, move, body.params)
-		if not hit then
+		local distance, facing = ahead(body, position, feet, move)
+		if not distance then
 			position += move
 			break
 		end
-		local free = math.max(hit.Distance - SKIN, 0)
+		-- SKIN is kept straight out from the wall, however much along it this goes
+		local free = math.max(distance - SKIN / math.max(-facing:Dot(move.Unit), 0.05), 0)
 		position += move.Unit * free
 		local left = move - move.Unit * free
-		local normal = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+		local normal = Vector3.new(facing.X, 0, facing.Z)
 		if normal.Magnitude < 1e-3 then
 			break
 		end
@@ -137,6 +159,20 @@ local function slide(body: Body, position: Vector3, feet: number, move: Vector3,
 		end
 	end
 	return position, velocity
+end
+
+-- Falling past the edge of something, being put somewhere or a wall going up can leave its side in a wall: which way
+-- is out, and how far.
+local function wayOut(body: Body, position: Vector3, feet: number): Vector3
+	local from = Vector3.new(position.X, feet + STEP_UP + 0.2, position.Z)
+	local out = Vector3.zero
+	for _, side in SIDES do
+		local hit = workspace:Raycast(from, side * WIDTH / 2, body.params)
+		if hit and hit.Instance.Name ~= "Collider" then -- (not people: they may stand close)
+			out -= side * (WIDTH / 2 + SKIN - hit.Distance)
+		end
+	end
+	return out
 end
 
 local function step(body: Body, dt: number)
@@ -160,6 +196,10 @@ local function step(body: Body, dt: number)
 		along = Vector3.new(actual.X, 0, actual.Z):Lerp(body.want, math.min(dt * 2, 1)) -- a little steering in the air
 	end
 
+	local out = wayOut(body, position, feet)
+	if out.Magnitude > 1e-3 then
+		position = slide(body, position, feet, out.Unit * math.min(out.Magnitude, EASE_OUT * dt), Vector3.zero)
+	end
 	position, along = slide(body, position, feet, along * dt, along)
 
 	if body.jump and body.grounded then

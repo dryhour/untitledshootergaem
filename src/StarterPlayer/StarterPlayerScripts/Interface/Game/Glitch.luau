@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Hud = require(script.Parent.Hud)
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
+local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
 
 local SOUND_GAP = 0.12 -- seconds between glitch sounds, so a whole HUD glitching at once is one sound
 local PART_GAP = 2 -- seconds before the same part can glitch again: one a script switches on and off all the time stays quiet
@@ -307,6 +308,9 @@ local function watch(part: GuiObject, gui: ScreenGui)
 	end
 	if visible ~= (shown[part] == true) then
 		shown[part] = visible
+		if not ComfortSettings.hudglitch then
+			return
+		end
 		if os.clock() - (lastGlitch[part] or -PART_GAP) < PART_GAP then
 			return
 		end
@@ -345,14 +349,14 @@ function Glitch.start(_self)
 	end)
 	-- every text label of the design goes in a frame of its own first (see wrapped)
 	for _, part in gui:GetDescendants() do
-		if part:IsA("TextLabel") and not part.Parent:GetAttribute("GlitchWrap") then
+		if part:IsA("TextLabel") and not part:GetAttribute("NoGlitch") and not part.Parent:GetAttribute("GlitchWrap") then
 			wrapped(part)
 		end
 	end
 	-- only the text of the HUD (every TextLabel in it), and the minimap's cubes: whenever it is shown or hidden
 	RunService.PreRender:Connect(function()
 		for _, part in gui:GetDescendants() do
-			if part:IsA("TextLabel") or (part.Parent == gui and part:IsA("GuiObject") and CUBE_PARTS[part.Name]) then
+			if (part:IsA("TextLabel") and not part:GetAttribute("NoGlitch")) or (part.Parent == gui and part:IsA("GuiObject") and CUBE_PARTS[part.Name]) then
 				watch(part :: GuiObject, gui)
 			end
 		end

@@ -1,7 +1,7 @@
 -- Starts every service in the Services folder.
 -- The main menu place has no Assets or Map, so the game's services would error there. Only the menu's own run.
 local MENU_PLACE = 90881652790568
-local MENU_MODULES = { DataService = true, QueueService = true, MarketService = true, CharacterService = true, CrateService = true, EquipService = true, CmdrService = true, AnnounceService = true }
+local MENU_MODULES = { DataService = true, QueueService = true, MarketService = true, PointsService = true, CharacterService = true, CrateService = true, EquipService = true, PartyService = true, CareerService = true, CmdrService = true, AnnounceService = true }
 
 -- Practice (the menu's button sends one player alone with { mode = "practice" }): no teams and no matches, random
 -- spawns and guns, and bots at difficulty 2: gun game. The flags have to be set before the services start, so
@@ -49,6 +49,13 @@ if game.PlaceId ~= MENU_PLACE then
 		flags:SetAttribute("AI_ENABLED", true)
 		flags:SetAttribute("AI_DIFFICULTY", 2)
 		flags:SetAttribute("MODE", "practice")
+	end
+	-- the map the menu chose, which they saw on their way here; FLAGS.MAP goes first when it names one
+	if type(teleport) == "table" and type(teleport.map) == "string" then
+		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
+		if (require(flags) :: any).MAP == "" then
+			flags:SetAttribute("MAP", teleport.map)
+		end
 	end
 end
 

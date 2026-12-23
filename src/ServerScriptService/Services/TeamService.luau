@@ -1,5 +1,6 @@
 -- With FLAGS.TEAMS_ENABLED, makes the Attackers and Defenders teams and puts everyone who joins on the
 -- smaller one. Off, nobody has a team, and everyone is everyone's enemy.
+-- People who came as a party (the menu's QueueService says so as it sends them) are kept on one team.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
@@ -11,6 +12,8 @@ local SIDES = { -- in the order a tie is settled
 	{ name = "Attackers", color = BrickColor.new("Bright red") },
 	{ name = "Defenders", color = BrickColor.new("Bright blue") },
 }
+
+local TEAM_SIZE = 5 -- people a party can fill a team up to
 
 local TeamService = {}
 
@@ -28,9 +31,50 @@ TeamService.members = function(_self, team: Team): { any }
 	return onTeam(team)
 end
 
+-- Which party they came in, or nil if they came alone.
+local function partyOf(player: Player): number?
+	local ok, data = pcall(player.GetJoinData, player)
+	local teleport = if ok and data then data.TeleportData else nil
+	local parties = if type(teleport) == "table" then teleport.parties else nil
+	local party = if type(parties) == "table" then parties[tostring(player.UserId)] else nil
+	return if type(party) == "number" then party else nil
+end
+
+-- The people on a team, without its bots.
+local function people(team: Team): { Player }
+	local list = {}
+	for _, who in onTeam(team) do
+		if not Roster.isBot(who) then
+			table.insert(list, who)
+		end
+	end
+	return list
+end
+
+-- The team the rest of their party is on, if it has room for them.
+local function partyTeam(player: Player): Team?
+	local party = if Roster.isBot(player) then nil else partyOf(player)
+	if not party then
+		return nil
+	end
+	for _, other in Players:GetPlayers() do
+		local team = other.Team
+		if other ~= player and team and partyOf(other) == party and #people(team) < TEAM_SIZE then
+			return team
+		end
+	end
+	return nil
+end
+
 local function assign(player: Player)
 	if Roster.isBot(player) and player.Team then
 		return -- BotService put it where a slot was free
+	end
+	local friends = partyTeam(player)
+	if friends then
+		player.Neutral = false
+		player.Team = friends
+		return
 	end
 	local smallest: Team? = nil
 	for _, side in SIDES do
@@ -41,6 +85,54 @@ local function assign(player: Player)
 	end
 	player.Neutral = false
 	player.Team = smallest
+end
+
+-- Before a match, and before its bots: deals everyone out again with each party on one team, the biggest first. Only a
+-- party that fits on neither team is split. With no parties, the teams stay as they are.
+function TeamService.gather(_self)
+	local groups: { { Player } } = {}
+	local byParty: { [number]: { Player } } = {}
+	local any = false
+	for _, player in Players:GetPlayers() do
+		local party = partyOf(player)
+		local group = party and byParty[party]
+		if group then
+			table.insert(group, player)
+			any = true
+		else
+			group = { player }
+			table.insert(groups, group)
+			if party then
+				byParty[party] = group
+			end
+		end
+	end
+	if not any then
+		return
+	end
+	table.sort(groups, function(a, b)
+		return #a > #b
+	end)
+	local teams = {
+		{ team = Teams:FindFirstChild(SIDES[1].name) :: Team, count = 0 },
+		{ team = Teams:FindFirstChild(SIDES[2].name) :: Team, count = 0 },
+	}
+	if math.random(2) == 1 then -- so the biggest party doesn't always attack first
+		teams[1], teams[2] = teams[2], teams[1]
+	end
+	local function smaller(): any
+		return if teams[2].count < teams[1].count then teams[2] else teams[1]
+	end
+	for _, group in groups do
+		local side = smaller()
+		local fits = side.count + #group <= TEAM_SIZE
+		for _, player in group do
+			side = if fits then side else smaller()
+			side.count += 1
+			player.Neutral = false
+			player.Team = side.team
+		end
+	end
 end
 
 -- Evens the teams out between rounds, after people have left: moves random players to the smaller one.
