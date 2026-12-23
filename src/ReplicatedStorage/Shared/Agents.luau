@@ -95,9 +95,10 @@ return {
 			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 150 }, -- Q
 			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
-		Striker1 = { -- no Icon or Character yet: he shows as his initials, in the plain body
+		Striker1 = { -- no Character yet: the plain body
 			Name = "Dude",
 			Short = "DU",
+			Icon = "rbxassetid://71796414170914",
 			Kit = "Military",
 			Role = "Initiator",
 			Color = Color3.fromRGB(150, 165, 75),

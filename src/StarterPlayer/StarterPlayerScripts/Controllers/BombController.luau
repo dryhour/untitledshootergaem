@@ -16,6 +16,7 @@ local Bomb = require(Shared:WaitForChild("Bomb"))
 local BombFx = require(Shared:WaitForChild("BombFx"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
@@ -383,7 +384,8 @@ local function plantPose(progress: number): (CFrame, CFrame?)
 	return LIFTED_AT:Lerp(FLOOR_AT, fall * fall), nil
 end
 
--- A small tablet with a screen, keys and a bar for how far along it is. Its parts are only for ViewmodelController to copy.
+-- The Defuser (Assets.Models.Gadgets), with a bar on its screen for how far along it is; without the model, a tablet of
+-- plain blocks. Its parts are only for ViewmodelController to copy.
 local function buildKit(): Kit?
 	local model = Instance.new("Model")
 	local function piece(name: string, size: Vector3, at: Vector3, color: Color3, material: Enum.Material): Part
@@ -398,13 +400,20 @@ local function buildKit(): Kit?
 	end
 	local dark, grey = Color3.fromRGB(38, 42, 50), Color3.fromRGB(92, 98, 110)
 	local body = piece("Handle", Vector3.new(0.86, 0.1, 0.6), Vector3.zero, dark, Enum.Material.SmoothPlastic)
-	piece("Rim", Vector3.new(0.92, 0.06, 0.66), Vector3.new(0, -0.01, 0), grey, Enum.Material.Metal)
-	piece("Screen", Vector3.new(0.7, 0.02, 0.24), Vector3.new(0, 0.05, -0.13), Color3.fromRGB(24, 74, 112), Enum.Material.Neon)
+	local defuser = GadgetLooks.model("Defuser")
+	local screen = piece("Screen", Vector3.new(0.7, 0.02, 0.24), Vector3.new(0, 0.05, -0.13), Color3.fromRGB(24, 74, 112), Enum.Material.Neon)
 	piece("Bar", Vector3.new(KIT_BAR, 0.02, 0.05), Vector3.new(0, 0.062, -0.07), BLUE, Enum.Material.Neon)
-	piece("Aerial", Vector3.new(0.05, 0.05, 0.34), Vector3.new(0.34, 0, -0.42), grey, Enum.Material.Metal)
-	for index = 0, 7 do
-		local at = Vector3.new(-0.27 + (index % 4) * 0.18, 0.055, 0.08 + (index // 4) * 0.13)
-		piece("Key", Vector3.new(0.12, 0.03, 0.08), at, if index == 7 then BLUE else grey, Enum.Material.SmoothPlastic)
+	if defuser then
+		body.Transparency, screen.Transparency = 1, 1 -- only for where the hands and the bar go
+		defuser:PivotTo(CFrame.identity)
+		defuser.Parent = model
+	else
+		piece("Rim", Vector3.new(0.92, 0.06, 0.66), Vector3.new(0, -0.01, 0), grey, Enum.Material.Metal)
+		piece("Aerial", Vector3.new(0.05, 0.05, 0.34), Vector3.new(0.34, 0, -0.42), grey, Enum.Material.Metal)
+		for index = 0, 7 do
+			local at = Vector3.new(-0.27 + (index % 4) * 0.18, 0.055, 0.08 + (index // 4) * 0.13)
+			piece("Key", Vector3.new(0.12, 0.03, 0.08), at, if index == 7 then BLUE else grey, Enum.Material.SmoothPlastic)
+		end
 	end
 	local right = ViewmodelController.gripPose(Vector3.new(0.1, 0.25, 0.15), Vector3.new(0.6, 0.5, 0.7), Vector3.new(-0.6, 0.6, 0))
 	local viewmodel: any = ViewmodelController:buildItem(model :: any, body, 1, right, KIT_LEFT)

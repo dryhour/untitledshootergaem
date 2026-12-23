@@ -18,4 +18,6 @@ return {
 	Soothe = "rbxassetid://96526397917242",
 	Crackers = "rbxassetid://116805110189510",
 	Dropcam = "rbxassetid://75949520017511",
+	Grapple = "rbxassetid://134067342472271",
+	Airstrike = "rbxassetid://110193785055992",
 } :: { [string]: string }

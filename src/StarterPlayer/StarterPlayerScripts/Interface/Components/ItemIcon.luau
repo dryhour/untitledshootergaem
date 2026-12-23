@@ -31,6 +31,8 @@ local DRAWN: { [string]: { number } } = {
 	["rbxassetid://120927259798700"] = { 0.779, -0.004, 0.017 }, -- Mud
 	["rbxassetid://118429735166893"] = { 0.501, -0.014, 0.009 }, -- Rift
 	["rbxassetid://108414518793482"] = { 0.678, -0.004, 0.089 }, -- Flame Wall
+	["rbxassetid://134067342472271"] = { 0.789, 0.000, -0.012 }, -- Grapple
+	["rbxassetid://110193785055992"] = { 0.757, -0.002, 0.077 }, -- Airstrike
 }
 
 -- "Flame Wall" is FW, "Scan" is SC, "C4" is C4.
