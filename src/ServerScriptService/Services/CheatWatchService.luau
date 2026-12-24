@@ -49,7 +49,7 @@ local LOCK_TURN = 10 -- degrees the target has to move across their view meanwhi
 local LOCK_EXACT = 0.3 -- degrees of wobble
 local LOCK_GAP = 2 -- seconds between shots, at most
 
-type Sample = { at: number, root: Vector3, head: Vector3, look: Vector3 }
+type Sample = { at: number, root: Vector3, head: Vector3, look: Vector3 } -- look: players' only
 type Track = { who: any, character: Model, samples: { Sample } }
 type Tracked = { at: number, aim: Vector3, misses: { Vector2 } }
 type Watch = {
@@ -90,17 +90,24 @@ local function record(who: any, character: Model?, now: number)
 		track = { who = who, character = character, samples = {} }
 		tracks[who] = track
 	end
-	local pitch = (character:GetAttribute(CharacterPose.Attribute) or 0) :: number
-	local _, yaw = root.CFrame:ToOrientation()
-	table.insert(track.samples, {
-		at = now,
-		root = root.Position,
-		head = head.Position,
-		look = CFrame.fromOrientation(pitch, yaw, 0).LookVector,
-	})
-	while track.samples[1].at < now - KEEP do
-		table.remove(track.samples, 1)
+	local look = Vector3.zero
+	if typeof(who) == "Instance" and who:IsA("Player") then -- (nobody judges how a bot aims)
+		local pitch = (character:GetAttribute(CharacterPose.Attribute) or 0) :: number
+		local _, yaw = root.CFrame:ToOrientation()
+		look = CFrame.fromOrientation(pitch, yaw, 0).LookVector
 	end
+	-- one too old to keep is used again for this one: everybody gets a new one every frame
+	local samples = track.samples
+	local sample: Sample? = nil
+	while samples[1] and samples[1].at < now - KEEP do
+		sample = table.remove(samples, 1)
+	end
+	if sample then
+		sample.at, sample.root, sample.head, sample.look = now, root.Position, head.Position, look
+	else
+		sample = { at = now, root = root.Position, head = head.Position, look = look }
+	end
+	table.insert(samples, sample :: Sample)
 end
 
 -- Where someone was at a time, between two samples; nil if that isn't known.

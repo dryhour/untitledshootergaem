@@ -54,7 +54,7 @@ function StimLooks.shot(from: Vector3, to: Vector3, struck: boolean)
 	end
 	local facing = CFrame.lookAlong(from, way.Unit)
 	burst("Muzzle", facing)
-	AbilityFx.sound(from, "SupressedShot", 0.75, 1.25, 110)
+	AbilityFx.sound(from, "GunSounds/SMG/Supressed", 0.75, 1.25, 110)
 
 	local dart = Instance.new("Part")
 	dart.Name = "StimDart"

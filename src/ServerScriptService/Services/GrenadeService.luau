@@ -233,6 +233,10 @@ function GrenadeService.prepare(self, grenade: Live)
 end
 
 function GrenadeService.launch(self, grenade: Live, flight: GrenadeFlight.State)
+	local body = grenade.root.Parent :: Model?
+	if body then
+		DamageService.attack(body)
+	end
 	if grenade.exploded or grenade.flight then
 		return
 	end
@@ -420,7 +424,11 @@ function GrenadeService.reset(self)
 end
 
 -- Whether it is still too early in the round to throw or use anything.
-function GrenadeService.isLocked(_self): boolean
+-- (never for someone in the tutorial, whatever the match behind it is doing)
+function GrenadeService.isLocked(_self, player: Player?): boolean
+	if player and player:GetAttribute("InTutorial") then
+		return false
+	end
 	return workspace:GetServerTimeNow() < lockedUntil - 0.25
 end
 
@@ -437,7 +445,10 @@ function GrenadeService.lockUntil(_self, time: number)
 	lockedUntil = time
 end
 
-local function isLocked(): boolean
+local function isLocked(player: Player): boolean
+	if player:GetAttribute("InTutorial") then
+		return false
+	end
 	return workspace:GetServerTimeNow() < lockedUntil - 0.25 -- a client's clock can be slightly ahead
 end
 
@@ -450,7 +461,7 @@ function GrenadeService.cook(self, player: Player)
 	if not humanoid or humanoid.Health <= 0 or not root or not tool or not CollectionService:HasTag(tool, "Grenade") then
 		return
 	end
-	if cooking[player] or isLocked() then
+	if cooking[player] or isLocked(player) then
 		return
 	end
 	thrown += 1
@@ -488,7 +499,7 @@ function GrenadeService.throwSmoke(self, player: Player, direction: Vector3, lob
 	if not humanoid or humanoid.Health <= 0 or not root or not head or not tool then
 		return
 	end
-	if not CollectionService:HasTag(tool, "SmokeGrenade") or tool:GetAttribute("Thrown") or isLocked() then
+	if not CollectionService:HasTag(tool, "SmokeGrenade") or tool:GetAttribute("Thrown") or isLocked(player) then
 		return
 	end
 	tool:SetAttribute("Thrown", true)

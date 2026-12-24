@@ -1,5 +1,7 @@
 -- Where the left hand goes during a reload, in the space of the gun's body. Used for our own
 -- first-person arms (ViewmodelController) and for how everyone else sees it (CharacterPose).
+local HandPose = require(script.Parent:WaitForChild("HandPose"))
+
 local ReloadPose = {}
 
 -- Swapping a magazine, in fractions of the reload time.
@@ -33,6 +35,35 @@ local SHELL_KEYS: { Key } = {
 	{ 0.67, "push", true },
 	{ 1, "pouch", true },
 }
+
+-- What the left hand's fingers do meanwhile (HandPose; "grip" is how they hold the gun). It comes off the gun open, closes
+-- on the magazine, lets it fall, brings the next one, drives it home with its heel and takes hold of the gun again.
+local FINGERS: HandPose.Keys = {
+	{ 0, "grip" },
+	{ 0.07, "Open", true },
+	{ 0.11, "Open" },
+	{ ReloadPose.Grab, "Magazine" },
+	{ ReloadPose.LetGo - 0.015, "Magazine" },
+	{ ReloadPose.LetGo + 0.03, "Splayed" },
+	{ 0.37, "Relaxed" },
+	{ ReloadPose.NewMag, "Magazine" },
+	{ ReloadPose.Seated, "Magazine" },
+	{ 0.75, "Heel" },
+	{ 0.82, "Heel" },
+	{ 0.89, "Open" },
+	{ 1, "grip", true },
+}
+local SHELL_FINGERS: HandPose.Keys = {
+	{ 0, "Relaxed" },
+	{ 0.13, "Shell" },
+	{ 0.56, "Shell" },
+	{ 0.65, "ShellPushed" }, -- the thumb sends it in
+	{ 0.7, "ShellPushed" },
+	{ 0.82, "Open" },
+	{ 1, "Relaxed" },
+}
+-- On a pistol the right thumb presses the magazine's catch just before that drops.
+local CATCH_FROM, CATCH_DOWN, CATCH_TO = ReloadPose.Grab, ReloadPose.LetGo - 0.05, ReloadPose.LetGo + 0.06
 
 export type Poses = { [string]: CFrame }
 
@@ -85,11 +116,17 @@ local function along(keys: { Key }, poses: { [string]: CFrame }, progress: numbe
 	return CFrame.new(origin.Position + move) * origin.Rotation * turned
 end
 
+-- How the left hand is turned to hold a magazine, in the gun's space (+Y toward the wrist, -Z toward the thumb): its palm on
+-- the left of it, the thumb up and the fingers going round its front, with the wrist down where the arm comes from.
+local MAG_HAND = CFrame.Angles(math.rad(35), 0, 0)
+	* CFrame.new(0, 0, 0, 0.939692616, -0.340718627, 0.029809026, 0, -0.0871557668, -0.996194661, 0.342020124, 0.936116815, -0.081899628)
+local MAG_AT = Vector3.new(-0.1, -0.24, 0) -- and where, from the middle of the magazine
+
 -- The poses for swapping a magazine that sits at `magRest`. At "grab" the hand holds the magazine
 -- where it sits in the gun, and it carries a magazine that way afterwards: `held` is where the
 -- magazine is, seen from the hand.
 function ReloadPose.magazine(leftGrip: CFrame, magRest: CFrame): Poses
-	local grab = CFrame.new(magRest.Position + Vector3.new(0, -0.3, 0)) * leftGrip.Rotation
+	local grab = CFrame.new(magRest.Position + MAG_AT) * MAG_HAND
 	return {
 		grip = leftGrip,
 		grab = grab,
@@ -115,6 +152,21 @@ function ReloadPose.magazineTilt(progress: number): number
 		end
 	end
 	return 0
+end
+
+-- How its fingers are by then, for one that holds the gun as `grip`.
+function ReloadPose.magazineFingers(grip: HandPose.Pose, progress: number): HandPose.Pose
+	return HandPose.along(FINGERS, { grip = grip }, progress)
+end
+
+-- How far the right thumb is on the magazine's catch, 0 to 1.
+function ReloadPose.catch(progress: number): number
+	return smooth((progress - CATCH_FROM) / (CATCH_DOWN - CATCH_FROM)) * (1 - smooth((progress - CATCH_DOWN) / (CATCH_TO - CATCH_DOWN)))
+end
+
+-- The same as magazineFingers, for shells (shellHand).
+function ReloadPose.shellFingers(grip: HandPose.Pose, alpha: number, cycle: number): HandPose.Pose
+	return HandPose.roll(grip, HandPose.along(SHELL_FINGERS, {}, cycle), smooth(alpha), true)
 end
 
 -- The poses for loading shell by shell.

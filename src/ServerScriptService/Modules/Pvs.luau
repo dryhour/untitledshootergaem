@@ -2,7 +2,8 @@
 -- (on every level something can stand: the floor, ramps, the tops of cover), and two cells see each other if a line
 -- between them, at any of a few heights a body has, passes no wall, floor or ramp. Cover, team walls and smokes don't
 -- count: they can be shot through or go away. Each cell also counts as seeing what the cells next to it see, so
--- what is seen is never less than what could be. One bit per pair, worked out once for the map over many frames.
+-- what is seen is never less than what could be. One bit per pair, worked out once for the map over many frames. Seeing
+-- goes both ways, so each pair is kept once.
 --
 -- VisibilityService asks it which enemies a side could see. Anywhere with no cell (the top of a wall, out of the
 -- map) is answered "yes": it never hides what might be there.
@@ -18,16 +19,15 @@ local STAND = 3.7 -- from the floor to the middle of a root part
 local RAYS = { { 5.8, 5.8 }, { 3.2, 3.2 }, { 5.8, 1.5 }, { 1.5, 5.8 } }
 local BUDGET = 0.012 -- seconds of each frame spent on it while it is being worked out
 
-type Cell = { position: Vector3, column: number }
-
 local Pvs = {}
 
-local cells: { Cell } = {}
-local columns: { [number]: { number } } = {} -- column index -> its cells, lowest first
+local cells: { Vector3 } = {} -- where each one's floor is. A column's cells come one after another, the highest first.
+local firsts = buffer.create(0) -- for each column (from 0), its first cell (0: it has none), and how many it has
+local FIRST_BYTES = 5
+local columnCount = 0
 local width = 0 -- columns along x
 local origin = Vector3.zero
-local rowBytes = 0
-local seen: buffer? = nil -- one row per cell: the cells it sees, grown by one cell
+local seen: buffer? = nil -- a bit for each pair of cells (pairAt), grown by one cell
 local ready = false
 local building = false
 
@@ -40,30 +40,38 @@ local function columnIndex(x: number, z: number): number?
 	return cz * width + cx
 end
 
+-- A column's first cell and how many it has (0: none).
+local function cellsIn(column: number?): (number, number)
+	if not column or column < 0 or column >= columnCount then
+		return 0, 0
+	end
+	return buffer.readu32(firsts, column * FIRST_BYTES), buffer.readu8(firsts, column * FIRST_BYTES + 4)
+end
+
 -- The cell someone whose root part is at `position` stands in (or over), or nil if there is none.
 function Pvs.cellAt(position: Vector3): number?
 	if not ready then
 		return nil
 	end
-	local column = columnIndex(position.X, position.Z)
-	local list = column and columns[column]
-	if not list then
+	local first, count = cellsIn(columnIndex(position.X, position.Z))
+	if count == 0 then
 		return nil
 	end
 	local feet = position.Y - STAND
-	local best = list[1]
-	for _, index in list do
-		if cells[index].position.Y <= feet + 2.5 then
-			best = index -- the highest floor not above them
+	for index = first, first + count - 1 do
+		if cells[index].Y <= feet + 2.5 then
+			return index -- the highest floor not above them
 		end
 	end
-	return best
+	return first + count - 1
 end
 
-local function bit(row: number, column: number): boolean
-	local data = seen :: buffer
-	local at = (row - 1) * rowBytes + (column - 1) // 8
-	return bit32.btest(buffer.readu8(data, at), bit32.lshift(1, (column - 1) % 8))
+-- Which bit is cells `a` and `b`'s, whichever way round.
+local function pairAt(a: number, b: number): number
+	if a < b then
+		a, b = b, a
+	end
+	return a * (a - 1) // 2 + b - 1
 end
 
 -- Whether cells `a` and `b` could see each other. Nil cells see everything.
@@ -71,7 +79,8 @@ function Pvs.sees(a: number?, b: number?): boolean
 	if not ready or not a or not b then
 		return true
 	end
-	return bit(a, b) or bit(b, a)
+	local at = pairAt(a, b)
+	return bit32.btest(buffer.readu8(seen :: buffer, at // 8), bit32.lshift(1, at % 8))
 end
 
 function Pvs.isReady(): boolean
@@ -85,11 +94,7 @@ end
 
 -- Every cell's floor position, for drawing them (the `pvs` command).
 function Pvs.cellPositions(): { Vector3 }
-	local list = {}
-	for _, cell in cells do
-		table.insert(list, cell.position)
-	end
-	return list
+	return table.clone(cells)
 end
 
 local function folders(map: Instance, names: { string }): { Instance }
@@ -123,6 +128,8 @@ local function findCells(map: Instance)
 	origin = Vector3.new(low.X, 0, low.Z)
 	width = math.ceil((high.X - low.X) / CELL)
 	local depth = math.ceil((high.Z - low.Z) / CELL)
+	columnCount = width * depth
+	firsts = buffer.create(columnCount * FIRST_BYTES)
 
 	local standParams = RaycastParams.new()
 	standParams.FilterType = Enum.RaycastFilterType.Include
@@ -143,10 +150,10 @@ local function findCells(map: Instance)
 				if hit.Normal.Y > 0.6 and not onWall then
 					local up = workspace:Raycast(hit.Position + Vector3.yAxis * 0.1, Vector3.yAxis * HEADROOM, standParams)
 					if not up then
-						table.insert(cells, { position = hit.Position, column = column })
-						local list = columns[column] or {}
-						table.insert(list, 1, #cells) -- found top down: kept lowest first
-						columns[column] = list
+						table.insert(cells, hit.Position)
+						local first, count = cellsIn(column)
+						buffer.writeu32(firsts, column * FIRST_BYTES, if count == 0 then #cells else first)
+						buffer.writeu8(firsts, column * FIRST_BYTES + 4, count + 1)
 					end
 				end
 				top = hit.Position.Y - 0.5
@@ -155,34 +162,30 @@ local function findCells(map: Instance)
 	end
 end
 
--- The cells next to each one (the columns around it, on about its level), itself included.
-local function neighbours(): { { number } }
-	local list = {}
-	for index, cell in cells do
-		local around = {}
-		local cx, cz = cell.column % width, cell.column // width
-		for dz = -1, 1 do
-			for dx = -1, 1 do
-				local near = columns[(cz + dz) * width + cx + dx]
-				if near and cx + dx >= 0 and cx + dx < width then
-					for _, other in near do
-						if math.abs(cells[other].position.Y - cell.position.Y) < 10 then
-							table.insert(around, other)
-						end
+-- The cells next to one (the columns around it, on about its level), itself included.
+local function neighbours(index: number, column: number): { number }
+	local around = {}
+	local cx, cz = column % width, column // width
+	for dz = -1, 1 do
+		for dx = -1, 1 do
+			if cx + dx >= 0 and cx + dx < width then
+				local first, count = cellsIn((cz + dz) * width + cx + dx)
+				for other = first, first + count - 1 do
+					if math.abs(cells[other].Y - cells[index].Y) < 10 then
+						table.insert(around, other)
 					end
 				end
 			end
 		end
-		list[index] = around
 	end
-	return list
+	return around
 end
 
 local function work(map: Instance)
 	local started = os.clock()
 	findCells(map)
 	local count = #cells
-	rowBytes = math.ceil(count / 32) * 4
+	local rowBytes = math.ceil(count / 32) * 4
 	local raw = buffer.create(rowBytes * count)
 	local blockParams = RaycastParams.new()
 	blockParams.FilterType = Enum.RaycastFilterType.Include
@@ -196,9 +199,9 @@ local function work(map: Instance)
 	local rays, checked = 0, 0
 	for a = 1, count do
 		set(a, a)
-		local from = cells[a].position
+		local from = cells[a]
 		for b = a + 1, count do
-			local to = cells[b].position
+			local to = cells[b]
 			for _, heights in RAYS do
 				rays += 1
 				local start = from + Vector3.yAxis * heights[1]
@@ -216,26 +219,38 @@ local function work(map: Instance)
 		end
 	end
 
-	-- grown by one cell: a row sees what its neighbours' rows see
-	local grown = buffer.create(rowBytes * count)
+	-- grown by one cell: a cell sees what the ones next to it see. A pair counts if either sees the other.
+	local grown = buffer.create(math.ceil(count * (count + 1) / 2 / 8))
+	local row = buffer.create(rowBytes) -- one cell's
 	local words = rowBytes // 4
-	for index, around in neighbours() do
-		local base = (index - 1) * rowBytes
-		for _, other in around do
-			local from = (other - 1) * rowBytes
-			for w = 0, words - 1 do
-				local at = base + w * 4
-				buffer.writeu32(grown, at, bit32.bor(buffer.readu32(grown, at), buffer.readu32(raw, from + w * 4)))
+	for column = 0, columnCount - 1 do
+		local first, floors = cellsIn(column)
+		for index = first, first + floors - 1 do
+			buffer.fill(row, 0, 0)
+			for _, other in neighbours(index, column) do
+				local from = (other - 1) * rowBytes
+				for w = 0, words - 1 do
+					buffer.writeu32(row, w * 4, bit32.bor(buffer.readu32(row, w * 4), buffer.readu32(raw, from + w * 4)))
+				end
 			end
-		end
-		if index % 64 == 0 and os.clock() - frame > BUDGET then
-			RunService.Heartbeat:Wait()
-			frame = os.clock()
+			for w = 0, words - 1 do
+				local bits = buffer.readu32(row, w * 4)
+				while bits ~= 0 do
+					local low = bit32.countrz(bits)
+					bits = bit32.band(bits, bits - 1)
+					local at = pairAt(index, w * 32 + low + 1)
+					buffer.writeu8(grown, at // 8, bit32.bor(buffer.readu8(grown, at // 8), bit32.lshift(1, at % 8)))
+				end
+			end
+			if os.clock() - frame > BUDGET then
+				RunService.Heartbeat:Wait()
+				frame = os.clock()
+			end
 		end
 	end
 	seen = grown
 	ready = true
-	print(string.format("Pvs: %d cells, %d rays, %.1f KB, %.1fs", count, rays, rowBytes * count / 1024, os.clock() - started))
+	print(string.format("Pvs: %d cells, %d rays, %.1f KB, %.1fs", count, rays, buffer.len(grown) / 1024, os.clock() - started))
 end
 
 -- Works it out for the current map, over the frames to come. Until it is done, everyone sees everyone.

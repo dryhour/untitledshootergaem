@@ -18,6 +18,7 @@ local FLAGS = require(Shared.FLAGS)
 local GrenadeConfig = require(Shared.GrenadeConfig)
 local GrenadeFlight = require(Shared.GrenadeFlight)
 local CoverBreak = require(Shared.CoverBreak)
+local Bodies = require(Shared.Bodies)
 local DroneWalk = require(Shared.DroneWalk)
 local GadgetLooks = require(Shared.GadgetLooks)
 local Networker = require(ReplicatedStorage.Packages.Networker)
@@ -511,11 +512,13 @@ local function aim(self: any, player: Player, origin: any, direction: any): Cast
 	return { player = player, root = root, head = head, origin = origin, direction = direction, self = self }
 end
 
--- Called by AbilityController: the left button with a gadget in hand.
+local SET_DOWN_REACH = 7 -- studs below the head a drone is still put on the floor
+
+-- Called by AbilityController: the left button with a gadget in hand (once the arm has put it down or thrown it).
 function AbilityService.gadget(self, player: Player, origin: any, direction: any)
 	local from = aim(self, player, origin, direction)
 	local tool = Held.get(player)
-	if not from or not tool or not CollectionService:HasTag(tool, "Gadget") or GrenadeService:isLocked() then
+	if not from or not tool or not CollectionService:HasTag(tool, "Gadget") or GrenadeService:isLocked(player) then
 		return
 	end
 	local kind = tool:GetAttribute("Kind")
@@ -524,10 +527,14 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			return
 		end
 		local info = Config.Drone
-		-- set down just ahead (not through a wall), facing the way they look; it drops to the floor
-		local ahead = CoverBreak.raycast(from.head.Position, from.direction * 3, GrenadeFlight.params())
-		local at = from.head.Position + from.direction * (if ahead then math.max(ahead.Distance - 1, 0) else 2)
+		-- set down on the floor just ahead (not through a wall), facing the way they look; over a drop, it falls
 		local facing = flat(from.direction) or from.root.CFrame.LookVector
+		local ahead = CoverBreak.raycast(from.head.Position, facing * 3, GrenadeFlight.params())
+		local at = from.head.Position + facing * (if ahead then math.max(ahead.Distance - 1, 0) else 2)
+		local floor = CoverBreak.raycast(at, Vector3.yAxis * -SET_DOWN_REACH, GrenadeFlight.params())
+		if floor and floor.Normal.Y > 0.5 then
+			at = floor.Position + Vector3.yAxis * DroneWalk.HALF
+		end
 		local drone = device(player, CFrame.lookAlong(at, facing), Vector3.new(1.4, 0.6, 1.6), Color3.fromRGB(60, 175, 120), info.Health)
 		local seen = devices[drone]
 		if seen then
@@ -558,6 +565,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			piece.Parent = drone
 		end
 		tool:Destroy()
+		self.networker:fireAll("handled", Bodies.idOf(player), "Drone", at)
 		fly(self, player, drone, facing, info.Time)
 	elseif kind == "C4" then
 		local placed = charges[tool :: Tool]
@@ -569,6 +577,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			tool:Destroy()
 		elseif not tool:GetAttribute("Thrown") then
 			tool:SetAttribute("Thrown", true)
+			self.networker:fireAll("handled", Bodies.idOf(player), "C4")
 			lob(from, "C4", Vector3.new(0.9, 0.5, 1.2), Config.C4, function(body)
 				body.CanQuery = true -- so bullets hit it (shot)
 				charges[tool :: Tool] = body
@@ -609,7 +618,7 @@ function AbilityService.use(self, player: Player, key: any, origin: any, directi
 	local from = aim(self, player, origin, direction)
 	local ability = if name then abilities[name] else nil
 	local left = (player:GetAttribute("Charges" .. key) or 0) :: number
-	if not from or not ability or pilots[player] or (not free[player] and (left <= 0 or GrenadeService:isLocked())) then
+	if not from or not ability or pilots[player] or (not free[player] and (left <= 0 or GrenadeService:isLocked(player))) then
 		return
 	end
 	if ability(from) and not free[player] then
@@ -622,7 +631,7 @@ end
 local function ready(player: Player, key: string): boolean
 	-- the buy phase locks every ability but the Dropcam's mounting, free ones too: it can be put up and looked
 	-- through (dropping and blowing it are held back in AgentAbilities)
-	local locked = GrenadeService:isLocked() and player:GetAttribute("Ability" .. key) ~= "Dropcam"
+	local locked = GrenadeService:isLocked(player) and player:GetAttribute("Ability" .. key) ~= "Dropcam"
 	if locked or pilots[player] then
 		return false
 	end

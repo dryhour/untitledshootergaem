@@ -34,12 +34,15 @@ end
 
 -- Whether the round is still in its buy phase: only the Dropcam can be put up until it ends (AbilityService).
 function RoundController.isBuying(_self): boolean
+	if Players.LocalPlayer:GetAttribute("InTutorial") then
+		return false
+	end
 	return workspace:GetServerTimeNow() < buyEnds
 end
 
 -- Whether it is too early to throw anything. If so, the player is told why nothing happened.
 function RoundController.refuseThrow(_self): boolean
-	if workspace:GetServerTimeNow() >= buyEnds then
+	if Players.LocalPlayer:GetAttribute("InTutorial") or workspace:GetServerTimeNow() >= buyEnds then
 		return false
 	end
 	refusedUntil = os.clock() + 1.5
@@ -132,7 +135,7 @@ end
 local function update()
 	local now = workspace:GetServerTimeNow()
 	updateBarrierSound(now)
-	if now >= buyEnds then
+	if now >= buyEnds or Players.LocalPlayer:GetAttribute("InTutorial") then
 		BuyTimer.set(nil)
 	elseif os.clock() < refusedUntil then
 		BuyTimer.set("NO THROWABLES UNTIL BUY TIME ENDS")

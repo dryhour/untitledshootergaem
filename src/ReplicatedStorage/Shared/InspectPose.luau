@@ -1,6 +1,8 @@
 -- Looking over the weapon in our own hands (T): how far it is moved and turned from where it is held, at every moment.
 -- GunController and KnifeController each keep an Inspector and add what step() gives. Only we see it, and anything else
 -- done with the weapon stops it.
+local HandPose = require(script.Parent:WaitForChild("HandPose"))
+
 local InspectPose = {}
 
 -- { right, up, back (studs), pitch, yaw, roll (degrees) }, as a KnifeSwing pose: on top of how it is held.
@@ -9,12 +11,26 @@ export type Offset = { number }
 type Key = { at: number, pose: Offset }
 -- Something the knife does by itself while the hand stays: from `at`, for `time` seconds, it turns `turns` times round
 -- (whole ones; below 0 the other way) about `axis` through `pivot`, both in the knife's space. With a `height` it is
--- thrown up that many studs and caught; without, it goes round a finger.
+-- thrown up that many studs and caught; without, it goes round a finger. Half turns are kept: it stays the other way round
+-- in the hand until another half turns it back.
 type Trick = { at: number, time: number, turns: number, axis: Vector3, pivot: Vector3, height: number? }
 -- Settles: it comes to rest at each place where it turns back, rather than swinging a little past.
 -- WhipAt: when it spins as it does being drawn (KnifeSwing.spin).
 -- Sounds: what is heard of the hand moving on it. The tricks and the whip bring their own (soundsOf).
-type Look = { Path: { Key }, Tricks: { Trick }?, Settles: boolean?, WhipAt: number?, Sounds: { Heard }? }
+-- Fingers: what the right hand's do meanwhile, at so many seconds in (HandPose.along). Besides HandPose.Poses there is
+-- "grip", how they hold it, "Loose", the same but half let go to show it, and "Hook", with only the index finger in it.
+type Look = {
+	Path: { Key },
+	Tricks: { Trick }?,
+	Settles: boolean?,
+	WhipAt: number?,
+	Sounds: { Heard }?,
+	Fingers: HandPose.Keys?,
+	Folds: { Fold }?,
+}
+-- How far a butterfly knife is folded by then, degrees: the blade about the handle in the hand, and the other handle about
+-- the blade. 0 and 0 is open, SHUT and SHUT closed: the blade comes back over the top, the other handle under it.
+type Fold = { at: number, blade: number, bite: number }
 -- A sound (SoundConfig) at that many seconds in, `volume` times as loud and `speed` times as fast.
 export type Heard = { at: number, name: string, volume: number?, speed: number? }
 export type Inspector = { look: Look, startedAt: number?, stoppedAt: number?, sounds: { Heard }, heard: number }
@@ -22,8 +38,11 @@ export type Inspector = { look: Look, startedAt: number?, stoppedAt: number?, so
 local STILL: Offset = { 0, 0, 0, 0, 0, 0, 0 }
 local STOP_TIME = 0.14 -- seconds it takes to go back to normal when something stops it
 
+local SHUT = -180 -- how far a butterfly knife's blade and other handle turn to close it (Fold)
+
 local FLAT = Vector3.zAxis -- turning in the plane of the blade
 local ALONG = Vector3.xAxis -- rolling about its length
+local BIG_HOLE = Vector3.new(-0.194, 0, 0) -- the middle of the Skeleton's, between its blade and its handle (as its Pivot in KnifeConfig)
 
 InspectPose.Looks = {
 	-- its left side, muzzle up and to the left; over to its right side, in one hand; and back
@@ -66,10 +85,25 @@ InspectPose.Looks = {
 			{ at = 3.7, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.36, time = 0.66, turns = 1, axis = FLAT, pivot = Vector3.new(-0.2, 0, 0), height = 0.75 },
+			{ at = 1.36, time = 0.66, turns = 1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.75 },
+		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.5, "Loose", true },
+			{ 0.95, "Loose" },
+			{ 1.2, "grip", true },
+			{ 1.31, "grip" },
+			{ 1.43, "Splayed" }, -- off it goes
+			{ 1.75, "Palm" },
+			{ 1.93, "Cup" },
+			{ 2.06, "grip" }, -- caught
+			{ 2.5, "grip" },
+			{ 2.8, "Loose", true },
+			{ 3.2, "Loose" },
+			{ 3.55, "grip", true },
 		},
 	},
-	-- twice round the finger; one side, then the other; and once round the other way
+	-- twice round the finger, by the big hole; one side, then the other; and once round the other way
 	Skeleton = {
 		Settles = true,
 		Path = {
@@ -85,8 +119,22 @@ InspectPose.Looks = {
 			{ at = 4.25, pose = STILL },
 		},
 		Tricks = {
-			{ at = 0.35, time = 0.85, turns = 2, axis = FLAT, pivot = Vector3.new(0.2, 0, 0) },
-			{ at = 3.25, time = 0.6, turns = -1, axis = FLAT, pivot = Vector3.new(0.2, 0, 0) },
+			{ at = 0.35, time = 0.85, turns = 2, axis = FLAT, pivot = BIG_HOLE },
+			{ at = 3.25, time = 0.6, turns = -1, axis = FLAT, pivot = BIG_HOLE },
+		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.32, "Hook", true },
+			{ 1.08, "Hook" },
+			{ 1.34, "grip", true },
+			{ 1.6, "grip" },
+			{ 1.9, "Loose", true },
+			{ 2.15, "Loose" },
+			{ 2.45, "grip", true },
+			{ 3, "grip" },
+			{ 3.24, "Hook", true },
+			{ 3.72, "Hook" },
+			{ 3.98, "grip", true },
 		},
 	},
 	-- in the open palm; thrown up, rolling, and caught; the back of the fist; and a jab
@@ -109,6 +157,18 @@ InspectPose.Looks = {
 		Tricks = {
 			{ at = 1.39, time = 0.66, turns = 2, axis = ALONG, pivot = Vector3.zero, height = 0.7 },
 		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.45, "Palm", true }, -- it lies in the open hand
+			{ 1.27, "Palm" },
+			{ 1.45, "Splayed" },
+			{ 1.75, "Palm" },
+			{ 1.95, "Cup" },
+			{ 2.08, "grip" },
+			{ 2.75, "grip" },
+			{ 2.95, "Loose", true }, -- the fist flexes round its bar
+			{ 3.2, "grip", true },
+		},
 		Sounds = {
 			{ at = 3.54, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab
 		},
@@ -124,6 +184,183 @@ InspectPose.Looks = {
 			{ at = 3.1, pose = STILL },
 		},
 		WhipAt = 2.45,
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.55, "Loose", true },
+			{ 1.2, "Loose" },
+			{ 1.55, "grip", true },
+			{ 2.4, "grip" },
+			{ 2.55, "Hook" },
+			{ 2.84, "Hook" },
+			{ 3.08, "grip", true },
+		},
+	},
+	-- its toothed back; tossed over to point down out of the fist, and a cut with it that way; tossed back; the other side
+	Combat = {
+		Settles = true,
+		Path = {
+			{ at = 0, pose = STILL },
+			{ at = 0.42, pose = { -0.34, 0.24, 0.08, -32, 44, 8 } },
+			{ at = 1.05, pose = { -0.36, 0.27, 0.08, -36, 52, 2 } },
+			{ at = 1.22, pose = { -0.34, 0.06, 0.04, -26, 34, 8 } }, -- dips, to throw it
+			{ at = 1.34, pose = { -0.34, 0.2, 0, -22, 32, 8 } },
+			{ at = 1.66, pose = { -0.34, 0.1, 0.02, -28, 34, 8 } }, -- gives as it lands
+			{ at = 1.98, pose = { -0.24, 0.34, 0, 52, 6, 8 } }, -- the fist turned up, so it points down and out
+			{ at = 2.27, pose = { -0.1, 0.4, 0.04, 60, -14, 12 } },
+			{ at = 2.44, pose = { -0.72, 0.2, -0.2, 44, 44, 18 } }, -- the cut
+			{ at = 2.68, pose = { -0.7, 0.16, -0.16, 40, 46, 16 } },
+			{ at = 2.98, pose = { -0.38, 0.06, 0.04, -28, 36, 8 } },
+			{ at = 3.1, pose = { -0.38, 0.2, 0, -22, 34, 8 } },
+			{ at = 3.54, pose = { -0.38, 0.04, 0.04, -30, 36, 8 } },
+			{ at = 3.95, pose = { -0.4, 0.25, 0.1, -34, -92, 8 } },
+			{ at = 4.55, pose = { -0.42, 0.27, 0.1, -39, -100, 14 } },
+			{ at = 5.05, pose = STILL },
+		},
+		Tricks = {
+			{ at = 1.34, time = 0.3, turns = 0.5, axis = FLAT, pivot = Vector3.zero, height = 0.3 },
+			{ at = 3.1, time = 0.42, turns = 1.5, axis = FLAT, pivot = Vector3.zero, height = 0.5 },
+		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.5, "Loose", true },
+			{ 1, "Loose" },
+			{ 1.2, "grip", true },
+			{ 1.3, "grip" },
+			{ 1.4, "Splayed" },
+			{ 1.54, "Cup" },
+			{ 1.68, "grip" }, -- caught
+			{ 2.25, "Tight" },
+			{ 2.7, "Tight" },
+			{ 2.95, "grip" },
+			{ 3.05, "grip" },
+			{ 3.17, "Splayed" },
+			{ 3.42, "Cup" },
+			{ 3.56, "grip" },
+			{ 3.95, "grip" },
+			{ 4.2, "Loose", true },
+			{ 4.55, "Loose" },
+			{ 4.9, "grip", true },
+		},
+		Sounds = {
+			{ at = 2.28, name = "KnifeSpin", volume = 1.5, speed = 0.8 }, -- the cut
+		},
+	},
+	-- shut and whipped open again; one side; thrown up open, over twice; shut and open once more, quicker; the other side
+	Butterfly = {
+		Settles = true,
+		Path = {
+			{ at = 0, pose = STILL },
+			{ at = 0.3, pose = { -0.3, 0.26, 0.04, -14, 22, 6 } },
+			{ at = 0.52, pose = { -0.3, 0.2, -0.04, -38, 24, 6 } }, -- down with the wrist: the other handle swings out
+			{ at = 0.76, pose = { -0.32, 0.3, 0.06, 6, 24, 6 } }, -- and up: the blade comes over
+			{ at = 1, pose = { -0.32, 0.22, -0.06, -40, 24, 6 } },
+			{ at = 1.26, pose = { -0.32, 0.27, 0.04, -10, 28, 6 } },
+			{ at = 1.6, pose = { -0.34, 0.27, 0.08, -24, 48, 2 } },
+			{ at = 2.1, pose = { -0.36, 0.29, 0.08, -28, 54, -2 } },
+			{ at = 2.3, pose = { -0.36, 0.02, 0.04, -14, 38, 4 } }, -- dips, to throw it
+			{ at = 2.43, pose = { -0.36, 0.17, 0, -6, 36, 4 } },
+			{ at = 3.08, pose = { -0.36, 0.12, 0, -8, 36, 4 } },
+			{ at = 3.2, pose = { -0.36, 0.03, 0.04, -20, 34, 4 } }, -- gives as it lands
+			{ at = 3.42, pose = { -0.34, 0.24, -0.02, -36, 26, 6 } },
+			{ at = 3.6, pose = { -0.34, 0.3, 0.05, 4, 26, 6 } },
+			{ at = 3.8, pose = { -0.34, 0.22, -0.05, -38, 26, 6 } },
+			{ at = 4.05, pose = { -0.36, 0.26, 0.05, -14, 10, 6 } },
+			{ at = 4.4, pose = { -0.38, 0.27, 0.1, -24, -94, 10 } },
+			{ at = 4.95, pose = { -0.4, 0.29, 0.1, -28, -102, 16 } },
+			{ at = 5.4, pose = STILL },
+		},
+		Tricks = {
+			{ at = 2.43, time = 0.65, turns = 2, axis = FLAT, pivot = Vector3.new(-0.168, 0.036, 0), height = 0.75 },
+		},
+		Folds = {
+			{ at = 0.36, blade = 0, bite = 0 },
+			{ at = 0.6, blade = -8, bite = SHUT },
+			{ at = 0.84, blade = SHUT, bite = SHUT },
+			{ at = 0.92, blade = SHUT, bite = SHUT },
+			{ at = 1.12, blade = 0, bite = -168 },
+			{ at = 1.32, blade = 0, bite = 0 },
+			{ at = 3.3, blade = 0, bite = 0 },
+			{ at = 3.47, blade = -8, bite = SHUT },
+			{ at = 3.64, blade = SHUT, bite = SHUT },
+			{ at = 3.7, blade = SHUT, bite = SHUT },
+			{ at = 3.87, blade = 0, bite = -168 },
+			{ at = 4.04, blade = 0, bite = 0 },
+		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.36, "Pinch", true },
+			{ 1.16, "Pinch" },
+			{ 1.36, "grip", true }, -- the other handle comes back into the fingers
+			{ 1.6, "grip" },
+			{ 1.85, "Loose", true },
+			{ 2.05, "Loose" },
+			{ 2.28, "grip", true },
+			{ 2.38, "grip" },
+			{ 2.5, "Splayed" },
+			{ 2.8, "Palm" },
+			{ 2.98, "Cup" },
+			{ 3.1, "grip" },
+			{ 3.2, "grip" },
+			{ 3.32, "Pinch" },
+			{ 3.9, "Pinch" },
+			{ 4.08, "grip", true },
+			{ 4.4, "grip" },
+			{ 4.65, "Loose", true },
+			{ 4.95, "Loose" },
+			{ 5.25, "grip", true },
+		},
+		Sounds = {
+			{ at = 0.4, name = "KnifeFlick" },
+			{ at = 0.5, name = "KnifeSpin" },
+			{ at = 0.7, name = "KnifeSpin", speed = 1.08 },
+			{ at = 0.83, name = "KnifeCatch", volume = 0.8, speed = 1.25 },
+			{ at = 0.94, name = "KnifeFlick" },
+			{ at = 1.02, name = "KnifeSpin", speed = 1.12 },
+			{ at = 1.3, name = "KnifeCatch", speed = 1.15 },
+			{ at = 3.33, name = "KnifeFlick" },
+			{ at = 3.42, name = "KnifeSpin", speed = 1.05 },
+			{ at = 3.63, name = "KnifeCatch", volume = 0.8, speed = 1.25 },
+			{ at = 3.78, name = "KnifeSpin", speed = 1.15 },
+			{ at = 4.02, name = "KnifeCatch", speed = 1.15 },
+		},
+	},
+} :: { [string]: Look }
+
+-- What some knives do in the hand while they are taken out, on top of the way the hand goes (KnifeSwing's Draw). Their
+-- Path only says how long that is: until it can be swung.
+InspectPose.Draws = {
+	-- tossed over, from pointing down
+	Combat = {
+		Path = { { at = 0, pose = STILL }, { at = 0.65, pose = STILL } },
+		Tricks = {
+			{ at = 0.22, time = 0.25, turns = 1, axis = FLAT, pivot = Vector3.zero, height = 0.3 },
+		},
+		Fingers = {
+			{ 0, "grip" },
+			{ 0.19, "grip" },
+			{ 0.28, "Splayed" },
+			{ 0.39, "Cup" },
+			{ 0.48, "grip" },
+		},
+	},
+	-- the blade whipped out, and the other handle after it
+	Butterfly = {
+		Path = { { at = 0, pose = STILL }, { at = 0.65, pose = STILL } },
+		Folds = {
+			{ at = 0.14, blade = SHUT, bite = SHUT },
+			{ at = 0.34, blade = 0, bite = -168 },
+			{ at = 0.54, blade = 0, bite = 0 },
+		},
+		Fingers = {
+			{ 0, "Pinch" },
+			{ 0.4, "Pinch" },
+			{ 0.58, "grip", true },
+		},
+		Sounds = {
+			{ at = 0.15, name = "KnifeFlick" },
+			{ at = 0.24, name = "KnifeSpin", speed = 1.1 },
+			{ at = 0.52, name = "KnifeCatch", volume = 1.1, speed = 1.15 },
+		},
 	},
 } :: { [string]: Look }
 
@@ -137,7 +374,7 @@ local function soundsOf(look: Look): { Heard }
 	for _, trick in look.Tricks or {} :: { Trick } do
 		local turns = math.abs(trick.turns)
 		add(trick.at, "KnifeFlick")
-		for turn = 1, turns do
+		for turn = 1, math.ceil(turns) do
 			local round = (turn - 0.5) / turns -- as it is half way round
 			if not trick.height then -- it eases in and out (InspectPose.trick), so not evenly: when it has got that far
 				round = 0.5 - math.sin(math.asin(1 - 2 * round) / 3)
@@ -163,7 +400,20 @@ local function soundsOf(look: Look): { Heard }
 end
 
 function InspectPose.new(name: string): Inspector
-	local look = InspectPose.Looks[name] or InspectPose.Looks.Default
+	return InspectPose.of(InspectPose.Looks[name] or InspectPose.Looks.Default)
+end
+
+-- What the knife of that name does while it is taken out, already started; nil if it does nothing of its own.
+function InspectPose.draw(name: string): Inspector?
+	local look = InspectPose.Draws[name]
+	local inspector = look and InspectPose.of(look)
+	if inspector then
+		InspectPose.start(inspector)
+	end
+	return inspector
+end
+
+function InspectPose.of(look: Look): Inspector
 	return { look = look, startedAt = nil, stoppedAt = nil, sounds = soundsOf(look), heard = 0 }
 end
 
@@ -194,6 +444,33 @@ local function progress(inspector: Inspector): (number?, number)
 		return nil, 0
 	end
 	return elapsed, share
+end
+
+-- How the right hand's fingers are now, for one that holds it as `own.grip` ("Loose" and "Hook" are in there too: see
+-- Look); nil when it isn't being looked over.
+function InspectPose.fingers(inspector: Inspector, own: { [string]: HandPose.Pose }): HandPose.Pose?
+	local elapsed, share = progress(inspector)
+	local keys = inspector.look.Fingers
+	if not elapsed or not keys then
+		return nil
+	end
+	return HandPose.lerp(own.grip, HandPose.along(keys, own, elapsed), share)
+end
+
+-- How far what it holds hangs on its index finger alone, going round that: 0 to 1.
+local HOOK_IN, HOOK_OUT = 0.16, 0.2 -- seconds for it to slide out to the finger, and back into the hand
+function InspectPose.hooked(inspector: Inspector): number
+	local elapsed, share = progress(inspector)
+	for _, trick in if elapsed then inspector.look.Tricks or {} else {} do
+		if not trick.height then
+			local since, left = elapsed :: number - (trick.at - HOOK_IN), trick.at + trick.time + 0.06 - elapsed :: number
+			if since > 0 and left > 0 then
+				local x = math.min(since / HOOK_IN, left / HOOK_OUT, 1)
+				return x * x * (3 - 2 * x) * share
+			end
+		end
+	end
+	return 0
 end
 
 -- How fast something is going at a place, from how fast it comes and goes: not at all where it turns back.
@@ -250,6 +527,34 @@ function InspectPose.listen(inspector: Inspector): { Heard }
 	return due
 end
 
+-- How far the blade and the other handle of a butterfly knife are folded now (Fold), radians.
+function InspectPose.folded(inspector: Inspector): (number, number)
+	local elapsed, share = progress(inspector)
+	local folds = inspector.look.Folds
+	if not elapsed or not folds then
+		return 0, 0
+	end
+	local index = 1
+	while index < #folds and elapsed > folds[index].at do
+		index += 1
+	end
+	local to = folds[index]
+	local from = folds[index - 1] or to
+	local x = if to == from then 1 else math.clamp((elapsed - from.at) / (to.at - from.at), 0, 1)
+	-- it is flung: soon under way, and stopped by the hand or the other handle
+	x = math.sin(x ^ 1.4 * math.pi / 2)
+	return math.rad(from.blade + (to.blade - from.blade) * x) * share, math.rad(from.bite + (to.bite - from.bite) * x) * share
+end
+
+-- Where that moves its blade and its other handle, in the space of the one in the hand. `pins`: KnifeConfig's Folds.
+function InspectPose.foldedParts(pins: { [string]: Vector3 }, blade: number, bite: number, scale: number): { [string]: CFrame }
+	local function about(pin: Vector3, angle: number): CFrame
+		return CFrame.new(pin * scale) * CFrame.Angles(0, 0, angle) * CFrame.new(-pin * scale)
+	end
+	local moved = about(pins.Blade, blade)
+	return { Blade = moved, Bite = moved * about(pins.Bite, bite) }
+end
+
 -- The knife (in camera space) and the hand on it (in the knife's), with whatever trick it is doing by now. `scale`: how
 -- big it is drawn.
 function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, scale: number): (CFrame, CFrame)
@@ -257,14 +562,25 @@ function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, sc
 	if not elapsed then
 		return knife, hand
 	end
+	local kept = 0 -- half turns made so far
 	for _, trick in inspector.look.Tricks or {} do
 		local x = (elapsed - trick.at) / trick.time
-		if x <= 0 or x >= 1 then
+		if x >= 1 then
+			kept = (kept + trick.turns) % 1
+			if kept > 0 then
+				local over = CFrame.new(trick.pivot * scale) * CFrame.fromAxisAngle(trick.axis, kept * 2 * math.pi * share) * CFrame.new(-trick.pivot * scale)
+				local next = inspector.look.Tricks :: { Trick }
+				if trick == next[#next] or elapsed < next[table.find(next, trick) :: number + 1].at then
+					return knife * over, over:Inverse() * hand
+				end
+			end
+			continue
+		elseif x <= 0 then
 			continue
 		end
 		local height = trick.height
 		local turned = if height then x else x * x * (3 - 2 * x) -- in the air it goes round evenly
-		local angle = (trick.turns * turned * 2 * math.pi + math.pi) % (2 * math.pi) - math.pi -- the short way back if it is stopped
+		local angle = ((kept + trick.turns * turned) * 2 * math.pi + math.pi) % (2 * math.pi) - math.pi -- the short way back if it is stopped
 		local pivot = CFrame.new(trick.pivot * scale)
 		local moved = CFrame.new(0, 4 * (height or 0) * x * (1 - x) * share, 0)
 			* knife

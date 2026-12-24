@@ -1013,7 +1013,7 @@ end
 -- It blows up: a small explosion, each of its emitters throwing its EmitCount after its EmitDelay.
 local function shockBurst(id: string, at: Vector3)
 	shockEnd(id, true)
-	playSound(at, "GrenadeExplosion", 0.7, 1.45, 170)
+	playSound(at, "Explosions", 0.7, 1.45, 170)
 	local effect = shockPiece("Burst")
 	if not effect then
 		return

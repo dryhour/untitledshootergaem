@@ -223,8 +223,13 @@ function LoadingScreen.start(_self)
 			pcall(player.RequestStreamAroundAsync, player, view.Position, 10)
 		end
 	end)
+	player:GetAttributeChangedSignal("InTutorial"):Connect(function() -- the tutorial needs no lobby
+		local state = MatchController.current
+		local phase = if state then state.phase else "lobby"
+		setShowing(phase == "lobby" and not player:GetAttribute("InTutorial"), phase)
+	end)
 	MatchController:onChanged(function(state)
-		setShowing(state.phase == "lobby", state.phase)
+		setShowing(state.phase == "lobby" and not player:GetAttribute("InTutorial"), state.phase)
 		caption()
 		if state.phase ~= "lobby" then
 			letGo()

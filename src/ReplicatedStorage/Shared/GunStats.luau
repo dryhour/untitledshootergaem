@@ -5,7 +5,10 @@ local merge = require(script.Parent:WaitForChild("Utils"):WaitForChild("merge"))
 
 local GunStats = {}
 
-local known: { [string]: any } = {} -- worked out once for each gun and what is on it
+-- Worked out once for each gun and what is on it: [gun][muzzle][sight], "" for nothing there. It is asked for hundreds
+-- of times a second, so finding it again makes nothing new, no tables and no text.
+local known: { [string]: { [string]: { [string]: any } } } = {}
+local MUZZLE, SIGHT = Attachments.attribute("Muzzle"), Attachments.attribute("Sight")
 
 -- The fields of `values` that `scale` has too, multiplied by it.
 local function scaled(values: any, scale: any): any
@@ -28,11 +31,13 @@ function GunStats.of(tool: Instance): any
 	if not cfg then
 		return nil
 	end
-	local on = Attachments.on(tool)
-	local key = `{gunType}|{on.Muzzle}|{on.Sight}`
-	if known[key] then
-		return known[key]
+	local muzzle, sight = tool:GetAttribute(MUZZLE) or "", tool:GetAttribute(SIGHT) or ""
+	local byMuzzle = known[gunType]
+	local bySight = byMuzzle and byMuzzle[muzzle]
+	if bySight and bySight[sight] then
+		return bySight[sight]
 	end
+	local on = Attachments.on(tool)
 	for _, slot in Attachments.Slots do
 		local attachment = on[slot] and Attachments.All[on[slot]]
 		if attachment then
@@ -40,10 +45,13 @@ function GunStats.of(tool: Instance): any
 			cfg = merge(cfg, scaled(cfg, attachment.Scale or {}))
 		end
 	end
-	if cfg.Suppressed and on.Muzzle and string.find(on.Muzzle, "Suppressor") then
-		cfg = merge(cfg, cfg.Suppressed)
+	if on.Muzzle and string.find(on.Muzzle, "Suppressor") then
+		cfg = merge(cfg, cfg.Suppressed or {})
+		cfg = merge(cfg, { Sounds = { Fire = cfg.Sounds.Suppressed } })
 	end
-	known[key] = cfg
+	known[gunType] = known[gunType] or {}
+	known[gunType][muzzle] = known[gunType][muzzle] or {}
+	known[gunType][muzzle][sight] = cfg
 	return cfg
 end
 

@@ -151,7 +151,8 @@ local function ahead(body: Body, position: Vector3, feet: number, move: Vector3)
 		distance, normal = hit.Distance, hit.Normal
 	end
 	local way = move.Unit
-	for _, height in { feet + STEP_UP + 0.2, middle } do
+	for i = 1, 2 do
+		local height = if i == 1 then feet + STEP_UP + 0.2 else middle
 		local ray = workspace:Raycast(Vector3.new(position.X, height, position.Z), way * (move.Magnitude + WIDTH / 2), body.params)
 		if ray and ray.Distance - WIDTH / 2 < (distance or math.huge) then
 			distance, normal = ray.Distance - WIDTH / 2, ray.Normal
@@ -212,6 +213,9 @@ local function step(body: Body, dt: number)
 		table.insert(through, body.character)
 		body.params.FilterDescendantsInstances = through
 	end
+	if root:GetAttribute("Frozen") then -- before a deathmatch begins
+		body.want, body.jump, body.push = Vector3.zero, false, nil
+	end
 	local stand = standHeight(body)
 	local position = root.Position
 	local feet = position.Y - stand
@@ -267,7 +271,10 @@ local function step(body: Body, dt: number)
 		humanoid.Health = 0 -- fell out of the world
 		return
 	end
-	root.CFrame = CFrame.new(position) * root.CFrame.Rotation
+	local moved = position - root.Position
+	if moved ~= Vector3.zero then
+		root.CFrame += moved
+	end
 	local velocity = Vector3.new(along.X, vy, along.Z)
 	root.AssemblyLinearVelocity = velocity
 	body.sent = velocity

@@ -143,6 +143,9 @@ end
 -- Whether the match HUD (the top bar, the minimap and the loadout) may show yet: in a match, once the player
 -- has picked (locked in) their agent. Without matches nobody picks, so it always may.
 function Hud.picked(): boolean
+	if Players.LocalPlayer:GetAttribute("InTutorial") then
+		return true
+	end
 	if not (FLAGS.MATCHES_ENABLED and FLAGS.TEAMS_ENABLED) then
 		return true
 	end

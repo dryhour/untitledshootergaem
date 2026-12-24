@@ -11,6 +11,9 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local GadgetPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GadgetPose"))
+local CharacterPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CharacterPose"))
+local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
 local GrenadeFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GrenadeFlight"))
 local DroneWalk = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DroneWalk"))
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityConfig"))
@@ -25,6 +28,7 @@ local Simulation = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
 local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
+local RoundController = require(script.Parent.RoundController)
 local SpectateController = require(script.Parent.SpectateController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
@@ -33,28 +37,15 @@ local NoiseOverlay = require(script.Parent.Parent:WaitForChild("Interface"):Wait
 local ControlHints = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("ControlHints"))
 local AgentAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("AbilityAim"))
 
-local HELD = CFrame.new(0.35, -0.8, -2) * CFrame.Angles(math.rad(14), math.rad(3), math.rad(-3)) -- a gadget in hand, in camera space
--- by its sides, a hand on each
-local RIGHT_HAND = ViewmodelController.gripPose(Vector3.new(0.42, -0.12, 0.12), Vector3.new(0.45, -0.5, 0.75), Vector3.new(-0.15, 1, 0.35))
-local LEFT_HAND = ViewmodelController.gripPose(Vector3.new(-0.42, -0.12, 0.12), Vector3.new(-0.45, -0.5, 0.75), Vector3.new(0.15, 1, 0.35))
--- How each gadget is held: where it sits in camera space, how big it is drawn, and the hands on it.
-local HOLD = { At = HELD, Scale = 0.6, Right = RIGHT_HAND, Left = LEFT_HAND :: CFrame? }
--- the C4 lies across both palms, turned so its receiver reads the right way up
-local ACROSS = CFrame.Angles(0, math.pi / 2, 0)
-local C4_HOLD = {
-	At = CFrame.new(0.35, -0.72, -1.9) * CFrame.Angles(math.rad(26), math.rad(3), math.rad(-3)) * ACROSS,
-	Scale = 0.65,
-	Right = ACROSS:Inverse() * ViewmodelController.gripPose(Vector3.new(0.4, -0.16, 0.12), Vector3.new(0.55, -0.4, 0.75), Vector3.new(-0.35, 0.9, 0.35)),
-	Left = ACROSS:Inverse() * ViewmodelController.gripPose(Vector3.new(-0.4, -0.16, 0.12), Vector3.new(-0.55, -0.4, 0.75), Vector3.new(0.35, 0.9, 0.35)) :: CFrame?,
+-- What the left button does with each gadget: seconds until it is done (the server is told) and until the hands are free
+-- again (Shared/GadgetPose has the moves), its sound, and how big the gadget is drawn.
+local USES: { [string]: { Scale: number, Sends: number, Ends: number, Sound: string } } = {
+	Drone = { Scale = GadgetPose.DroneScale, Sends = GadgetPose.SetDown, Ends = GadgetPose.SetDown + 0.3, Sound = "DroneSet" },
+	C4 = { Scale = GadgetPose.C4Scale, Sends = GadgetPose.TossRelease, Ends = GadgetPose.TossTime, Sound = "GrenadeToss" },
+	Detonator = { Scale = GadgetPose.DetonatorScale, Sends = 0.05, Ends = GadgetPose.PressTime, Sound = "C4Press" },
 }
--- and once it is thrown, its detonator is in one fist, its button facing us
-local FACING = CFrame.Angles(0, math.pi, 0)
-local DETONATOR_HOLD = {
-	At = CFrame.new(0.42, -0.5, -1.55) * CFrame.Angles(math.rad(16), math.rad(14), math.rad(6)) * FACING,
-	Scale = 0.9,
-	Right = FACING:Inverse() * ViewmodelController.gripPose(Vector3.new(0, -0.2, 0.06), Vector3.new(0.1456, 0.5446, 0.8259), Vector3.new(-0.0946, 0.8387, -0.5364)),
-	Left = nil :: CFrame?,
-}
+local REFUSED = 1.2 -- seconds after which one still in hand wasn't used after all
+local EYE_LOWEST = 1.6 -- studs above the floor the view stays, bending down
 local STEER_EVERY = 0.05
 local EYE = 0.5 -- the view, above the drone's middle
 
@@ -66,7 +57,11 @@ local AbilityController = { networker = nil :: any }
 
 local viewmodel: any = nil -- the gadget in our own hand
 local heldTool: Tool? = nil
-local hold = HOLD -- how it is held
+local kind = "Drone" -- which it is, of USES
+-- What the hands are doing with it since the button went down: it is used (`sent`) partway through.
+type Use = { kind: string, at: number, sent: boolean, dip: number, ahead: number, turn: number }
+local using: Use? = nil
+local after: { viewmodel: any, motion: any, at: number }? = nil -- the hand lowering a detonator that is no longer ours
 local refitted: RBXScriptConnection? = nil -- the C4 in hand becoming its detonator
 
 local craft: BasePart? = nil -- being piloted
@@ -112,8 +107,21 @@ local function use(key: string)
 	end
 end
 
+local function clearAfter()
+	if after then
+		ViewmodelController:destroy(after.viewmodel)
+		after = nil
+	end
+end
+
 local function putAway()
 	heldTool = nil
+	if using and using.sent and using.kind == "Detonator" and viewmodel then
+		clearAfter()
+		after = { viewmodel = viewmodel, motion = motion, at = using.at }
+		viewmodel = nil
+	end
+	using = nil
 	if refitted then
 		refitted:Disconnect()
 		refitted = nil
@@ -122,6 +130,10 @@ local function putAway()
 		ViewmodelController:destroy(viewmodel)
 		viewmodel = nil
 	end
+end
+
+local function frameOf(what: string, time: number?): GadgetPose.Frame
+	return if what == "Drone" then GadgetPose.drone(time) elseif what == "C4" then GadgetPose.c4(time) else GadgetPose.detonator(time)
 end
 
 -- Puts the gadget in hand on screen, as it is now.
@@ -133,8 +145,9 @@ local function show(tool: Tool)
 	if viewmodel then
 		ViewmodelController:destroy(viewmodel)
 	end
-	hold = if tool:GetAttribute("Kind") ~= "C4" then HOLD elseif tool:GetAttribute(Held.REFITS) then DETONATOR_HOLD else C4_HOLD
-	viewmodel = ViewmodelController:buildItem(tool, handle, hold.Scale, hold.Right, hold.Left)
+	kind = if tool:GetAttribute("Kind") ~= "C4" then "Drone" elseif tool:GetAttribute(Held.REFITS) then "Detonator" else "C4"
+	local first = frameOf(kind, nil)
+	viewmodel = ViewmodelController:buildItem(tool, handle, USES[kind].Scale, first.right, first.left)
 	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
 end
 
@@ -143,7 +156,10 @@ local stopHeld: (() -> ())? = nil
 local function watch(character: Model)
 	putAway()
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	humanoid.Died:Connect(putAway)
+	humanoid.Died:Connect(function()
+		putAway()
+		clearAfter()
+	end)
 	if stopHeld then
 		stopHeld()
 	end
@@ -161,7 +177,9 @@ local function watch(character: Model)
 		putAway()
 		heldTool = child
 		refitted = child:GetAttributeChangedSignal(Held.REFITS):Connect(function()
-			show(child)
+			if not using then -- (or when the arms are done throwing it: update)
+				show(child)
+			end
 		end)
 		show(child)
 	end)
@@ -266,6 +284,100 @@ local function takeControl(part: BasePart)
 	camera.CameraType = Enum.CameraType.Scriptable
 end
 
+-- Bending down to put the drone on the floor: the view goes down and tips with it. The camera keeps the turns we give
+-- it, but not the moves.
+local bent, bentBy, bentAhead, bentTurn = 0, 0, 0, 0 -- how far (0 to 1), and all the way: studs down and forward, and radians
+local turned = 0 -- how far down it is turned by now
+
+-- As we looked before, at once: something else is about to take the view.
+local function straighten()
+	if turned ~= 0 then
+		camera.CFrame *= CFrame.Angles(turned, 0, 0)
+	end
+	bent, turned = 0, 0
+end
+
+local function bend(dt: number)
+	local down = using
+	if down and down.kind == "Drone" then
+		bent, bentBy, bentAhead, bentTurn = GadgetPose.dip(os.clock() - down.at), down.dip, down.ahead, down.turn
+	elseif bent > 0 then
+		bent = math.max(bent - dt / GadgetPose.DipBack, 0)
+	end
+	if bent <= 0 and turned == 0 then
+		return
+	end
+	if camera.CameraType ~= Enum.CameraType.Custom or not living() then
+		bent, turned = 0, 0 -- not our eyes any more
+		return
+	end
+	local turn = bentTurn * bent
+	local view = camera.CFrame
+	local ahead = Vector3.yAxis:Cross(view.RightVector) * bentAhead
+	camera.CFrame = view * CFrame.Angles(turned - turn, 0, 0) + (ahead - Vector3.yAxis * bentBy) * bent
+	turned = turn
+end
+
+-- The button with a gadget in hand: the hands do it, and the server hears of it when they have (step).
+local function press()
+	if not heldTool or not viewmodel or using or MouseController.free or not living() or RoundController:refuseThrow() then
+		return
+	end
+	local new: Use = { kind = kind, at = os.clock(), sent = false, dip = 0, ahead = 0, turn = 0 }
+	if kind == "Drone" then
+		local eye = camera.CFrame
+		local floor = workspace:Raycast(eye.Position, Vector3.yAxis * -8, GrenadeFlight.params())
+		new.dip = math.clamp((if floor then floor.Distance else 8) - EYE_LOWEST, 0, GadgetPose.DipDown)
+		local wall = workspace:Raycast(eye.Position, Vector3.yAxis:Cross(eye.RightVector) * 2, GrenadeFlight.params())
+		new.ahead = math.clamp((if wall then wall.Distance else 2) - 0.6, 0, GadgetPose.DipAhead)
+		local up = math.asin(math.clamp(eye.LookVector.Y, -1, 1))
+		new.turn = math.max(up + math.rad(GadgetPose.DipPitch), 0)
+	end
+	using = new
+end
+
+-- Where the hands are in that by now.
+local function step(now: number)
+	local use = using
+	if not use then
+		return
+	end
+	local info = USES[use.kind]
+	local time = now - use.at
+	if not use.sent and time >= info.Sends then
+		use.sent = true
+		Audio.play(info.Sound)
+		local from, direction = aim()
+		if from then
+			AbilityController.networker:fire("gadget", from + Vector3.yAxis * use.dip * bent, direction) -- (from where our eyes were)
+		end
+	end
+	if time < info.Ends then
+		return
+	end
+	local tool = heldTool
+	if use.kind == "C4" and tool and tool:GetAttribute(Held.REFITS) then
+		using = nil
+		task.spawn(show, tool) -- its detonator comes up
+	elseif use.kind == "Detonator" or time > REFUSED then -- still in hand
+		using = nil
+		if use.kind == "C4" and tool then
+			task.spawn(show, tool)
+		end
+	end
+end
+
+-- Called by AbilityService: someone put their drone down at `at`, or threw their C4.
+function AbilityController.handled(_self, id: number, what: string, at: Vector3?)
+	if ReplayLog.active then
+		return
+	elseif what == "C4" then
+		CharacterPose.throw(Bodies.of(id), true)
+	elseif at then
+		CharacterPose.setDown(Bodies.of(id), at)
+	end
+end
+
 -- Called by AbilityService: pilot this for `seconds`, or with nil stop.
 function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed: number?)
 	if not part and seconds <= 0 then
@@ -276,6 +388,7 @@ function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed:
 	if not character or not root then
 		return
 	end
+	straighten()
 	BodyViewController:enter("Drone")
 	root:SetAttribute("Busy", true)
 	piloting = true
@@ -370,10 +483,22 @@ end
 local function update(dt: number)
 	local left = math.max(endsAt - os.clock(), 0)
 	showAbilities(if piloting then `DRONE {math.ceil(left)}s` else nil)
+	local now = os.clock()
+	step(now)
+	bend(dt)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if viewmodel then
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local lowered, moved = motion:step(dt, root, 0)
-		ViewmodelController:pivotTo(viewmodel, camera.CFrame * hold.At * lowered * moved)
+		local use = using
+		ViewmodelController:handle(viewmodel, frameOf(kind, if use then now - use.at else nil), lowered * moved)
+	end
+	if after then
+		if piloting or now - after.at >= GadgetPose.PressTime then
+			clearAfter()
+		else
+			local lowered, moved = after.motion:step(dt, root, 0)
+			ViewmodelController:handle(after.viewmodel, GadgetPose.detonator(now - after.at, true), lowered * moved)
+		end
 	end
 	if piloting and not craft then
 		-- it hasn't streamed in yet
@@ -488,10 +613,7 @@ function AbilityController.start(_self)
 			AbilityController.networker:fire("blowDrone") -- the same button that sent it out sets it off
 			return
 		end
-		local from, direction = aim()
-		if heldTool and from and not MouseController.free then
-			AbilityController.networker:fire("gadget", from, direction)
-		end
+		press()
 	end)
 
 	local fly = Instance.new("InputAction")

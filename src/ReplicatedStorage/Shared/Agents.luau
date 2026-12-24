@@ -46,6 +46,7 @@ return {
 		},
 		Scanner1 = {
 			Name = "Lady",
+			Voice = "Female", -- which cries of pain it has; without one, the male ones
 			Short = "LD",
 			Icon = "rbxassetid://98249294271265",
 			Character = "Lady",

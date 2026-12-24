@@ -437,6 +437,9 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		local knife = tool:GetAttribute("Knife") == true
 		local held: any = if knife then KnifeController.Held else GrenadeController.Held
 		local vm = ViewmodelController:buildItem(tool :: Tool, tool:FindFirstChild("Handle") :: BasePart, held.Scale, held.Right, held.Left, body)
+		if vm and held.Grips then
+			vm.grips = held.Grips
+		end
 		return vm
 			and {
 				vm = vm,
@@ -532,6 +535,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 					pcall(EffectsController.muzzleFlash, EffectsController, now.fx, now.cfg, now.vm.shell and ViewmodelController:toWorld(now.vm.shell.CFrame).Position)
 				end
 				now.slide:fire()
+				ViewmodelController:shot(now.vm)
 				gunSound(now.cfg, "Fire")
 				now.cycleAt = if now.cfg.CycleDelay then clock + now.cfg.CycleDelay else nil
 				now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))

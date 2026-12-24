@@ -21,16 +21,17 @@ local PISTOL_WEIGHT = { From = 0.9, PerKilo = 2, Most = 2.3 }
 
 -- What every gun starts from
 local Base: { [string]: any } = {
-	-- Names of sounds in ReplicatedStorage.Assets.Sounds
+	-- Names of sounds in ReplicatedStorage.Assets.Sounds; one with takes (Shoot, Shoot2) is a different one each shot
 	Sounds = {
-		Fire = "Default Fire",
-		Reload = "AR Reload",
+		Fire = "GunSounds/Default Fire",
+		Suppressed = "GunSounds/AR/Supressed", -- instead of Fire with a suppressor on (GunStats)
+		Reload = "GunSounds/AR/Reload",
 		-- ReloadTactical: instead of Reload when there are still rounds in the gun
 		-- Shell: each shell going in, for guns loaded one at a time
 		-- Cycle: working the lever after a shot
 		-- Rack: pulling the bolt or slide back when it is drawn
-		Equip = "Equip Secondary",
-		Rack = "Default Reload",
+		Equip = "GunSounds/Equip",
+		Rack = "GunSounds/Default Reload",
 	},
 	Slot = "Main", -- or "Sidearm": with RANDOM_GUNS_ENABLED you spawn with one of each
 	Loudness = 1, -- of shots, and how far off others hear them
@@ -141,7 +142,7 @@ local Categories: { [string]: any } = {
 		Slot = "Sidearm",
 		Weight = 0.9,
 		WeightRecoil = PISTOL_WEIGHT,
-		Sounds = { Fire = "Pistol Fire", Reload = "Pistol Reload" },
+		Sounds = { Fire = "Pistol Fire", Suppressed = "GunSounds/SMG/Supressed", Reload = "Pistol Reload" },
 		Penetration = 2,
 		FireInterval = 0.17,
 		MagSize = 12,
@@ -159,7 +160,7 @@ local Categories: { [string]: any } = {
 	},
 	["Assault Rifles"] = {
 		Loudness = 1.3, -- heavier guns carry further
-		Sounds = { Fire = "AR Fire" },
+		Sounds = { Fire = "GunSounds/AR/Shoot" },
 		FireInterval = 0.092,
 		Penetration = 4,
 		Damage = { Head = 160, Body = 40, Legs = 34 },
@@ -170,7 +171,7 @@ local Categories: { [string]: any } = {
 	["Battle Rifles"] = {
 		Weight = 4.4,
 		Loudness = 1.5, -- heavier guns carry further
-		Sounds = { Fire = "DMR Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
+		Sounds = { Fire = "GunSounds/DMR/Shoot", Suppressed = "GunSounds/DMR/Supressed", Reload = "GunSounds/DMR/Reload" },
 		FireInterval = 0.12,
 		Penetration = 5,
 		MagSize = 20,
@@ -181,7 +182,7 @@ local Categories: { [string]: any } = {
 	["Snipers"] = {
 		Weight = 6,
 		Loudness = 2.2, -- heavier guns carry further
-		Sounds = { Fire = "Bolt Fire", Reload = "DMR Reload", ReloadTactical = "DMR Reload Tactical" },
+		Sounds = { Fire = "GunSounds/Sniper/Shoot", Suppressed = "GunSounds/Sniper/Supressed", Reload = "GunSounds/DMR/Reload" },
 		ModelScale = 0.6,
 		FireInterval = 1.3,
 		MagSize = 5,
@@ -205,7 +206,7 @@ local Categories: { [string]: any } = {
 	},
 	["SMGs"] = {
 		Loudness = 1.0, -- heavier guns carry further
-		Sounds = { Fire = "SMGFire" },
+		Sounds = { Fire = "GunSounds/SMG/Shoot", Suppressed = "GunSounds/SMG/Supressed" },
 		FireInterval = 0.075,
 		Damage = { Head = 100, Body = 26, Legs = 9 },
 		AimFov = 52,
@@ -214,7 +215,7 @@ local Categories: { [string]: any } = {
 	["Light Machine Guns"] = {
 		Weight = 8,
 		Loudness = 1.7, -- heavier guns carry further
-		Sounds = { Fire = "LMGFire" },
+		Sounds = { Fire = "GunSounds/LMG/Shoot", Suppressed = "GunSounds/LMG/Supressed" },
 		FireInterval = 0.095,
 		Penetration = 6,
 		MagSize = 100,
@@ -228,7 +229,7 @@ local Categories: { [string]: any } = {
 	},
 	["Lever Rifles"] = {
 		Loudness = 1.4, -- heavier guns carry further
-		Sounds = { Fire = "Bolt Fire & QuickReload", Reload = "Pistol Revolver Reload" },
+		Sounds = { Fire = "GunSounds/DMR/Shoot", Suppressed = "GunSounds/DMR/Supressed", Reload = "Pistol Revolver Reload" },
 		FireInterval = 0.7,
 		Penetration = 5,
 		MagSize = 8,
@@ -241,7 +242,7 @@ local Categories: { [string]: any } = {
 	},
 	["Shotguns"] = {
 		Loudness = 1.5, -- heavier guns carry further
-		Sounds = { Fire = "Pump Shotty Fire", Shell = "Pump Shotty Reload" },
+		Sounds = { Fire = "GunSounds/Shotgun/Shoot", Suppressed = "GunSounds/Shotgun/Supressed", Shell = "GunSounds/Shotgun/Reload" },
 		FireInterval = 0.4,
 		MagSize = 7,
 		Magazines = 4,
@@ -267,11 +268,9 @@ local Categories: { [string]: any } = {
 
 -- Changes for a single gun, by model name, e.g. ["Uzi"] = { FireInterval = 0.06 }
 local Overrides: { [string]: any } = {
-	["AWPer"] = {
-		Sounds = { Fire = "Awp Fire" },
-	},
 	-- the heavy pistol: hits hard, kicks hard, slow
 	["AceShot .45"] = {
+		Sounds = { Fire = "GunSounds/HeavyPistol/Shoot" },
 		Damage = { Head = 160, Body = 55, Legs = 47 },
 		Falloff = falloff(30),
 		FireInterval = 0.4,
@@ -290,7 +289,7 @@ local Overrides: { [string]: any } = {
 		Falloff = falloff(20),
 	},
 	["1887"] = {
-		Sounds = { Cycle = "Default Reload" },
+		Sounds = { Cycle = "GunSounds/Default Reload" },
 		FireInterval = 0.95,
 		MagSize = 5,
 		PelletSpread = 2.6,

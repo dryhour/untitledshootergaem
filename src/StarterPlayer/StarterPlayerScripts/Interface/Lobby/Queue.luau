@@ -14,6 +14,8 @@ local duelLabel: TextLabel? = nil -- the 1v1 button's text, if the menu has one
 local duelText = "1V1"
 local gungameLabel: TextLabel? = nil -- the gun game button's text, if the menu has one
 local gungameText = "GUN GAME"
+local practiceLabel: TextLabel? = nil -- the Practice button's text
+local practiceText = "PRACTICE"
 local queuedAt: number? = nil
 local count, max = 0, 0
 
@@ -49,6 +51,9 @@ function Queue.state(_self, state: string, queued: number?, most: number?, mode:
 	end
 	wasTeleporting = state == "teleporting"
 	playLabel.Text = if state == "queued" and (mode == nil or mode == "match") then "UNQUEUE" else "PLAY"
+	if practiceLabel then
+		practiceLabel.Text = if state == "queued" and mode == "practice" then "CANCEL" else practiceText
+	end
 	if duelLabel then
 		duelLabel.Text = if state == "queued" and mode == "duel" then "CANCEL" else duelText
 	end
@@ -95,7 +100,12 @@ function Queue.start(self)
 	row.PlayButton.Activated:Connect(function()
 		self.networker:fire("toggle")
 	end)
-	row:WaitForChild("PracticeButton").Activated:Connect(function()
+	local practice = row:WaitForChild("PracticeButton") :: GuiButton
+	practiceLabel = (practice:FindFirstChild("Label", true) or (practice:IsA("TextButton") and practice) or nil) :: any
+	if practiceLabel then
+		practiceText = practiceLabel.Text
+	end
+	practice.Activated:Connect(function()
 		self.networker:fire("practice")
 	end)
 	-- the 1v1 button (a button in the menu called ...1v1... or ...Duel...) and the gun game one (...GunGame...), found by name

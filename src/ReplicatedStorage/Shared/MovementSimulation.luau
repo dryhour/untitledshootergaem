@@ -100,7 +100,7 @@ function Simulation.jumpSpeed(): number
 end
 
 local function updateJump(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean)
-	local down = jumpHeld(player) and not root:GetAttribute("Busy")
+	local down = jumpHeld(player) and not root:GetAttribute("Busy") and not root:GetAttribute("Frozen")
 	if down and not root:GetAttribute("JumpHeld") then
 		root:SetAttribute("JumpQueuedUntil", time() + Config.JumpBuffer)
 	end
@@ -238,8 +238,8 @@ function Simulation.step(player: Player, dt: number)
 	local crouching = updateCrouch(player, humanoid, root, dt)
 
 	-- where the player wants to go, turned to face the way the camera does
-	-- X right, Y forward; BombController keeps us still while planting or defusing
-	local input = if root:GetAttribute("Busy") then Vector2.zero else moveState(player)
+	-- X right, Y forward; BombController keeps us still while planting or defusing, DeathmatchService before the start
+	local input = if root:GetAttribute("Busy") or root:GetAttribute("Frozen") then Vector2.zero else moveState(player)
 	local _, yaw = cameraCFrame(player):ToOrientation()
 	local wish = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(Vector3.new(input.X, 0, -input.Y))
 	if wish.Magnitude > 1 then

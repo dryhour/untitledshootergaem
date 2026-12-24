@@ -261,6 +261,7 @@ local function snapshot(player: Player): { [string]: any }
 	}
 end
 
+local playThread: thread? = nil -- the one playing the match (start, halt)
 local telling = false
 -- Sends everyone the state, once for all the changes made this frame.
 function MatchService.tellAll(self)
@@ -333,7 +334,7 @@ local function squadOfTeam(player: Player): number
 end
 
 local function join(player: Player)
-	if members[player] or phase == "lobby" then
+	if members[player] or phase == "lobby" or player:GetAttribute("InTutorial") then
 		return
 	end
 	local member = newMember(squadOfTeam(player), if isOvertime() then Config.Credits.Overtime else Config.Credits.Start)
@@ -1138,6 +1139,10 @@ function MatchService.play(self)
 	winner = 0
 	table.clear(members)
 	for _, player in Roster.all() do
+		if player:GetAttribute("InTutorial") then
+			player.Team = nil
+			continue
+		end
 		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
 		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
 			player:SetAttribute(name, 0)
@@ -1319,11 +1324,38 @@ end
 
 -- Called by MatchController when someone types the start word in chat, and by the lobby once everyone is in.
 function MatchService.start(self, _player: Player?)
-	if phase ~= "lobby" or returning then
+	if phase ~= "lobby" or returning or workspace:GetAttribute("TutorialOnly") then
 		return
 	end
 	phase = "select" -- right away, so a second "start" does nothing
-	task.spawn(self.play, self)
+	playThread = task.spawn(self.play, self)
+end
+
+-- Calls off the match being played: no result, no bots, back to the lobby. For when everyone here is in the tutorial.
+function MatchService.halt(self)
+	if phase == "lobby" then
+		return
+	end
+	if playThread and coroutine.status(playThread) ~= "dead" then
+		task.cancel(playThread)
+	end
+	playThread = nil
+	RoundService:stop()
+	for _, player in Roster.all() do
+		if not player:GetAttribute("InTutorial") then
+			if player.Character then
+				player.Character:Destroy()
+			end
+			player:SetAttribute("Alive", nil)
+		end
+	end
+	table.clear(members)
+	if self.afterPlay then
+		self.afterPlay()
+	end
+	phase = "lobby"
+	lobbySince = os.clock()
+	self:tellAll()
 end
 
 function MatchService.init(self)

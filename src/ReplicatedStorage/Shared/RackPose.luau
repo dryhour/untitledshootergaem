@@ -3,6 +3,8 @@
 -- Where the hand goes is the Rack attachment GunBuilder puts on the gun (GunModels says where); one without has
 -- nothing to pull: it is only turned over for a look, and takes as long. How long is RackTime in GunConfig. On a lever gun the right hand swings the
 -- lever down and back up instead, and the attachment is what the lever turns about.
+local HandPose = require(script.Parent:WaitForChild("HandPose"))
+
 local RackPose = {}
 
 export type Poses = { [string]: CFrame }
@@ -32,6 +34,18 @@ RackPose.Hands = {
 	Left = { Wrist = Vector3.new(-0.5, -0.4, 0.8), Thumb = Vector3.yAxis, At = Vector3.new(-0.02, 0, 0) },
 	Right = { Wrist = Vector3.new(-0.8, -0.55, 0.25), Thumb = -Vector3.zAxis, At = Vector3.new(0, -0.05, 0) }, -- from below
 } :: { [string]: { Wrist: Vector3, Thumb: Vector3, At: Vector3 } }
+
+-- And how its fingers take hold (HandPose.Poses): over a slide, or hooked behind a handle.
+local HOLDS = { Slide = "Slide", Top = "Slide" }
+local FINGERS: HandPose.Keys = {
+	{ 0, "Relaxed" },
+	{ 0.24, "Open" },
+	{ GRAB - 0.03, "hold" },
+	{ LET_GO, "hold" },
+	{ 0.69, "Splayed" }, -- it springs out of them
+	{ 0.8, "Open" },
+	{ 1, "grip", true },
+}
 
 local function turn(x: number, y: number, z: number, pitch: number, yaw: number, roll: number): CFrame
 	return CFrame.new(x, y, z) * CFrame.Angles(math.rad(pitch), math.rad(yaw), math.rad(roll))
@@ -98,6 +112,15 @@ function RackPose.hand(poses: Poses, progress: number): CFrame
 		end
 	end
 	return poses.grip
+end
+
+-- How its fingers are by then, for one that holds the gun as `grip`.
+function RackPose.fingers(rack: Attachment?, grip: HandPose.Pose, progress: number): HandPose.Pose
+	local side = rack and rack:GetAttribute("Side") :: string?
+	if not side or side == "Lever" then
+		return grip -- it stays on the gun
+	end
+	return HandPose.along(FINGERS, { grip = grip, hold = HandPose.Poses[HOLDS[side] or "Handle"] }, progress)
 end
 
 -- Something on the gun turned about its lever's hinge, `pulled` (0 to 1) of the way down.

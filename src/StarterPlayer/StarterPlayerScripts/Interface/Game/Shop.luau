@@ -5,6 +5,10 @@
 -- button to buy it for them. A bot buys it for you if it has the credits. Under it: your credits, and the least you will have next round.
 -- Only in the buy phase; MatchService decides everything.
 --
+-- In deathmatch it is the armory alone: three free guns (DeathmatchConfig.Armory), and the one taken is yours every life
+-- (DeathmatchService). It opens by itself on spawning and is there only while the spawn force field is up: it goes
+-- when you move away or the time is up. B closes it, or opens it again meanwhile.
+--
 -- What it looks like is in Interface/Components/Shop. The cards are made once and only told what changed.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,6 +19,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local DeathmatchConfig = require(Shared:WaitForChild("DeathmatchConfig"))
+local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Pieces = script.Parent.Parent:WaitForChild("Components"):WaitForChild("Shop")
@@ -27,6 +33,7 @@ local TeamCard = require(Pieces:WaitForChild("TeamCard"))
 local Window = require(Pieces:WaitForChild("Window"))
 local GunHud = require(script.Parent.GunHud)
 local Hud = require(script.Parent.Hud)
+local DeathmatchController = require(script.Parent.Parent.Parent.Controllers.DeathmatchController)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local ViewmodelController = require(script.Parent.Parent.Parent.Controllers.ViewmodelController)
@@ -42,7 +49,12 @@ local TEAM_MAX = 5 -- cards down the side
 
 local player = Players.LocalPlayer
 
-local ShopScreen = { open = false }
+local ShopScreen = {
+	open = false,
+	deathmatch = false, -- the armory of deathmatch, not the match's shop
+}
+
+local taken: string? = nil -- the gun last taken from the armory
 
 local window: any
 local preview: any -- our own player, on the right
@@ -209,7 +221,62 @@ local function fillGoods(me: any)
 	end
 end
 
+local function alive(): boolean
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.Health > 0
+end
+
+-- When our spawn force field ends (server time), while it is up.
+local function fieldEnds(): number?
+	local character = player.Character
+	return character and character:GetAttribute(DeathmatchConfig.FieldAttribute) :: number?
+end
+
+local function deathmatchOver(): boolean
+	local folder = ReplicatedStorage:FindFirstChild(DeathmatchConfig.FolderName)
+	local phase = folder and folder:GetAttribute("Phase")
+	return phase == "finale" or phase == "ended"
+end
+
+local function toolOf(gun: string): Tool?
+	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
+		for _, tool in if place then place:GetChildren() else {} do
+			if tool:IsA("Tool") and tool:GetAttribute("GunType") == gun then
+				return tool
+			end
+		end
+	end
+	return nil
+end
+
+local function fillArmory()
+	for index, slot in guns do
+		local entry = DeathmatchConfig.Armory[index]
+		window.columns[index].Visible = entry ~= nil
+		if not entry then
+			continue
+		end
+		local owned = if taken then taken == entry.Gun else toolOf(entry.Gun) ~= nil
+		slot.card.set(entry.Kind, entry.Gun, Shop.modelOf(entry.Gun))
+		slot.card.state(if owned then "EQUIPPED" else "FREE", { owned = owned })
+		slot.card.onBuy = function()
+			taken = entry.Gun
+			DeathmatchController.networker:fire("pick", index)
+			fillArmory() -- it stays up: they may change their mind
+		end
+		for _, attachment in slot.attachments do
+			attachment.frame.Visible = false
+		end
+	end
+end
+
 local function refresh()
+	if ShopScreen.deathmatch then
+		if ShopScreen.open then
+			fillArmory()
+		end
+		return
+	end
 	local state = MatchController.current
 	if not ShopScreen.open or not state or not state.me then
 		return
@@ -223,6 +290,10 @@ end
 
 -- The best gun we have, as a Tool (the last of our agent's that we own: they go from cheapest to best).
 local function bestGun(): Tool?
+	if ShopScreen.deathmatch then
+		local own = taken and toolOf(taken)
+		return own or (player.Character and player.Character:FindFirstChildOfClass("Tool"))
+	end
 	local state = MatchController.current
 	local me = state and state.me
 	local agent = me and me.agent and Agents.All[me.agent]
@@ -242,7 +313,11 @@ end
 
 function ShopScreen.setOpen(self, open: boolean)
 	local state = MatchController.current
-	if open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
+	if open and self.deathmatch then
+		if not alive() or deathmatchOver() or not fieldEnds() then
+			return
+		end
+	elseif open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
 		return -- only in the buy phase
 	end
 	if open == self.open then
@@ -308,11 +383,45 @@ local function build()
 	window.shade.Parent = window.gui.Parent
 end
 
+-- Only the guns are left of the window: no team, items, armor or credits.
+local function strip()
+	window.team.Parent.Visible = false
+	window.items.Visible = false
+	window.armor.Visible = false
+	window.credits.Visible = false
+	window.nextRound.Visible = false
+	window.columns[1].Parent.Parent.Position = UDim2.fromScale(0.1475, 0) -- the guns in the middle
+end
+
+-- Opens the armory as each new life's force field goes up, and shuts it as it comes down.
+local function follow(character: Model)
+	local up = false
+	local function changed()
+		if player.Character ~= character then
+			return
+		end
+		local now = character:GetAttribute(DeathmatchConfig.FieldAttribute) ~= nil
+		if now ~= up then
+			up = now
+			ShopScreen:setOpen(now)
+			if now then
+				task.delay(0.5, refresh) -- the guns may come after the body
+			end
+		end
+	end
+	character:GetAttributeChangedSignal(DeathmatchConfig.FieldAttribute):Connect(changed)
+	task.defer(changed)
+end
+
 function ShopScreen.start(self)
-	if not MatchController.networker then
+	self.deathmatch = not (FLAGS.TEAMS_ENABLED or FLAGS.MATCHES_ENABLED or FLAGS.GUN_GAME or FLAGS.testing() or FLAGS.MODE == "tutorial")
+	if not self.deathmatch and not MatchController.networker then
 		return -- no matches
 	end
 	build()
+	if self.deathmatch then
+		strip()
+	end
 	local context = Instance.new("InputContext")
 	context.Name = "ShopContext"
 	local action = Instance.new("InputAction")
@@ -338,13 +447,32 @@ function ShopScreen.start(self)
 			self:setOpen(false) -- the mouse was locked again (V)
 		end
 	end)
-	MatchController:onChanged(function(state)
-		if state.phase ~= "playing" or not state.me then
-			self:setOpen(false)
-		end
-		refresh()
-	end)
+	if not self.deathmatch then
+		MatchController:onChanged(function(state)
+			if state.phase ~= "playing" or not state.me then
+				self:setOpen(false)
+			end
+			refresh()
+		end)
+	end
 	RunService.PreRender:Connect(function()
+		if self.deathmatch then
+			if self.open then
+				local ends = fieldEnds()
+				if not alive() or deathmatchOver() or not ends then
+					self:setOpen(false)
+				else
+					local left = math.max(math.ceil(ends - workspace:GetServerTimeNow()), 0)
+					local folder = ReplicatedStorage:FindFirstChild(DeathmatchConfig.FolderName)
+					-- before the start the field's clock isn't running yet
+					window.timer.Text = if folder and folder:GetAttribute("Phase") == "playing"
+						then string.format("Ends in %02d:%02d", left // 60, left % 60)
+						else ""
+					window.message.Text = "PICK A GUN  ·  MOVING AWAY CLOSES THE ARMORY"
+				end
+			end
+			return
+		end
 		local state = MatchController.current
 		if not self.open or not state then
 			return
@@ -357,6 +485,15 @@ function ShopScreen.start(self)
 		window.timer.Text = string.format("Ends in %02d:%02d", left // 60, left % 60)
 		window.message.Text = if canBuy(state) then HINTS[Keybinds.device()] else "YOU CAN'T BUY WHILE DEAD"
 	end)
+	if self.deathmatch then
+		player.CharacterAdded:Connect(function(character)
+			self:setOpen(false) -- the last life's
+			follow(character)
+		end)
+		if player.Character then
+			follow(player.Character)
+		end
+	end
 end
 
 return ShopScreen

@@ -30,7 +30,7 @@ local DEFAULTS = {
 	PUNISH_CHEATERS = true, -- someone with enough hidden flags is banned for an hour and the match ends (PunishService); off, it
 	-- is only written in the server's log
 	AI_DIFFICULTY = 3, -- how good the bots are: 1 easy, 2 normal, 3 hard (read when the bots are made)
-	PLAYER_BODIES = false, -- everyone is drawn with the new uniformed bodies (PlayerBody); off, the old ones. Only looks
+	PLAYER_BODIES = true, -- everyone is drawn with the new uniformed bodies (PlayerBody); off, the old ones. Only looks
 }
 
 local TEST_OFF = { TEAMS_ENABLED = true, MATCHES_ENABLED = true } -- what test mode turns off

@@ -52,6 +52,11 @@ function CurrentMap.load(): Instance?
 		end
 	end
 	if not chosen then
+		for index = #choices, 1, -1 do -- the tutorial's map is only ever asked for by name
+			if choices[index].Name == "Tutorial" then
+				table.remove(choices, index)
+			end
+		end
 		-- the maps this mode is played on (MapPools), or any when it names none
 		local mode = tostring(flags.MODE)
 		local named = (require(script.Parent.MapPools) :: any)[mode] or {}

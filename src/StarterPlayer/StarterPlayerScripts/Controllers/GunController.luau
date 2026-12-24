@@ -413,6 +413,7 @@ local function fireShot(now)
 	EffectsController:muzzleFlash(gun.muzzleFx, cfg, shell and ViewmodelController:toWorld(shell.CFrame).Position)
 	EffectsController:kickDust(gun.viewmodel.anchor.Position, cfg, character)
 	gun.slide:fire()
+	ViewmodelController:shot(gun.viewmodel)
 	if cfg.CycleDelay then
 		gun.cycleAt = now + cfg.CycleDelay
 	else
@@ -599,6 +600,7 @@ local function onRenderStep(dt)
 		dip *= InspectPose.about(inspected, gun.inspectPivot)
 	end
 	ViewmodelController:letGo(gun.viewmodel, if inspected then inspected[7] else 0)
+	ViewmodelController:setIdle(gun.viewmodel, inspected ~= nil)
 	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
 	ViewmodelController:showReticle(gun.viewmodel, GunHud:reticle(aimAlpha))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)

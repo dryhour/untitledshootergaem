@@ -2,6 +2,7 @@
 -- who leads, the warning once someone has them all, and who won.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Audio = require(Shared:WaitForChild("Audio"))
@@ -17,9 +18,14 @@ local Notice = require(Interface:WaitForChild("Components"):WaitForChild("Hud"):
 local COUNTED = "DeathmatchKills"
 local CLOSE = 3 -- kills from the end, the score turns red
 
+local ContentController = require(script.Parent.ContentController)
+local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+
 local player = Players.LocalPlayer
 
-local DeathmatchController = {}
+local DeathmatchController = {
+	networker = nil :: any, -- the DeathmatchService's, in deathmatch (the Shop screen picks guns through it)
+}
 
 local function kills(who: Instance): number
 	return (who:GetAttribute(COUNTED) or 0) :: number
@@ -39,11 +45,57 @@ local function bestOther(): number
 	return best
 end
 
+-- The others' spawn force fields, on the bodies we draw for them.
+local function showFields()
+	for _, body in Bots.allCharacters() do
+		if body == player.Character then
+			continue
+		end
+		local field = body:FindFirstChildOfClass("ForceField")
+		if body:GetAttribute(Config.FieldAttribute) then
+			if not field then
+				Instance.new("ForceField").Parent = body
+			end
+		elseif field then
+			field:Destroy()
+		end
+	end
+end
+
 function DeathmatchController.start(_self)
-	if FLAGS.TEAMS_ENABLED or FLAGS.MATCHES_ENABLED or FLAGS.GUN_GAME or FLAGS.testing() then
+	if FLAGS.TEAMS_ENABLED or FLAGS.MATCHES_ENABLED or FLAGS.GUN_GAME or FLAGS.testing() or FLAGS.MODE == "tutorial" then
 		return
 	end
 	local state = ReplicatedStorage:WaitForChild(Config.FolderName)
+	DeathmatchController.networker = Networker.client.new("DeathmatchService", DeathmatchController)
+	task.spawn(function()
+		ContentController:wait()
+		DeathmatchController.networker:fire("ready")
+	end)
+	local count = Notice.new("DeathmatchCountdown", 0.3)
+	local over = Instance.new("ScreenGui") -- of its own: the armory hides the HUD, and this shows over it
+	over.Name = "DeathmatchCountdown"
+	over.DisplayOrder = 30
+	over.ResetOnSpawn = false
+	over.IgnoreGuiInset = true
+	over.ZIndexBehavior = Enum.ZIndexBehavior.Global
+	over.Parent = player:WaitForChild("PlayerGui")
+	count.frame.Parent = over
+	local shown: string? = nil
+	RunService.Heartbeat:Connect(function()
+		local phase = state:GetAttribute("Phase")
+		local text: string? = nil
+		if phase == "waiting" then
+			text = "WAITING FOR PLAYERS"
+		elseif phase == "countdown" then
+			local starts = (state:GetAttribute("Starts") or 0) :: number
+			text = `STARTING IN {math.clamp(math.ceil(starts - workspace:GetServerTimeNow()), 1, Config.Countdown)}`
+		end
+		if text ~= shown then
+			shown = text
+			count.set(text)
+		end
+	end)
 	local score = Notice.new("DeathmatchScore", 0)
 	score.frame.Parent = Hud.gui()
 
@@ -83,6 +135,7 @@ function DeathmatchController.start(_self)
 	player:GetAttributeChangedSignal(COUNTED):Connect(refresh)
 	state:GetAttributeChangedSignal("Phase"):Connect(phaseChanged)
 	phaseChanged()
+	RunService.Heartbeat:Connect(showFields)
 end
 
 return DeathmatchController

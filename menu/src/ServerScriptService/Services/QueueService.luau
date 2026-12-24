@@ -1,7 +1,7 @@
 -- The Play and Practice buttons. Players in this server who queue are sent together to a new server of the game place;
--- Practice sends one player alone. Teleporting doesn't work in Studio.
--- The leader of a party (PartyService) queues everyone in it together, and their Practice takes the whole party to the
--- same server. The others' buttons do nothing while they are in one.
+-- Practice (deathmatch) waits PRACTICE_WAIT seconds for others, then joins a deathmatch that is running and has room,
+-- or starts one. Teleporting doesn't work in Studio.
+-- The leader of a party (PartyService) queues everyone in it together, so they go to the same server. The others' buttons do nothing while they are in one.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MemoryStoreService = game:GetService("MemoryStoreService")
@@ -19,9 +19,11 @@ local QueueService = {}
 -- player) is an entry, and every server with someone queued looks at them. The one that finds a full
 -- enough set claims them, reserves a server of the game place and leaves a ticket for each player, which
 -- the player's own server finds and teleports them with. Modes: "match" (anything from MinPlayers to
--- MaxPlayers, waiting Countdown seconds after the minimum) and "duel" (exactly two).
+-- MaxPlayers, waiting Countdown seconds after the minimum), "practice" (from one to MaxPlayers, after PRACTICE_WAIT)
+-- and "duel" (exactly two).
 local MODES = {
 	match = { most = Config.MaxPlayers },
+	practice = { most = Config.MaxPlayers },
 	duel = { most = 2 }, -- a 1v1 (its maps: MapPools in the game)
 	gungame = { most = 2 }, -- the same, as a gun game (a new gun with every kill)
 }
@@ -29,7 +31,9 @@ local ENTRY_TTL = 15 -- seconds an entry lives without its server refreshing it
 local TICKET_TTL = 90
 local CLAIM_TTL = 20 -- a claim older than this is stale (that server went away)
 local SOLO_WAIT = 15 -- seconds alone in the match queue before a match is made with bots
-local TICK = 2.5
+local PRACTICE_WAIT = 10 -- seconds the deathmatch queue waits for others
+local OPEN_TTL = 60 -- a new deathmatch server's listing, until the server keeps it up itself (DeathmatchService)
+local TICK = 2
 local FADE = 1 -- seconds the map's screen gets to fade in (Interface/Lobby/MatchFound) before anyone is teleported
 
 type Entry = { mode: string, users: { Player }, key: string, at: number }
@@ -40,6 +44,7 @@ local sending: { [Player]: boolean } = {} -- on their way: their buttons do noth
 
 local entries = MemoryStoreService:GetSortedMap("Queue")
 local tickets = MemoryStoreService:GetSortedMap("Tickets")
+local deathmatches = MemoryStoreService:GetSortedMap("Deathmatches") -- running ones, by PrivateServerId
 
 local function say(self, player: Player, text: string)
 	self.networker:fire(player, "message", text)
@@ -161,6 +166,9 @@ local function choose(list: { any }, mode: string): { any }?
 		end
 	end
 	counts[mode] = people
+	if mode == "practice" then
+		return if people > 0 and (people == info.most or os.time() - oldest >= PRACTICE_WAIT) then picked else nil
+	end
 	if mode ~= "match" then -- a 1v1 of either kind
 		return if people == 2 then picked else nil
 	end
@@ -191,6 +199,30 @@ local function release(item: any, job: string)
 	end, ENTRY_TTL)
 end
 
+-- A running deathmatch with room for this many more, with their places taken: its access code and map.
+local function joinRunning(people: number): (string?, string?)
+	local ok, list = pcall(deathmatches.GetRangeAsync, deathmatches, Enum.SortDirection.Ascending, 200)
+	for _, item in if ok then list else {} do
+		local function room(value: any): boolean
+			return value ~= nil and value.open ~= false and value.players + people <= Config.MaxPlayers
+		end
+		if not room(item.value) then
+			continue
+		end
+		local took, value = pcall(deathmatches.UpdateAsync, deathmatches, item.key, function(old, sort)
+			if not room(old) then
+				return nil
+			end
+			old.players += people
+			return old, sort
+		end, OPEN_TTL)
+		if took and value then
+			return value.code, value.map
+		end
+	end
+	return nil, nil
+end
+
 -- Looks for a set to send off; if there is one, claims it, reserves a server and leaves everyone a ticket.
 local function matchmake(self, mode: string, list: { any })
 	local picked = choose(list, mode)
@@ -209,15 +241,29 @@ local function matchmake(self, mode: string, list: { any })
 			return
 		end
 	end
-	local ok, code = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
-	if not ok then
-		warn(`Couldn't reserve a server: {code}`)
-		for _, got in claimed do
-			release(got, job)
-		end
-		return
+	local people = 0
+	for _, item in claimed do
+		people += #item.value.users
 	end
-	local map = pickMap(mode)
+	local code: string?, map: string?
+	if mode == "practice" then
+		code, map = joinRunning(people)
+	end
+	if not code then
+		local ok, made, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
+		if not ok then
+			warn(`Couldn't reserve a server: {made}`)
+			for _, got in claimed do
+				release(got, job)
+			end
+			return
+		end
+		code, map = made, pickMap(mode)
+		if mode == "practice" then
+			local listing = { code = code, map = map, players = people }
+			pcall(deathmatches.SetAsync, deathmatches, serverId, listing, OPEN_TTL)
+		end
+	end
 	for _, item in claimed do
 		for _, id in item.value.users do
 			pcall(tickets.SetAsync, tickets, tostring(id), { code = code, mode = mode, map = map }, TICKET_TTL)
@@ -377,8 +423,14 @@ function QueueService.practice(self, player: Player)
 		say(self, player, "Only the party leader can start practice")
 		return
 	end
-	leaveQueue(self, player)
-	teleport(self, PartyService:members(player), "practice")
+	local before = queuedBy[player]
+	if leaveQueue(self, player) then
+		self.networker:fire(player, "state", "idle")
+		if before and before.mode == "practice" then
+			return -- that press is just leaving it
+		end
+	end
+	enter(self, PartyService:members(player), "practice")
 end
 
 function QueueService.init(self)

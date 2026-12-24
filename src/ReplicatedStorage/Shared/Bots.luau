@@ -27,10 +27,20 @@ function Bots.characters(): { Model }
 	return list
 end
 
--- Every player's body and every bot's.
+-- Every player's body and every bot's. Several things ask for it every frame, so on the server the list is kept until the
+-- next one: don't change what you are given.
+local everyone: { Model }? = nil
+if not isClient then
+	RunService.Heartbeat:Connect(function()
+		everyone = nil
+	end)
+end
 function Bots.allCharacters(): { Model }
 	if isClient then
 		return Bodies.all()
+	end
+	if everyone then
+		return everyone
 	end
 	local list = Bots.characters()
 	for _, player in Players:GetPlayers() do
@@ -38,6 +48,7 @@ function Bots.allCharacters(): { Model }
 			table.insert(list, player.Character)
 		end
 	end
+	everyone = list
 	return list
 end
 

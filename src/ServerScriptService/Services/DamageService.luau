@@ -13,6 +13,8 @@ local DamageService = {
 	onHurt = nil :: ((Model, Vector3) -> ())?, -- set by BotService: a body was hurt from there
 	ceasefire = false, -- nobody can be hurt (DeathmatchService, once someone has won)
 	absorbed = nil :: ((Model, number) -> ())?, -- set by AgentAbilities: Flame Armor just took a hit
+	attacked = nil :: ((Model) -> ())?, -- set by DeathmatchService: this body fired, threw or stabbed
+	watching = nil :: ((Model) -> ())?, -- set by TutorialService: the same
 }
 
 -- What did it: the weapon's name, which gun it is (for its picture), the kind of damage, and for bullets how many hit where.
@@ -35,6 +37,16 @@ local function add(tallies: Tallies, body: Model, who: any, amount: number, how:
 		tally.head += how.head or 0
 		tally.body += how.body or 0
 		tally.legs += how.legs or 0
+	end
+end
+
+-- This body fired, threw or stabbed.
+function DamageService.attack(character: Model)
+	if DamageService.attacked then
+		DamageService.attacked(character)
+	end
+	if DamageService.watching then
+		DamageService.watching(character)
 	end
 end
 

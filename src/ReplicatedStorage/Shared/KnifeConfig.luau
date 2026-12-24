@@ -6,15 +6,28 @@ local KnifeConfig = {
 	--   Style = how it is swung (Shared/KnifeSwing)
 	--   Spin = turns it makes in the hand as it is taken out (below 0: the other way round)
 	--   Size = how much bigger or smaller than the others it is made
-	--   Pivot = where it spins about (the finger it turns on), studs from the middle of the handle part: +X toward the end
-	--     of the handle
+	--   Pivot = where it spins about: the middle of the hole its finger goes through, studs from the middle of the handle
+	--     part: +X toward the end of the handle, +Y toward the spine
+	--   Hook = it is held in the fist, and slides out to the index finger to spin; the others have that in it already
+	--   Folds = the pins it folds about, studs from the middle of the handle part, as Pivot: Blade, the blade's on the handle
+	--     that stays in the hand, and Bite, the other handle's on the blade. Parts = which mesh each of those two is
 	Skins = {
 		{ Name = "Default", Model = "Default", Style = "Slash" },
-		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Spin = 1, Pivot = Vector3.new(0.2, 0, 0) },
+		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
 		{ Name = "T-Dagger", Model = "TDagger", Turn = 90, Style = "Stab", Size = 1.3 },
-		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.3, 0, 0) },
+		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.214, -0.169, 0) },
+		{ Name = "Combat", Model = "Combat", Turn = 90, Style = "Combat" },
+		{
+			Name = "Butterfly",
+			Model = "Butterfly",
+			Turn = 90,
+			Style = "Butterfly",
+			Folds = { Blade = Vector3.new(-0.315, 0.081, 0), Bite = Vector3.new(-0.37, 0.007, 0) },
+			Parts = { ["Butterfly_knife.001_Plane.010"] = "Blade", ["Butterfly_knife.002_Plane.011"] = "Bite" },
+		},
 	},
 	SkinAttribute = "KnifeSkin", -- on the tool: the Name of its skin
+	FoldAttribute = "Fold", -- on its parts that fold: which of its Folds they turn about
 	Scale = 0.55, -- how big it is in the world, next to the model
 
 	Damage = 55,

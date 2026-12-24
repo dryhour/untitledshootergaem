@@ -16,7 +16,9 @@ local STAND_HEIGHT = 3 -- from the floor to the middle of the root part
 
 local rng = Random.new()
 
-local SpawnService = {}
+local SpawnService = {
+	placed = nil :: ((Model) -> ())?, -- set by DeathmatchService: a new body is where it starts
+}
 
 -- How far the nearest other living player is.
 local function nearest(position: Vector3, player: Player): number
@@ -123,8 +125,8 @@ end
 
 local function place(player: Player, character: Model)
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
-	if not root then
-		return
+	if not root or player:GetAttribute("InTutorial") then
+		return -- TutorialService puts them where they belong
 	end
 	if FLAGS.TEAMS_ENABLED then
 		local spot = teamSpot(player)
@@ -136,6 +138,9 @@ local function place(player: Player, character: Model)
 	local position = findSpot(player)
 	if position and player.Character == character then
 		character:PivotTo(CFrame.new(position) * CFrame.Angles(0, rng:NextNumber(-math.pi, math.pi), 0))
+	end
+	if SpawnService.placed and player.Character == character then
+		SpawnService.placed(character)
 	end
 end
 

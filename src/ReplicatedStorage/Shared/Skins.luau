@@ -89,6 +89,8 @@ Skins.Weapons = {
 	[102] = { Name = "T-Dagger", Model = "TDagger", Knife = true },
 	[103] = { Name = "Karambit", Model = "Karambit", Knife = true },
 	[104] = { Name = "Default Knife", Model = "Default", Knife = true, Plain = true },
+	[105] = { Name = "Combat Knife", Model = "Combat", Knife = true },
+	[106] = { Name = "Butterfly Knife", Model = "Butterfly", Knife = true },
 } :: { [number]: Weapon }
 
 Skins.KNIFE_SLOT = "Knife"
@@ -159,24 +161,35 @@ end
 
 Skins.ByModel = {} :: { [string]: number } -- weapons' ids
 
--- Every skin there is, by its id.
-Skins.All = {
+-- Every skin there is, by its id. There are over two thousand, so each is made the first time it is asked for, and kept.
+-- (So looping over this only goes through those asked for already: loop over Weapons, Wraps and Conditions instead.)
+Skins.All = (setmetatable({
 	[0] = { Name = "Developer Pistol", Rarity = "Common" }, -- the starter: not from a crate
-} :: { [number]: Skin }
+} :: { [number]: Skin }, {
+	__index = function(all: any, id: any): Skin?
+		if type(id) ~= "number" then
+			return nil
+		end
+		local condition = Skins.Conditions[id // CONDITION + 1]
+		local weapon = Skins.Weapons[id % CONDITION // 100]
+		local wrap = Skins.Wraps[id % 100]
+		if not condition or not weapon or not wrap then
+			return nil
+		end
+		local skin: Skin = {
+			Name = `{condition.Name} {wrap.Name} {weapon.Name}`,
+			Rarity = if weapon.Knife and not weapon.Plain then KNIFE_RARITY else wrap.Rarity,
+			Weapon = weapon,
+			Wrap = wrap,
+			Condition = condition,
+		}
+		rawset(all, id, skin)
+		return skin
+	end,
+}) :: any) :: { [number]: Skin }
 
 for weaponId, weapon in Skins.Weapons do
 	Skins.ByModel[weapon.Model] = weaponId
-	for wrapId, wrap in Skins.Wraps do
-		for conditionId, condition in Skins.Conditions do
-			Skins.All[Skins.id(weaponId, wrapId, conditionId)] = {
-				Name = `{condition.Name} {wrap.Name} {weapon.Name}`,
-				Rarity = if weapon.Knife and not weapon.Plain then KNIFE_RARITY else wrap.Rarity,
-				Weapon = weapon,
-				Wrap = wrap,
-				Condition = condition,
-			}
-		end
-	end
 end
 
 return Skins

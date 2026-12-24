@@ -24,28 +24,12 @@ type Air = { off: boolean, fall: number, rise: number }
 local airs: { [Model]: Air } = byInstance()
 local JUMP_SPEED = MovementSimulation.jumpSpeed()
 local DEFAULT_SOUNDS = { "Running", "Jumping", "Landing" } -- Roblox's own, on the root part
-local warned: { [string]: boolean } = {}
 
 local FootstepController = {}
 
 -- How far apart the feet land in the walk and run animations.
 local function stepLength(speed: number): number
 	return 1.5 + 0.2 * speed
-end
-
-local function findSound(name: string, folderName: string?): Sound?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local sounds = assets and assets:FindFirstChild("Sounds")
-	local folder = if folderName then sounds and sounds:FindFirstChild(folderName) else sounds
-	local sound = folder and folder:FindFirstChild(name)
-	if sound and sound:IsA("Sound") then
-		return sound
-	end
-	if not warned[name] then
-		warned[name] = true
-		warn(`No sound called "{name}" in Assets.Sounds{if folderName then "." .. folderName else ""}`)
-	end
-	return nil
 end
 
 -- What the character stands on, or nil in the air. `reach`: how far under its feet that can be.
@@ -58,15 +42,12 @@ local function floorUnder(character: Model, humanoid: Humanoid, root: BasePart, 
 	return workspace:Raycast(root.Position, Vector3.new(0, -legs - (reach or 0.5), 0), params)
 end
 
-local function playFrom(root: Instance, source: Sound, volume: number)
+local function playFrom(root: Instance, source: string, volume: number)
 	Audio.play("Footstep", root, { Sound = source, Volume = volume })
 end
 
 local function playStep(root: Instance, material: Enum.Material, speed: number)
-	local source = findSound(Config.Surfaces[material] or Config.Default, "Footsteps")
-	if source then
-		playFrom(root, source, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
-	end
+	playFrom(root, Config.Surfaces[material] or Config.Default, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
 end
 
 -- Jumps and landings. They go by how the body moves, since only its own player knows when it jumps.
@@ -92,10 +73,8 @@ local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): 
 			if under then
 				EffectsController:landDust(under, air.fall / JUMP_SPEED)
 			end
-			local source = findSound("Land")
-			if source then
-				playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
-			end
+			local source = under and Config.LandSurfaces[Ground.material(under)] or Config.LandDefault
+			playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
 		end
 		air.off, air.fall, air.peak = false, 0, -math.huge
 	end
@@ -105,10 +84,7 @@ local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): 
 		air.peak = math.max(air.peak, height)
 	end
 	if jumped then
-		local source = findSound("Jump")
-		if source then
-			playFrom(root, source, Config.JumpVolume)
-		end
+		playFrom(root, Config.Jump, Config.JumpVolume)
 	end
 	return landed
 end
@@ -187,12 +163,9 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	if off then
 		if not walk.off and velocity.Y > JUMP_SPEED * 0.3 then
-			local source = findSound("Jump")
-			if source then
-				heard(function(at)
-					playFrom(at, source, Config.JumpVolume)
-				end)
-			end
+			heard(function(at)
+				playFrom(at, Config.Jump, Config.JumpVolume)
+			end)
 		end
 		walk.off = true
 		walk.peak = math.max(walk.peak or -math.huge, position.Y)
@@ -200,14 +173,14 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 		return
 	end
 	if walk.off then
-		local source = findSound("Land")
-		if source and (walk.peak or position.Y) - position.Y >= Config.LandHeight then
+		if (walk.peak or position.Y) - position.Y >= Config.LandHeight then
 			local volume = Config.LandVolume * math.clamp((walk.fall or 0) / JUMP_SPEED, 0.5, Config.LandLoudest)
+			local floor = if far then nil else floorAt(position)
+			local source = floor and Config.LandSurfaces[Ground.material(floor)] or Config.LandDefault
 			heard(function(at)
 				playFrom(at, source, volume)
 			end)
 			walk.travelled = 0
-			local floor = not far and floorAt(position)
 			if floor then
 				EffectsController:landDust(floor, (walk.fall or 0) / JUMP_SPEED, true)
 			end

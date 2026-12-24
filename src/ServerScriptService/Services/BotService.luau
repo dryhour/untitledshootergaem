@@ -2964,22 +2964,22 @@ end
 -- reloading, planting or defusing, crouching), it warns once with what the bot was doing. Output reads
 -- "BotService: BOT Ace keeps changing Held (Scout, Defenders): ..."
 local WATCHED = { "Held", "Reloading", "BombUse", "Crouch" }
+local seen: { [string]: string } = {} -- the same table for every bot, every frame
 local function watchFlips(brain: Brain, now: number)
 	local character = brain.character
 	local tool = Held.get(brain.bot)
-	local seen = {
-		Held = if tool then tool.Name else "",
-		Reloading = if tool then tostring(tool:GetAttribute("Reloading")) else "",
-		BombUse = tostring(character:GetAttribute(CharacterPose.BombCrouchAttribute)),
-		Crouch = tostring(character:GetAttribute(CharacterPose.CrouchAttribute)),
-	}
+	seen.Held = if tool then tool.Name else ""
+	seen.Reloading = if tool then tostring(tool:GetAttribute("Reloading")) else ""
+	seen.BombUse = tostring(character:GetAttribute(CharacterPose.BombCrouchAttribute))
+	seen.Crouch = tostring(character:GetAttribute(CharacterPose.CrouchAttribute))
 	local flips = brain.flips
 	if not flips then
-		flips = { last = seen, times = {}, warnAt = 0 }
+		flips = { last = table.clone(seen), times = {}, warnAt = 0 }
 		brain.flips = flips
 	end
 	for _, name in WATCHED do
 		if seen[name] ~= flips.last[name] then
+			flips.last[name] = seen[name]
 			local times = flips.times[name] or {}
 			flips.times[name] = times
 			table.insert(times, now)
@@ -2997,7 +2997,6 @@ local function watchFlips(brain: Brain, now: number)
 			end
 		end
 	end
-	flips.last = seen
 end
 
 local function step(brain: Brain, dt: number, now: number)
@@ -3017,6 +3016,10 @@ local function step(brain: Brain, dt: number, now: number)
 	brain.deadAt = nil
 	if brain.character ~= character then
 		bind(brain, character)
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:GetAttribute("Frozen") then
+		return -- a deathmatch's countdown: no looking about, aiming or walking until it ends
 	end
 	if now >= brain.nextThink then
 		brain.nextThink = now + rng:NextNumber(TICK.Min, TICK.Max)
@@ -3185,6 +3188,9 @@ function BotService.init(_self)
 			end
 		end
 		wasLocked = locked
+		if workspace:GetAttribute("TutorialOnly") then
+			return -- nobody here but the tutorial: the bots stand still
+		end
 		local now = os.clock()
 		for bot, brain in brains do
 			local ok, problem = pcall(step, brain, dt, now)

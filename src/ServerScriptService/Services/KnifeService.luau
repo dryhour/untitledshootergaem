@@ -74,6 +74,7 @@ local function build(skin: any): Tool?
 	table.insert(parts, handle)
 	for _, part in parts do
 		if part ~= handle then
+			part:SetAttribute(Config.FoldAttribute, skin.Parts and skin.Parts[part.Name])
 			part.Name = "Blade"
 			local weld = Instance.new("WeldConstraint")
 			weld.Part0, weld.Part1 = handle, part
@@ -159,6 +160,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	end
 	nextSwing[player] = math.max(now, nextSwing[player] or 0) + Config.Interval
 	BombService:stopUse(player) -- no defusing meanwhile
+	DamageService.attack(character)
 	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style, direction)
 	if GunService.onFire then
 		GunService.onFire(player, tool) -- for the kill cam

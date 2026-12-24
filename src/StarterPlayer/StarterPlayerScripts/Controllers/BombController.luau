@@ -16,8 +16,10 @@ local Bomb = require(Shared:WaitForChild("Bomb"))
 local BombFx = require(Shared:WaitForChild("BombFx"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
+local HandPose = require(Shared:WaitForChild("HandPose"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local GrenadeController = require(script.Parent.GrenadeController)
@@ -50,9 +52,16 @@ local PRESS = 0.1 -- studs in to a key
 -- Defusing: the kit in the left hand, the right one working on it.
 local KIT_AT = CFrame.new(-0.08, -0.78, -1.75) * CFrame.Angles(math.rad(48), math.rad(6), 0)
 local KIT_UP = 0.28 -- seconds it takes to come up, and to go
-local KIT_LEFT = ViewmodelController.gripPose(Vector3.new(-0.46, -0.02, 0.1), Vector3.new(-0.5, -0.4, 0.75), Vector3.new(0.2, 1, -0.2))
+-- the left hand on its side, measured on the model: the fingers flat under it and the thumb over its frame, off the keys
+local KIT_LEFT = ViewmodelController.gripPose(Vector3.new(-0.42, -0.06, 0.08), Vector3.new(-0.75, -0.1, 0.65), Vector3.new(-0.3, 0.6, -0.7))
+	* HandPose.place({ -0.009, 0.137, -0.084, -23.9, 11.5, -54.8 })
+local KIT_FINGERS = HandPose.pose({ 3, 27, 23, -4 }, { 33, 11, 10, -3 }, { 42, 2, 9, 1 }, { 37, 8, 10, -1 }, { 14, -8, 3, 7 })
 local KIT_BAR = 0.62 -- studs long, how far along it is
+local KIT_BAR_AT = Vector3.new(0, 0.058, -0.07) -- in the slot on its screen
 local KIT_TAPS = 3.1 -- a second
+local KIT_LIFT = 0.1 -- studs the fingertip comes up between two keys
+local TYPING_WRIST, TYPING_THUMB = Vector3.new(0.4, 0.62, 0.65), Vector3.new(-1, 0.15, 0) -- the ways those point, on the kit
+local FINGERTIP = Vector3.new(-0.26, -0.367, -0.141) -- of the index finger, from the hand's grip, with HandPose's Point
 
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 80)
@@ -76,7 +85,7 @@ type Using = { kind: "plant" | "defuse", since: number, root: BasePart, input: I
 local using: Using? = nil
 
 -- The defuse kit, while it is up: `up` is how far, 0 to 1
-type Kit = { viewmodel: any, screen: BasePart?, bar: BasePart?, up: number, taps: number }
+type Kit = { viewmodel: any, bar: BasePart?, up: number, taps: number }
 local kit: Kit? = nil
 local typed = 0 -- keys pressed of the code so far
 
@@ -383,37 +392,53 @@ local function plantPose(progress: number): (CFrame, CFrame?)
 	return LIFTED_AT:Lerp(FLOOR_AT, fall * fall), nil
 end
 
--- A small tablet with a screen, keys and a bar for how far along it is. Its parts are only for ViewmodelController to copy.
+-- Where the kit's keys are on it: the middle of each one's top. 0 to 7, in two rows.
+local function keyAt(index: number): Vector3
+	return Vector3.new(-0.27 + (index % 4) * 0.18, 0.083, 0.08 + (index // 4) * 0.13)
+end
+
+-- The right hand with its fingertip at `spot` on the kit.
+local function typingAt(spot: Vector3): CFrame
+	local hand = ViewmodelController.gripPose(Vector3.zero, TYPING_WRIST, TYPING_THUMB)
+	return hand + (spot - hand * FINGERTIP)
+end
+
+-- The Defuser in Assets.Models.Gadgets, with a bar on its screen for how far along it is. Its pivot is the middle of its case,
+-- which is where the unseen part it is held by goes. Nil without the model.
 local function buildKit(): Kit?
+	local case = GadgetLooks.model("Defuser")
+	if not case then
+		return nil
+	end
 	local model = Instance.new("Model")
-	local function piece(name: string, size: Vector3, at: Vector3, color: Color3, material: Enum.Material): Part
-		local new = Instance.new("Part")
-		new.Name = name
-		new.Size = size
-		new.CFrame = CFrame.new(at)
-		new.Color = color
-		new.Material = material
-		new.Parent = model
-		return new
+	case:PivotTo(CFrame.identity)
+	case.Parent = model
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.one * 0.1
+	handle.Transparency = 1
+	handle.CFrame = CFrame.identity
+	handle.Parent = model
+	local bar = Instance.new("Part")
+	bar.Name = "Bar"
+	bar.Size = Vector3.new(KIT_BAR, 0.02, 0.05)
+	bar.CFrame = CFrame.new(KIT_BAR_AT)
+	bar.Color = BLUE
+	bar.Material = Enum.Material.Neon
+	bar.Parent = model
+	local viewmodel: any = ViewmodelController:buildItem(model :: any, handle, 1, typingAt(keyAt(0)), KIT_LEFT)
+	local surface, drawn = case:FindFirstChildOfClass("SurfaceAppearance"), viewmodel and viewmodel.gun:FindFirstChild("Defuser")
+	if surface and drawn then
+		surface:Clone().Parent = drawn -- (buildItem leaves out what is in a part)
 	end
-	local dark, grey = Color3.fromRGB(38, 42, 50), Color3.fromRGB(92, 98, 110)
-	local body = piece("Handle", Vector3.new(0.86, 0.1, 0.6), Vector3.zero, dark, Enum.Material.SmoothPlastic)
-	piece("Rim", Vector3.new(0.92, 0.06, 0.66), Vector3.new(0, -0.01, 0), grey, Enum.Material.Metal)
-	piece("Screen", Vector3.new(0.7, 0.02, 0.24), Vector3.new(0, 0.05, -0.13), Color3.fromRGB(24, 74, 112), Enum.Material.Neon)
-	piece("Bar", Vector3.new(KIT_BAR, 0.02, 0.05), Vector3.new(0, 0.062, -0.07), BLUE, Enum.Material.Neon)
-	piece("Aerial", Vector3.new(0.05, 0.05, 0.34), Vector3.new(0.34, 0, -0.42), grey, Enum.Material.Metal)
-	for index = 0, 7 do
-		local at = Vector3.new(-0.27 + (index % 4) * 0.18, 0.055, 0.08 + (index // 4) * 0.13)
-		piece("Key", Vector3.new(0.12, 0.03, 0.08), at, if index == 7 then BLUE else grey, Enum.Material.SmoothPlastic)
-	end
-	local right = ViewmodelController.gripPose(Vector3.new(0.1, 0.25, 0.15), Vector3.new(0.6, 0.5, 0.7), Vector3.new(-0.6, 0.6, 0))
-	local viewmodel: any = ViewmodelController:buildItem(model :: any, body, 1, right, KIT_LEFT)
 	model:Destroy()
 	if not viewmodel then
 		return nil
 	end
 	viewmodel.staysUp = true -- while what we hold goes down
-	return { viewmodel = viewmodel, screen = viewmodel.gun:FindFirstChild("Screen"), bar = viewmodel.gun:FindFirstChild("Bar"), up = 0, taps = 0 }
+	viewmodel.grips = { Right = HandPose.Poses.Point, Left = KIT_FINGERS }
+	viewmodel.fingers.Right = HandPose.Poses.Point -- (it has no trigger)
+	return { viewmodel = viewmodel, bar = viewmodel.gun:FindFirstChild("Bar"), up = 0, taps = 0 }
 end
 
 local function updateKit(dt: number, time: number)
@@ -442,15 +467,16 @@ local function updateKit(dt: number, time: number)
 		now.taps = key
 		Audio.play("DefuseKey")
 	end
-	local spot = Vector3.new(-0.2 + ((key * 5) % 4) * 0.17, 0.24 - 0.12 * push, 0.12 + (key * 3 % 2) * 0.12)
-	now.viewmodel.right = ViewmodelController.gripPose(spot, Vector3.new(0.6, 0.5, 0.7), Vector3.new(-0.6, 0.6, 0))
+	-- over to the next key (all eight in turn), and down on it
+	local spot = keyAt((key - 1) * 5 % 8):Lerp(keyAt(key * 5 % 8), smooth(beat % 1 / 0.35))
+	now.viewmodel.right = typingAt(spot + Vector3.new(0, KIT_LIFT * (1 - push), 0))
 	local sway = CFrame.new(math.sin(time * 1.7) * 0.012, math.sin(time * 2.3) * 0.01 - 1.5 * (1 - up), 0.3 * (1 - up))
 	ViewmodelController:pivotTo(now.viewmodel, camera.CFrame * sway * KIT_AT)
-	local bar, screen = now.bar, now.screen
-	if bar and screen then
+	local bar = now.bar
+	if bar then
 		local long = math.max(KIT_BAR * progress, 0.02)
 		bar.Size = Vector3.new(long, bar.Size.Y, bar.Size.Z)
-		bar.CFrame = screen.CFrame * CFrame.new((long - KIT_BAR) / 2, 0.012, 0.06)
+		bar.CFrame = now.viewmodel.body.CFrame * CFrame.new(KIT_BAR_AT + Vector3.new((long - KIT_BAR) / 2, 0, 0))
 		bar.Color = if math.floor(time * 6) % 2 == 0 or progress < 0.85 then BLUE else WHITE
 	end
 end

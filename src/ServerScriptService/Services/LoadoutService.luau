@@ -22,6 +22,7 @@ local rng = Random.new()
 local LoadoutService = {
 	kit = nil :: ((any) -> ())?, -- set by MatchService: what they have bought
 	ladderGun = nil :: ((any) -> string?)?, -- set by GunGameService
+	main = nil :: ((any) -> string?)?, -- set by DeathmatchService: the main gun they chose, if they did
 	knife = nil :: ((any) -> ())?, -- set by KnifeService: gives them theirs
 }
 
@@ -114,6 +115,15 @@ function LoadoutService.init(self)
 		end
 		local ladderGun = if FLAGS.GUN_GAME and LoadoutService.ladderGun then (LoadoutService.ladderGun :: any)(player) else nil
 		local guns: { string } = if ladderGun then { ladderGun } else spawnGuns()
+		local main = if not ladderGun and self.main then self.main(player) else nil
+		if main then
+			guns = table.clone(guns)
+			for index, gunType in guns do
+				if GunConfig[gunType].Slot == GunConfig[main].Slot then
+					guns[index] = main
+				end
+			end
+		end
 		for _, gunType in guns do
 			self:give(player, gunType)
 		end

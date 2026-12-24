@@ -1,5 +1,5 @@
--- Player side of the grenade: press to pull the pin, let go to throw, and the flight and blast
--- everyone sees, hears and feels. The server (GrenadeService) decides what it does.
+-- Player side of the grenade: press to pull the pin, let go to throw (Shared/GadgetPose has the moves), and the flight
+-- and blast everyone sees, hears and feels. The server (GrenadeService) decides what it does.
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
@@ -16,6 +16,10 @@ local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
+local GrenadeParts = require(Shared:WaitForChild("GrenadeParts"))
+local GadgetPose = require(Shared:WaitForChild("GadgetPose"))
+local Bodies = require(Shared:WaitForChild("Bodies"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local GrenadeFlight = require(Shared:WaitForChild("GrenadeFlight"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local CoverController = require(script.Parent.CoverController)
@@ -27,11 +31,8 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
--- Where the grenade in hand sits, in camera space
-local HELD = CFrame.new(0.42, -0.74, -1.95) * CFrame.Angles(math.rad(8), math.rad(3), math.rad(-8))
-local HELD_SCALE = 0.6 -- and how big it is drawn there
-local WOUND = CFrame.new(0.25, 0.12, 0.3) -- where it is drawn back to while held ready
-local WIND_TIME = 0.15 -- how long drawing it back takes
+local REFUSED = 1 -- seconds after a throw with it still in hand: the server didn't have it, so it can be tried again
+local DROPPED, LOBBED = 20, 65 -- studs/second: one starting slower than this was only dropped, or was lobbed
 
 local context = Instance.new("InputContext")
 context.Name = "GrenadeContext"
@@ -52,11 +53,29 @@ lobAction.Parent = context
 context.Parent = script
 
 local held: Tool? = nil
-local viewmodel: any = nil -- from ViewmodelController
-local motion: any = nil -- how it sways, from ViewmodelMotion
+-- One in our hands on screen, and how far it is.
+type View = {
+	vm: any, -- from ViewmodelController
+	motion: any, -- how it sways, from ViewmodelMotion
+	kind: string, -- as GadgetPose has it
+	pin: BasePart?, -- these two if it came apart (GrenadeParts), and where they are on it
+	lever: BasePart?,
+	pinRest: CFrame,
+	leverRest: CFrame,
+	pulledAt: number?, -- when the button went down
+	lob: boolean,
+	thrownAt: number?, -- when the arm starts forward (maybe still to come)
+	leverFrom: CFrame?, -- where the lever was as it left the hand, in camera space
+	rang: boolean?, -- the pin's sound is played, and the throw's
+	tossed: boolean?,
+}
+local view: View? = nil
+local after: View? = nil -- the arm after a throw, when what it threw is no longer ours
 local shake = 0 -- 0 to 1, falling back to 0
 local shaken = Vector2.zero -- degrees the shake has the view turned by now
 local cooking: number? = nil -- when the pin was pulled, while it is still in hand
+local throwAt: number? = nil -- let go of: when the arm starts forward
+local sent = false -- and the server has been told
 local lobbing = false -- it is held for a lob (right click) rather than a throw
 
 type Flying = { state: GrenadeFlight.State, last: Vector3, model: Model, spin: CFrame, waiting: number, thrower: Player? }
@@ -69,43 +88,69 @@ local function isSmoke(tool: Instance): boolean
 	return CollectionService:HasTag(tool, "SmokeGrenade")
 end
 
-local function drawnBack(): number
-	return if cooking then math.clamp((os.clock() - cooking) / WIND_TIME, 0, 1) else 0
+-- It leaves the hand now.
+local function send()
+	if cooking and held and not sent then
+		sent = true
+		GrenadeController.networker:fire("throw", camera.CFrame.LookVector, lobbing)
+	end
 end
 
+-- Lets go: once the pin is out, the arm throws it.
 local function throw()
-	if cooking and held then
-		cooking = nil
+	if cooking and held and not throwAt then
+		local starts = math.max(os.clock(), cooking + GadgetPose.Ready)
+		throwAt = starts
 		context.Enabled = false -- one throw
-		GrenadeController.networker:fire("throw", camera.CFrame.LookVector, lobbing)
+		if view then
+			view.thrownAt = starts
+		end
 	end
 end
 
 local function refreshInput()
 	if held == nil then
-		cooking = nil -- before the context goes off, or that would count as letting go
+		cooking, throwAt, sent = nil, nil, false -- before the context goes off, or that would count as letting go
 	elseif MouseController.free then
 		throw() -- the pin is out, so there is no calling it off
 	end
-	context.Enabled = held ~= nil and not MouseController.free
+	context.Enabled = held ~= nil and throwAt == nil and not MouseController.free
+end
+
+local function clear(old: View?)
+	if old then
+		ViewmodelController:destroy(old.vm)
+	end
 end
 
 local function unequip()
-	held = nil
-	if viewmodel then
-		ViewmodelController:destroy(viewmodel)
-		viewmodel = nil
+	if throwAt then
+		send() -- something else taken out in the middle of a throw: before the server hears of that, or it would be dropped
 	end
+	held = nil
+	if view and view.thrownAt and sent then
+		clear(after)
+		after = view -- the arm finishes
+	else
+		clear(view)
+	end
+	view = nil
 	refreshInput()
 end
 
-local gripPose = ViewmodelController.gripPose
-local RIGHT_HAND = gripPose(Vector3.new(0.12, -0.17, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.35, 1, 0.4)) -- closed round it
-local LEFT_HAND = gripPose(Vector3.new(-0.2, 0.16, 0.03), Vector3.new(-0.45, -0.7, 0.6), Vector3.new(0.5, 0.8, 0.4)) -- on the pin
-local PIN_PULLED = CFrame.new(-0.55, -0.1, 0.35) -- from there, once it is out
+local function kindOf(tool: Instance): string
+	return if isSmoke(tool) then "Smoke" elseif tool:GetAttribute("Kind") == "Flash" then "Flash" else "Grenade"
+end
 
 -- How one is held, for the kill cam.
-GrenadeController.Held = { Offset = HELD, Scale = HELD_SCALE, Right = RIGHT_HAND, Left = LEFT_HAND }
+local still = GadgetPose.grenade("Grenade")
+GrenadeController.Held = {
+	Offset = still.at,
+	Scale = GadgetPose.GrenadeScale,
+	Right = still.right,
+	Left = still.left,
+	Grips = { Right = still.rightFingers, Left = still.leftFingers },
+}
 
 local function equip(tool: Tool)
 	unequip()
@@ -114,8 +159,34 @@ local function equip(tool: Tool)
 	if not handle or held ~= tool then
 		return
 	end
-	viewmodel = ViewmodelController:buildItem(tool, handle, HELD_SCALE, RIGHT_HAND, LEFT_HAND)
-	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
+	local kind = kindOf(tool)
+	local first = GadgetPose.grenade(kind)
+	local pieces = GrenadeParts.build(handle)
+	local source = pieces or tool
+	local vm = ViewmodelController:buildItem(
+		source :: any,
+		source:FindFirstChild("Handle") :: BasePart,
+		GadgetPose.GrenadeScale,
+		first.right,
+		first.left
+	)
+	if pieces then
+		pieces:Destroy()
+		handle.LocalTransparencyModifier = 1
+	end
+	if vm then
+		local pin, lever = vm.gun:FindFirstChild("Pin"), vm.gun:FindFirstChild("Lever")
+		view = {
+			vm = vm,
+			motion = ViewmodelMotion.new(GunConfig.Base.Springs),
+			kind = kind,
+			pin = pin,
+			lever = lever,
+			pinRest = if pin then vm.body.CFrame:ToObjectSpace(pin.CFrame) else CFrame.identity,
+			leverRest = if lever then vm.body.CFrame:ToObjectSpace(lever.CFrame) else CFrame.identity,
+			lob = false,
+		}
+	end
 	refreshInput()
 end
 
@@ -139,7 +210,11 @@ local function watch(character: Model)
 			equip(child)
 		end
 	end)
-	humanoid.Died:Connect(unequip)
+	humanoid.Died:Connect(function()
+		unequip()
+		clear(after)
+		after = nil
+	end)
 end
 
 -- The explosion from Assets.Effects, plus a flash of light. Each emitter in it says how many
@@ -217,6 +292,10 @@ end
 -- Called by GrenadeService: someone has thrown one.
 function GrenadeController.flying(_self, id: number, position: Vector3, velocity: Vector3, smoke: boolean, thrower: Player?, flash: boolean?)
 	ReplayLog.event("throw", nil, { id = id, position = position, velocity = velocity, smoke = smoke, flash = flash })
+	local speed = velocity.Magnitude
+	if thrower and speed > DROPPED and not ReplayLog.ignoring() then
+		CharacterPose.throw(Bodies.of(thrower), speed < LOBBED)
+	end
 	local model = Instance.new("Model")
 	model.Name = "Grenade"
 	local parts = GrenadeFlight.parts(smoke, flash)
@@ -445,6 +524,38 @@ function GrenadeController.brokenBefore(_self, blasts: { any })
 	CoverController:catchUp(blasts)
 end
 
+-- Moves one in our hands.
+local function draw(shown: View, dt: number, now: number)
+	local ready = if shown.pulledAt then now - shown.pulledAt else nil
+	local thrown = if shown.thrownAt and now >= shown.thrownAt then now - shown.thrownAt else nil
+	if ready and ready >= GadgetPose.PinOut and not shown.rang then
+		shown.rang = true
+		Audio.play("GrenadePin")
+	end
+	if thrown and not shown.tossed then
+		shown.tossed = true
+		Audio.play("GrenadeToss")
+	end
+	local frame = GadgetPose.grenade(shown.kind, ready, shown.lob, thrown)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local lowered, moved = shown.motion:step(dt, root, 0)
+	ViewmodelController:handle(shown.vm, frame, lowered * moved)
+	local body, lever = shown.vm.body.CFrame, shown.lever
+	if shown.pin then
+		shown.pin.CFrame = body * (frame.pin or CFrame.identity) * shown.pinRest
+	end
+	if lever then
+		if frame.gone then
+			local from = shown.leverFrom or camera.CFrame:ToObjectSpace(body * shown.leverRest)
+			shown.leverFrom = from
+			local off = GadgetPose.lever((thrown or 0) - GadgetPose.Release)
+			lever.CFrame = camera.CFrame * CFrame.new(from.Position) * off * from.Rotation
+		else
+			lever.CFrame = body * shown.leverRest
+		end
+	end
+end
+
 local function update(dt: number)
 	fly(dt)
 
@@ -460,12 +571,25 @@ local function update(dt: number)
 		camera.CFrame *= CFrame.Angles(math.rad(delta.X), math.rad(delta.Y), math.rad(roll))
 	end
 
-	if viewmodel then
-		local back = drawnBack()
-		viewmodel.left = LEFT_HAND:Lerp(PIN_PULLED * LEFT_HAND, back)
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local lowered, moved = motion:step(dt, root, 0)
-		ViewmodelController:pivotTo(viewmodel, camera.CFrame * HELD * CFrame.identity:Lerp(WOUND, back) * lowered * moved)
+	local now = os.clock()
+	if throwAt and not sent and now >= throwAt + GadgetPose.Release then
+		send()
+	end
+	if view then
+		draw(view, dt, now)
+	end
+	if after then
+		if now >= (after.thrownAt or 0) + GadgetPose.ThrowTime then
+			clear(after)
+			after = nil
+		else
+			draw(after, dt, now)
+		end
+	end
+	if held and sent and throwAt and now >= throwAt + REFUSED then
+		sent = false
+		throwAt = nil
+		equip(held)
 	end
 end
 
@@ -489,10 +613,27 @@ end
 
 function GrenadeController.start(self)
 	self.networker:fire("ready")
+	Audio.keep({ "GrenadePin" })
+	task.spawn(function() -- their pins and levers cut loose, ready for the first one taken out
+		local models = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Models")
+		local grenade, gadgets = models:WaitForChild("Grenade", 30), models:WaitForChild("Gadgets", 30)
+		for _, source in
+			{
+				grenade and grenade:WaitForChild("Body", 10),
+				gadgets and gadgets:WaitForChild("Flashbang", 10),
+				gadgets and gadgets:WaitForChild("Smoke", 10),
+			} :: { Instance }
+		do
+			GrenadeParts.prepare(source)
+		end
+	end)
 	local function pull(lob: boolean)
 		if held and not cooking and not MouseController.free and not RoundController:refuseThrow() then
 			cooking = os.clock()
 			lobbing = lob
+			if view then
+				view.pulledAt, view.lob = cooking, lob
+			end
 			if not isSmoke(held) then -- smoke can be held ready as long as you like
 				self.networker:fire("cook")
 			end

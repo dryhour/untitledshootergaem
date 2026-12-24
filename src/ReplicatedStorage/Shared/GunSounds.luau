@@ -1,6 +1,9 @@
 -- The sounds of guns and of being shot, in terms of what happens. Which recording a gun uses for what is the Sounds table
 -- of its GunConfig entry: Fire, Reload, ReloadTactical, Shell, Cycle, Equip and Rack.
+local Players = game:GetService("Players")
+
 local Shared = script.Parent
+local Agents = require(Shared:WaitForChild("Agents"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
@@ -56,9 +59,11 @@ function GunSounds.playHeadshot(position: Vector3)
 	Audio.play("Headshot", position)
 end
 
--- We were hit by a bullet. Only we hear it.
+-- We were hit by a bullet. Only we hear it, in our agent's voice (Agents: Voice).
 function GunSounds.playPain()
-	Audio.play("Pain")
+	local id = Players.LocalPlayer:GetAttribute("Agent")
+	local agent: any = id and Agents.All[id]
+	Audio.play("Pain", nil, if agent and agent.Voice == "Female" then { Sound = "PlayerSounds/Hurt/FemaleHurt" } else nil)
 end
 
 -- The trigger was pulled with nothing in the magazine. Only we hear it.

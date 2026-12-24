@@ -55,6 +55,9 @@ end
 
 -- Gives a player their one life for this round.
 local function spawnPlayer(player: Player)
+	if player:GetAttribute("InTutorial") then
+		return
+	end
 	waitForTeam(player)
 	player.ReplicationFocus = nil
 	if not pcall(Spawner.spawn, player) then
@@ -232,6 +235,20 @@ function RoundService.play(self)
 		self.onEnd(BombService:outcome()) -- MatchService
 	end
 	task.wait(Config.NextRound)
+end
+
+-- The match was called off in the middle of a round (MatchService.halt, which has stopped the thread playing it).
+function RoundService.stop(self)
+	playing, joinable = false, false
+	buyEnds, roundEnds = 0, 0
+	GrenadeService:lockUntil(0)
+	GrenadeService:reset()
+	AbilityService:reset()
+	InventoryService:clear()
+	BombService:clear()
+	setWalls(true)
+	self.networker:fireAll("buying", 0)
+	self.networker:fireAll("ended")
 end
 
 function RoundService.init(self)

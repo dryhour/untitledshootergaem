@@ -51,7 +51,7 @@ local function usable(): boolean
 	if player:GetAttribute("Rifting") then
 		return false -- through a Voltage Rift: the weapon comes back by itself after (AbilityAim)
 	end
-	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
+	if player:GetAttribute("InTutorial") or not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
 		return true
 	end
 	local state = MatchController.current

@@ -109,6 +109,7 @@ end
 local function update()
 	local state = MatchController.current
 	local shown = state ~= nil and (state.phase == "playing" or state.phase == "ended") and Hud.picked()
+		and not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial")
 	bar.Visible = shown
 	if not shown then
 		opened = false -- it opens again next game

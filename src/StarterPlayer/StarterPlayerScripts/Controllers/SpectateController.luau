@@ -194,6 +194,7 @@ function SpectateController.shot(_self, tool: Instance?)
 	local shell = now.vm.shell
 	EffectsController:muzzleFlash(now.fx, cfg, shell and ViewmodelController:toWorld(shell.CFrame).Position)
 	now.slide:fire()
+	ViewmodelController:shot(now.vm)
 	now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))
 	now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
 	local template = now.vm.shell

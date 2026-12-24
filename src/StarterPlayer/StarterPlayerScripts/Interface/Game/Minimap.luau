@@ -1697,6 +1697,7 @@ function Minimap.start(_self)
 	end)
 	while true do
 		holder.Visible = os.clock() - heard < STALE and Hud.picked()
+			and not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial")
 		if opened and not holder.Visible then
 			Minimap.setOpen(false)
 		end

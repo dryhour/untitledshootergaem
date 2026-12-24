@@ -18,8 +18,8 @@ GadgetLooks.WHEEL = "RollingWheel" -- the tag of a wheel that turns as what it i
 GadgetLooks.Grips = {
 	-- its end in the palm
 	C4 = CFrame.new(0.4, -0.1, 0.1, -0.282216, 0.928463, 0.241476, 0.188144, 0.300385, -0.935078, -0.940721, -0.218462, -0.259458),
-	-- upright in the fist, its button over the thumb
-	C4Detonator = CFrame.new(0, -0.12, -0.06, 0.099504, -0.990148, -0.098523, 0, 0.099015, -0.995086, 0.995037, 0.099015, 0.009852),
+	-- upright in the fist, the fingers round its grooves and the thumb over its button (as Shared/GadgetPose has our own)
+	C4Detonator = CFrame.new(-0.163, -0.006, 0.006, -1, 0, 0, 0, -0.139173, -0.990268, 0, -0.990268, 0.139173),
 	-- by one of its side handles
 	Spike = CFrame.new(0.7, -0.07, 0, -0.340755, 0.93828, 0.059309, 0.340755, 0.182054, -0.922357, -0.876226, -0.294088, -0.381759),
 } :: { [string]: CFrame }

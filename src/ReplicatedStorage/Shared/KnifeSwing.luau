@@ -29,6 +29,7 @@ export type Style = {
 	Lean: Vector3, -- how far the view goes with the first swing: down, across and over (degrees); the second mirrors it
 	Turn: CFrame?, -- the knife, from where a pose puts the plain knife; none: just where the pose has it
 	Hold: CFrame?, -- the hand on the knife, in the knife's space, for a style whose poses are the fist's
+	Marks: { string }?, -- what each swing leaves on a wall (EffectsController.slash), if not what the style is called
 }
 
 local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
@@ -132,14 +133,110 @@ local UP_SLASH: Path = {
 }
 -- The fist at no turn, in camera space: the wrist (its +Y) back toward the eyes and the thumb (its -Z) up.
 local FIST = CFrame.fromMatrix(Vector3.zero, Vector3.xAxis, Vector3.zAxis, -Vector3.yAxis)
-local RING_GRIP = 0.08 -- how far from the middle of the handle toward the ring the fist closes (studs)
+local RING_GRIP = Vector3.new(0, -0.073, -0.012) -- the middle of the handle in the fist, for its ring to be on the index finger (studs)
 -- The karambit in the fist (in the fist's space): toward the ring is toward the thumb, its spine toward the wrist.
-local HOOK_IN_FIST = CFrame.fromMatrix(Vector3.new(0, 0, RING_GRIP), -Vector3.zAxis, Vector3.yAxis)
+local HOOK_IN_FIST = CFrame.fromMatrix(RING_GRIP, -Vector3.zAxis, Vector3.yAxis)
+
+-- The combat knife: heavy. Hacked down from over the shoulder to the left hip, ripped back up the same way, then run
+-- straight in and twisted.
+local COMBAT_REST: Pose = { 0.6, -0.6, -1.75, 64, 28, -10 }
+local HACK: Path = {
+	{ at = 0.11, pose = { 0.9, -0.2, -1.5, 78, -30, -40 } },
+	{ at = 0.165, pose = { 0.6, -0.3, -1.9, 52, -34, -46 } },
+	{ at = 0.21, pose = { 0.12, -0.45, -2.1, 26, -20, -52 } },
+	{ at = 0.27, pose = { -0.32, -0.62, -1.9, 4, 30, -50 } },
+	{ at = 0.37, pose = { -0.45, -0.7, -1.72, 2, 52, -42 } },
+	{ at = 0.54, pose = { -0.4, -0.72, -1.68, 10, 52, -34 } },
+	{ at = 0.88, pose = COMBAT_REST },
+}
+local RIP: Path = {
+	{ at = 0.1, pose = { -0.45, -0.7, -1.6, 4, 66, 110 } },
+	{ at = 0.155, pose = { -0.15, -0.58, -1.98, 10, 56, 122 } },
+	{ at = 0.2, pose = { 0.32, -0.42, -2.12, 26, 36, 130 } },
+	{ at = 0.26, pose = { 0.78, -0.26, -1.9, 50, 0, 122 } },
+	{ at = 0.36, pose = { 0.92, -0.2, -1.72, 58, -18, 104 } },
+	{ at = 0.54, pose = { 0.86, -0.3, -1.68, 54, -6, 70 } },
+	{ at = 0.9, pose = COMBAT_REST },
+}
+local THRUST: Path = {
+	{ at = 0.08, pose = { 0.72, -0.62, -1.35, 14, 18, -16 } },
+	{ at = 0.145, pose = { 0.18, -0.5, -2.55, 16, 18, -66 } },
+	{ at = 0.24, pose = { 0.18, -0.51, -2.5, 17, 19, -104 } }, -- twisted
+	{ at = 0.4, pose = { 0.42, -0.57, -1.9, 26, 24, -44 } },
+	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 42, 30, -20 } },
+	{ at = 0.82, pose = COMBAT_REST },
+}
+-- Taken out: from a sheath across the chest, pointing down; it is tossed over into the hand (InspectPose.Draws).
+local COMBAT_DRAW: Draw = {
+	From = { 0.05, -1.45, -1.25, -60, 60, -20 },
+	Path = {
+		{ at = 0.17, pose = { 0.3, -0.62, -1.62, -34, 62, -16 } },
+		{ at = 0.28, pose = { 0.46, -0.5, -1.75, 24, 50, -14 } },
+		{ at = 0.5, pose = { 0.56, -0.66, -1.75, 40, 38, -14 } }, -- gives as it lands
+		{ at = DRAW_TIME, pose = COMBAT_REST },
+	},
+}
+
+-- The butterfly knife: light and quick, all in the wrist. Flicked up across from the low right, back down the same way,
+-- then a jab with the palm down.
+local BUTTERFLY_REST: Pose = { 0.6, -0.6, -1.75, 54, 30, -16 }
+local FLICK: Path = {
+	{ at = 0.09, pose = { 0.92, -0.72, -1.55, 0, -70, -112 } },
+	{ at = 0.145, pose = { 0.6, -0.58, -1.95, 8, -62, -122 } },
+	{ at = 0.19, pose = { 0.1, -0.44, -2.1, 20, -40, -128 } },
+	{ at = 0.25, pose = { -0.36, -0.34, -1.9, 34, -4, -122 } },
+	{ at = 0.35, pose = { -0.46, -0.32, -1.72, 40, 14, -108 } },
+	{ at = 0.54, pose = { -0.42, -0.4, -1.68, 40, 20, -90 } },
+	{ at = 0.88, pose = BUTTERFLY_REST },
+}
+local FLICK_BACK: Path = {
+	{ at = 0.09, pose = { -0.45, -0.26, -1.55, 44, 50, 62 } },
+	{ at = 0.145, pose = { -0.15, -0.34, -1.95, 34, 54, 60 } },
+	{ at = 0.19, pose = { 0.3, -0.46, -2.1, 20, 44, 58 } },
+	{ at = 0.25, pose = { 0.72, -0.58, -1.9, 6, 10, 52 } },
+	{ at = 0.35, pose = { 0.85, -0.66, -1.72, 8, -14, 44 } },
+	{ at = 0.54, pose = { 0.82, -0.66, -1.68, 20, -6, 24 } },
+	{ at = 0.88, pose = BUTTERFLY_REST },
+}
+local POKE: Path = {
+	{ at = 0.07, pose = { 0.66, -0.5, -1.35, 16, 24, 50 } },
+	{ at = 0.13, pose = { 0.16, -0.46, -2.5, 16, 18, 84 } },
+	{ at = 0.21, pose = { 0.18, -0.47, -2.44, 17, 19, 84 } },
+	{ at = 0.38, pose = { 0.42, -0.54, -1.88, 28, 24, 30 } },
+	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 46, 30, -6 } },
+	{ at = 0.8, pose = BUTTERFLY_REST },
+}
+-- Taken out: folded; the wrist cocks back and whips it open (InspectPose.Draws has it unfold).
+local BUTTERFLY_DRAW: Draw = {
+	From = { 0.8, -1.45, -1.3, 10, 50, -30 },
+	Path = {
+		{ at = 0.15, pose = { 0.52, -0.62, -1.7, 66, 40, -20 } },
+		{ at = 0.29, pose = { 0.48, -0.52, -1.92, 22, 26, -14 } },
+		{ at = 0.45, pose = { 0.56, -0.56, -1.82, 62, 28, -14 } },
+		{ at = DRAW_TIME, pose = BUTTERFLY_REST },
+	},
+}
 
 KnifeSwing.Styles = {
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
 	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
 	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
+	Combat = {
+		Rest = COMBAT_REST,
+		Swings = { HACK, RIP, THRUST },
+		Draw = COMBAT_DRAW,
+		Low = 0.54,
+		Lean = Vector3.new(-0.8, 0.7, 1.2),
+		Marks = { "Hook", "Hook", "Stab" },
+	},
+	Butterfly = {
+		Rest = BUTTERFLY_REST,
+		Swings = { FLICK, FLICK_BACK, POKE },
+		Draw = BUTTERFLY_DRAW,
+		Low = 0.54,
+		Lean = Vector3.new(0.3, 0.6, 1),
+		Marks = { "Slash", "Slash", "Stab" },
+	},
 } :: { [string]: Style }
 
 local COMBO = 1 -- a swing this soon (seconds) after the last is the next one
@@ -150,6 +247,12 @@ KnifeSwing.Low = 0.54
 -- The style of that name, or the plain slashes.
 function KnifeSwing.style(name: any): Style
 	return KnifeSwing.Styles[name] or KnifeSwing.Styles.Slash
+end
+
+-- What the swing of a knife of that style is like, for what it does to a wall: "Slash", "Stab" or "Hook".
+function KnifeSwing.mark(style: string, which: number): string
+	local marks = KnifeSwing.style(style).Marks
+	return if marks then marks[which] or marks[1] else style
 end
 
 -- Taking out a knife that spins (KnifeConfig: Spin), driven by the hand: the wrist cocks back, whips round (the knife

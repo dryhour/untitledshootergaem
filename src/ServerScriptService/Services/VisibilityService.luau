@@ -80,8 +80,8 @@ local function update()
 	local eyesOf: { [any]: { number? } } = {}
 	if fog then
 		for _, body in list do
-			if body.alive then
-				local side = sideOf(body.who)
+			local side = sideOf(body.who)
+			if body.alive and side ~= nil then
 				local eyes = eyesOf[side] or {}
 				for _, cell in body.cells do
 					table.insert(eyes, cell)
@@ -102,6 +102,9 @@ local function update()
 	local verdicts: { [any]: { [number]: boolean } } = {}
 	for _, viewer in Players:GetPlayers() do
 		local side = sideOf(viewer)
+		if side == nil then
+			continue -- on nobody's side (in the tutorial): they are sent nobody
+		end
 		local verdict = verdicts[side]
 		if not verdict then
 			verdict = {}

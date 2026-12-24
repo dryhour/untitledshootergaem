@@ -174,6 +174,14 @@ local function report(self, player: Player, seq: any, position: any, velocity: a
 	s.up = math.min(s.up + upMost * passed, upMost * BANKED)
 	local from = s.set.Position
 	local moved = position - from
+	if s.root:GetAttribute("Frozen") then -- their own client holds them still; one that doesn't is put back
+		if Vector3.new(moved.X, 0, moved.Z).Magnitude > SLACK then
+			self:place(player, s.set)
+			return
+		end
+		position = Vector3.new(from.X, position.Y, from.Z)
+		moved = position - from
+	end
 	-- inside a Rift they are carried, through walls and fast (AgentAbilities.warp)
 	local carried = s.body:GetAttribute("Phased") or s.root:GetAttribute("Busy")
 	if not carried then

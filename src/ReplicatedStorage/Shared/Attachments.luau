@@ -17,12 +17,11 @@ local Attachments = {
 
 -- Heard less far off (Loudness), no flash and no tracers. Its shot is the suppressed recording, which
 -- is quiet already, so it plays at its own volume (FireVolume) rather than turned down by Loudness too.
-local SUPPRESSED_SHOT = "SupressedShot" -- in Assets.Sounds
 local function suppressor(model: string, loudness: number, recoil: number, aimTime: number): any
 	return {
 		Slot = "Muzzle",
 		Model = model,
-		Config = { Loudness = loudness, FireVolume = 1, Sounds = { Fire = SUPPRESSED_SHOT }, Flash = false, Tracers = false },
+		Config = { Loudness = loudness, FireVolume = 1, Flash = false, Tracers = false },
 		Scale = { AimTime = aimTime, Recoil = { Vertical = recoil, VerticalMin = recoil } },
 	}
 end
@@ -56,8 +55,12 @@ Attachments.All["Holosun"] = redDot("Bruh forgot what this is called", nil, 0.75
 Attachments.All["RMR"] = redDot("RMR")
 
 -- The tool attribute that says what is in a slot.
+local attributes: { [string]: string } = {}
+for _, slot in Attachments.Slots do
+	attributes[slot] = slot .. "Attachment"
+end
 function Attachments.attribute(slot: string): string
-	return slot .. "Attachment"
+	return attributes[slot]
 end
 
 -- What a tool has in each slot, by name.

@@ -172,6 +172,7 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 	end
 
 	BombService:stopUse(player) -- no defusing while shooting
+	DamageService.attack(character)
 	tool:SetAttribute("Ammo", tool:GetAttribute("Ammo") - 1)
 
 	local shots = {} -- what others need to draw each bullet: see EffectsController.otherShot

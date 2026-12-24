@@ -81,7 +81,7 @@ function StimPistol.show()
 		model:Destroy()
 	end
 	GunHud:show("", false)
-	AbilityFx.sound(workspace.CurrentCamera.CFrame.Position, "Equip Secondary", 0.8, 1)
+	AbilityFx.sound(workspace.CurrentCamera.CFrame.Position, "GunSounds/Equip", 0.8, 1)
 end
 
 -- Puts it away.

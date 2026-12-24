@@ -26,7 +26,14 @@ local BOLT_ACTION_TRAVEL = 0.11 -- a bolt a hand works
 local BOLT_ACTION_DELAY = 0.28 -- seconds after the shot that it is worked
 local BOLT_NAMES = { "Bolt", "Bolt Mechanism", "BoltCenter" }
 local HANDLE_MOVES = { FAL = true } -- guns whose charging handle goes back and forth with the bolt
-local RISER_METAL = Color3.fromRGB(45, 45, 48) -- the block a sight stands on to clear what's on top of the gun
+-- The guns' own black (their Gun Steel parts), which everything put on one is in until a skin covers it
+local GUN_BLACK = Color3.fromRGB(27, 42, 53)
+local function blacken(part: BasePart)
+	part.Color = GUN_BLACK
+	part.Material = Enum.Material.Metal
+	part.MaterialVariant = "Gun Steel" -- (MaterialService.GunSurfaces)
+	part.Reflectance = 0
+end
 local OPTIC_SCALE = 1.4 -- the optics' models are made smaller than the guns', next to real ones
 
 local GunBuilder = {}
@@ -277,6 +284,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	local function attachAll(pieces: { BasePart })
 		for _, piece in pieces do
 			if piece.Transparency == 0 and piece.Material ~= Enum.Material.Glass then
+				blacken(piece)
 				piece:SetAttribute(SkinLook.Fitted, true)
 			end
 			if piece.Name ~= "ProjectorSight" then -- (the red dots' reticle: kept by name)
@@ -313,9 +321,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		if riser > 0 then
 			local block = newPart("Piece", Vector3.new(0.11, riser, 0.26))
 			block.Transparency = 0
-			block.Color = RISER_METAL
-			block.Material = Enum.Material.SmoothPlastic
-			block.MaterialVariant = "Attachment Metal" -- as the sights are (MaterialService.GunSurfaces)
+			blacken(block)
 			block:SetAttribute(SkinLook.Fitted, true)
 			block.CFrame = body.CFrame * CFrame.new(base + Vector3.new(0, riser / 2, 0))
 			attach(block)

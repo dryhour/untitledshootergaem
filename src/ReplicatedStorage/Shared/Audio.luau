@@ -50,12 +50,38 @@ export type Memory = {
 local Audio = {}
 
 local rng = Random.new()
-local found: { [string]: Sound } = {}
+local found: { [string]: { Sound } } = {} -- the recordings each name stands for
+local lastOf: { [string]: Sound } = {} -- which of them was picked last
 local missing: { [string]: boolean } = {}
 
-local function recordingOf(name: string): Sound?
+-- What is at `path` ("Cover/WoodHit") under `parent`. A folder's own name may have a slash in it ("Light/MediumPistol").
+local function at(parent: Instance, path: string): Instance?
+	local whole = parent:FindFirstChild(path)
+	if whole then
+		return whole
+	end
+	local slash = string.find(path, "/", 1, true)
+	while slash do
+		local child = parent:FindFirstChild(string.sub(path, 1, slash - 1))
+		local rest = child and at(child, string.sub(path, slash + 1))
+		if rest then
+			return rest
+		end
+		slash = string.find(path, "/", slash + 1, true)
+	end
+	return nil
+end
+
+-- A name without the number it ends in: Shoot2 is another take of Shoot.
+local function plain(name: string): string
+	return (string.gsub(name, "%s*%d+$", ""))
+end
+
+-- Every take of `name`: the Sounds in that folder, or that Sound and those beside it that differ only in the number
+-- they end in. To add a take, put it there; nothing else has to know.
+local function takesOf(name: string): { Sound }?
 	local known = found[name]
-	if known and known.Parent then
+	if known and known[1].Parent then
 		return known
 	end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -63,23 +89,46 @@ local function recordingOf(name: string): Sound?
 	if not sounds then
 		return nil
 	end
-	local source: Instance? = sounds:FindFirstChild(name)
-	if not source then
-		source = sounds
-		for _, step in string.split(name, "/") do
-			source = source and source:FindFirstChild(step)
+	local source = at(sounds, name) or sounds:FindFirstChild(name, true)
+	local takes: { Sound } = {}
+	if source and source:IsA("Sound") then
+		for _, other in (source.Parent :: Instance):GetChildren() do
+			if other:IsA("Sound") and plain(other.Name) == plain(source.Name) then
+				table.insert(takes, other)
+			end
+		end
+	elseif source then
+		for _, other in source:GetChildren() do
+			if other:IsA("Sound") then
+				table.insert(takes, other)
+			end
 		end
 	end
-	source = source or sounds:FindFirstChild(name, true)
-	if source and source:IsA("Sound") then
-		found[name] = source
-		return source
+	if #takes > 0 then
+		if game:IsLoaded() then -- before that, some may still be on their way
+			found[name] = takes
+		end
+		return takes
 	end
 	if not missing[name] then
 		missing[name] = true
 		warn(`No sound called "{name}" in Assets.Sounds`)
 	end
 	return nil
+end
+
+-- One of its takes, at random, but never the same one twice in a row.
+local function recordingOf(name: string): Sound?
+	local takes = takesOf(name)
+	if not takes then
+		return nil
+	end
+	local index = rng:NextInteger(1, #takes)
+	if #takes > 1 and takes[index] == lastOf[name] then
+		index = (index - 1 + rng:NextInteger(1, #takes - 1)) % #takes + 1
+	end
+	lastOf[name] = takes[index]
+	return takes[index]
 end
 
 -- Keeps the recordings of these entries (the ones with an Asset) at hand. Otherwise each is fetched again whenever it
@@ -190,12 +239,13 @@ function Audio.new(name: string, at: Place?, options: Options?): AudioPlayer?
 	end
 	local region = if recording.PlaybackRegionsEnabled then recording.PlaybackRegion else NumberRange.new(0, 0) -- (all of it)
 	local speed = recording.PlaybackSpeed * (given.Speed or 1)
+	local skip = if entry.SkipIn and entry.SkipIn[recording.Name] then entry.SkipIn[recording.Name] else setting("Skip")
 	local player = make({
 		Name = recording.Name,
 		Asset = recording.SoundId,
 		Volume = given.Level or recording.Volume * (entry.Volume or 1) * (given.Volume or 1),
 		PlaybackSpeed = speed * between(setting("Pitch")),
-		TimePosition = math.max(region.Min, setting("Skip")),
+		TimePosition = math.max(region.Min, skip),
 		PlaybackRegion = region,
 		Group = setting("Group"),
 		Near = setting("Near"),
@@ -277,7 +327,7 @@ function Audio.deafen(seconds: number, recovery: number)
 	if ringing then
 		ringing:Destroy()
 	end
-	local this = Audio.play("EarRinging", nil, { InHead = true })
+	local this = Audio.play("EarRinging", nil, { InHead = true, Loop = true }) -- (some takes are shorter than it lasts)
 	ringing = this
 	task.delay(seconds, function()
 		if this and ringing == this and this.Parent then

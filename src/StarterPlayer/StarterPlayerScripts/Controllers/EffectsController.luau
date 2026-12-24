@@ -58,6 +58,17 @@ local MAX_SLASHES = 10 -- cuts from knives at once
 local CUT_STEPS = 12 -- straight pieces in a cut
 local CUT_WIDTH = 0.045 -- studs, in its middle
 local CUT_SOUNDS = { metal = "Cover/CoverHit", wood = "Cover/WoodHit", glass = "Cover/GlassHit", soft = "Footsteps/Sand", cloth = "Footsteps/Sand", hard = "Cover/CoverHit" }
+-- and of a bullet hitting them
+local HIT_SOUNDS = {
+	metal = "GunSounds/GunHits/HitMetal",
+	wood = "GunSounds/GunHits/HitWood",
+	glass = "GunSounds/GunHits/HitGlass",
+	soft = "GunSounds/GunHits/HitSand",
+	cloth = "GunSounds/GunHits/HitSand",
+	hard = "GunSounds/GunHits/HitConcrete",
+}
+local HIT_EVERY = 0.03 -- seconds between those: the pellets of one shell are heard as one
+local hitHeardAt = 0
 local BRASS = Color3.fromRGB(196, 152, 72)
 local SHELL_SCALE = Vector3.new(0.72, 0.82, 0.82) -- the kit's casing is oversized for a .45
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
@@ -955,6 +966,10 @@ local function flesh(result: RaycastResult): boolean
 			ReplayLog.sound(sound, result.Position)
 		end
 	end
+	local bullet = Audio.play("BodyHit", effect)
+	if bullet then
+		ReplayLog.sound(bullet, result.Position)
+	end
 	task.delay(use.longest + 1, function()
 		if use.token == token then
 			releaseFlesh(use)
@@ -972,9 +987,22 @@ function EffectsController.wound(_self, part: BasePart, position: Vector3, norma
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
+-- The sound of a bullet hitting a surface. Cover has its own, from the server (GrenadeController.coverShot).
+local function hitSound(result: RaycastResult, kind: string)
+	if os.clock() - hitHeardAt < HIT_EVERY or result.Instance:FindFirstAncestor("Cover") then
+		return
+	end
+	hitHeardAt = os.clock()
+	local sound = Audio.play("BulletHit", result.Position, { Sound = HIT_SOUNDS[kind] })
+	if sound then
+		ReplayLog.sound(sound, result.Position)
+	end
+end
+
 -- What a bullet does to the surface it hit: metal sparks, stone chips, wood splinters,
--- dirt sprays, glass shards; dust, and a hole. Characters only get a puff.
-function EffectsController.impact(_self, result: RaycastResult, bare: boolean?)
+-- dirt sprays, glass shards; dust, a hole and the sound. Characters only get a puff.
+-- `bare`: no hole or sound (a knife). `quiet`: no sound.
+function EffectsController.impact(_self, result: RaycastResult, bare: boolean?, quiet: boolean?)
 	if EffectsController.muted then
 		return -- no sparks or bullet holes
 	end
@@ -994,6 +1022,9 @@ function EffectsController.impact(_self, result: RaycastResult, bare: boolean?)
 	end
 
 	local sand, up = Ground.sand(result)
+	if not bare and not quiet then
+		hitSound(result, if sand then "soft" else surfaceKind[result.Material] or "hard")
+	end
 	if sand then
 		-- a burst of it thrown up where it is seen, over whatever is under it. No hole: it closes again
 		fx.attachment.WorldCFrame = facing(sand, up)
@@ -1291,6 +1322,8 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 	local cfg = GunStats.of(tool)
 	self:muzzleFlash(fx, cfg)
 
+	local owner = Bodies.ownerOf(tool.Parent)
+	local unheard = RoundController:isMuted(if owner and owner:IsA("Player") then owner else nil)
 	local from = muzzle.WorldPosition
 	self:kickDust(from, cfg, tool.Parent)
 	local traced = self:isTracer(cfg, tool:GetAttribute("Ammo") or 0)
@@ -1302,13 +1335,12 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 			local position, normal = shot[i], shot[i + 1]
 			local result = Ballistics.cast(position + normal * 0.3, -normal, 0.6, { tool.Parent })
 			if result then
-				self:impact(result)
+				self:impact(result, false, unheard)
 			end
 		end
 	end
 
-	local owner = Bodies.ownerOf(tool.Parent)
-	if RoundController:isMuted(if owner and owner:IsA("Player") then owner else nil) then
+	if unheard then
 		return
 	end
 	whizz(from, shots)

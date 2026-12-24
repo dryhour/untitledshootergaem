@@ -54,6 +54,10 @@ local function live(id: string): () -> boolean
 end
 
 local function buying(): boolean
+	if require(script.Parent.Shop).deathmatch then
+		local character = game:GetService("Players").LocalPlayer.Character -- the armory: while the spawn field is up
+		return character ~= nil and character:GetAttribute("SpawnField") ~= nil
+	end
 	local state = MatchController.current
 	return state ~= nil and state.phase == "playing" and RoundController:isBuying()
 end

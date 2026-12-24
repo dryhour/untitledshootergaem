@@ -21,6 +21,7 @@ local scopeDot: Frame
 local markerLines = {} -- the hitmarker: a small X around the middle
 local round = false -- whether the gun in hand has the shotguns' round crosshair
 local watching = false -- the crosshair is up for someone we are watching
+local gunName = "" -- of the one in hand, shown above the ammo
 
 type Spread = GunSpread.Parts -- how far off the aim bullets go, in degrees
 
@@ -157,13 +158,14 @@ function GunHud.init(_self)
 end
 
 -- `circle` picks the round crosshair.
-function GunHud.show(_self, _title: string, circle: boolean?)
+function GunHud.show(_self, title: string, circle: boolean?)
 	setOn(true)
 	watching = false
 	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
 	crosshair.frame.Visible = true
-	statusLabel.Text = "" -- no gun name; it says when it reloads (update)
+	gunName = title
+	statusLabel.Text = title
 end
 
 -- Only the hitmarker, for the kill cam (hide() puts it away again).
@@ -268,7 +270,7 @@ function GunHud.update(_self, spread: Spread, pellets: number, aimAlpha: number,
 	crosshair:update(CrosshairSettings.current(), CrosshairView.aim(spread, aimAlpha, pellets), round, scope.Visible, sight)
 	ammoLabel.Text = `{ammo} / {reserve}`
 	ammoLabel.TextColor3 = lowAmmo and Color3.fromRGB(255, 90, 80) or WHITE
-	statusLabel.Text = status
+	statusLabel.Text = if status ~= "" then status else gunName
 end
 
 return GunHud

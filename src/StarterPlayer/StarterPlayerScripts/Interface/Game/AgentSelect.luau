@@ -68,7 +68,7 @@ type Show = { At: number, Do: (character: Model, place: CFrame, floor: CFrame) -
 type Emote = { Shows: { Show }, Clear: (character: Model) -> () }
 local function strikeBehind(at: CFrame, speed: number)
 	GrenadeController:strikeBlast(at.Position, {}) -- without its sound, which is too loud here
-	AbilityFx.sound(at.Position, "GrenadeExplosion", 0.3, speed)
+	AbilityFx.sound(at.Position, "Explosions", 0.3, speed)
 end
 
 local EMOTES: { [string]: Emote } = {
@@ -130,15 +130,15 @@ local EMOTES: { [string]: Emote } = {
 			end },
 			{ At = 0.35, Do = function(_, _, floor)
 				AbilityFx.crackersPop(FX, false)
-				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.25, 1.5)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "Explosions", 0.25, 1.5)
 			end },
 			{ At = 0.8, Do = function(_, _, floor)
 				AbilityFx.crackersPop(FX, false)
-				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.25, 1.7)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "Explosions", 0.25, 1.7)
 			end },
 			{ At = 1.4, Do = function(_, _, floor)
 				AbilityFx.crackersPop(FX, true)
-				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "GrenadeExplosion", 0.4, 1.3)
+				AbilityFx.sound((floor * CFrame.new(0, 0, 7)).Position, "Explosions", 0.4, 1.3)
 			end },
 			{ At = 2.4, Do = function()
 				AbilityFx.crackersOff(FX)
