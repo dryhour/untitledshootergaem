@@ -135,7 +135,7 @@ function StimLooks.hold(character: Model, hand: BasePart): Model?
 end
 
 -- AbilityService "fx": `id` has fired. The dart ends at `to`: in `target` (a Bodies.partRef), healed by `healed`; or,
--- `struck`, in something else. `reloads`: there are more.
+-- `struck`, in something else. `reloads`: there are more. (Into themselves is the same: `target` is their own body.)
 function StimLooks.fired(id: number, to: Vector3, target: any, healed: number, struck: boolean, reloads: boolean)
 	local character = Bodies.of(id)
 	local head = character and character:FindFirstChild("Head") :: BasePart?

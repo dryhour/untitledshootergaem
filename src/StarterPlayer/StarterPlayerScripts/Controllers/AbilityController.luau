@@ -318,9 +318,19 @@ local function bend(dt: number)
 	turned = turn
 end
 
+-- Whether the buy phase keeps us from using what is in hand. Defenders can throw their C4 in it already, only not set it
+-- off (AbilityService).
+local function tooEarly(): boolean
+	local team = player.Team
+	if Config.PlacedEarly[kind] and team and team.Name == "Defenders" then
+		return false
+	end
+	return RoundController:refuseThrow()
+end
+
 -- The button with a gadget in hand: the hands do it, and the server hears of it when they have (step).
 local function press()
-	if not heldTool or not viewmodel or using or MouseController.free or not living() or RoundController:refuseThrow() then
+	if not heldTool or not viewmodel or using or MouseController.free or not living() or tooEarly() then
 		return
 	end
 	local new: Use = { kind = kind, at = os.clock(), sent = false, dip = 0, ahead = 0, turn = 0 }

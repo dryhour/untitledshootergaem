@@ -43,6 +43,7 @@ local GunConfig = require(Shared.GunConfig)
 local GunStats = require(Shared.GunStats)
 local Aim = require(Shared.AbilityAim)
 local AbilityConfig = require(Shared.AbilityConfig)
+local StimBoost = require(Shared.StimBoost)
 local MovementConfig = require(Shared.MovementConfig)
 local GrenadeConfig = require(Shared.GrenadeConfig)
 
@@ -517,6 +518,7 @@ local function drive(brain: Brain, wish: Vector3, dt: number, brake: boolean?)
 			if workspace:GetServerTimeNow() < ((root:GetAttribute("SlowUntil") or 0) :: number) then
 				limit *= (root:GetAttribute("SlowScale") or 1) :: number
 			end
+			limit *= StimBoost.speed(root)
 			if now < (brain.hitUntil or 0) then
 				limit *= Config.HitSlow
 			end
@@ -791,7 +793,7 @@ local function pull(brain: Brain, cfg: any, origin: Vector3, direction: Vector3,
 	brain.burst += 1
 	brain.lastShot = now
 	local burst = cfg.Burst or 1
-	local each = (cfg.FireInterval + (burst - 1) * (cfg.BurstInterval or 0)) / burst
+	local each = (cfg.FireInterval + (burst - 1) * (cfg.BurstInterval or 0)) / burst / StimBoost.fire(brain.root)
 	brain.nextShot = now + each * 1.02
 	return true
 end

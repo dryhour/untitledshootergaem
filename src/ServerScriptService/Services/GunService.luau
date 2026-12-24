@@ -9,6 +9,7 @@ local GunStats = require(Shared.GunStats)
 local Bodies = require(Shared.Bodies)
 local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
+local StimBoost = require(Shared.StimBoost)
 local RackPose = require(Shared.RackPose)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -154,6 +155,7 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 	-- a burst gun's rounds come close together, then pause; on average they are `each` apart
 	local burst = cfg.Burst or 1
 	local each = (cfg.FireInterval + (burst - 1) * (cfg.BurstInterval or 0)) / burst
+	each /= StimBoost.fire(character:FindFirstChild("HumanoidRootPart") :: BasePart?, 0.4)
 	if st.nextShot > now + 0.05 + (burst - 1) * (each - (cfg.BurstInterval or 0)) then
 		refused(player)
 		return

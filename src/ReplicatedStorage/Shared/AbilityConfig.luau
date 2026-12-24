@@ -3,6 +3,9 @@
 -- bought it can be used again and again in the round, each time after its Cooldown.
 -- Q or E takes an ability out (an orb in hand); the left button uses it, the right button or a weapon puts it away.
 return {
+	-- What defenders may already put down in the buy phase. It does nothing until the phase is over: the Water Wall lies
+	-- lowered, the Shock sticks but doesn't charge, the C4 can't be set off. (The Dropcam is like that for both sides.)
+	PlacedEarly = { WaterWall = true, Shock = true, C4 = true } :: { [string]: boolean },
 	-- Fragger 1
 	-- Voltage Rift: Range from the feet to the landing, Rise = most it can go up or down (one tower level).
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
@@ -42,13 +45,16 @@ return {
 	-- air) as it passes is outlined for Reveal seconds.
 	Scan = { MinRange = 60, MaxRange = 210, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
 	-- Smokes 1
-	-- Supply = seconds it can stand raised; Life = seconds from the cast, lowered or not; Toggle = least time
-	-- between lowering and raising. The cooldown starts once it is gone.
-	WaterWall = { Length = 80, Height = 26, Thickness = 1, Piece = 1.5, Supply = 8, Life = 15, Toggle = 1, Cooldown = 20, Speed = 60, Climb = 0.5, Fall = 0.45 },
+	-- Supply = seconds it can stand raised on a full tank; lowered, an empty one fills again in Recharge seconds. Dry, it
+	-- lowers itself, and can be raised again from Least seconds of water. Toggle = least time between lowering and
+	-- raising. It stays where it is for the round; once its owner has died it goes with its last water, or on lowering.
+	WaterWall = { Length = 120, Height = 26, Thickness = 1, Piece = 1.5, Supply = 12, Recharge = 20, Least = 2, Toggle = 1, Cooldown = 20, Speed = 60, Climb = 0.5, Fall = 0.45 },
 	-- The Stim Pistol: one use is a pistol with Shots darts in it, one at a time, Reload seconds after each (the
 	-- last Swap of them changing the cartridge). A dart heals whoever it hits, teammate or enemy, by Heal health up to
-	-- full, at most Range studs away. Dart: how fast it is seen to fly, studs a second (it hits at once).
-	Soothe = { Shots = 3, Reload = 1.8, Swap = 1.6, Heal = 40, Range = 200, Dart = 320 },
+	-- full, at most Range studs away. Dart: how fast it is seen to fly, studs a second (it hits at once). The right button
+	-- puts one in ourselves. For BoostTime seconds it also makes us, or the teammate it hits, move BoostSpeed and fire
+	-- BoostFire times as fast (Shared/StimBoost).
+	Soothe = { Shots = 3, Reload = 1.8, Swap = 1.6, Heal = 40, Range = 200, Dart = 320, BoostTime = 5, BoostSpeed = 1.12, BoostFire = 1.12 },
 	-- Anchor 1
 	-- A small underhand toss: Speed along the aim and Lift up, falling at Gravity, plus Carry of how fast the thrower is
 	-- moving. Aimed level it comes down about 14 studs away. It sticks where it first hits.

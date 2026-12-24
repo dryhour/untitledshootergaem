@@ -54,9 +54,24 @@ local KICK_POOL = 6 -- puffs off the floor under a muzzle at once (kickDust)
 local KICK_REACH = 7 -- studs below the muzzle that it still blows dust up from
 local LAND_POOL = 4 -- people landing on sand at once (landDust)
 local KICK_EVERY = 0.05 -- seconds between them, for everyone's shots together
-local MAX_SLASHES = 10 -- cuts from knives at once
-local CUT_STEPS = 12 -- straight pieces in a cut
-local CUT_WIDTH = 0.045 -- studs, in its middle
+local MAX_SLASHES = 14 -- cuts from knives at once
+local CUT_STEPS = 12 -- places along a cut where the wall is looked for
+local CUT_LIFETIME = 20 -- seconds a cut stays; in sand and cloth, which close up again, SOFT_LIFETIME
+local SOFT_LIFETIME = 6
+local CUT_THICK = 1.35 -- how much wider a cut is than it is painted
+-- The cuts are all in one picture (art/vfx/cuts.py), on the Decal Assets.Effects.KnifeCut: long ones in rows CUT_ROW of its
+-- height each, and the stabs along its bottom in squares a quarter of its size. Which of them each surface has:
+local CUT_ROW = 96 / 1024
+local CUT_ROWS = { hard = { 0, 1 }, wood = { 2, 3 }, metal = { 4, 5 }, glass = { 6 }, cloth = { 7 }, soft = { 7 } }
+local STABS = { hard = 0, wood = 1, metal = 2, glass = 2, cloth = 3, soft = 3 }
+local STAB_LONG = 0.55 -- studs across a stab's square; the slit is a little over half of it
+-- how far the fresh edges are from the surface's own colour, toward what is under it
+local FRESH = {
+	hard = { Color3.new(1, 1, 1), 0.5 },
+	wood = { Color3.fromRGB(224, 184, 128), 0.55 },
+	metal = { Color3.new(1, 1, 1), 0.6 },
+	glass = { Color3.new(1, 1, 1), 0.75 },
+}
 local CUT_SOUNDS = { metal = "Cover/CoverHit", wood = "Cover/WoodHit", glass = "Cover/GlassHit", soft = "Footsteps/Sand", cloth = "Footsteps/Sand", hard = "Cover/CoverHit" }
 -- and of a bullet hitting them
 local HIT_SOUNDS = {
@@ -1124,8 +1139,21 @@ function EffectsController.landDust(_self, floor: RaycastResult, hard: number, r
 	dust:Emit(math.clamp(math.round(16 * hard), 10, 32))
 end
 
--- A thin strip of a cut, from `from` to `to` on a surface.
-local function strip(from: Vector3, to: Vector3, normal: Vector3, color: Color3, width: number, lift: number): Part
+local cutTemplate: Decal? = nil
+local function newCut(): Decal
+	local template = cutTemplate
+	if not template then
+		local effects = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("Effects")
+		local found = effects and effects:FindFirstChild("KnifeCut")
+		template = if found and found:IsA("Decal") then found else Instance.new("Decal")
+		cutTemplate = template
+	end
+	return (template :: Decal):Clone()
+end
+
+-- A piece of the picture lying on a wall, `middle` in its middle and `along` its way from left to right. `offset` and
+-- `scale` are which part of the picture.
+local function mark(middle: Vector3, along: Vector3, normal: Vector3, size: Vector2, offset: Vector2, scale: Vector2, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name = "Slash"
 	part.Anchored = true
@@ -1133,16 +1161,24 @@ local function strip(from: Vector3, to: Vector3, normal: Vector3, color: Color3,
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
-	part.Material = Enum.Material.SmoothPlastic
-	part.Color = color
-	part.Size = Vector3.new(width, 0.01, (to - from).Magnitude + 0.01)
-	part.CFrame = CFrame.lookAt((from + to) / 2 + normal * lift, to + normal * lift, normal)
+	part.Transparency = 1
+	part.Size = Vector3.new(size.X, size.Y, 0.05)
+	along = (along - normal * along:Dot(normal)).Unit
+	-- its front, which looks out along the normal, just off the wall
+	part.CFrame = CFrame.fromMatrix(middle + normal * (0.008 - 0.025), -along, normal:Cross(along), -normal)
+	local cut = newCut()
+	cut.Face = Enum.NormalId.Front
+	cut.UVOffset, cut.UVScale = offset, scale
+	cut.Color3 = color
+	cut.Parent = part
 	part.Parent = camera
 	return part
 end
 
--- What a knife leaves on the walls it is swung across: a cut that follows the blade, with sparks or dust off it, and the
--- sound of it. A stab leaves a short one. `style` and `backhand` are KnifeSwing's; `ignore` is whoever swung it.
+-- What a knife leaves on the walls it is swung across: a cut along the blade's way, deep where it goes in and running out
+-- to a scratch, chipped, splintered or bright as the surface is, with sparks or dust off it and the sound of it. Round a
+-- corner it goes on on the other side. A stab leaves a slit. `style` and `backhand` are KnifeSwing's; `ignore` is whoever
+-- swung it.
 function EffectsController.slash(_self, origin: Vector3, direction: Vector3, style: string, backhand: boolean, ignore: Instance?)
 	if EffectsController.muted or ReplayLog.ignoring() then
 		return
@@ -1162,32 +1198,73 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		ReplayLog.sound(sound, middle.Position)
 	end
 
-	-- the blade's way over the wall, as seen from the eyes: a shallow arc, falling to the left, or to the right going back
-	local across, fall = if style == "Stab" then 3 else 19, if style == "Hook" then 13 else 6
+	local function tint(result: RaycastResult, on: string): Color3
+		local fresh = FRESH[on]
+		local color = surfaceColor(result)
+		return if fresh then color:Lerp(fresh[1], fresh[2]) else color
+	end
+	local function holds(part: BasePart): boolean
+		return (part.Anchored or part == workspace.Terrain) and not part:GetAttribute("NoHoles") and not Ballistics.humanoidFromPart(part)
+	end
 	local side = if backhand then -1 else 1
 	local aim = CFrame.lookAlong(origin, direction)
-	local color = surfaceColor(middle)
-	local cut, rim = color:Lerp(BLACK, 0.75), color:Lerp(WHITE, 0.45)
 	local pieces: { BasePart } = {}
-	local last: RaycastResult? = nil
-	for step = 0, CUT_STEPS do
-		local along = step / CUT_STEPS * 2 - 1 -- -1 to 1
-		local yaw = math.rad(-along * across * side)
-		local pitch = math.rad(-along * fall + (1 - along * along) * 2)
-		local hit = Ballistics.cast(origin, (aim * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector, KnifeConfig.Range, ignored)
-		local part = hit and hit.Instance
-		if hit and part and (not part.Anchored and part ~= workspace.Terrain or part:GetAttribute("NoHoles") or Ballistics.humanoidFromPart(part)) then
-			hit = nil
+	if style == "Stab" then
+		if holds(middle.Instance :: BasePart) then
+			local slit = aim * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-80, -55) * side))
+			local along = slit.RightVector
+			if math.abs(along:Dot(middle.Normal)) > 0.95 then
+				along = aim.UpVector
+			end
+			local offset = Vector2.new((STABS[kind] or 0) / 4, 0.75)
+			table.insert(pieces, mark(middle.Position, along, middle.Normal, Vector2.one * STAB_LONG, offset, Vector2.one / 4, tint(middle, kind)))
 		end
-		if hit and last and hit.Normal:Dot(last.Normal) > 0.95 and (hit.Position - last.Position).Magnitude > 0.02 then
-			local width = CUT_WIDTH * math.sqrt(math.max(1 - (along - 1 / CUT_STEPS) ^ 2, 0.06)) -- to a point at both ends
-			table.insert(pieces, strip(last.Position, hit.Position, hit.Normal, rim, width * 2.2, 0.006))
-			table.insert(pieces, strip(last.Position, hit.Position, hit.Normal, cut, width, 0.01))
-			if step % 3 == 0 then
-				EffectsController:impact(hit, true) -- it throws up bits all along it
+	else
+		-- the blade's way over the wall, as seen from the eyes: falling to the left, or to the right going back
+		local across, fall = 19, if style == "Hook" then 13 else 6
+		local rows = CUT_ROWS[kind] or CUT_ROWS.hard
+		local row = rows[rng:NextInteger(1, #rows)]
+		local first: RaycastResult? = nil -- where the piece being followed began, and how far along the cut that is
+		local last: RaycastResult? = nil
+		local from, to = 0, 0
+		local function finish()
+			if first and last and to > from then
+				local way = last.Position - first.Position
+				local long = way.Magnitude
+				if long > 0.05 then
+					-- as wide as the whole cut would be, however little of it is on this wall
+					local wide = math.max(long / (to - from) * CUT_ROW * CUT_THICK, 0.05)
+					local size, offset = Vector2.new(long, wide), Vector2.new(from, row * CUT_ROW)
+					table.insert(pieces, mark(first.Position + way / 2, way, first.Normal, size, offset, Vector2.new(to - from, CUT_ROW), tint(first, kind)))
+				end
+			end
+			first, last = nil, nil
+		end
+		for step = 0, CUT_STEPS do
+			local done = step / CUT_STEPS
+			local along = done * 2 - 1 -- -1 to 1
+			local yaw, pitch = math.rad(-along * across * side), math.rad(-along * fall)
+			local hit = Ballistics.cast(origin, (aim * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector, KnifeConfig.Range, ignored)
+			if hit and not holds(hit.Instance :: BasePart) then
+				hit = nil
+			end
+			-- another wall, or the same one further back: this piece ends here
+			if hit and first and (hit.Normal:Dot(first.Normal) < 0.995 or math.abs((hit.Position - first.Position):Dot(first.Normal)) > 0.04) then
+				finish()
+			end
+			if hit then
+				if not first then
+					first, from = hit, done
+				end
+				last, to = hit, done
+				if step % 4 == 2 then
+					EffectsController:impact(hit, true) -- it throws up bits all along it
+				end
+			else
+				finish()
 			end
 		end
-		last = hit
+		finish()
 	end
 	if #pieces == 0 then
 		return
@@ -1196,10 +1273,14 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		removeSlash(1)
 	end
 	table.insert(slashes, { on = middle.Instance, pieces = pieces })
-	local fade = TweenInfo.new(1.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, HOLE_LIFETIME - 1.5)
+	local stays = if kind == "soft" or kind == "cloth" then SOFT_LIFETIME else CUT_LIFETIME
+	local fade = TweenInfo.new(1.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, stays - 1.5)
 	for _, piece in pieces do
-		TweenService:Create(piece, fade, { Transparency = 1 }):Play()
-		Debris:AddItem(piece, HOLE_LIFETIME)
+		local cut = piece:FindFirstChildOfClass("Decal")
+		if cut then
+			TweenService:Create(cut, fade, { Transparency = 1 }):Play()
+		end
+		Debris:AddItem(piece, stays)
 	end
 end
 
