@@ -28,6 +28,7 @@ local Audio = require(Shared:WaitForChild("Audio"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local Game = script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game")
+local Parts = require(Game.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 local GunHud = require(Game:WaitForChild("GunHud"))
 local NoiseOverlay = require(Game:WaitForChild("NoiseOverlay"))
 
@@ -143,9 +144,11 @@ local function banner(killer: string): ScreenGui
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextStrokeTransparency = 0.4
 	label.Text = "KILL CAM"
+	local size = Parts.pixels()
+	Parts.fit().Parent = label
 	label.Parent = gui
 	local who = label:Clone()
-	who.Position = UDim2.fromScale(0.5, 0.12) + UDim2.fromOffset(0, 38)
+	who.Position = UDim2.fromScale(0.5, 0.12) + UDim2.fromOffset(0, 38 * size)
 	who.TextSize = 18
 	who.Font = Enum.Font.GothamBold
 	who.Text = `killed by {killer}`
@@ -435,7 +438,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	-- a knife or something to throw
 	local function newItem(tool: Instance): any
 		local knife = tool:GetAttribute("Knife") == true
-		local held: any = if knife then KnifeController.Held else GrenadeController.Held
+		local held: any = if knife then KnifeController.Held else GrenadeController:heldAs(tool)
 		local vm = ViewmodelController:buildItem(tool :: Tool, tool:FindFirstChild("Handle") :: BasePart, held.Scale, held.Right, held.Left, body)
 		if vm and held.Grips then
 			vm.grips = held.Grips

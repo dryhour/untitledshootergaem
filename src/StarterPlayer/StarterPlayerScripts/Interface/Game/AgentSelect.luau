@@ -8,6 +8,7 @@
 -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
 -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -36,6 +37,7 @@ local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseCon
 
 local TILE = 96
 local GAP = 8
+local NEED = Vector2.new(1000, 630) -- the pixels it all takes, beside and under each other
 local SHEER = 0.4 -- how see-through the black boxes are
 local PANEL = 0.3 -- and the kit panel, which has more to read on it
 local TINT = 0.3 -- how far the Character goes toward the agent's colour (BodyTintController's)
@@ -165,8 +167,11 @@ local camera = workspace.CurrentCamera
 
 local AgentSelect = {}
 
-local gui: ScreenGui
+local gui: ScreenGui, shade: ScreenGui
+local small = false -- laid out for a phone (see arrange)
 local timer: TextLabel, nameLabel: TextLabel, roleLabel: TextLabel, colorBar: Frame
+local content: Frame, contentScale: UIScale, roster: Frame, heading: TextLabel, kit: Frame, kitScale: UIScale, kitHeading: TextLabel
+local cardWidth = 176 -- of the team's cards
 local kitList: Frame, lockButton: TextButton, lockStroke: UIStroke, teamRow: Frame
 local tiles: { [string]: { button: TextButton, taken: TextLabel, stroke: UIStroke } } = {}
 local timerScale: UIScale
@@ -464,7 +469,7 @@ local function showKit(id: string)
 			x = 50
 		end
 		local top = if model then 7 else 5
-		text(frame, left, 10, { Position = UDim2.fromOffset(x, top), TextColor3 = Parts.Muted, Size = UDim2.new(1, -x, 0, 13) })
+		text(frame, left, if small then 12 else 10, { Position = UDim2.fromOffset(x, top), TextColor3 = Parts.Muted, Size = UDim2.new(1, -x, 0, 13) })
 		text(frame, middle, if model then 14 else 15, {
 			Position = UDim2.fromOffset(x, top + 15),
 			Size = UDim2.new(1, -x - 72, 0, 20),
@@ -556,7 +561,7 @@ local function refresh()
 		local agentId = other:GetAttribute("Agent")
 		local agent = agentId and Agents.All[agentId]
 		local isLocked = other:GetAttribute("Locked") == true
-		local card = box(teamRow, SHEER, { LayoutOrder = index, Size = UDim2.fromOffset(176, 50) })
+		local card = box(teamRow, SHEER, { LayoutOrder = index, Size = UDim2.fromOffset(cardWidth, 50) })
 		if other == player then
 			outline(card, 1, 0.6)
 		end
@@ -577,8 +582,8 @@ local function refresh()
 				TextColor3 = Parts.Muted,
 			})
 		end
-		text(card, Bots.nameOf(other), 13, { Position = UDim2.fromOffset(52, 8), Size = UDim2.new(1, -58, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
-		text(card, if isLocked then "LOCKED IN" else "PICKING...", 11, {
+		text(card, Bots.nameOf(other), if small then 15 else 13, { Position = UDim2.fromOffset(52, 8), Size = UDim2.new(1, -58, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
+		text(card, if isLocked then "LOCKED IN" else "PICKING...", if small then 13 else 11, {
 			Position = UDim2.fromOffset(52, 27),
 			Size = UDim2.new(1, -58, 0, 15),
 			TextColor3 = if isLocked then Parts.White else Parts.Muted,
@@ -592,6 +597,7 @@ local function setShowing(show: boolean)
 	end
 	showing = show
 	gui.Enabled = show
+	shade.Enabled = show
 	MouseController:setFree(show) -- to click
 	Hud.cover(show)
 	if show then
@@ -621,17 +627,95 @@ local function setShowing(show: boolean)
 	end
 end
 
+-- Where `part` goes, by its top left corner, wherever its anchor is (Button.animate moves a button's to the middle).
+local function put(part: GuiObject, x: number, y: number, width: number, height: number)
+	part.Size = UDim2.fromOffset(width, height)
+	part.Position = UDim2.fromOffset(x + width * part.AnchorPoint.X, y + height * part.AnchorPoint.Y)
+end
+
+-- Lays it out for the screen. On a phone the agents are three to a row, the timer is up beside Roblox's own buttons, the kit
+-- goes from the top to the team, and there are no headings.
+local function arrange()
+	local was = small
+	small = Parts.compact()
+	local screen = workspace.CurrentCamera.ViewportSize
+	local size = if small then 1 else Parts.pixels(NEED)
+	contentScale.Scale = size
+	content.Size = UDim2.fromScale(1 / size, 1 / size)
+
+	local columns, tile, gap = if small then 3 else 2, TILE, GAP
+	local rows = math.ceil(#Agents.Order / columns)
+	local left, top, under, lockHeight = 40, 110, 34 + GAP, 52
+	local teamHeight, teamUp, teamScale = 50, 30, 1
+	if small then
+		left, top, under, gap, lockHeight = 12, 62, 0, 6, 44
+		teamHeight, teamUp, teamScale = 40, 8, 0.8
+		local room = screen.Y - top - teamUp - teamHeight - lockHeight - gap * 2
+		tile = math.floor(math.min(88, (room - (rows - 1) * gap) / rows))
+	end
+	local width, height = columns * tile + (columns - 1) * gap, under + rows * tile + (rows - 1) * gap
+	put(roster, left, top, width, height)
+	local header = roster:FindFirstChild("Header") :: GuiObject
+	header.Visible = not small
+	for index, id in Agents.Order do
+		put(tiles[id].button, (index - 1) % columns * (tile + gap), under + (index - 1) // columns * (tile + gap), tile, tile)
+	end
+	put(lockButton, left, top + height + (if small then gap else 10), width, lockHeight)
+
+	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 360) else 1
+	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
+	kit.Size = UDim2.fromOffset(360, if small then 360 else 430)
+	kitHeading.Visible = not small
+	nameLabel.TextSize = if small then 24 else 30
+	nameLabel.Position = UDim2.fromOffset(16, if small then 4 else 12)
+	nameLabel.Size = UDim2.new(if small then 0.6 else 1, -32, 0, if small then 32 else 36)
+	roleLabel.TextSize = if small then 14 else 12
+	roleLabel.TextXAlignment = if small then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+	roleLabel.Position = UDim2.fromOffset(16, if small then 14 else 50)
+	colorBar.Position = UDim2.fromOffset(16, if small then 37 else 72)
+	kitList.Position = UDim2.fromOffset(16, if small then 45 else 104)
+	kitList.Size = UDim2.new(1, -32, 1, if small then -49 else -116)
+
+	-- in the middle, or on a phone of what is left between the buttons at the top left and the kit
+	local middle = UDim.new(0.5, 0)
+	heading.Visible = true
+	if small then
+		local from, to = Parts.topLeft(), screen.X - 12 - 360 * kitScale.Scale
+		middle = UDim.new(0, (from + to) / 2)
+		heading.Visible = to - from > 130 -- (the kit says to pick one too)
+	end
+	timer.TextSize = if small then 32 else 40
+	timer.Position = UDim2.new(middle, UDim.new(0, if small then 0 else 26))
+	heading.TextSize = if small then 12 else 14
+	heading.Position = UDim2.new(middle, UDim.new(0, if small then 40 else 74))
+
+	local teamSize = teamRow:FindFirstChildOfClass("UIScale") :: UIScale
+	teamSize.Scale = teamScale
+	teamRow.Position = UDim2.new(0.5, 0, 1, -teamUp)
+	teamRow.Size = UDim2.new(1 / teamScale, -80, 0, 50)
+	cardWidth = if small then math.min(176, ((screen.X - left * 2) / teamScale - 4 * 8) / 5) else 176
+	if small ~= was and shownKit then -- its words are another size
+		local id = shownKit
+		shownKit = nil
+		showKit(id)
+	end
+end
+
 local function build()
 	gui = UI.gui("AgentSelect", 29, player:WaitForChild("PlayerGui"))
-	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets -- clear of a phone's notch
 	gui.Enabled = false
+	-- the dark is a screen of its own, so that it reaches the edges
+	shade = UI.gui("AgentSelectShade", 28, player:WaitForChild("PlayerGui"))
+	shade.ScreenInsets = Enum.ScreenInsets.None
+	shade.Enabled = false
 	-- dark at the sides, where the boxes are, and clear in the middle, where the Character stands
 	New "Frame" {
 		Name = "Page",
 		BackgroundColor3 = Parts.Black,
 		BackgroundTransparency = 0,
 		Size = UDim2.fromScale(1, 1),
-		Parent = gui,
+		Parent = shade,
 		New "UIGradient" { Transparency = Parts.fade(0, 0.35, 0.3, 0.85, 0.5, 1, 0.7, 0.85, 1, 0.35) },
 	}
 	-- over the Character: clicking it shows the ability again (ABILITIES)
@@ -651,51 +735,45 @@ local function build()
 			playEmote(looking)
 		end
 	end)
-	local content = New "Frame" {
+	contentScale = New "UIScale" {}
+	content = New "Frame" {
 		Name = "Content",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		Parent = gui,
+		contentScale,
 	}
 
 	-- the top: what this is, and how long is left
 	timer = text(content, "", 40, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 26),
 		Size = UDim2.fromOffset(220, 46),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextStrokeTransparency = 0.7,
 	})
 	timerScale = New "UIScale" { Parent = timer }
-	text(content, "CHOOSE YOUR AGENT", 14, {
+	heading = text(content, "CHOOSE YOUR AGENT", 14, {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 74),
 		Size = UDim2.fromOffset(300, 16),
 		TextTransparency = 0.15,
 		TextStrokeTransparency = 0.6,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
 
-	-- the agents, two to a row, under a header like the shop's
-	local columns = 2
-	local rows = math.ceil(#Agents.Order / columns)
-	local roster = New "Frame" {
+	-- (where everything is, and how big, is up to arrange)
+	-- the agents, under a header like the shop's
+	roster = New "Frame" {
 		Name = "Agents",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(40, 110),
-		Size = UDim2.fromOffset(columns * TILE + (columns - 1) * GAP, 34 + GAP + rows * TILE + (rows - 1) * GAP),
 		Parent = content,
 	}
 	local header = box(roster, PANEL, { Name = "Header", Size = UDim2.new(1, 0, 0, 34) })
 	text(header, "AGENTS", 16, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0) })
 	box(header, 0, { Name = "Underline", BackgroundColor3 = Parts.White, Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(0.3, 0, 0, 2) })
-	for index, id in Agents.Order do
+	for _, id in Agents.Order do
 		local agent = Agents.All[id]
-		local column, rowIndex = (index - 1) % columns, (index - 1) // columns
 		local button = boxButton(roster, "", 1, {
 			Name = id,
-			Position = UDim2.fromOffset(column * (TILE + GAP), 34 + GAP + rowIndex * (TILE + GAP)),
-			Size = UDim2.fromOffset(TILE, TILE),
 		})
 		local stroke = outline(button, 1, 0.8)
 		if agent.Icon then -- just their picture: the name is on the kit
@@ -705,7 +783,7 @@ local function build()
 				ScaleType = Enum.ScaleType.Fit,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromOffset(TILE - 16, TILE - 16),
+				Size = UDim2.new(1, -16, 1, -16),
 				Parent = button,
 			}
 		else
@@ -734,17 +812,16 @@ local function build()
 	end
 
 	-- the one we are looking at, and its kit
-	local kit = box(content, PANEL, {
+	kit = box(content, PANEL, {
 		Name = "Kit",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -40, 0, 110),
-		Size = UDim2.fromOffset(360, 430),
 	})
+	kitScale = New "UIScale" { Parent = kit }
 	outline(kit, 1, 0.85)
 	nameLabel = text(kit, "PICK AN AGENT", 30, { Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -32, 0, 36), TextTruncate = Enum.TextTruncate.AtEnd })
 	roleLabel = text(kit, "", 12, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 15), TextColor3 = Parts.Muted })
 	colorBar = box(kit, 0, { Name = "Color", BackgroundColor3 = Parts.Muted, Position = UDim2.fromOffset(16, 72), Size = UDim2.fromOffset(90, 3) })
-	text(kit, "KIT", 11, { Position = UDim2.fromOffset(16, 86), Size = UDim2.new(1, -32, 0, 14), TextColor3 = Parts.Muted })
+	kitHeading = text(kit, "KIT", 11, { Position = UDim2.fromOffset(16, 86), Size = UDim2.new(1, -32, 0, 14), TextColor3 = Parts.Muted })
 	kitList = New "Frame" {
 		Name = "List",
 		BackgroundTransparency = 1,
@@ -757,8 +834,6 @@ local function build()
 	-- under the agents, to keep the Character clear
 	lockButton = boxButton(content, "PICK AN AGENT", 18, {
 		Name = "LockIn",
-		Position = UDim2.fromOffset(40, 110 + roster.Size.Y.Offset + 10),
-		Size = UDim2.fromOffset(roster.Size.X.Offset, 52),
 	})
 	lockStroke = outline(lockButton, 2, 0.8)
 	Button.animate(lockButton)
@@ -772,9 +847,8 @@ local function build()
 		Name = "Team",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -30),
-		Size = UDim2.new(1, -80, 0, 50),
 		Parent = content,
+		New "UIScale" {},
 		New "UIListLayout" {
 			FillDirection = Enum.FillDirection.Horizontal,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -782,6 +856,8 @@ local function build()
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		},
 	}
+	Parts.onScreen(gui, arrange)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(arrange)
 end
 
 function AgentSelect.start(_self)

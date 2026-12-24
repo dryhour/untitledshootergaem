@@ -10,22 +10,24 @@ local Parts = require(script.Parent.Parent.Parts)
 
 local ControlHints = {}
 
-ControlHints.Bottom = 0.735 -- how far down the screen its bottom is: over the ability bar, its label and the prompts
+local BOTTOM = 0.735 -- how far down the screen its bottom is: over the ability bar, its label and the prompts
 local HEIGHT = 34 -- pixels, on a screen 1080 high
+local SMALLEST = 0.7 -- of that, on a small screen: any less and it can't be read
+local RISE = 0.2 -- how much higher it goes for each time the ability bar is bigger: as tall as that is
 
 -- Keeps something as big as it is drawn on a screen 1080 high, but never under `least` of its size.
 function ControlHints.scale(least: number?): UIScale
-	local scale: UIScale = New "UIScale" { Scale = 1 }
-	local camera = workspace.CurrentCamera
-	local function fit()
-		scale.Scale = math.max(camera.ViewportSize.Y / 1080, least or 0.55)
-	end
-	local changed = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
-	scale.Destroying:Once(function()
-		changed:Disconnect()
+	return Parts.fit(function()
+		return math.max(workspace.CurrentCamera.ViewportSize.Y / 1080, least or SMALLEST)
 	end)
-	fit()
-	return scale
+end
+
+-- Keeps the bottom of `part` where the hints' is, or `above` it (parts of the screen's height): higher on a short screen,
+-- where the ability bar is bigger (Parts.boost). `x`: pixels off the middle.
+function ControlHints.place(part: GuiObject, above: number?, x: number?)
+	Parts.onScreen(part, function()
+		part.Position = UDim2.new(0.5, x or 0, BOTTOM - (Parts.boost() - 1) * RISE - (above or 0) * Parts.boost(), 0)
+	end)
 end
 
 local function row(gap: number): UIListLayout
@@ -50,7 +52,8 @@ local function words(text: string, size: number, color: Color3, order: number): 
 	}
 end
 
-function ControlHints.new(parent: Instance): any
+-- `position`: where it is, if not over the ability bar.
+function ControlHints.new(parent: Instance, position: UDim2?): any
 	local function side(right: number): Frame
 		return New "Frame" {
 			Name = "Side",
@@ -76,7 +79,6 @@ function ControlHints.new(parent: Instance): any
 		BackgroundColor3 = Parts.Black,
 		BackgroundTransparency = 0.5,
 		BorderSizePixel = 0,
-		Position = UDim2.fromScale(0.5, ControlHints.Bottom),
 		Size = UDim2.fromOffset(0, HEIGHT),
 		Visible = false,
 		side(0),
@@ -85,6 +87,11 @@ function ControlHints.new(parent: Instance): any
 		New "UIBlur" {},
 		ControlHints.scale(),
 	}
+	if position then
+		frame.Position = position
+	else
+		ControlHints.place(frame)
+	end
 	frame.Parent = parent
 
 	local title = words("", 19, Parts.White, 0)

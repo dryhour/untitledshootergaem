@@ -64,6 +64,34 @@ local function make(): (ScreenGui, any)
 			},
 		},
 	}
+	-- on a short screen these are bigger than their share of it (TouchControls makes the room for that)
+	for _, part in { parts.status, parts.credits, parts.gunStatus, parts.spectateName, parts.spectateHint } do
+		Parts.fit(Parts.boost).Parent = part
+	end
+	for _, part in { parts.abilityBar, parts.buyTime, parts.bombNotice, parts.mouseHint } do
+		Parts.fit(Parts.boost).Parent = part.frame
+	end
+	Parts.fit(function()
+		return math.min(Parts.boost(), 1.2) -- (it is big already)
+	end).Parent = parts.ammo
+	parts.prompts = New "Frame" { -- what you can do right here, one above the other
+		Name = "Prompts",
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.75),
+		Size = UDim2.fromScale(0.3, 0.2),
+		New "UIListLayout" {
+			Padding = UDim.new(0.2, 0),
+			VerticalFlex = Enum.UIFlexAlignment.SpaceEvenly,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		},
+		Parts.fit(Parts.boost),
+		parts.bombPrompt,
+		parts.pickupPrompt,
+		parts.bombProgress,
+	}
 	local screen: ScreenGui = New "ScreenGui" {
 		Name = "HUD",
 		ResetOnSpawn = false,
@@ -82,23 +110,7 @@ local function make(): (ScreenGui, any)
 		parts.status,
 		parts.abilityBar,
 		parts.topBar,
-		New "Frame" { -- what you can do right here, one above the other
-			Name = "Prompts",
-			AnchorPoint = Vector2.new(0.5, 1),
-			BackgroundTransparency = 1,
-			Position = UDim2.fromScale(0.5, 0.75),
-			Size = UDim2.fromScale(0.3, 0.2),
-			New "UIListLayout" {
-				Padding = UDim.new(0.2, 0),
-				VerticalFlex = Enum.UIFlexAlignment.SpaceEvenly,
-				HorizontalAlignment = Enum.HorizontalAlignment.Center,
-				VerticalAlignment = Enum.VerticalAlignment.Bottom,
-				SortOrder = Enum.SortOrder.LayoutOrder,
-			},
-			parts.bombPrompt,
-			parts.pickupPrompt,
-			parts.bombProgress,
-		},
+		parts.prompts,
 		parts.mouseHint,
 		parts.buyTime,
 		parts.bombNotice,

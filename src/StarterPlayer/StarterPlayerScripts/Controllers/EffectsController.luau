@@ -12,6 +12,7 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Ground = require(Shared:WaitForChild("Ground"))
+local GrenadeConfig = require(Shared:WaitForChild("GrenadeConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
@@ -50,6 +51,8 @@ local FLESH_EFFECT = "ContactFlesh" -- in Assets.Effects: an Attachment of emitt
 local MAX_FLESH = 24 -- at once; the oldest is taken over when there are more
 local IMPACT_POOL_SIZE = 24 -- a few shotgun blasts' worth
 local CLOUDS = { metal = 1, wood = 1, soft = 3, glass = 0, cloth = 1, hard = 2 } -- big slow puffs of dust off each surface
+local COVER_DUST = Color3.fromRGB(104, 94, 82) -- what comes off cover that bullets can break: darker than it, to show against it
+local COVER_DUST_EVERY = 0.03 -- seconds between full puffs of that: the other pellets of a shell add a little each
 local KICK_POOL = 6 -- puffs off the floor under a muzzle at once (kickDust)
 local KICK_REACH = 7 -- studs below the muzzle that it still blows dust up from
 local LAND_POOL = 4 -- people landing on sand at once (landDust)
@@ -103,6 +106,7 @@ local kickParams = RaycastParams.new()
 kickParams.FilterType = Enum.RaycastFilterType.Exclude
 local slashes: { { on: Instance, pieces: { BasePart } } } = {} -- cuts on walls, oldest first
 local nextImpact = 0
+local coverDustAt = 0
 local muzzleByTool = setmetatable({}, { __mode = "k" })
 local looseParams = RaycastParams.new()
 looseParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -230,6 +234,37 @@ local function newImpactFx()
 		LightInfluence = 1,
 	})
 	cloud.Parent = attachment
+	-- off cover that bullets can break: thick dust that bursts out and hangs, and grains of it falling
+	local coverDust = emitter({
+		Name = "CoverDust",
+		Texture = SMOKE_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.8, 1.6),
+		Speed = NumberRange.new(3, 15),
+		SpreadAngle = Vector2.new(60, 60),
+		Drag = 5,
+		Acceleration = Vector3.new(0, -1.2, 0),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-50, 50),
+		Size = keypoints(0, 0.4, 0.2, 1.5, 1, 2.8),
+		Transparency = keypoints(0, 0.4, 0.3, 0.68, 1, 1),
+		LightInfluence = 1,
+	})
+	coverDust.Parent = attachment
+	local coverGrit = emitter({
+		Name = "CoverGrit",
+		Texture = GLOW_TEXTURE,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.5, 0.9),
+		Speed = NumberRange.new(5, 14),
+		SpreadAngle = Vector2.new(55, 55),
+		Drag = 1.5,
+		Acceleration = GRAVITY,
+		Size = keypoints(0, 0.13, 1, 0.07),
+		Transparency = keypoints(0, 0, 0.8, 0, 1, 1),
+		LightInfluence = 1,
+	})
+	coverGrit.Parent = attachment
 	-- off a team barrier: blue electric sparks, and a quick glow where it was hit
 	local zap = emitter({
 		Name = "Zap",
@@ -264,7 +299,17 @@ local function newImpactFx()
 	})
 	zapGlow.Parent = attachment
 	attachment.Parent = workspace.Terrain
-	return { attachment = attachment, sparks = sparks, chips = chips, dust = dust, cloud = cloud, zap = zap, zapGlow = zapGlow }
+	return {
+		attachment = attachment,
+		sparks = sparks,
+		chips = chips,
+		dust = dust,
+		cloud = cloud,
+		coverDust = coverDust,
+		coverGrit = coverGrit,
+		zap = zap,
+		zapGlow = zapGlow,
+	}
 end
 
 -- Dust that spreads out low over the floor (kickDust; landDust, `thick`).
@@ -999,6 +1044,13 @@ local function hitSound(result: RaycastResult, kind: string)
 	end
 end
 
+-- Whether shooting this can break it (GrenadeService.shootCover).
+local function canShootOut(hit: Instance): boolean
+	return hit:IsA("BasePart")
+		and not table.find(GrenadeConfig.UnshootableMaterials, hit.Material)
+		and hit:FindFirstAncestor("Cover") ~= nil
+end
+
 -- What a bullet does to the surface it hit: metal sparks, stone chips, wood splinters,
 -- dirt sprays, glass shards; dust, a hole and the sound. Characters only get a puff.
 -- `bare`: no hole or sound (a knife). `quiet`: no sound.
@@ -1019,6 +1071,18 @@ function EffectsController.impact(_self, result: RaycastResult, bare: boolean?, 
 	if Ballistics.humanoidFromPart(result.Instance) then
 		fx.dust:Emit(3) -- a puff only: blood comes from wound(), where the bullet did damage
 		return
+	end
+
+	if not bare and canShootOut(result.Instance) then
+		local now = os.clock()
+		local full = now - coverDustAt > COVER_DUST_EVERY
+		coverDustAt = if full then now else coverDustAt
+		local shade = color:Lerp(COVER_DUST, 0.9)
+		fx.dust.Color = ColorSequence.new(shade) -- (the usual dust, below)
+		fx.coverDust.Color = ColorSequence.new(shade)
+		fx.coverGrit.Color = ColorSequence.new(shade:Lerp(BLACK, 0.25))
+		fx.coverDust:Emit(if full then rng:NextInteger(7, 10) else 2)
+		fx.coverGrit:Emit(if full then rng:NextInteger(8, 12) else 3)
 	end
 
 	local sand, up = Ground.sand(result)
@@ -1345,7 +1409,8 @@ function EffectsController.otherShot(self, tool: any, shots: { { Vector3 } })
 	end
 	whizz(from, shots)
 
-	local sound = cfg and GunSounds.play(cfg, "Fire", body)
+	-- from where the gun is now, not from the gun: it is still heard to its end if they put that away
+	local sound = cfg and GunSounds.play(cfg, "Fire", (body :: BasePart).Position)
 	if sound then
 		ReplayLog.sound(sound, from, tool.Parent.Name)
 	end

@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared.FLAGS)
 
-local AT_ONCE = { FOG_OF_WAR = true } -- read again many times a second
+local AT_ONCE = { FOG_OF_WAR = true, SERVER_AUTHORITY = true } -- read again many times a second
 local AT_START = { TEAMS_ENABLED = true, MATCHES_ENABLED = true, ABILITY_TEST_MODE = true } -- only read as the server starts
 
 return function(_context, name: string, text: string): string

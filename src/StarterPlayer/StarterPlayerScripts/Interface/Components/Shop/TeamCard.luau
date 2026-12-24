@@ -52,6 +52,11 @@ function TeamCard.new(order: number)
 		Visible = false,
 	}
 	Button.animate(gift)
+	Parts.onScreen(gift, function() -- (a phone's cards are low, and a finger needs more to hit)
+		local low = Parts.compact()
+		gift.Size = UDim2.fromScale(0.9, if low then 0.46 else 0.32)
+		gift.Position = UDim2.fromScale(0.5, if low then 0.75 else 0.76)
+	end)
 	local card = {
 		onGift = nil :: (() -> ())?,
 		frame = New "Frame" {

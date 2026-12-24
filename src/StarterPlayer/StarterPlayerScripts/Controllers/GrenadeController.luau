@@ -85,7 +85,7 @@ local later: { () -> () } = {} -- smoke that came or went while a kill cam was p
 local GrenadeController = { networker = nil :: any }
 
 local function isSmoke(tool: Instance): boolean
-	return CollectionService:HasTag(tool, "SmokeGrenade")
+	return Held.isA(tool, "SmokeGrenade") -- (or the copy in someone's hand)
 end
 
 -- It leaves the hand now.
@@ -142,23 +142,20 @@ local function kindOf(tool: Instance): string
 	return if isSmoke(tool) then "Smoke" elseif tool:GetAttribute("Kind") == "Flash" then "Flash" else "Grenade"
 end
 
--- How one is held, for the kill cam.
-local still = GadgetPose.grenade("Grenade")
-GrenadeController.Held = {
-	Offset = still.at,
-	Scale = GadgetPose.GrenadeScale,
-	Right = still.right,
-	Left = still.left,
-	Grips = { Right = still.rightFingers, Left = still.leftFingers },
-}
+-- How `tool` is held, for the kill cam.
+function GrenadeController.heldAs(_self, tool: Instance)
+	local still = GadgetPose.grenade(kindOf(tool))
+	return {
+		Offset = still.at,
+		Scale = GadgetPose.GrenadeScale,
+		Right = still.right,
+		Left = still.left,
+		Grips = { Right = still.rightFingers, Left = still.leftFingers },
+	}
+end
 
-local function equip(tool: Tool)
-	unequip()
-	held = tool
-	local handle = tool:WaitForChild("Handle", 5) :: BasePart?
-	if not handle or held ~= tool then
-		return
-	end
+-- `tool` (or the copy of it in someone's hand) in our hands on screen, with `character`'s arms, or ours without it.
+local function newView(tool: Instance, handle: BasePart, character: Model?): View?
 	local kind = kindOf(tool)
 	local first = GadgetPose.grenade(kind)
 	local pieces = GrenadeParts.build(handle)
@@ -168,25 +165,37 @@ local function equip(tool: Tool)
 		source:FindFirstChild("Handle") :: BasePart,
 		GadgetPose.GrenadeScale,
 		first.right,
-		first.left
+		first.left,
+		character
 	)
 	if pieces then
 		pieces:Destroy()
 		handle.LocalTransparencyModifier = 1
 	end
-	if vm then
-		local pin, lever = vm.gun:FindFirstChild("Pin"), vm.gun:FindFirstChild("Lever")
-		view = {
-			vm = vm,
-			motion = ViewmodelMotion.new(GunConfig.Base.Springs),
-			kind = kind,
-			pin = pin,
-			lever = lever,
-			pinRest = if pin then vm.body.CFrame:ToObjectSpace(pin.CFrame) else CFrame.identity,
-			leverRest = if lever then vm.body.CFrame:ToObjectSpace(lever.CFrame) else CFrame.identity,
-			lob = false,
-		}
+	if not vm then
+		return nil
 	end
+	local pin, lever = vm.gun:FindFirstChild("Pin"), vm.gun:FindFirstChild("Lever")
+	return {
+		vm = vm,
+		motion = ViewmodelMotion.new(GunConfig.Base.Springs),
+		kind = kind,
+		pin = pin,
+		lever = lever,
+		pinRest = if pin then vm.body.CFrame:ToObjectSpace(pin.CFrame) else CFrame.identity,
+		leverRest = if lever then vm.body.CFrame:ToObjectSpace(lever.CFrame) else CFrame.identity,
+		lob = false,
+	}
+end
+
+local function equip(tool: Tool)
+	unequip()
+	held = tool
+	local handle = tool:WaitForChild("Handle", 5) :: BasePart?
+	if not handle or held ~= tool then
+		return
+	end
+	view = newView(tool, handle)
 	refreshInput()
 end
 
@@ -524,8 +533,8 @@ function GrenadeController.brokenBefore(_self, blasts: { any })
 	CoverController:catchUp(blasts)
 end
 
--- Moves one in our hands.
-local function draw(shown: View, dt: number, now: number)
+-- Moves one in our hands, or in those of whoever `root` is.
+local function draw(shown: View, dt: number, now: number, root: BasePart?)
 	local ready = if shown.pulledAt then now - shown.pulledAt else nil
 	local thrown = if shown.thrownAt and now >= shown.thrownAt then now - shown.thrownAt else nil
 	if ready and ready >= GadgetPose.PinOut and not shown.rang then
@@ -537,7 +546,6 @@ local function draw(shown: View, dt: number, now: number)
 		Audio.play("GrenadeToss")
 	end
 	local frame = GadgetPose.grenade(shown.kind, ready, shown.lob, thrown)
-	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local lowered, moved = shown.motion:step(dt, root, 0)
 	ViewmodelController:handle(shown.vm, frame, lowered * moved)
 	local body, lever = shown.vm.body.CFrame, shown.lever
@@ -554,6 +562,15 @@ local function draw(shown: View, dt: number, now: number)
 			lever.CFrame = body * shown.leverRest
 		end
 	end
+end
+
+-- For SpectateItemController: the same for someone else's, which sets the View's pulledAt, lob and thrownAt itself.
+function GrenadeController.newView(_self, tool: Instance, handle: BasePart, character: Model): View?
+	return newView(tool, handle, character)
+end
+
+function GrenadeController.drawView(_self, shown: View, dt: number, now: number, root: BasePart)
+	draw(shown, dt, now, root)
 end
 
 local function update(dt: number)
@@ -575,15 +592,16 @@ local function update(dt: number)
 	if throwAt and not sent and now >= throwAt + GadgetPose.Release then
 		send()
 	end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if view then
-		draw(view, dt, now)
+		draw(view, dt, now, root)
 	end
 	if after then
 		if now >= (after.thrownAt or 0) + GadgetPose.ThrowTime then
 			clear(after)
 			after = nil
 		else
-			draw(after, dt, now)
+			draw(after, dt, now, root)
 		end
 	end
 	if held and sent and throwAt and now >= throwAt + REFUSED then
@@ -634,9 +652,7 @@ function GrenadeController.start(self)
 			if view then
 				view.pulledAt, view.lob = cooking, lob
 			end
-			if not isSmoke(held) then -- smoke can be held ready as long as you like
-				self.networker:fire("cook")
-			end
+			self.networker:fire("cook", lob) -- (smoke can be held ready as long as you like)
 		end
 	end
 	throwAction.Pressed:Connect(function()

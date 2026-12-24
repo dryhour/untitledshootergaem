@@ -12,7 +12,7 @@ local Pop = require(Components:WaitForChild("Pop"))
 local Style = require(Components:WaitForChild("Crates"):WaitForChild("Style"))
 
 local WIDTH, HEIGHT = 460, 640
-local MARGIN = 80 -- pixels kept free above and below it
+local MARGIN = 0.074 -- of the screen's height, kept free above and below it
 local TOP, EDGE = 74, 14
 local HEADER, ROW = 34, 34
 local SETTLE = 0.1 -- seconds after the new key is let go before it does anything
@@ -129,6 +129,7 @@ function KeybindEditor.build(_self, gui: ScreenGui, onChange: () -> (), onClose:
 		Visible = false,
 		Style.text(18, { Text = "KEYBINDS", Position = UDim2.fromOffset(EDGE, 12), Size = UDim2.fromOffset(150, 28) }),
 	}
+	Parts.fit().Parent = panel
 	status = Style.text(12, {
 		Name = "Status",
 		Position = UDim2.fromOffset(EDGE, 46),
@@ -227,7 +228,8 @@ end
 function KeybindEditor.setOpen(_self, open: boolean)
 	if open then
 		say(nil)
-		local room = workspace.CurrentCamera.ViewportSize.Y - MARGIN * 2
+		local safe = (panel.Parent :: ScreenGui).AbsoluteSize.Y - 16 -- (under the strip at the top)
+		local room = math.min(workspace.CurrentCamera.ViewportSize.Y * (1 - MARGIN * 2), safe) / Parts.pixels()
 		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, 200, HEIGHT)))
 	else
 		stop()

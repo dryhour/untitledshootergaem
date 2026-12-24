@@ -1,7 +1,8 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
 -- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
 -- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm swings the knife, and the knees
--- bend when crouching so that the feet stay on the floor. Planting and defusing the bomb, they lean over it with their
+-- bend when crouching so that the feet stay on the floor. On slopes and steps each foot goes where the ground under it is and
+-- lies flat on it (poseGround). Planting and defusing the bomb, they lean over it with their
 -- hands at work on it. A bullet that hurts them makes the body jerk (flinch).
 -- (Your own first-person arms are separate: see ViewmodelController.)
 -- It runs on every client, on top of the animations (AnimationController), and on the server, which plays none, so that
@@ -17,6 +18,7 @@ local RackPose = require(Shared:WaitForChild("RackPose"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local HandPose = require(Shared:WaitForChild("HandPose"))
+local DefusePose = require(Shared:WaitForChild("DefusePose"))
 local PlayerBody: any = if RunService:IsClient() then require(Shared:WaitForChild("PlayerBody")) else nil -- (only clients see it)
 local Held = require(Shared:WaitForChild("Held"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
@@ -68,6 +70,11 @@ local WORK_LEAN = math.rad(-48)
 local WORK_APART = 0.42 -- studs between each hand and the middle of what they work on
 local WORK_ELBOW = Vector3.new(0.9, -0.6, 0.5) -- the right one's
 local WORK_REACH = 0.96 -- of the arm's length, at most
+-- Defusing, the hands are on the defuse kit instead (Shared/DefusePose), held up before the chest.
+local KIT_LEAN = math.rad(-20)
+local KIT_AT = CFrame.new(-0.05, -0.35, -1.45) * CFrame.Angles(math.rad(50), 0, 0) -- from the upper torso, for arms ARM_LENGTH long
+local KIT_LOOK = math.rad(-24) -- the head bows this much more, to look at it
+local KIT_ELBOW = Vector3.new(0.7, -1, 0.35) -- the right one's
 
 local JOINTS = { "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist" }
 
@@ -81,6 +88,19 @@ local FEET = {
 	Left = { Offset = Vector3.new(-0.1, 0, -0.6), Heel = 0, Knee = Vector3.new(-0.25, 0.2, -1) },
 	Right = { Offset = Vector3.new(0.1, 0, 0.75), Heel = math.rad(40), Knee = Vector3.new(0.35, -0.2, -1) },
 }
+
+-- Feet on uneven ground: each is moved by how far the ground under it is above or below the level the body stands at, and
+-- turned to lie on it, and the hips sink for the lower one to reach. The server does the same for whoever stands still, so
+-- that bullets hit what people see; for those on the move it doesn't, and there clients sink the hips less.
+local GROUND_UP, GROUND_DOWN = 1.2, 0.9 -- studs above and below that level the ground is looked for
+local GROUND_SPEED, SINK_SPEED = 20, 12 -- how quickly the feet and the hips follow it
+local GROUND_TIME = 0.12 -- seconds to go over to it from the air, and back
+local GROUND_TILT = math.rad(45) -- the most a foot is turned; steeper than that is a wall to it
+local SOLE = 0.35 -- of the foot's length: where its heel and toes are looked under, from its middle
+local SWING = 0.5 -- studs over the ground at which a stepping foot is no longer turned to it
+local MOST_SINK = 0.45
+local MOVING_SINK = 0.4 -- of that, on the move
+local TAKING_OFF = 20 -- studs/second up: a jump (running up a slope is slower than that)
 
 -- Flinching when shot, only on clients: the server's body, which bullets hit, stays put, so keep these small or people
 -- will aim at a head that isn't there. The hips and chest are knocked away from the bullet, and IK keeps the feet where
@@ -100,6 +120,9 @@ CharacterPose.Attribute = "LookPitch" -- on each character, set by PoseService: 
 CharacterPose.CrouchAttribute = "Crouched" -- likewise
 CharacterPose.ReachAttribute = "Reaching" -- a point their left arm is held out to (CharacterPose.reach): the hook of a Grapple
 CharacterPose.BombCrouchAttribute = "BombCrouch" -- set by BombService while they plant or defuse, crouched over it: the point their hands are at
+
+CharacterPose.DefuseAttribute = "Defusing" -- likewise, only for defusing: since when (workspace:GetServerTimeNow())
+CharacterPose.PlantAttribute = "Planting" -- and only for planting
 
 -- Either kind of joint (Motor6D or AnimationConstraint), with where it sits on both its parts.
 type Joint = {
@@ -131,6 +154,7 @@ type Hold = {
 }
 -- Springs, all as seen from the root part. The turns are an axis times an angle.
 type Flinch = { chest: any, head: any, hips: any }
+type Sole = { lift: number, up: Vector3 } -- how far to move a foot up, and the way the ground there faces (from the root part)
 type Rig = {
 	joints: { [string]: Joint },
 	root: BasePart,
@@ -156,7 +180,7 @@ type Rig = {
 	flinch: Flinch?, -- while they jerk from being shot
 	reach: { at: Vector3, since: number }?, -- what the left arm is held out to
 	reaching: number, -- 0 arm as it was, 1 held out
-	work: { at: Vector3, since: number }?, -- the bomb they are planting or defusing
+	work: { at: Vector3, since: number, kit: boolean }?, -- the bomb they are planting or defusing (with the kit)
 	working: number, -- 0 as they were, 1 leaning over it
 	throw: { at: number, lob: boolean }?, -- the throw their right arm is making (os.clock())
 	throwing: number, -- 0 arm as it was, 1 following the throw
@@ -172,6 +196,13 @@ type Rig = {
 	keptDrop: number?,
 	keptPace: number?,
 	below: RaycastParams?, -- for finding the floor under it
+	-- on uneven ground (poseGround)
+	ground: RaycastParams?,
+	grounded: number, -- 0 in the air, 1 on the ground
+	soles: { [string]: Sole },
+	sunk: number, -- how far the hips are down, studs
+	level: { floor: number, limbs: { [string]: CFrame } }?, -- our own legs as they last were on the ground, but for what it did to them (CharacterPose.aloft)
+	keptAt: CFrame?, -- where it stood when that was last worked out; nil: it wasn't
 }
 local rigs: { [Model]: Rig } = byInstance()
 
@@ -262,6 +293,9 @@ local function buildRig(character: Model): Rig?
 		working = 0,
 		throwing = 0,
 		trailing = 0,
+		grounded = 0,
+		soles = { Left = { lift = 0, up = Vector3.yAxis }, Right = { lift = 0, up = Vector3.yAxis } },
+		sunk = 0,
 	}
 end
 
@@ -521,6 +555,23 @@ local function workJoints(rig: Rig, work: { at: Vector3, since: number }, torso:
 	return joints
 end
 
+-- The arm joints with the defuse kit in the left hand and the right one typing on it. It goes along with the upper torso.
+local function kitJoints(rig: Rig, since: number): { [string]: CFrame }
+	local joints: { [string]: CFrame } = {}
+	local typing = DefusePose.typing(os.clock() - since, 1)
+	for side, sign in { Right = 1, Left = -1 } do
+		local arm = armOf(rig, side)
+		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+		local kit = KIT_AT + KIT_AT.Position * ((arm.upperLength + arm.lowerLength) / ARM_LENGTH - 1)
+		local hand = kit * (if sign > 0 then typing else DefusePose.Left) * CFrame.new(-(if sign > 0 then rig.gripR else rig.gripL))
+		local upper, lower = LimbIK.solve(arm, hand, shoulder.c0.Position, KIT_ELBOW * Vector3.new(sign, 1, 1))
+		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
+		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
+		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	end
+	return joints
+end
+
 -- The joint as the animations left it. They don't always run (far away, say), and then it still
 -- holds what we set last time, which must not be added to again.
 local function animated(joint: Joint): CFrame
@@ -573,6 +624,18 @@ local function paceOf(rig: Rig): number
 	return math.clamp(velocity.Magnitude / STANCE_SPEED, 0, 1)
 end
 
+-- How high the floor it stands on is, from the root part. (Whoever moves the character has HipHeight lowered already.)
+local function floorOf(rig: Rig): number
+	local hipHeight = rig.humanoid.HipHeight + (if rig.root:GetAttribute("Drop") then rig.drop else 0)
+	return rig.drop - hipHeight - rig.root.Size.Y / 2
+end
+
+-- How far the lowest corner of a foot is above `floor`.
+local function clearance(rig: Rig, foot: CFrame, floor: number): number
+	local half = rig.footSize / 2
+	return foot.Y - math.abs(foot.RightVector.Y) * half.X - math.abs(foot.UpVector.Y) * half.Y - math.abs(foot.LookVector.Y) * half.Z - floor
+end
+
 -- The body has come down by `rig.drop`, so each foot goes up by as much, to where it would be standing.
 local function poseLegs(rig: Rig)
 	local joints = rig.joints
@@ -580,9 +643,7 @@ local function poseLegs(rig: Rig)
 	local still = bent * (1 - paceOf(rig))
 	local hips = joints.Root.c0 * joints.Root.instance.Transform * joints.Root.c1Inverse -- from the root part
 
-	-- the floor when standing on it; whoever moves the character has HipHeight lowered already
-	local hipHeight = rig.humanoid.HipHeight + (if rig.root:GetAttribute("Drop") then rig.drop else 0)
-	local floor = rig.drop - hipHeight - rig.root.Size.Y / 2
+	local floor = floorOf(rig)
 
 	for side, stand in FEET do
 		local hip, knee, ankle = joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"]
@@ -607,9 +668,7 @@ local function poseLegs(rig: Rig)
 		foot = foot * toes * CFrame.Angles(-stand.Heel * still, 0, 0) * toes:Inverse()
 
 		-- lower steps, but never through the floor
-		local half = rig.footSize / 2
-		local lowest = foot.Y - math.abs(foot.RightVector.Y) * half.X - math.abs(foot.UpVector.Y) * half.Y - math.abs(foot.LookVector.Y) * half.Z
-		local above = lowest - floor
+		local above = clearance(rig, foot, floor)
 		foot -= Vector3.yAxis * (if above < 0 then above else above * (1 - STEP_HEIGHT) * bent)
 
 		local upper, lower = LimbIK.solve(leg, foot, hipAt, stand.Knee, true)
@@ -636,28 +695,169 @@ local function turnJoint(parent: CFrame, joint: Joint, turn: CFrame)
 	set(joint, frame:Inverse() * turn * frame * joint.instance.Transform)
 end
 
--- Bends a posed limb so that its end goes from where it is to `goal(where it is)`, with what it hangs from moved from
--- `before` to `after`. It is solved for both and only the difference is added, so the limb keeps its own pose.
-local function carryLimb(before: CFrame, after: CFrame, top: Joint, middle: Joint, tip: Joint, goal: (CFrame) -> CFrame, isLeg: boolean)
-	local upper = placed(before, top)
-	local lower = placed(upper, middle)
-	local last = placed(lower, tip)
-	local target = goal(last)
-
-	local limb = limbOf(top, middle, tip)
-	local from, to = (before * top.c0).Position, (after * top.c0).Position
+-- Bends a limb, whose parts are at `upper`, `lower` and `last`, so that its end goes to `target`, with its top moved from `from`
+-- to `to`. It is solved for both and only the difference is added, so the limb keeps its own pose.
+local function rebend(limb: LimbIK.Limb, upper: CFrame, lower: CFrame, last: CFrame, target: CFrame, from: Vector3, to: Vector3, isLeg: boolean): (CFrame, CFrame)
 	-- it goes on bending the way it does; a straight one has knees go forwards and elbows back
 	local along = (last * limb.wristC - from).Unit
 	local out = upper * limb.elbowA - from
 	local pole = out - along * out:Dot(along) + Vector3.new(0, 0, if isLeg then -0.1 else 0.1)
 	local upperWas, lowerWas = LimbIK.solve(limb, last, from, pole, isLeg)
 	local upperNow, lowerNow = LimbIK.solve(limb, target, to, pole, isLeg)
-	upper = upperNow * upperWas:Inverse() * upper
-	lower = lowerNow * lowerWas:Inverse() * lower
+	return upperNow * upperWas:Inverse() * upper, lowerNow * lowerWas:Inverse() * lower
+end
+
+-- Bends a posed limb so that its end goes from where it is to `goal(where it is)`, with what it hangs from moved from
+-- `before` to `after`.
+local function carryLimb(before: CFrame, after: CFrame, top: Joint, middle: Joint, tip: Joint, goal: (CFrame) -> CFrame, isLeg: boolean)
+	local upper = placed(before, top)
+	local lower = placed(upper, middle)
+	local last = placed(lower, tip)
+	local target = goal(last)
+
+	upper, lower = rebend(limbOf(top, middle, tip), upper, lower, last, target, (before * top.c0).Position, (after * top.c0).Position, isLeg)
 
 	set(top, (after * top.c0):Inverse() * upper * top.c1)
 	set(middle, (upper * middle.c0):Inverse() * lower * middle.c1)
 	set(tip, (lower * tip.c0):Inverse() * target * tip.c1)
+end
+
+-- The ground under a foot (from the root part, as all this is): how far above `floor` it is, and which way it faces. Looked for
+-- under the heel and the toes, and the higher of the two holds it, so that a foot over the edge of a step stays level on it.
+local function groundUnder(rig: Rig, params: RaycastParams, foot: CFrame, floor: number): (number, Vector3)
+	local at = rig.root.CFrame
+	local middle = foot * Vector3.new(0, -rig.footSize.Y / 2, 0)
+	local height, up = -math.huge, Vector3.yAxis
+	for _, along in { -SOLE, SOLE } do
+		local point = foot * Vector3.new(0, 0, along * rig.footSize.Z)
+		local from = at * Vector3.new(point.X, floor + GROUND_UP, point.Z)
+		local hit = workspace:Raycast(from, Vector3.yAxis * -(GROUND_UP + GROUND_DOWN), params)
+		if hit then
+			local place, normal = at:PointToObjectSpace(hit.Position), at:VectorToObjectSpace(hit.Normal)
+			if normal.Y < math.cos(GROUND_TILT) then
+				normal = Vector3.yAxis
+			end
+			-- how high that surface is under the middle of the foot
+			local there = place.Y + (normal.X * (place.X - middle.X) + normal.Z * (place.Z - middle.Z)) / normal.Y
+			if there > height then
+				height, up = there, normal
+			end
+		end
+	end
+	if height == -math.huge then
+		return 0, Vector3.yAxis -- over an edge: it stays where it is
+	end
+	return math.clamp(height - floor, -GROUND_DOWN, GROUND_UP), up
+end
+
+-- A foot moved up by `lift` and turned about its sole to lie on ground that faces `up`, `flat` of the way (0 to 1).
+local function stood(rig: Rig, foot: CFrame, lift: number, up: Vector3, flat: number): CFrame
+	local turn = Vector3.yAxis:Cross(up)
+	local tilt = turnOf(if turn.Magnitude > 1e-4 then turn.Unit * math.acos(math.clamp(up.Y, -1, 1)) * flat else Vector3.zero)
+	local under = foot * Vector3.new(0, -rig.footSize.Y / 2, 0)
+	return CFrame.new(under + Vector3.yAxis * lift) * tilt * CFrame.new(-under) * foot
+end
+
+-- Puts the feet of a posed body on the ground that is really there. `pace`: how fast it goes (paceOf).
+local function poseGround(character: Model, rig: Rig, pace: number, dt: number)
+	local params = rig.ground
+	if not params then
+		params = RaycastParams.new()
+		params.FilterDescendantsInstances = { character }
+		params.CollisionGroup = "Bullets" -- (CharacterCollider.BulletGroup) not other characters' colliders
+		params.RespectCanCollide = true
+		rig.ground = params
+	end
+	local floor = floorOf(rig)
+	local on = rig.trailing <= 0.01
+		and not (KEEPS and pace >= 1)
+		and rig.root.AssemblyLinearVelocity.Y < TAKING_OFF
+		and workspace:Spherecast(rig.root.Position, 0.5, Vector3.new(0, floor - 0.1, 0), params :: RaycastParams) ~= nil
+	local before = rig.grounded
+	rig.grounded = if KEEPS then (if on then 1 else 0) else math.clamp(before + (if on then dt else -dt) / GROUND_TIME, 0, 1)
+	if rig.grounded <= 0 then
+		rig.sunk = 0
+		return
+	end
+
+	local joints = rig.joints
+	local hips = placed(CFrame.identity, joints.Root)
+	local follow = if KEEPS or before <= 0 then 1 else 1 - math.exp(-GROUND_SPEED * dt)
+	local lowest = 0
+	local feet: { [string]: CFrame } = {}
+	local limbs: { [string]: CFrame } = { LowerTorso = hips }
+	for side, sole in rig.soles do
+		local upper = placed(hips, joints[side .. "Hip"])
+		local lower = placed(upper, joints[side .. "Knee"])
+		local foot = placed(lower, joints[side .. "Ankle"])
+		feet[side] = foot
+		limbs[side .. "UpperLeg"], limbs[side .. "LowerLeg"], limbs[side .. "Foot"] = upper, lower, foot
+		if on then
+			local lift, up = groundUnder(rig, params :: RaycastParams, foot, floor)
+			sole.lift += (lift - sole.lift) * follow
+			sole.up = sole.up:Lerp(up, follow).Unit
+		end
+		lowest = math.min(lowest, sole.lift)
+	end
+	if on and Players.LocalPlayer and character == Players.LocalPlayer.Character then
+		rig.level = { floor = floor, limbs = limbs }
+	end
+	local bent = math.clamp(rig.drop / MovementConfig.CrouchDrop, 0, 1) -- (crouched legs reach as it is)
+	local sink = math.min(-lowest, MOST_SINK) * (1 - bent) * (1 - pace * (1 - MOVING_SINK))
+	rig.sunk += (sink - rig.sunk) * (if KEEPS or before <= 0 then 1 else 1 - math.exp(-SINK_SPEED * dt))
+	local sunk = rig.sunk * rig.grounded
+
+	local hipsNow = hips - Vector3.yAxis * sunk
+	if sunk > 1e-3 then
+		set(joints.Root, CFrame.new(joints.Root.c0Turn:Inverse() * Vector3.new(0, -sunk, 0)) * joints.Root.instance.Transform)
+	end
+	for side, sole in rig.soles do
+		if sunk <= 1e-3 and math.abs(sole.lift) < 0.01 and sole.up.Y > 0.9998 then
+			continue -- level ground
+		end
+		local hip, knee, ankle = joints[side .. "Hip"], joints[side .. "Knee"], joints[side .. "Ankle"]
+		local foot = feet[side]
+		-- flat on the ground, or as it swings over it the less the higher it is
+		local flat = rig.grounded * (1 - math.clamp(clearance(rig, foot, floor) / SWING, 0, 1))
+		local target = stood(rig, foot, sole.lift * rig.grounded, sole.up, flat)
+		-- no further than the leg goes
+		local leg = limbOf(hip, knee, ankle)
+		local toHip = (hipsNow * hip.c0).Position - target * leg.wristC
+		local over = toHip.Magnitude - (leg.upperLength + leg.lowerLength) * 0.999
+		if over > 0 then
+			target += toHip.Unit * over
+		end
+		carryLimb(hips, hipsNow, hip, knee, ankle, function()
+			return target
+		end, true)
+	end
+end
+
+-- For our own legs seen from above (FeetController), in the air: where the hips and each part of the legs go, from the root
+-- part. They hold the pose they had on the ground, as it would be on level ground, but the feet don't go through what is under
+-- them: coming down on a slope or a step, each turns to it and stops on it. Nil if they haven't been on the ground yet.
+function CharacterPose.aloft(character: Model): { [string]: CFrame }?
+	local rig = rigs[character]
+	local level, params = rig and rig.level, rig and rig.ground
+	if not level or not params then
+		return nil
+	end
+	local limbs = table.clone(level.limbs)
+	for side in rig.soles do
+		local foot = limbs[side .. "Foot"]
+		local lift, up = groundUnder(rig, params, foot, level.floor)
+		if lift <= -SWING or (lift == 0 and up == Vector3.yAxis) then
+			continue -- nothing near
+		end
+		local hip = rig.joints[side .. "Hip"]
+		local flat = (1 + math.min(lift, 0) / SWING) * (1 - math.clamp(clearance(rig, foot, level.floor) / SWING, 0, 1)) -- (less for one caught in mid-step)
+		local target = stood(rig, foot, math.max(lift, 0), up, flat)
+		local at = (limbs.LowerTorso * hip.c0).Position
+		local upper, lower = side .. "UpperLeg", side .. "LowerLeg"
+		limbs[upper], limbs[lower] = rebend(limbOf(hip, rig.joints[side .. "Knee"], rig.joints[side .. "Ankle"]), limbs[upper], limbs[lower], foot, target, at, at, true)
+		limbs[side .. "Foot"] = target
+	end
+	return limbs
 end
 
 -- On top of the finished pose: the body knocked about by a bullet.
@@ -782,14 +982,15 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 	local busy = typeof(bomb) == "Vector3"
 	if busy and (not rig.work or rig.work.at ~= bomb) then
-		rig.work = { at = bomb :: Vector3, since = os.clock() }
+		rig.work = { at = bomb :: Vector3, since = os.clock(), kit = character:GetAttribute(CharacterPose.DefuseAttribute) ~= nil }
 	end
 	rig.working = math.clamp(rig.working + (if busy then dt else -dt) / WORK_TIME, 0, 1)
 	if rig.working <= 0 then
 		rig.work = nil
 	end
 	local working = rig.working * rig.working * (3 - 2 * rig.working)
-	pitch += (WORK_LEAN - pitch) * working
+	local kit = if rig.work and rig.work.kit then working else 0
+	pitch += ((if kit > 0 then KIT_LEAN else WORK_LEAN) - pitch) * working
 
 	-- which parts of the pose are still there from last time
 	local settled = KEEPS and not slash and not throw and not rig.reach and not rig.work and not rig.flinch
@@ -799,8 +1000,15 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local sameArms = still and rig.keptArms and rig.keptHold == rig.hold and rig.keptRaised == raised and rig.keptAim == rig.aimAlpha
 	local sameTilt = sameArms and rig.keptPitch ~= nil and math.abs(pitch - rig.keptPitch) < SAME_PITCH
 	local planted = settled and rig.trailing <= 0.01
-	local pace = if rig.drop > 0 then paceOf(rig) else 0
+	local going = paceOf(rig)
+	local pace = if rig.drop > 0 then going else 0
 	local sameLegs = planted and rig.keptLegs and rig.keptDrop == rig.drop and math.abs(pace - (rig.keptPace or 0)) < SAME_PACE
+	if sameLegs then -- and the same ground, for those who stand on it
+		local at, was = rig.root.CFrame, rig.keptAt
+		sameLegs = if was
+			then (at.Position - was.Position).Magnitude < 0.02 and at.LookVector:Dot(was.LookVector) > 0.9998
+			else going >= 1
+	end
 	if sameTilt and sameLegs then
 		return
 	end
@@ -814,15 +1022,15 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 		local waist = animated(joints.Waist)
 		local toWaist = hips * joints.Waist.c0Turn
 		torso = toWaist * waist.Rotation * joints.Waist.c1TurnInverse
-		torso = tilt * CFrame.Angles(0, twist * swinging, 0) * torso:Lerp(CFrame.Angles(0, -rig.stance, 0), raised)
+		torso = tilt * CFrame.Angles(0, twist * swinging, 0) * torso:Lerp(CFrame.Angles(0, -rig.stance * (1 - kit), 0), math.max(raised, kit))
 		set(joints.Waist, toWaist:Inverse() * torso * joints.Waist.c1Turn + waist.Position)
 
 		local neck = animated(joints.Neck)
-		local steadied = math.max(raised, swinging)
+		local steadied = math.max(raised, swinging, kit)
 		if steadied > 0 then
 			-- eyes on the target, not where the turned shoulders point
 			local toNeck = torso * joints.Neck.c0Turn
-			neck = neck:Lerp(toNeck:Inverse() * tilt * joints.Neck.c1Turn + neck.Position, steadied)
+			neck = neck:Lerp(toNeck:Inverse() * tilt * CFrame.Angles(KIT_LOOK * kit, 0, 0) * joints.Neck.c1Turn + neck.Position, steadied)
 		end
 		set(joints.Neck, neck)
 		rig.keptPitch = if settled then pitch else nil
@@ -833,7 +1041,8 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 		local reached = if rig.reach then reachJoints(rig, rig.reach, torso) else nil
 		local reaching = rig.reaching * rig.reaching * (3 - 2 * rig.reaching)
 		local thrown = if throw then throwJoints(rig, since, throw.lob, torso) else nil
-		local worked = if rig.work then workJoints(rig, rig.work, torso, not holding) else nil
+		local work = rig.work
+		local worked = if not work then nil elseif work.kit then kitJoints(rig, work.since) else workJoints(rig, work, torso, not holding)
 		for _, name in JOINTS do
 			local joint = joints[name]
 			local base = animated(joint)
@@ -858,7 +1067,9 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 
 	if not sameLegs then
+		set(joints.Root, animated(joints.Root)) -- the hips back up, if they were sunk
 		poseLegs(rig)
+		poseGround(character, rig, going, dt)
 		if rig.trailing > 0.01 then
 			local from = placed(CFrame.identity, joints.Root)
 			for side, back in TRAIL do
@@ -866,6 +1077,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 			end
 		end
 		rig.keptLegs, rig.keptDrop, rig.keptPace = planted, rig.drop, pace
+		rig.keptAt = if going < 1 then rig.root.CFrame else nil
 	end
 	if rig.flinch then
 		poseFlinch(rig, rig.flinch, dt)
@@ -940,8 +1152,24 @@ function CharacterPose.whip(character: Model?, at: Vector3)
 	push(flinch.hips, away * FLINCH_HIPS, FLINCH_HIPS)
 end
 
+-- The last thing each body was told to do by swingKnife, throw and setDown, for whoever looks out of its eyes
+-- (SpectateItemController). `at`: os.clock().
+export type Move = { kind: "swing" | "throw" | "setDown", at: number, lob: boolean? }
+local moves: { [Model]: Move } = byInstance()
+
+function CharacterPose.lastMove(character: Model): Move?
+	return moves[character]
+end
+
+local function note(character: Model?, kind: "swing" | "throw" | "setDown", lob: boolean?)
+	if character then
+		moves[character] = { kind = kind, at = os.clock(), lob = lob }
+	end
+end
+
 -- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).
 function CharacterPose.swingKnife(character: Model?, style: string?)
+	note(character, "swing")
 	local rig = character and rigs[character]
 	if rig then
 		local knife = rig.knife
@@ -955,6 +1183,7 @@ end
 
 -- Client: someone lets go of what they throw (GrenadeController, AbilityController), `lob`: underhand.
 function CharacterPose.throw(character: Model?, lob: boolean?)
+	note(character, "throw", lob == true)
 	local rig = character and rigs[character]
 	if rig then
 		rig.throw = { at = os.clock(), lob = lob == true }
@@ -963,6 +1192,7 @@ end
 
 -- Client: someone has put something on the floor at `at` (AbilityController): they are bent over it, and come back up.
 function CharacterPose.setDown(character: Model?, at: Vector3)
+	note(character, "setDown")
 	local rig = character and rigs[character]
 	if rig then
 		rig.placing = { at = at, ends = os.clock() + WORK_TIME }

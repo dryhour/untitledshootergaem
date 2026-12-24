@@ -1,6 +1,6 @@
 -- With FLAGS.TEAMS_ENABLED, what you see from dying until the next round: a moment of your own body
 -- (DeathCameraController), then whoever on your team is still alive, through their eyes: where they look,
--- with the gun and arms they hold up, which fire, reload and move as theirs do. Click for the next one,
+-- with the gun and arms they hold up, which fire, reload and move as theirs do (what isn't a gun: SpectateItemController). Click for the next one,
 -- right click for the last. With no teammates left it stays on your own body (DeathCameraController), unless you are
 -- attacking and the bomb is planted: then, a moment later, it looks down on the bomb until the next round.
 local Players = game:GetService("Players")
@@ -26,6 +26,7 @@ local BombController = require(script.Parent.BombController)
 local CameraController = require(script.Parent.CameraController)
 local EffectsController = require(script.Parent.EffectsController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
+local SpectateItemController = require(script.Parent.SpectateItemController)
 local DeathCameraController = require(script.Parent.DeathCameraController)
 local MouseController = require(script.Parent.MouseController)
 local RoundController = require(script.Parent.RoundController)
@@ -120,6 +121,8 @@ end
 local crosshairShown = false -- the crosshair (or scope) of the one we are watching is on our screen
 
 local function clearView()
+	SpectateItemController:clear()
+	BombController.watched = nil
 	if crosshairShown then
 		crosshairShown = false
 		GunHud:hide()
@@ -215,6 +218,7 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 		clearView()
 		hidden = character
 	end
+	BombController.watched = character -- their defuse kit
 	for _, d in character:GetDescendants() do
 		if d:IsA("BasePart") or d:IsA("Decal") then
 			(d :: any).LocalTransparencyModifier = 1 -- the real gun, arms and head: we are looking out of them
@@ -234,10 +238,12 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	else
 		eye, looking = goal, aim
 	end
-	local at = eye or goal
+	local at = (eye or goal) - Vector3.yAxis * SpectateItemController.lowered
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = CFrame.lookAlong(at, looking)
 	camera.Focus = CFrame.new(at + looking * 10)
+
+	SpectateItemController:step(dt, character, root)
 
 	local tool = heldGun(character)
 	if view and view.tool ~= tool then

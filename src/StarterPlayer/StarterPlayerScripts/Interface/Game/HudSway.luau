@@ -105,9 +105,15 @@ local function find(part: GuiObject): Part?
 	return nil
 end
 
+-- What to move: the frame Glitch put a label in, or the part itself.
+local function outer(part: GuiObject): GuiObject
+	local parent = part.Parent
+	return if parent and parent:IsA("GuiObject") and parent:GetAttribute("GlitchWrap") then parent else part
+end
+
 function HudSway.rest(part: GuiObject): UDim2
 	local item = find(part)
-	return if item then item.base else part.Position
+	return if item then item.base else outer(part).Position
 end
 
 -- Puts it somewhere else, for good.
@@ -116,7 +122,7 @@ function HudSway.place(part: GuiObject, position: UDim2)
 	if item then
 		item.base = position
 	end
-	(if item then item.part else part).Position = position
+	outer(part).Position = position
 end
 
 return HudSway

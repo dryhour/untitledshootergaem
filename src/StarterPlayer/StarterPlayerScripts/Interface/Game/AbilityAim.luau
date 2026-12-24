@@ -289,9 +289,11 @@ local function now(): number
 end
 
 -- Bought (or paid for this round) and off cooldown, or free for testing (the freeabilities command). Never in
--- the buy phase, but for the Dropcam (AbilityService holds the rest back then, free ones too).
+-- the buy phase, but for the Dropcam (AbilityService holds the rest back then, free ones too), and what is placed from a
+-- map: that can be opened and marked, only not launched (launchMarks).
 local function ready(key: string): boolean
-	if player:GetAttribute("Ability" .. key) ~= "Dropcam" and RoundController:isBuying() then
+	local name = player:GetAttribute("Ability" .. key)
+	if name ~= "Dropcam" and not MAPPED[name] and RoundController:isBuying() then
 		return false
 	end
 	if player:GetAttribute("FreeAbilities") then
@@ -1193,9 +1195,8 @@ local function buildMap()
 	-- above and below the map
 	local title = mapText(gui, "Title", UDim2.fromOffset(700, 26), UDim2.new(0.5, 0, 0.19, -36), 22, Color3.new(1, 1, 1))
 	title.Font = Enum.Font.GothamBlack
-	mapHints = ControlHints.new(gui)
+	mapHints = ControlHints.new(gui, UDim2.new(0.5, 0, 0.81, 6))
 	mapHints.frame.AnchorPoint = Vector2.new(0.5, 0)
-	mapHints.frame.Position = UDim2.new(0.5, 0, 0.81, 10)
 	mapText(gui, "Note", UDim2.fromOffset(700, 20), UDim2.new(0.5, 0, 0.19, -62), 16, BAD)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	-- while the map is up the mouse moves our cursor, not the view: after Roblox's camera and the
@@ -1393,7 +1394,7 @@ local function updateMap()
 	end
 	local title = gui:FindFirstChild("Title") :: TextLabel
 	title.Text = `{NAMES[current.name]}   ·   {#marks} of {info.Marks} marked`
-	mapHints.set({ { if Keybinds.device() == "Touch" then "TAP" else "LMB", "MARK / REMOVE" }, { "RMB", `LAUNCH {valid}` }, { current.key, "CANCEL" } })
+	mapHints.set({ { if Keybinds.device() == "Touch" then "TAP" else "LMB", "MARK / REMOVE" }, { "RMB", if RoundController:isBuying() then "LAUNCH AFTER BUY TIME" else `LAUNCH {valid}` }, { current.key, "CANCEL" } })
 	local noteLabel = gui:FindFirstChild("Note") :: TextLabel
 	noteLabel.Text = if os.clock() < mapNoteUntil then mapNote else ""
 end
@@ -1444,6 +1445,15 @@ end
 local function launchMarks()
 	local current = held
 	if not current then
+		return
+	end
+	if RoundController:isBuying() then
+		note("YOU CAN'T LAUNCH UNTIL BUY TIME ENDS") -- the marks stay for when it does
+		return
+	end
+	if not ready(current.key) then
+		nudged[current.key] = os.clock() + 0.8
+		cancel(true) -- sold while the map was open
 		return
 	end
 	if #marks == 0 then
@@ -1757,7 +1767,7 @@ local function buildOverlay()
 		local lamp = Instance.new("Frame")
 		lamp.AnchorPoint = Vector2.new(0.5, 1)
 		lamp.Size = UDim2.fromOffset(44, 4)
-		lamp.Position = UDim2.new(0.5, (i - 2.5) * 50, ControlHints.Bottom - 0.04, 0)
+		ControlHints.place(lamp, 0.04, (i - 2.5) * 50)
 		lamp.BackgroundColor3 = Color3.new(1, 1, 1)
 		lamp.BorderSizePixel = 0
 		lamp.Parent = gui
@@ -2119,7 +2129,7 @@ local function buildArmor()
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.fromScale(0.5, ControlHints.Bottom - 0.045) -- over the hints, and in their look
+	ControlHints.place(panel, 0.045) -- over the hints, and in their look
 	panel.Size = UDim2.fromOffset(250, 46)
 	panel.BackgroundColor3 = Color3.new(0, 0, 0)
 	panel.BackgroundTransparency = 0.5
@@ -2419,6 +2429,13 @@ function AbilityAim.start(_self)
 		end
 	end)
 	useContext.Parent = script
+	-- the shop (or anything else that needs the cursor) opened over the map: the map holds the mouse, so it goes away
+	MouseController:onChanged(function(free)
+		if free and held and MAPPED[held.name] then
+			cancel(true)
+			UserInputService.MouseIconEnabled = true
+		end
+	end)
 	-- on a touch screen the map is tapped where it should land
 	Look.onTap(function(at: Vector2)
 		local panel = mapPanel

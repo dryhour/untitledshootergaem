@@ -2,7 +2,7 @@
 -- out of every client's sight in the server's Camera (Modules/Spawner). Their client says where it is about 30 times
 -- a second and the real body is put there, if it could have got there: no faster than anyone can move (with room for
 -- a bad connection) and not through walls or floors. A report that couldn't be is refused: they are put back where
--- the server last had them, and it counts against them (CheatFlags).
+-- the server last had them, and it counts against them (CheatFlags). With FLAGS.SERVER_AUTHORITY off, none is refused.
 --
 -- When the server moves someone itself (a spawn, a Rift), their client is told to put them there too ("place"), and
 -- what it says until it has done so is ignored. Every "place" is numbered and every report says the last it has seen.
@@ -183,8 +183,9 @@ local function report(self, player: Player, seq: any, position: any, velocity: a
 		moved = position - from
 	end
 	-- inside a Rift they are carried, through walls and fast (AgentAbilities.warp)
-	local carried = s.body:GetAttribute("Phased") or s.root:GetAttribute("Busy")
-	if not carried then
+	-- and someone who has just stopped flying may fall through the barriers over the roofs (FlyService)
+	local carried = s.body:GetAttribute("Phased") or s.root:GetAttribute("Busy") or s.root:GetAttribute("SoftLanding")
+	if not carried and FLAGS.SERVER_AUTHORITY then
 		local across = Vector3.new(moved.X, 0, moved.Z).Magnitude
 		local up = math.max(moved.Y, 0)
 		if across > s.across + SLACK or up > s.up + SLACK then

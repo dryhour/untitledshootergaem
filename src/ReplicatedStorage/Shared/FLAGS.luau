@@ -27,6 +27,8 @@ local DEFAULTS = {
 	FOG_OF_WAR = true, -- each player is sent only the enemies their side could see (VisibilityService, Modules/Pvs); off, everyone
 	-- is sent everyone
 	CORRECT_SPREAD = true, -- shots said to be more accurate than they can be get the spread they should have (Modules/SpreadCheck)
+	SERVER_AUTHORITY = true, -- the server checks where everyone says they are, and puts back whoever couldn't have got there
+	-- (SelfService); off, it believes anyone, so speed and wall cheats go unseen: for testing. The "fly" command needs it off
 	PUNISH_CHEATERS = true, -- someone with enough hidden flags is banned for an hour and the match ends (PunishService); off, it
 	-- is only written in the server's log
 	AI_DIFFICULTY = 3, -- how good the bots are: 1 easy, 2 normal, 3 hard (read when the bots are made)

@@ -62,6 +62,11 @@ function AttachmentCard.new(order: number)
 		New "UIBlur" {},
 		stroke,
 	}
+	Parts.onScreen(button, function()
+		local low = Parts.compact()
+		button.Size = UDim2.fromScale(1, if low then 0.175 else 0.15);
+		(itemName:FindFirstChildOfClass("UITextSizeConstraint") :: UITextSizeConstraint).MaxTextSize = if low then 13 else 10 * Parts.pixels() -- (a limit doesn't grow with the canvas)
+	end)
 	local card = Card.new(button, stroke, price) :: any
 	function card.set(name: string, model: Instance?)
 		itemName.Text = name

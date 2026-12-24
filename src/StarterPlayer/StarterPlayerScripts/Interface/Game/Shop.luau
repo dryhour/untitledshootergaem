@@ -31,6 +31,7 @@ local ItemCard = require(Pieces:WaitForChild("ItemCard"))
 local PlayerPreview = require(Pieces:WaitForChild("PlayerPreview"))
 local TeamCard = require(Pieces:WaitForChild("TeamCard"))
 local Window = require(Pieces:WaitForChild("Window"))
+local Parts = require(Pieces.Parent:WaitForChild("Parts"))
 local GunHud = require(script.Parent.GunHud)
 local Hud = require(script.Parent.Hud)
 local DeathmatchController = require(script.Parent.Parent.Parent.Controllers.DeathmatchController)
@@ -335,7 +336,9 @@ function ShopScreen.setOpen(self, open: boolean)
 	window.shade.Enabled = open
 	if open then
 		window.grow()
-		preview.show(bestGun)
+		if not Parts.compact() then -- the shop takes all of a phone's screen
+			preview.show(bestGun)
+		end
 	else
 		preview.hide()
 	end

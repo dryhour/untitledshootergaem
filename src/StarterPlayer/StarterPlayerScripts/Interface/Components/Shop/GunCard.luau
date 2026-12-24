@@ -45,6 +45,22 @@ function GunCard.new()
 		Parts.cardGlow(),
 		New "UIBlur" {},
 	}
+	-- on a phone it is low, so its words get more of it and its picture less
+	Parts.onScreen(button, function()
+		local low = Parts.compact()
+		button.Size = UDim2.fromScale(1, if low then 0.38 else 0.4)
+		category.Position = UDim2.fromScale(0.0612, if low then 0.04 else 0.0615)
+		category.Size = UDim2.fromScale(0.8776, if low then 0.17 else 0.1077)
+		view.frame.Position = UDim2.fromScale(0.0612, if low then 0.2 else 0.1846)
+		view.frame.Size = UDim2.fromScale(0.8776, if low then 0.4 else 0.4615)
+		gunName.Position = UDim2.fromScale(0.0612, if low then 0.6 else 0.6615)
+		gunName.Size = UDim2.fromScale(0.8776, if low then 0.19 else 0.1231)
+		price.Position = UDim2.fromScale(0.0612, if low then 0.78 else 0.8154)
+		price.Size = UDim2.fromScale(0.8776, if low then 0.19 else 0.1385)
+		for _, label in { category, gunName } do
+			(label:FindFirstChildOfClass("UITextSizeConstraint") :: UITextSizeConstraint).MaxTextSize = if low then 13 else 10 * Parts.pixels() -- (a limit doesn't grow with the canvas)
+		end
+	end)
 	local card = Card.new(button, stroke, price) :: any
 	function card.set(kind: string, name: string, model: Instance?)
 		category.Text = string.upper(kind)

@@ -20,7 +20,7 @@ local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
-local HandPose = require(Shared:WaitForChild("HandPose"))
+local DefusePose = require(Shared:WaitForChild("DefusePose"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local GrenadeController = require(script.Parent.GrenadeController)
@@ -52,19 +52,10 @@ local PRESS = 0.1 -- studs in to a key
 local GLANCE_IN, GLANCE_OUT = 0.45, 0.25 -- seconds the view takes to turn to where it goes, and back
 local GLANCE_PITCH = math.rad(75) -- as far down as it looks
 
--- Defusing: the kit in the left hand, the right one working on it.
+-- Defusing: the kit in the left hand, the right one working on it (Shared/DefusePose has the hands).
 local KIT_AT = CFrame.new(-0.08, -0.78, -1.75) * CFrame.Angles(math.rad(48), math.rad(6), 0)
 local KIT_UP = 0.28 -- seconds it takes to come up, and to go
--- the left hand on its side, measured on the model: the fingers flat under it and the thumb over its frame, off the keys
-local KIT_LEFT = ViewmodelController.gripPose(Vector3.new(-0.42, -0.06, 0.08), Vector3.new(-0.75, -0.1, 0.65), Vector3.new(-0.3, 0.6, -0.7))
-	* HandPose.place({ -0.009, 0.137, -0.084, -23.9, 11.5, -54.8 })
-local KIT_FINGERS = HandPose.pose({ 3, 27, 23, -4 }, { 33, 11, 10, -3 }, { 42, 2, 9, 1 }, { 37, 8, 10, -1 }, { 14, -8, 3, 7 })
-local KIT_BAR = 0.62 -- studs long, how far along it is
-local KIT_BAR_AT = Vector3.new(0, 0.058, -0.07) -- in the slot on its screen
-local KIT_TAPS = 3.1 -- a second
-local KIT_LIFT = 0.1 -- studs the fingertip comes up between two keys
-local TYPING_WRIST, TYPING_THUMB = Vector3.new(0.4, 0.62, 0.65), Vector3.new(-1, 0.15, 0) -- the ways those point, on the kit
-local FINGERTIP = Vector3.new(-0.26, -0.367, -0.141) -- of the index finger, from the hand's grip, with HandPose's Point
+local KIT_ARMS = 1.15 -- how big the arms are drawn (ViewmodelController's ITEM_ARMS)
 
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(255, 80, 80)
@@ -88,7 +79,7 @@ type Using = { kind: "plant" | "defuse", since: number, root: BasePart, input: I
 local using: Using? = nil
 
 -- The defuse kit, while it is up: `up` is how far, 0 to 1
-type Kit = { viewmodel: any, bar: BasePart?, up: number, taps: number }
+type Kit = { viewmodel: any, bar: BasePart?, up: number, taps: number, of: Model? } -- `of`: whoever we watch, not ours
 local kit: Kit? = nil
 local typed = 0 -- keys pressed of the code so far
 
@@ -109,7 +100,12 @@ type Floating = { base: CFrame?, lying: CFrame?, landed: number, thud: boolean, 
 local floating: { [BasePart]: Floating } = {}
 
 
-local BombController = { networker = nil :: any }
+local BombController = {
+	networker = nil :: any,
+	-- how it is held in first person, and whose eyes we look out of, for SpectateController and SpectateItemController
+	Held = { At = HELD, Scale = HELD_SCALE, Right = RIGHT_HAND, Left = LEFT_HAND },
+	watched = nil :: Model?,
+}
 
 local function isOn(side: string): boolean
 	return player.Team ~= nil and player.Team.Name == side
@@ -370,8 +366,8 @@ local function smooth(x: number): number
 end
 
 -- Where the bomb is in our hands `progress` (0 to 1) of the way through planting it, and the right hand on it while
--- that types (nil while it holds on). `floorAt`: where it ends up, in camera space.
-local function plantPose(progress: number, floorAt: CFrame): (CFrame, CFrame?)
+-- that types (nil while it holds on). `floorAt`: where it ends up, in camera space. `watching`: they are someone else's.
+local function plantPose(progress: number, floorAt: CFrame, watching: boolean?): (CFrame, CFrame?)
 	if progress < CODE_TO then
 		local near = smooth(progress / CODE_FROM)
 		local place = HELD:Lerp(CODE_AT, near)
@@ -383,7 +379,7 @@ local function plantPose(progress: number, floorAt: CFrame): (CFrame, CFrame?)
 		end
 		local key = math.floor(along)
 		local push = math.sin(math.pi * math.clamp((along % 1 - 0.35) / 0.45, 0, 1)) -- once for each key
-		if along % 1 > 0.55 and typed <= key then
+		if not watching and along % 1 > 0.55 and typed <= key then
 			typed = key + 1
 			Audio.play("BombKey")
 		end
@@ -398,6 +394,11 @@ local function plantPose(progress: number, floorAt: CFrame): (CFrame, CFrame?)
 	end
 	local fall = math.clamp((down - 0.35) / 0.5, 0, 1)
 	return LIFTED_AT:Lerp(floorAt, fall * fall), nil
+end
+
+-- The same in the hands of whoever we watch through their eyes (SpectateItemController).
+function BombController.plantFrame(progress: number): (CFrame, CFrame?)
+	return plantPose(progress, FLOOR_AT, true)
 end
 
 -- Where the server has us planting it: the point on the floor. Nil until it has said so.
@@ -476,20 +477,9 @@ local function floorPose(root: BasePart): CFrame?
 	return seen.Rotation + seen.Position * HELD_SCALE
 end
 
--- Where the kit's keys are on it: the middle of each one's top. 0 to 7, in two rows.
-local function keyAt(index: number): Vector3
-	return Vector3.new(-0.27 + (index % 4) * 0.18, 0.083, 0.08 + (index // 4) * 0.13)
-end
-
--- The right hand with its fingertip at `spot` on the kit.
-local function typingAt(spot: Vector3): CFrame
-	local hand = ViewmodelController.gripPose(Vector3.zero, TYPING_WRIST, TYPING_THUMB)
-	return hand + (spot - hand * FINGERTIP)
-end
-
--- The Defuser in Assets.Models.Gadgets, with a bar on its screen for how far along it is. Its pivot is the middle of its case,
--- which is where the unseen part it is held by goes. Nil without the model.
-local function buildKit(): Kit?
+-- The Defuser in Assets.Models.Gadgets, with a bar on its screen for how far along it is, and `character`'s arms, or ours
+-- without it. Its pivot is the middle of its case, which is where the unseen part it is held by goes. Nil without the model.
+local function buildKit(character: Model?): Kit?
 	local case = GadgetLooks.model("Defuser")
 	if not case then
 		return nil
@@ -503,14 +493,8 @@ local function buildKit(): Kit?
 	handle.Transparency = 1
 	handle.CFrame = CFrame.identity
 	handle.Parent = model
-	local bar = Instance.new("Part")
-	bar.Name = "Bar"
-	bar.Size = Vector3.new(KIT_BAR, 0.02, 0.05)
-	bar.CFrame = CFrame.new(KIT_BAR_AT)
-	bar.Color = BLUE
-	bar.Material = Enum.Material.Neon
-	bar.Parent = model
-	local viewmodel: any = ViewmodelController:buildItem(model :: any, handle, 1, typingAt(keyAt(0)), KIT_LEFT)
+	DefusePose.newBar().Parent = model
+	local viewmodel: any = ViewmodelController:buildItem(model :: any, handle, 1, DefusePose.typing(0, KIT_ARMS), DefusePose.Left, character)
 	local surface, drawn = case:FindFirstChildOfClass("SurfaceAppearance"), viewmodel and viewmodel.gun:FindFirstChild("Defuser")
 	if surface and drawn then
 		surface:Clone().Parent = drawn -- (buildItem leaves out what is in a part)
@@ -520,48 +504,53 @@ local function buildKit(): Kit?
 		return nil
 	end
 	viewmodel.staysUp = true -- while what we hold goes down
-	viewmodel.grips = { Right = HandPose.Poses.Point, Left = KIT_FINGERS }
-	viewmodel.fingers.Right = HandPose.Poses.Point -- (it has no trigger)
-	return { viewmodel = viewmodel, bar = viewmodel.gun:FindFirstChild("Bar"), up = 0, taps = 0 }
+	viewmodel.grips = { Right = DefusePose.RightFingers, Left = DefusePose.LeftFingers }
+	viewmodel.fingers.Right = DefusePose.RightFingers -- (it has no trigger)
+	return { viewmodel = viewmodel, bar = viewmodel.gun:FindFirstChild("Bar"), up = 0, taps = 0, of = character }
 end
 
+-- Ours, or that of whoever we watch through their eyes.
 local function updateKit(dt: number, time: number)
-	local current = using
-	local working = current ~= nil and current.kind == "defuse"
-	if working and not kit then
-		kit = buildKit()
+	local current, watched = using, BombController.watched
+	local since: number? = if current and current.kind == "defuse" then current.since else nil -- os.clock()
+	if watched then
+		local started = watched:GetAttribute(CharacterPose.DefuseAttribute)
+		since = if type(started) == "number" then time - (workspace:GetServerTimeNow() - started) else nil
+	end
+	if kit and kit.of ~= watched then -- through other eyes now
+		ViewmodelController:destroy(kit.viewmodel)
+		ViewmodelController.putDown = 0
+		kit = nil
+	end
+	if since and not kit then
+		kit = buildKit(watched)
 	end
 	local now = kit
 	if not now then
 		return
 	end
-	now.up = math.clamp(now.up + (if working then dt else -dt) / KIT_UP, 0, 1)
+	now.up = math.clamp(now.up + (if since then dt else -dt) / KIT_UP, 0, 1)
 	local up = smooth(now.up)
 	ViewmodelController.putDown = up
-	if now.up <= 0 and not working then
+	if now.up <= 0 and not since then
 		ViewmodelController:destroy(now.viewmodel)
 		kit = nil
 		return
 	end
-	local progress = if current then math.clamp((time - current.since) / Config.DefuseTime, 0, 1) else 0
-	local beat = time * KIT_TAPS
-	local push = math.sin(math.pi * math.clamp((beat % 1 - 0.3) / 0.4, 0, 1))
-	local key = math.floor(beat)
-	if working and beat % 1 > 0.5 and now.taps ~= key then
-		now.taps = key
-		Audio.play("DefuseKey")
+	local hand, taps = DefusePose.typing(time, KIT_ARMS)
+	if since and now.taps ~= taps then
+		if now.taps > 0 then
+			Audio.play("DefuseKey")
+		end
+		now.taps = taps
 	end
-	-- over to the next key (all eight in turn), and down on it
-	local spot = keyAt((key - 1) * 5 % 8):Lerp(keyAt(key * 5 % 8), smooth(beat % 1 / 0.35))
-	now.viewmodel.right = typingAt(spot + Vector3.new(0, KIT_LIFT * (1 - push), 0))
+	now.viewmodel.right = hand
 	local sway = CFrame.new(math.sin(time * 1.7) * 0.012, math.sin(time * 2.3) * 0.01 - 1.5 * (1 - up), 0.3 * (1 - up))
 	ViewmodelController:pivotTo(now.viewmodel, camera.CFrame * sway * KIT_AT)
 	local bar = now.bar
 	if bar then
-		local long = math.max(KIT_BAR * progress, 0.02)
-		bar.Size = Vector3.new(long, bar.Size.Y, bar.Size.Z)
-		bar.CFrame = now.viewmodel.body.CFrame * CFrame.new(KIT_BAR_AT + Vector3.new((long - KIT_BAR) / 2, 0, 0))
-		bar.Color = if math.floor(time * 6) % 2 == 0 or progress < 0.85 then BLUE else WHITE
+		local progress = if since then math.clamp((time - since) / Config.DefuseTime, 0, 1) else 0
+		bar.CFrame = now.viewmodel.body.CFrame * DefusePose.fill(bar, progress, time)
 	end
 end
 

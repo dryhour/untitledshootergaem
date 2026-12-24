@@ -12,7 +12,7 @@ local CLOSE = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In
 
 local Pop = {}
 
-type State = { tween: Tween?, open: boolean, pinned: GuiObject?, fill: UDim2? }
+type State = { tween: Tween?, open: boolean, pinned: GuiObject?, fill: UDim2?, full: UDim2? }
 local states: { [GuiObject]: State } = setmetatable({}, { __mode = "k" }) :: any
 
 local function stateOf(box: GuiObject): State
@@ -65,7 +65,8 @@ function Pop.open(box: GuiObject, size: UDim2, pinned: GuiObject?)
 		local fill = state.fill :: UDim2
 		pinned.AnchorPoint = Vector2.new(0.5, 0.5)
 		pinned.Position = UDim2.fromScale(0.5, 0.5)
-		pinned.Size = UDim2.fromOffset(full.X * fill.X.Scale + fill.X.Offset, full.Y * fill.Y.Scale + fill.Y.Offset)
+		state.full = UDim2.fromOffset(full.X * fill.X.Scale + fill.X.Offset, full.Y * fill.Y.Scale + fill.Y.Offset)
+		pinned.Size = state.full :: UDim2
 	end
 	play(box, state, OPEN, size, function()
 		unpin(state)
@@ -78,9 +79,8 @@ function Pop.close(box: GuiObject)
 		return
 	end
 	state.open = false
-	if state.pinned then -- keep it whole while the box closes over it
-		local now = state.pinned.AbsoluteSize
-		state.pinned.Size = UDim2.fromOffset(now.X, now.Y)
+	if state.pinned and state.full then -- keep it whole while the box closes over it
+		state.pinned.Size = state.full
 	end
 	local size = box.Size
 	play(box, state, CLOSE, UDim2.new(0, 0, size.Y.Scale, size.Y.Offset), function()

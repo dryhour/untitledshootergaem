@@ -61,8 +61,24 @@ GadgetPose.ThrowTime = 0.36 -- and until the arm is out of sight again
 GadgetPose.GrenadeScale = 0.6 -- how big one is drawn
 
 local GRENADE_AT = at(0.36, -0.64, -1.8, 10, -20, 6)
-local GRENADE_RIGHT = grip(V(0.2, -0.08, 0.03), V(0.55, -0.55, 0.65), V(-0.3, 1, 0.3)) -- round its body, the lever under the palm
-local GRENADE_GRIP = HandPose.pose({ 40, 50, 32, 2 }, { 46, 56, 36 }, { 50, 60, 38 }, { 52, 62, 38, -2 }, { 6, 18, 22 })
+local GRENADE_RIGHT = grip(V(0.2, -0.08, 0.03), V(0.55, -0.55, 0.65), V(-0.3, 1, 0.3)) -- about where the right hand is on one
+-- How it holds each: worked out on their real shapes, as the guns' are (Shared/HandGrips), for one drawn GrenadeScale and arms
+-- as ViewmodelController's ITEM_ARMS. The fingers go round the far side with their tips on the near one, the thumb lies
+-- across the front and the lever is under the palm.
+local HOLDS = {
+	Grenade = {
+		at = GRENADE_RIGHT * HandPose.place({ 0.013, -0.058, 0.175, -17.5, -12.6, -3.6 }),
+		fingers = HandPose.pose({ 23, 27, 29, 4 }, { 37, 34, 33, 8 }, { 56, 12, 18, 9 }, { 75, 36, 36, -9 }, { -19, 6, 29, 21 }),
+	},
+	Flash = {
+		at = GRENADE_RIGHT * HandPose.place({ -0.019, -0.027, 0.191, -22.3, -17.9, -0.2 }),
+		fingers = HandPose.pose({ 51, 20, 29, 1 }, { 54, 34, 34, -1 }, { 61, 14, 24, 7 }, { 80, 50, 36, -4 }, { 1, 17, 35, 42 }),
+	},
+	Smoke = {
+		at = GRENADE_RIGHT * HandPose.place({ -0.004, -0.022, 0.212, -14.2, -21.3, 0 }),
+		fingers = HandPose.pose({ 26, 20, 28, -1 }, { 40, 31, 33, 1 }, { 51, 12, 22, 9 }, { 80, 38, 28, 1 }, { 1, 7, 25, 42 }),
+	},
+} :: { [string]: { at: CFrame, fingers: HandPose.Pose } }
 
 -- The left index finger through the ring of the pin: the ring faces (1, -1, 0), and the finger goes through it bent as
 -- in HOOK, that far from where the hand holds things.
@@ -114,8 +130,9 @@ local LOB: Path = {
 -- right one. `thrown`: seconds into the throw, nil until then.
 function GadgetPose.grenade(kind: string, ready: number?, lob: boolean?, thrown: number?): Frame
 	local hook = hooks[kind] or hooks.Grenade
+	local hold = HOLDS[kind] or HOLDS.Grenade
 	if not ready then
-		return { at = GRENADE_AT, right = GRENADE_RIGHT, left = LEFT_NEAR * hook, rightFingers = GRENADE_GRIP, leftFingers = NEAR }
+		return { at = GRENADE_AT, right = hold.at, left = LEFT_NEAR * hook, rightFingers = hold.fingers, leftFingers = NEAR }
 	end
 	local held = along(if lob then LOB_WIND else WIND, ready)
 	-- the left hand goes by where the grenade was, not back with it
@@ -125,9 +142,9 @@ function GadgetPose.grenade(kind: string, ready: number?, lob: boolean?, thrown:
 		else along(LEFT_PULL, ready) * hook
 	local frame: Frame = {
 		at = held,
-		right = GRENADE_RIGHT,
+		right = hold.at,
 		left = held:ToObjectSpace(place * left),
-		rightFingers = GRENADE_GRIP,
+		rightFingers = hold.fingers,
 		leftFingers = HandPose.lerp(NEAR, HOOK, smooth(ready / 0.09)),
 	}
 	if ready >= 0.09 then
@@ -141,7 +158,7 @@ function GadgetPose.grenade(kind: string, ready: number?, lob: boolean?, thrown:
 		else
 			frame.at = along(path, thrown)
 			frame.gone = true
-			frame.rightFingers = HandPose.lerp(GRENADE_GRIP, OPEN, (thrown - GadgetPose.Release) / 0.07)
+			frame.rightFingers = HandPose.lerp(hold.fingers, OPEN, (thrown - GadgetPose.Release) / 0.07)
 		end
 		frame.left = frame.at:ToObjectSpace(place * left)
 		frame.pin = if ready >= 0.09 then (frame.left :: CFrame) * hook:Inverse() else nil

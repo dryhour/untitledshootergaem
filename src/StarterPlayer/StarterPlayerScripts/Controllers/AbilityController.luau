@@ -334,6 +334,7 @@ local function press()
 		new.turn = math.max(up + math.rad(GadgetPose.DipPitch), 0)
 	end
 	using = new
+	AbilityController.networker:fire("startGadget")
 end
 
 -- Where the hands are in that by now.

@@ -26,7 +26,7 @@ local Social = {
 }
 
 -- the components, found by start(): they are in no hurry, and a place without them still has its menu
-local New: any, Style: any, Section: any, InviteCard: any, CareerPanel: any, Sidebar: any
+local New: any, Parts: any, Style: any, Section: any, InviteCard: any, CareerPanel: any, Sidebar: any
 local sidebar: any
 local layer: Frame, cards: Frame
 local partyList: any, friendList: any, serverList: any, leave: TextButton
@@ -336,7 +336,13 @@ local function build()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = 2, -- over the menu and the crates
 	}
-	sidebar = Sidebar.new(gui)
+	-- drawn in pixels, so on a big screen all of it is scaled
+	local size = Parts.fit()
+	local canvas = New "Frame" { Name = "Canvas", BackgroundTransparency = 1, Parent = gui, size }
+	Parts.onScreen(canvas, function()
+		canvas.Size = UDim2.fromScale(1 / Parts.pixels(), 1 / Parts.pixels())
+	end)
+	sidebar = Sidebar.new(canvas)
 	partyList = Section.new("PARTY", 1, "")
 	leave = Style.button("LEAVE PARTY", false, {
 		Name = "Leave",
@@ -368,10 +374,10 @@ local function build()
 		Size = UDim2.new(0, 270, 1, -86),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
-		Parent = gui,
+		Parent = canvas,
 		New "UIListLayout" { Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Right },
 	}
-	layer = New "Frame" { Name = "Layer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 4, Parent = gui }
+	layer = New "Frame" { Name = "Layer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 4, Parent = canvas }
 	refresh()
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
@@ -383,6 +389,7 @@ function Social.start(self)
 		return -- the menu's services aren't in this place
 	end
 	New = require(components:WaitForChild("New")) :: any
+	Parts = require(components:WaitForChild("Parts")) :: any
 	Style = require(components:WaitForChild("Crates"):WaitForChild("Style")) :: any
 	Section = require(folder:WaitForChild("Section")) :: any
 	InviteCard = require(folder:WaitForChild("InviteCard")) :: any

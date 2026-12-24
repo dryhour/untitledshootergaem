@@ -101,6 +101,28 @@ function CharacterCollider.fit(character: Model)
 	collider.Parent = character
 end
 
+-- Lets a flier through the map's RoofBarriers (MovementSimulation), or, once they aren't inside one, makes them solid to
+-- them again: any sooner and they would be thrown out of it.
+function CharacterCollider.passBarriers(character: Model, pass: boolean)
+	local collider = character:FindFirstChild(NAME) :: BasePart?
+	if not collider or (collider.CollisionGroup == BODY) == pass then
+		return
+	end
+	if not pass then
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { character }
+		params.CollisionGroup = CharacterCollider.CutCoverGroup
+		params.RespectCanCollide = true
+		for _, part in workspace:GetPartsInPart(collider, params) do
+			if part.CollisionGroup == CharacterCollider.CutCoverGroup then
+				return
+			end
+		end
+	end
+	collider.CollisionGroup = if pass then BODY else GROUP
+end
+
 -- Server and every client: humanoids keep turning collision back on for the body, so it is turned
 -- off again before each physics step. Limp bodies keep theirs, to land on.
 function CharacterCollider.start()

@@ -10,6 +10,7 @@ local SmokeController = require(script.Parent.SmokeController)
 local KillCamController = require(script.Parent.KillCamController)
 local Bodies = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bodies"))
 local Bots = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Bots"))
+local Held = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Held"))
 local SightWalls = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SightWalls"))
 local byInstance = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("byInstance"))
 local Teams = game:GetService("Teams")
@@ -129,8 +130,10 @@ local function updateOne(other: any, character: Model?)
 			-- (SpectateController), which the camera being on their head tells us.
 			local head = character and character:FindFirstChild("Head")
 			if character and not KillCamController.active and not (head and workspace.CurrentCamera.CameraSubject == head) then
+				-- nor what someone held before they took the defuse kit out (DefuserController)
+				local away = if character:FindFirstChild("DefuseKit") then Held.look(character) else nil
 				for _, item in character:GetDescendants() do
-					if (item:IsA("BasePart") or item:IsA("Decal")) and (item :: any).LocalTransparencyModifier == 1 then
+					if (item:IsA("BasePart") or item:IsA("Decal")) and (item :: any).LocalTransparencyModifier == 1 and not (away and item:IsDescendantOf(away)) then
 						(item :: any).LocalTransparencyModifier = 0
 					end
 				end

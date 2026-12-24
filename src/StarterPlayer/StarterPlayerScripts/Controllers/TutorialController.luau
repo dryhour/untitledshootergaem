@@ -11,6 +11,7 @@ local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local ContentController = require(script.Parent:WaitForChild("ContentController"))
 local Interface = script.Parent.Parent:WaitForChild("Interface")
+local Parts = require(Interface:WaitForChild("Components"):WaitForChild("Parts"))
 local Notice = require(Interface:WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("Notice"))
 
 local player = Players.LocalPlayer
@@ -33,7 +34,16 @@ function TutorialController.start(self)
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 	local function line(name: string, y: number, width: number): any
 		local notice = Notice.new(name, y)
-		notice.frame.Size = UDim2.fromScale(width, 0.06)
+		local shape = notice.frame:FindFirstChildOfClass("UIAspectRatioConstraint") :: UIAspectRatioConstraint
+		Parts.onScreen(notice.frame, function()
+			-- on a phone they are higher for the screen, to be read, and between the minimap and the buttons
+			local small = Parts.compact()
+			local long = small and width > 0.5 -- the instructions: two lines, so higher
+			local lower = if long then 0.022 elseif y > 0.2 then 0.045 else 0
+			notice.frame.Size = if small then UDim2.fromScale(math.min(width * 1.1, 0.68), if long then 0.125 else 0.085) else UDim2.fromScale(width, 0.06)
+			notice.frame.Position = UDim2.fromScale(if small then 0.445 else 0.5, if small then 0.16 + (y - 0.08) * 1.25 + lower else y)
+			shape.AspectRatio = if long then 10.5 else 10
+		end)
 		notice.frame.Parent = gui
 		return notice
 	end

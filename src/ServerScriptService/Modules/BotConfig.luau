@@ -22,6 +22,39 @@ BotConfig.Sneak = {
 -- stepping from side to side.
 BotConfig.CrouchFight = 0.25
 
+-- Someone it was fighting goes behind a corner: it doesn't forget them. It stays on that corner for the level's `watch`, then
+-- may go and look, and until `remember` is over it keeps glancing back there while it gets on with its job.
+BotConfig.Remember = {
+	Expected = 0.55, -- its reaction is this many times as long when they come out where it is looking
+	ExpectedWithin = 20, -- degrees from where it is looking that counts as that
+	Back = NumberRange.new(2, 3.5), -- how long each look back at the corner is...
+	Away = NumberRange.new(0.7, 1.3), -- ...and each look at what it is doing in between
+	Reached = 8, -- studs from the corner: it has been there, and they are gone
+	Hurry = 30, -- with less than this left in the round, attackers don't stand and watch
+}
+
+-- Hearing enemies run, jump down and land: the same steps players hear (FootstepConfig), so walking and crouching are
+-- silent. How far and how well is in the levels (hearSteps, stepBlur).
+BotConfig.Footsteps = {
+	Walls = 0.65, -- it hears them this many times as far through something solid
+	Running = 0.75, -- and this many times while it is running itself
+	Landing = 1.3, -- a landing is heard this many times as far as a step
+	Every = 0.8, -- seconds between it placing the same enemy anew by their steps
+	LookEvery = 6, -- and between deciding whether to go and see
+	Curiosity = 0.35, -- how likely that is, next to a shot
+}
+
+-- Staying alive in a gunfight. How often they do each is in the levels (swapSidearm, coverReload, backOff).
+BotConfig.Survive = {
+	SwapWithin = 45, -- studs: with an empty gun and an enemy this close, the sidearm is quicker than reloading
+	Reach = { 5, 9, 13, 17 }, -- how far off it looks for something to get behind
+	LowHealth = 45, -- hurt with this much health or less, it may back off
+	BackOffFrom = 14, -- but not with the enemy closer than this: turning to run would only get it killed
+	BackOffEvery = 10, -- seconds before it may again
+	Wait = NumberRange.new(2, 4), -- behind it, before it comes out or goes somewhere else
+	TopUp = 0.7, -- behind it, it reloads with less than this share of its magazine left
+}
+
 -- Once it has won a gunfight and nobody else is in sight: goes quiet again, or goes after the next one.
 BotConfig.AfterWin = {
 	Sneak = 1, -- weight of going back to sneaking, from another angle
@@ -51,6 +84,42 @@ BotConfig.AfterPlantRules = {
 	PushOut = NumberRange.new(38, 60), -- how far from the site a push goes
 	PushHold = 5, -- how long it waits out there
 	Glance = NumberRange.new(1.5, 3.5), -- between looking from one thing to the next, watching the bomb
+}
+
+---------------------------------------------------------------------
+-- Playing together. How often they do each is in the levels (teamRetake, trade, callOff).
+---------------------------------------------------------------------
+-- Defenders, once the bomb is planted: they gather outside the site and go in together. One defuses, the rest cover.
+BotConfig.Retake = {
+	Gather = { 45, 55, 65, 38 }, -- studs from the bomb to gather at: the first of these the bomb can't be seen from
+	Close = 13, -- within this far of there counts as gathered
+	Wait = 16, -- they wait for each other this long at most (less when the bomb is about to run out)
+	ClearTime = 6, -- kept for fighting on the site, on top of getting there and defusing
+	Lead = 1.5, -- the ones covering go in this long before the one who defuses
+	Joined = 25, -- a person on their team this close to the bomb: they go in at once
+	Glance = NumberRange.new(1.2, 2.5), -- between looking from one way in to the next, covering
+}
+
+-- A teammate is killed close by: the nearest ones go for whoever did it.
+BotConfig.Trade = {
+	Reach = 45, -- studs from the teammate who died
+	KillerReach = 80, -- and from who killed them
+	Most = 2, -- how many go
+	Blur = 5, -- how far off they may be about where the killer is
+	Delay = NumberRange.new(0.8, 1.6), -- times the level's `reaction`, before they go
+	Time = 5, -- before they give up
+}
+
+-- Attackers going in who lose people for nothing pull out, and try another way in. Once a round.
+BotConfig.CallOff = {
+	Behind = 2, -- this many more of them dead than defenders, since they went in
+	Least = 2, -- attackers left, at least
+	TimeLeft = 40, -- seconds left in the round, at least
+	Near = 80, -- studs from the site that a death counts as part of it (they start going in from about 55)
+	OtherSite = 0.65, -- chance of going to another site, instead of another way into the same one
+	Regroup = 18, -- seconds to gather again, at most
+	PlantBy = 22, -- they go in with at least this much of the round left, gathered or not
+	Close = 16, -- within this far of the new staging point counts as gathered
 }
 
 ---------------------------------------------------------------------
@@ -109,6 +178,75 @@ BotConfig.Chances = {
 }
 
 ---------------------------------------------------------------------
+-- Play styles. Each bot has one for as long as it is in the game, and a team's are all different while there are enough.
+-- They change how a bot likes to play, not how good it is (the levels below), nor what its team does together. Every
+-- number is how many times as much as normal; anything left out is normal.
+--   Level:     its level's own numbers (the ones below)
+--   Curiosity: how often it goes to see what a noise was
+--   Fight:     how much it likes going after the next one when it has won a gunfight (AfterWin)
+--   Crouch:    how often it crouches and stays put in a gunfight (CrouchFight)
+--   Plant:     what it likes doing once the bomb is planted (AfterPlant)
+--   Gadgets:   how quickly it thinks of using an ability again, and how seldom it keeps one for later (AbilityRules.Every, Nothing)
+--   Range:     defending, places far from where they come in (1) or close to it (-1); 0 is no preference
+---------------------------------------------------------------------
+BotConfig.Styles = {
+	Rusher = { -- wants the next fight: goes looking, and doesn't back off
+		Level = { watch = 0.5, checkCorner = 1.8, backOff = 0.3, coverReload = 0.5, ratChance = 0.2, lastRat = 0.4, utility = 0.8 },
+		Curiosity = 1.5,
+		Fight = 3,
+		Crouch = 0.4,
+		Plant = { Push = 2.2, Hide = 0.2, Bomb = 0.8 },
+		Gadgets = 0.8,
+		Range = -1,
+	},
+	Anchor = { -- stays where it is, and lets them come
+		Level = { watch = 1.6, remember = 1.3, checkCorner = 0.3, flankChance = 0.3, backOff = 1.3, coverReload = 1.3 },
+		Curiosity = 0.45,
+		Fight = 0.3,
+		Crouch = 1.8,
+		Plant = { Bomb = 1.6, Push = 0.3, Flank = 0.7 },
+		Gadgets = 1,
+		Range = 0,
+	},
+	Sneak = { -- goes round, hides, and waits for backs
+		Level = { flankChance = 1.8, ratChance = 1.8, lastRat = 1.3, remember = 1.3, backOff = 1.3, utility = 0.8 },
+		Curiosity = 0.8,
+		Fight = 0.6,
+		Crouch = 1,
+		Plant = { Flank = 2.2, Hide = 2, Push = 0.8 },
+		Gadgets = 0.8,
+		Range = -0.6,
+	},
+	Marksman = { -- keeps its distance, in short careful bursts
+		Level = { burst = 0.7, watch = 1.4, checkCorner = 0.5, flankChance = 0.6, backOff = 1.3 },
+		Curiosity = 0.6,
+		Fight = 0.5,
+		Crouch = 1.6,
+		Plant = { Path = 1.8, Push = 0.5 },
+		Gadgets = 0.8,
+		Range = 1,
+	},
+	Gadgeteer = { -- reaches for an ability first
+		Level = { utility = 1.5, coverReload = 1.2 },
+		Curiosity = 0.8,
+		Fight = 0.8,
+		Crouch = 1,
+		Plant = { Bomb = 1.3 },
+		Gadgets = 2,
+		Range = 0,
+	},
+	Allrounder = { -- no habits
+		Level = {},
+		Curiosity = 1,
+		Fight = 1,
+		Crouch = 1,
+		Plant = {},
+		Gadgets = 1,
+		Range = 0,
+	},
+}
+
+---------------------------------------------------------------------
 -- How good they are: 1 easy, 2 normal, 3 hard (FLAGS.AI_DIFFICULTY)
 ---------------------------------------------------------------------
 BotConfig.Levels = {
@@ -125,7 +263,10 @@ BotConfig.Levels = {
 		trackLag = 0.25, -- aims where a moving target was this long ago
 		vision = 150, -- studs
 		fov = 55, -- half the cone it notices people in
-		memory = 1.5, -- how long it keeps aiming where someone was last seen
+		memory = 1.5, -- how long losing sight of someone stops it in its tracks, even in a hurry (half of this)
+		watch = 2.5, -- how long it stands and watches the corner someone went behind
+		remember = 6, -- how long it keeps looking back there
+		checkCorner = 0.15, -- chance of going to look, once it has watched long enough
 		counterStrafe = false, -- stops to shoot
 		strafe = false, -- steps side to side between bursts
 		crouchSpray = false,
@@ -134,6 +275,14 @@ BotConfig.Levels = {
 		lurkChance = 0.1,
 		flankChance = 0.15, -- a defender goes round behind the attackers, if enough others stay
 		utility = 0.3, -- how readily it uses abilities and gadgets
+		hearSteps = 32, -- studs it hears someone run from
+		stepBlur = 0.3, -- how far off it places them, as a share of how far away they are
+		swapSidearm = 0.3, -- chance of drawing its sidearm when its gun runs empty in someone's face
+		coverReload = 0.3, -- of getting behind something to reload in a fight
+		backOff = 0.15, -- of getting behind something when badly hurt
+		teamRetake = 0.25, -- chance, each time the bomb is planted, that the defenders wait for each other
+		trade = 0.3, -- of going for whoever just killed a teammate close by
+		callOff = 0.2, -- that attackers pull out of an attack that is going badly
 		rotateDelay = 7, -- before rotating to the site where attackers were seen
 		executeDelay = NumberRange.new(14, 28), -- attackers wait this long at the staging point, at most
 		reposition = false, -- moves to another angle after a long quiet hold
@@ -153,6 +302,9 @@ BotConfig.Levels = {
 		vision = 210,
 		fov = 65,
 		memory = 2.5,
+		watch = 5, -- how long it stands and watches the corner someone went behind
+		remember = 12, -- how long it keeps looking back there
+		checkCorner = 0.3, -- chance of going to look, once it has watched long enough
 		counterStrafe = true,
 		strafe = false,
 		crouchSpray = false,
@@ -161,6 +313,14 @@ BotConfig.Levels = {
 		lurkChance = 0.3,
 		flankChance = 0.35, -- a defender goes round behind the attackers, if enough others stay
 		utility = 0.65,
+		hearSteps = 46, -- studs it hears someone run from
+		stepBlur = 0.2, -- how far off it places them, as a share of how far away they are
+		swapSidearm = 0.7, -- chance of drawing its sidearm when its gun runs empty in someone's face
+		coverReload = 0.65, -- of getting behind something to reload in a fight
+		backOff = 0.45, -- of getting behind something when badly hurt
+		teamRetake = 0.7, -- chance, each time the bomb is planted, that the defenders wait for each other
+		trade = 0.65, -- of going for whoever just killed a teammate close by
+		callOff = 0.6, -- that attackers pull out of an attack that is going badly
 		rotateDelay = 4,
 		executeDelay = NumberRange.new(10, 22),
 		reposition = true,
@@ -180,6 +340,9 @@ BotConfig.Levels = {
 		vision = 280,
 		fov = 75,
 		memory = 3.5,
+		watch = 8, -- how long it stands and watches the corner someone went behind
+		remember = 20, -- how long it keeps looking back there
+		checkCorner = 0.45, -- chance of going to look, once it has watched long enough
 		counterStrafe = true,
 		strafe = true,
 		crouchSpray = true,
@@ -188,6 +351,14 @@ BotConfig.Levels = {
 		lurkChance = 0.45,
 		flankChance = 0.5, -- a defender goes round behind the attackers, if enough others stay
 		utility = 0.9,
+		hearSteps = 60, -- studs it hears someone run from
+		stepBlur = 0.12, -- how far off it places them, as a share of how far away they are
+		swapSidearm = 0.95, -- chance of drawing its sidearm when its gun runs empty in someone's face
+		coverReload = 0.9, -- of getting behind something to reload in a fight
+		backOff = 0.7, -- of getting behind something when badly hurt
+		teamRetake = 0.95, -- chance, each time the bomb is planted, that the defenders wait for each other
+		trade = 0.9, -- of going for whoever just killed a teammate close by
+		callOff = 0.85, -- that attackers pull out of an attack that is going badly
 		rotateDelay = 2,
 		executeDelay = NumberRange.new(6, 18),
 		reposition = true,

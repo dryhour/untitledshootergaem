@@ -4,6 +4,7 @@
 --   corners: tucked-in spots, walls on two sides, for hiding and waiting (rat tactics)
 --   posts:   where an attacker can watch the planted bomb from
 --   entries: the ways into it (from each spawn and each other site), with spots that watch each
+--   watches: many more places for a defender, each seeing one or more of the ways attackers come in (looks)
 --   gate:    the barrier attackers go through on their way to it, with places to wait before it
 --   ways:    the site again for each of the attackers' barriers they can come through, with that way's choke, staging, route,
 --            holds and gate (the shortest, which is the site itself, first)
@@ -14,7 +15,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 
 -- where to stand (on the floor), and the point to watch. `gate`: for a defender's, the barrier it is behind in the buy phase
-export type Spot = { position: Vector3, look: Vector3, gate: Gate? }
+-- `looks`: every way in it can see (look is the first). `low`: false if it can't see that crouched
+-- `waiting`: the same place for a defender in the buy phase, looking at the barriers instead. `sees`: whether it can see any from there
+export type Spot = { position: Vector3, look: Vector3, gate: Gate?, looks: { Vector3 }?, low: boolean?, waiting: Spot?, sees: boolean? }
 export type Gate = { wall: BasePart, spots: { any } } -- one of the TeamWalls from one side: Spots to wait in front of it, the nearest first
 export type Entry = {
 	from: string, -- "Attackers", "Defenders", or the letter of another site
@@ -31,6 +34,7 @@ export type Site = {
 	route: { Vector3 }, -- the attackers' way in, from their spawn
 	holds: { Spot },
 	corners: { Spot },
+	watches: { Spot },
 	posts: { Spot },
 	entries: { Entry },
 	gate: Gate?,
@@ -41,6 +45,7 @@ export type Layout = {
 	sites: { Site },
 	attackerSpawn: Vector3,
 	defenderSpawn: Vector3,
+	spawnLook: Vector3?, -- the barrier defenders face from their spawn
 }
 
 local CHOKE_DISTANCE = 26 -- studs from a site's middle, back along the way in
@@ -48,6 +53,11 @@ local STAGING_DISTANCE = 55
 local EYE = 4.5 -- from the floor to a standing head
 local SAMPLES = 90
 local WAY_LONGEST = 1.7 -- times the shortest way in: attackers don't go round further than that
+local WATCH_SAMPLES = 260
+local WATCHES = 16 -- about how many are kept, shared between the ways in
+local CLIMB = 4.5 -- studs a jump gets a bot up (BotMover); the pathfinder thinks it can do more
+local DROP = 16 -- studs it drops rather than going round: further hurts (MovementConfig.FallSafe)
+local JUMP_COST = 3 -- jumping up or down is taken only when it saves some way, not over everything in between
 local GATE_ROWS = { 4, 8, 12 } -- studs from a barrier to wait at
 local GATE_COLUMNS = { 0, -0.3, 0.3 } -- and where along it (a share of its width from the middle)
 
@@ -56,6 +66,9 @@ local BotSpots = {}
 local rng = Random.new()
 local layout: Layout? = nil
 local building = false
+
+local BARRIER_SEEN = 130 -- studs from which a barrier is watched in the buy phase
+local BARRIERS = 3 -- at most this many of them from one place
 
 -- What stands on the map for good: all but the TeamWalls, which are up while it is being read but not once people meet.
 local function solid(map: Instance): { Instance }
@@ -131,15 +144,56 @@ local function spread(list: { any }, count: number, apart: number): { any }
 	return kept
 end
 
--- A path's waypoints from one point to another, or nil.
+-- What `find` works with; whoever asks often keeps its own.
+function BotSpots.newPaths(): { [string]: Path }
+	local function make(jumps: boolean): Path
+		return PathfindingService:CreatePath({
+			AgentRadius = 2,
+			AgentHeight = 5.5,
+			AgentCanJump = jumps,
+			WaypointSpacing = 4,
+			Costs = { Jump = JUMP_COST },
+		})
+	end
+	return { jumps = make(true), walks = make(false) }
+end
+
+-- The way from one point to another, or nil. It goes off ledges and up what a jump reaches; anything else it goes round.
+-- A drop that hurts is the last resort. `level`: without any jumping, if it can be done. Yields.
+function BotSpots.find(paths: { [string]: Path }, from: Vector3, to: Vector3, level: boolean?): { PathWaypoint }?
+	local function compute(path: Path): { PathWaypoint }?
+		local ok = pcall(path.ComputeAsync, path, from, to)
+		return if ok and path.Status == Enum.PathStatus.Success then path:GetWaypoints() else nil
+	end
+	local round = if level then compute(paths.walks) else nil
+	if round then
+		return round
+	end
+	local way = compute(paths.jumps)
+	if not way then
+		return nil -- (walking finds nothing that this doesn't)
+	end
+	local highest, deepest = 0, 0
+	for i = 2, #way do
+		if way[i].Action == Enum.PathWaypointAction.Jump then
+			local rise = way[i].Position.Y - way[i - 1].Position.Y
+			highest, deepest = math.max(highest, rise), math.max(deepest, -rise)
+		end
+	end
+	if highest <= CLIMB and deepest <= DROP then
+		return way
+	end
+	return compute(paths.walks) or (if highest <= CLIMB then way else nil)
+end
+
+-- The points along that, or nil.
 function BotSpots.route(from: Vector3, to: Vector3): { Vector3 }?
-	local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5.5, AgentCanJump = true, WaypointSpacing = 4 })
-	local ok = pcall(path.ComputeAsync, path, from, to)
-	if not ok or path.Status ~= Enum.PathStatus.Success then
+	local way = BotSpots.find(BotSpots.newPaths(), from, to)
+	if not way then
 		return nil
 	end
 	local list = {}
-	for _, waypoint in path:GetWaypoints() do
+	for _, waypoint in way do
 		table.insert(list, waypoint.Position)
 	end
 	return list
@@ -335,6 +389,172 @@ local function findWays(map: Instance, params: RaycastParams, site: Site, attack
 	end
 end
 
+-- Everywhere the attackers can come into `site` from: their own ways first, then through the other sites.
+local function waysIn(site: Site): { Vector3 }
+	local list = {}
+	local function add(at: Vector3)
+		for _, other in list do
+			if (other - at).Magnitude < 10 then
+				return
+			end
+		end
+		table.insert(list, at)
+	end
+	for _, way in site.ways do
+		add(way.choke)
+	end
+	for _, entry in site.entries do
+		if entry.from ~= "Defenders" then
+			add(entry.position)
+		end
+	end
+	return list
+end
+
+-- Which of `ways` can be seen from `at` with eyes `height` up, as points to look at.
+local function seenFrom(params: RaycastParams, at: Vector3, height: number, ways: { Vector3 }): { Vector3 }
+	local list = {}
+	for _, way in ways do
+		local away = (way - at).Magnitude
+		local look = way + Vector3.yAxis * 3.5
+		if away > 12 and away < 75 and clear(params, at + Vector3.yAxis * height, look) then
+			table.insert(list, look)
+		end
+	end
+	return list
+end
+
+-- Places to defend `site` from: spread out all over it, on top of things too, with some for each way in.
+local function findWatches(map: Instance, params: RaycastParams, site: Site, defenderSpawn: Vector3, known: { [string]: Gate })
+	local ways = waysIn(site)
+	local found: { [number]: { any } } = {}
+	for index in ways do
+		found[index] = {}
+	end
+	local radius = math.max(site.part.Size.X, site.part.Size.Z) / 2 + 26
+	for i = 1, WATCH_SAMPLES do
+		if i % 15 == 0 then
+			task.wait()
+		end
+		local angle, reach = rng:NextNumber(0, math.pi * 2), radius * math.sqrt(rng:NextNumber())
+		local at = floorAt(map, params, site.center + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach))
+		local looks = if at then seenFrom(params, at, EYE, ways) else {}
+		if not at or #looks == 0 then
+			continue
+		end
+		local low = clear(params, at + Vector3.yAxis * (EYE - 1.3), looks[1])
+		local blocked = enclosure(params, at, 4)
+		-- something beside it is good, but mostly luck: it is meant to be hard to guess
+		local score = math.min(blocked, 4) * 1.5 + rng:NextNumber(0, 6)
+		for index, way in ways do
+			if (way + Vector3.yAxis * 3.5 - looks[1]).Magnitude < 0.1 then
+				table.insert(found[index], { score = score, spot = { position = at, look = looks[1], looks = looks, low = low } })
+			end
+		end
+	end
+	local paths = BotSpots.newPaths()
+	-- the ways in their own side goes by anyway to get here can't be kept clear of
+	local open = table.clone(ways)
+	for _, point in BotSpots.route(defenderSpawn, site.center) or {} do
+		for i = #open, 1, -1 do
+			if (point - open[i]).Magnitude < 7 then
+				table.remove(open, i)
+			end
+		end
+	end
+	-- on the attackers' way, before they come in
+	local function theirs(at: Vector3): boolean
+		for _, way in site.ways do
+			for _, point in way.route do
+				if (point - way.choke).Magnitude < 0.1 then
+					break
+				elseif (point - at).Magnitude < 10 then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local each = math.max(math.ceil(WATCHES / #ways), 5)
+	for _, list in found do
+		table.sort(list, function(a, b)
+			return a.score > b.score
+		end)
+		local kept = 0
+		for _, item in spread(list, each * 2, 6) do
+			if theirs(item.spot.position) then
+				continue
+			end
+			local way = BotSpots.find(paths, defenderSpawn, item.spot.position)
+			local safe, route = way ~= nil, {}
+			for _, waypoint in way or {} do
+				table.insert(route, waypoint.Position)
+				for _, from in open do
+					safe = safe and (waypoint.Position - from).Magnitude > 7 -- not out past where they come in
+				end
+			end
+			if safe then
+				item.spot.gate = findGate(map, params, route, known)
+				table.insert(site.watches, item.spot)
+				kept += 1
+				if kept >= each then
+					break
+				end
+			end
+		end
+	end
+	-- hiding in a corner: facing a way in, if it can see any
+	for _, corner in site.corners do
+		local looks = seenFrom(params, corner.position, EYE - 1.3, ways)
+		if #looks > 0 then
+			corner.look, corner.looks = looks[1], looks
+		end
+	end
+end
+
+-- The defenders' barriers to watch from `at` (on the floor) in the buy phase: the ones it can see, the nearest first, or
+-- just the nearest if it can't see any. Ones that attackers come through on their way to `site` count as nearer.
+local function barriersFrom(map: Instance, params: RaycastParams, at: Vector3, site: Site?): ({ Vector3 }, boolean)
+	local walls = map:FindFirstChild("TeamWalls")
+	local ours = walls and walls:FindFirstChild("Defender")
+	local eye = at + Vector3.yAxis * EYE
+	local seen, hidden = {}, {}
+	for _, wall in if ours then ours:GetDescendants() else {} do
+		if not wall:IsA("BasePart") or wall.Name == "Depth" then
+			continue
+		end
+		local foot = wall.Position - Vector3.yAxis * (wall.Size.Y / 2)
+		local middle = Vector3.new(foot.X, math.max(foot.Y, at.Y - 2) + EYE, foot.Z)
+		local across = if wall.Size.Z < wall.Size.X then wall.CFrame.RightVector * wall.Size.X else wall.CFrame.LookVector * wall.Size.Z
+		local look = nil
+		for _, share in { 0, -0.35, 0.35 } do
+			if clear(params, eye, middle + across * share) then
+				look = middle + across * share
+				break
+			end
+		end
+		local score = (middle - eye).Magnitude
+		for _, way in if site then site.ways else {} do
+			for _, point in way.route do
+				if (Vector3.new(point.X, 0, point.Z) - Vector3.new(foot.X, 0, foot.Z)).Magnitude < across.Magnitude / 2 + 2 and math.abs(point.Y - foot.Y) < 8 then
+					score -= 25
+					break
+				end
+			end
+		end
+		table.insert(if look and score < BARRIER_SEEN then seen else hidden, { score = score, look = look or middle })
+	end
+	local list = if #seen > 0 then seen else hidden
+	table.sort(list, function(a, b)
+		return a.score < b.score
+	end)
+	local looks = {}
+	for i = 1, math.min(#list, if #seen > 0 then BARRIERS else 1) do
+		table.insert(looks, list[i].look)
+	end
+	return looks, #seen > 0
+end
+
 local function study(map: Instance): Layout?
 	local floor = map:FindFirstChild("Floor")
 	local spawns = map:FindFirstChild("Spawns")
@@ -373,6 +593,7 @@ local function study(map: Instance): Layout?
 			route = route,
 			holds = {},
 			corners = {},
+			watches = {},
 			posts = {},
 			entries = {},
 			ways = {},
@@ -456,7 +677,44 @@ local function study(map: Instance): Layout?
 			end
 		end
 	end
-	return { map = map, sites = sites, attackerSpawn = attackerSpawn, defenderSpawn = defenderSpawn }
+	local reading = #sites -- all at once: most of it is waiting for paths
+	for _, site in sites do
+		task.spawn(function()
+			local ok, problem = pcall(findWatches, map, params, site, defenderSpawn, known)
+			if not ok then
+				warn("BotSpots:", problem)
+			end
+			reading -= 1
+		end)
+	end
+	while reading > 0 do
+		task.wait()
+	end
+	for _, site in sites do
+		local lists = { site.watches, site.corners }
+		for _, way in site.ways do
+			table.insert(lists, way.holds)
+		end
+		for _, list in lists do
+			for _, spot in list do
+				if spot.waiting then
+					continue -- (in another list too)
+				end
+				local looks, sees = barriersFrom(map, params, spot.position, site)
+				spot.sees = sees
+				if #looks > 0 then
+					spot.waiting = { position = spot.position, look = looks[1], looks = looks }
+				end
+			end
+		end
+	end
+	return {
+		map = map,
+		sites = sites,
+		attackerSpawn = attackerSpawn,
+		defenderSpawn = defenderSpawn,
+		spawnLook = barriersFrom(map, params, defenderSpawn)[1],
+	}
 end
 
 -- The current map's layout, or nil while it is still being read (it starts on the first ask) or has no sites.
