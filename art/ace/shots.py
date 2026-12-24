@@ -16,3 +16,4 @@ def shot(n,az,el,z,dist,res):
     if want and n not in want: return
     a,e=math.radians(az),math.radians(el); d=Vector((math.sin(a)*math.cos(e),-math.cos(a)*math.cos(e),math.sin(e))); at=Vector((0,0,z/S)); c.location=at+d*dist/S; c.rotation_euler=(-d).to_track_quat("-Z","Y").to_euler(); sc.render.resolution_x,sc.render.resolution_y=res; sc.render.filepath=f"{out}/s_{n}.png"; bpy.ops.render.render(write_still=True)
 shot("front",0,3,3.13,14.6,(600,900)); shot("q",32,5,3.13,14.6,(600,900)); shot("side",90,3,3.13,14.6,(600,900)); shot("back",150,6,3.13,14.6,(600,900)); shot("bust",28,2,5.2,5.6,(1000,900)); shot("arm",75,8,3.9,5.6,(1000,900)); shot("legs",25,8,1.4,7.0,(800,900)); shot("face",5,0,5.75,3.2,(900,800))
+shot("side2",80,5,4.4,3.2,(1000,900))

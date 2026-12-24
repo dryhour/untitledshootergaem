@@ -26,9 +26,9 @@ def mesh_of(b,mat):
     l=LIMB[b]
     if mat=="Glow": return "PlayerBase_Glow"
     return "PlayerBase_"+("Head" if l=="Head" else "Hands" if "Hand" in l else "Boots" if "Foot" in l else "Trousers" if l=="LowerTorso" or "Leg" in l else "Shirt")
-MATS={"Armor":(.72,.70,.62),"Frame":(.13,.135,.14),"Dark":(.075,.078,.082),"Steel":(.45,.45,.45),"Rubber":(.03,.03,.03),"Red":(.6,.05,.03),"Blue":(.05,.2,.7),"Glass":(.02,.04,.05),"Glow":(.1,1,.75),"Grip":(.05,.05,.055),"Emblem":(.03,.03,.03)}
+MATS={"Armor":(.21,.22,.14),"Helmet":(.19,.20,.13),"Cloth":(.33,.26,.16),"Molle":(.29,.23,.14),"Web":(.22,.18,.11),"Scarf":(.36,.31,.21),"Poly":(.05,.05,.052),"Cup":(.12,.13,.09),"Canister":(.16,.18,.12),"Patch":(.34,.28,.18),"Frame":(.13,.135,.14),"Dark":(.075,.078,.082),"Steel":(.45,.45,.45),"Rubber":(.03,.03,.03),"Red":(.6,.05,.03),"Blue":(.05,.2,.7),"Glass":(.02,.04,.05),"Glow":(.1,1,.75),"Grip":(.05,.05,.055),"Emblem":(.03,.03,.03)}
 for n,c in MATS.items(): m=bpy.data.materials.new(n); m.diffuse_color=(*c,1); m.use_fake_user=True
-BIG={"PlayerBase_Head":1.45,"PlayerBase_Hands":1.5,"PlayerBase_Shirt":1.12,"PlayerBase_Boots":.8}      # how much more of the sheet a part gets
+BIG={"PlayerBase_Head":1.45,"PlayerBase_Hands":1.5,"PlayerBase_Shirt":1.18,"PlayerBase_Boots":.8}      # how much more of the sheet a part gets
 G={}; 
 def put(bm,bone,mat,flip):
     me=bpy.data.meshes.new("p"); b2=bm.copy()
@@ -71,9 +71,10 @@ for bm,b,m,mir in kit.PARTS:
     if mir: put(bm,swap(b),m,True)
 OUT=[]
 for n,L in G.items():
-    bpy.ops.object.select_all(action="DESELECT"); [o.select_set(True) for o in L]; bpy.context.view_layer.objects.active=L[0]; bpy.ops.object.join(); o=bpy.context.object; o.name=o.data.name=n; OUT.append(o)
+    soft=lambda f:mats[f.material_index] in("Helmet","Scarf")      # evenly round: flattening it folds it over
+    bpy.ops.object.select_all(action="DESELECT"); [o.select_set(True) for o in L]; bpy.context.view_layer.objects.active=L[0]; bpy.ops.object.join(); o=bpy.context.object; o.name=o.data.name=n; OUT.append(o); mats=[m.name for m in o.data.materials]
     bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.dissolve_degenerate(bm,dist=1e-5,edges=bm.edges[:]);
-    bmesh.ops.dissolve_limit(bm,angle_limit=math.radians(5.5),use_dissolve_boundaries=False,verts=bm.verts[:],edges=bm.edges[:],delimit={"MATERIAL","SHARP"}); bmesh.ops.triangulate(bm,faces=bm.faces[:],quad_method="BEAUTY",ngon_method="BEAUTY"); bm.to_mesh(o.data); bm.free()
+    bmesh.ops.dissolve_limit(bm,angle_limit=math.radians(5.5),use_dissolve_boundaries=False,verts=[v for v in bm.verts if not any(soft(f) for f in v.link_faces)],edges=[e for e in bm.edges if not any(soft(f) for f in e.link_faces)],delimit={"MATERIAL","SHARP"}); bmesh.ops.triangulate(bm,faces=bm.faces[:],quad_method="BEAUTY",ngon_method="BEAUTY"); bm.to_mesh(o.data); bm.free()
 if "nouv" not in sys.argv:
     # one sheet for all of it: unwrap with the parts that matter blown up
     keep={}

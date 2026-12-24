@@ -3,7 +3,7 @@ A Form is a stack of rounded sections (one body region); drape() lays an armour 
 import bpy, bmesh, math
 from mathutils import Vector as V, Matrix
 PARTS=[]   # (bmesh, bone, material, mirrored)
-SHARP=math.radians(50)
+SHARP=math.radians(37)
 def add(bm,bone,mat,mir=False): PARTS.append((bm,bone,mat,mir)); return bm
 def lerp(a,b,t): return a+(b-a)*t
 class Form:
@@ -41,7 +41,7 @@ def frame(d):
 def cyl(a,b,r,bone,mat,mir=False,n=12,ch=.0,prof=None):
     """prof: [(share of the length, radius)...] for turned shapes"""
     a,b=V(a),V(b); u,w,d=frame(b-a); L=(b-a).length
-    if r<.05 or prof and max(q for _,q in prof)<.05: n=min(n,8)
+    if n<14 and (r<.05 or prof and max(q for _,q in prof)<.05): n=min(n,8)
     if ch and ch<.009: ch=0; prof=[(0,r),(1,r*.9)]
     if not prof: prof=[(0,r-ch),(ch/L,r),(1-ch/L,r),(1,r-ch)] if ch else [(0,r),(1,r)]
     return loft([[a+d*L*t+(u*math.cos(2*math.pi*i/n)+w*math.sin(2*math.pi*i/n))*q for i in range(n)] for t,q in prof],bone,mat,mir)
@@ -111,9 +111,9 @@ def drape(form,poly,bone,mat,off=0.,t=.045,mir=False,cu=20,cv=None,ch=.012,down=
         for fc in F: bm.faces.new([g(p) for p in fc][::-1])
         bmesh.ops.remove_doubles(bm,verts=[*low.values(),*M.values()],dist=1e-4)
     bmesh.ops.triangulate(bm,faces=[f for f in bm.faces if len(f.verts)>4]); return add(finish(bm),bone,mat,mir)
-def plate(form,poly,bone,mat="Armor",off=.0,t=.045,mir=False,rim=.045,up=.014,**k):
+def plate(form,poly,bone,mat="Armor",off=.0,t=.045,mir=False,rim=.045,up=0,**k):
     """an armour plate with a second, raised step in it"""
     drape(form,poly,bone,mat,off,t,mir,**k); k.pop("back",None); k["down"]=.004; k["ch"]=.007 if mat=="Armor" else 0
     if up: drape(form,shrink(form,poly,rim),bone,mat,off+t,up,mir,**k)
 def at(form,a,z,off=0): return form.P(a,z,off),form.normal(a,z)
-def bolt(p,n,r,bone,mat="Steel",mir=False,h=.014,sides=6): p,n=V(p),V(n); cyl(p-n*.01,p+n*h,r,bone,mat,mir,n=sides,prof=[(0,r),(.7,r),(1,r*.75)])
+def bolt(p,n,r,bone,mat="Steel",mir=False,h=.014,sides=6): p,n=V(p),V(n); cyl(p-n*.01,p+n*h,r,bone,mat,mir,n=sides,prof=[(0,r),(1,r*.85)])

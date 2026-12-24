@@ -98,7 +98,7 @@ return {
 		Striker1 = { -- a robot, with a body of its own instead of a Character (PlayerBody)
 			Name = "Ace",
 			Short = "AC",
-			Icon = "rbxassetid://71796414170914",
+			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",
 			Role = "Initiator",
 			Color = Color3.fromRGB(150, 165, 75),
