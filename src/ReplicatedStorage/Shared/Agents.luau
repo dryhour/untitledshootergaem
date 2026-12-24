@@ -60,10 +60,9 @@ return {
 			Expensive = { Name = "Scan", Item = "Scan", Price = 300 }, -- E
 		},
 		Smokes1 = {
-			Name = "Puffo",
-			Short = "PF",
+			Name = "Sailor", -- (was Puffo) a boat crewman, with a body of his own (PlayerBody)
+			Short = "SR",
 			Icon = "rbxassetid://116495198621992",
-			Character = "Puffo",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
