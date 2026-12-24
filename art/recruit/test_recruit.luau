@@ -6,7 +6,7 @@ local F=Instance.new("Folder") F.Name="RecruitTest" F.Parent=workspace
 local AT=CFrame.new(3000,700,-3000) local out={}
 local Shared=game.ReplicatedStorage.Shared:Clone() Shared.Name="Shared" Shared.Parent=F
 local function edit(m,a,b) local s=m.Source local i,j=s:find(a,1,true) assert(i,"not found: "..a) m.Source=s:sub(1,i-1)..b..s:sub(j+1) end
-edit(Shared.PlayerBody,'local OWN = { ','local OWN = { Fragger2 = "Recruit", ') edit(Shared.Agents,'Character = "Burning Guy",','')
+
 edit(Shared.CharacterPose,'\nreturn CharacterPose','\nCharacterPose.T = { rig = buildRig, hold = holdGun }\nreturn CharacterPose')
 local Looks,Body,Held,Pose=require(Shared.AgentLooks),require(Shared.PlayerBody),require(Shared.Held),require(Shared.CharacterPose)
 local GunConfig=require(Shared.GunConfig) local LimbIK=require(Shared.Utils.LimbIK)

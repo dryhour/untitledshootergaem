@@ -27,10 +27,9 @@ return {
 			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 300 }, -- E, the signature
 		},
 		Fragger2 = {
-			Name = "Burning Guy",
-			Short = "BG",
+			Name = "Recruit", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Recruit")
+			Short = "RC",
 			Icon = "rbxassetid://80089829953524",
-			Character = "Burning Guy",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),

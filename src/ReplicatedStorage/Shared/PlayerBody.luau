@@ -24,7 +24,7 @@ local PlayerBody = {
 local WORN = "AgentLook" -- AgentLooks' mark on everything put on a body
 local WEARS = "AgentLookOf" -- its mark on the body: whose looks it has
 local FEMALE = { Anchor1 = true, Scanner1 = true } -- Reze and Lady; everyone else has the man's
-local OWN = { Striker1 = "Robot", Fragger1 = "Jumper" } -- Ace and Jumper: theirs alone, with FLAGS.PLAYER_BODIES or without; colors of their own
+local OWN = { Striker1 = "Robot", Fragger1 = "Jumper", Fragger2 = "Recruit" } -- Ace and Jumper: theirs alone, with FLAGS.PLAYER_BODIES or without; colors of their own
 local FORWARD: { [string]: number } = {} -- studs further out from the face than on the old one (nobody's, now)
 local TINT = 0.35 -- how far the uniform goes toward the agent's color
 local TINTED = { PlayerBase_Shirt = true, PlayerBase_Trousers = true }
