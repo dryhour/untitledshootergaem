@@ -1,6 +1,7 @@
 -- Plays footsteps from every character near us, to suit what it walks on, and its jumps and landings,
 -- in place of Roblox's own sounds; landing on sand throws up some dust. Each client works them out from how the characters move, so nothing is sent.
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -12,6 +13,8 @@ local Ground = require(Shared:WaitForChild("Ground"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local MovementSimulation = require(Shared:WaitForChild("MovementSimulation"))
 local Audio = require(Shared:WaitForChild("Audio"))
+local Agents = require(Shared:WaitForChild("Agents"))
+local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance"))
 local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
@@ -23,6 +26,7 @@ local travelled: { [Model]: number } = byInstance() -- studs since the last step
 type Air = { off: boolean, fall: number, rise: number }
 local airs: { [Model]: Air } = byInstance()
 local JUMP_SPEED = MovementSimulation.jumpSpeed()
+local player = Players.LocalPlayer
 local DEFAULT_SOUNDS = { "Running", "Jumping", "Landing" } -- Roblox's own, on the root part
 
 local FootstepController = {}
@@ -46,8 +50,22 @@ local function playFrom(root: Instance, source: string, volume: number)
 	Audio.play("Footstep", root, { Sound = source, Volume = volume })
 end
 
-local function playStep(root: Instance, material: Enum.Material, speed: number)
-	playFrom(root, Config.Surfaces[material] or Config.Default, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
+-- The footsteps and jump that are `agent`'s alone, or nil.
+local function ownOf(agent: string?): { Step: string, Jump: string }?
+	local info = if agent then Agents.All[agent] else nil
+	return if info and info.Steps then Config.Own[info.Steps] else nil
+end
+
+-- The agent of whoever's body this is, ours or a puppet, or nil.
+local function agentOf(character: Model): string?
+	local owner: Instance? = if character == player.Character then player else Bodies.ownerOf(character)
+	local agent = owner and owner:GetAttribute("Agent")
+	return if type(agent) == "string" then agent else nil
+end
+
+local function playStep(root: Instance, agent: string?, material: Enum.Material, speed: number)
+	local own = ownOf(agent)
+	playFrom(root, if own then own.Step else Config.Surfaces[material] or Config.Default, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
 end
 
 -- Jumps and landings. They go by how the body moves, since only its own player knows when it jumps.
@@ -84,7 +102,8 @@ local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): 
 		air.peak = math.max(air.peak, height)
 	end
 	if jumped then
-		playFrom(root, Config.Jump, Config.JumpVolume)
+		local own = ownOf(agentOf(character))
+		playFrom(root, if own then own.Jump else Config.Jump, Config.JumpVolume)
 	end
 	return landed
 end
@@ -130,7 +149,7 @@ local function update(dt: number)
 		local floor = floorUnder(character, humanoid, root)
 		if floor then
 			travelled[character] = 0
-			playStep(root, Ground.material(floor), speed)
+			playStep(root, agentOf(character), Ground.material(floor), speed)
 		else
 			travelled[character] = step -- in the air: the next step is the landing
 		end
@@ -146,8 +165,8 @@ local function floorAt(position: Vector3): RaycastResult?
 end
 
 -- The steps, jumps and landings of someone in the kill cam, by how they moved when it was recorded. `walk` is theirs,
--- an empty table to begin with.
-type Walk = { travelled: number?, off: boolean?, peak: number?, fall: number? }
+-- with nothing but their agent in it to begin with.
+type Walk = { agent: string?, travelled: number?, off: boolean?, peak: number?, fall: number? }
 function FootstepController.replay(_self, walk: Walk, position: Vector3, velocity: Vector3, off: boolean, dt: number)
 	local far = (position - workspace.CurrentCamera.CFrame.Position).Magnitude > SoundConfig.Footstep.Far
 	local function heard(play: (at: Attachment) -> ())
@@ -164,7 +183,8 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 	if off then
 		if not walk.off and velocity.Y > JUMP_SPEED * 0.3 then
 			heard(function(at)
-				playFrom(at, Config.Jump, Config.JumpVolume)
+				local own = ownOf(walk.agent)
+				playFrom(at, if own then own.Jump else Config.Jump, Config.JumpVolume)
 			end)
 		end
 		walk.off = true
@@ -199,7 +219,7 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 			local floor = floorAt(position)
 			if floor then
 				heard(function(at)
-					playStep(at, Ground.material(floor), speed)
+					playStep(at, walk.agent, Ground.material(floor), speed)
 				end)
 			end
 		end

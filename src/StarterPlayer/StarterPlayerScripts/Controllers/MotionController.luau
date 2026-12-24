@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 
@@ -140,7 +141,7 @@ local function receiveSteps(list: { any })
 		end
 		local entry = unseen[id]
 		if not entry or now - entry.heard > 1 then
-			entry = { walk = {}, heard = now }
+			entry = { walk = { agent = AgentLooks.agentOf(id) }, heard = now }
 			unseen[id] = entry
 		end
 		-- they come STEPS_EVERY updates apart (MotionService), however bunched up they arrive

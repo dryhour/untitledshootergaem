@@ -35,7 +35,8 @@ return {
 	KnifeWall = { Near = 8, Far = 60, Pitch = { 1.15, 1.35 }, Volume = 0.8 }, -- it cuts into a wall; the recording goes by the wall
 
 	-- People
-	Footstep = { Near = 8, Far = 70, Pitch = { 0.85, 1.15 } }, -- jumps and landings too
+	-- jumps and landings too. (The robot's two steps start with this much silence)
+	Footstep = { Near = 8, Far = 70, Pitch = { 0.85, 1.15 }, SkipIn = { Walk = 0.15, Walk2 = 0.19 } },
 	Flesh = { Near = 8, Far = 70, Pitch = { 0.9, 1.1 } }, -- the blood of someone hit
 	BodyHit = { Sound = "GunSounds/GunHits/Hit", Near = 8, Far = 70, Pitch = { 0.92, 1.08 } }, -- and the bullet going in
 	Pain = { Sound = "PlayerSounds/Hurt/Hurt", Pitch = { 0.88, 1.12 } }, -- we were hit

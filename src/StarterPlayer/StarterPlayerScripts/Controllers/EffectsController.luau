@@ -987,7 +987,7 @@ function EffectsController.wound(_self, part: BasePart, position: Vector3, norma
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
--- The sound of a bullet hitting a surface. Cover has its own, from the server (GrenadeController.coverShot).
+-- The sound of a bullet hitting a surface. Cover's comes from the server (GrenadeController.coverShot).
 local function hitSound(result: RaycastResult, kind: string)
 	if os.clock() - hitHeardAt < HIT_EVERY or result.Instance:FindFirstAncestor("Cover") then
 		return

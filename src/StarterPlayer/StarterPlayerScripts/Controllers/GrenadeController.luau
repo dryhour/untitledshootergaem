@@ -398,8 +398,8 @@ end
 
 -- A bullet hit cover: the sound of what it is made of.
 function GrenadeController.coverShot(_self, position: Vector3, sound: string)
-	if typeof(position) == "Vector3" and type(sound) == "string" and sound:sub(1, 6) == "Cover/" then
-		Audio.play("CoverShot", position, { Sound = sound })
+	if typeof(position) == "Vector3" and type(sound) == "string" then
+		Audio.play("CoverShot", position, { Sound = `GunSounds/GunHits/{sound}` })
 	end
 end
 

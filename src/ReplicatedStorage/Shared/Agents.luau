@@ -93,6 +93,7 @@ return {
 		},
 		Striker1 = { -- a robot, with a body of its own instead of a Character (PlayerBody)
 			Name = "Ace",
+			Steps = "Robot", -- its own footsteps and jump (FootstepConfig.Own); without them, everyone's
 			Short = "AC",
 			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",

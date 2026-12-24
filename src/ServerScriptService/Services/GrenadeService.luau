@@ -341,6 +341,22 @@ function GrenadeService.breakAt(self, position: Vector3, thrower: Player, radius
 	self.networker:fireAll("breakCover", id, position, thrower, radius)
 end
 
+-- What a bullet hitting cover sounds like, by its material (Assets.Sounds.GunSounds.GunHits): as walls and floors do
+-- (EffectsController's HIT_SOUNDS). Anything else is HitConcrete.
+local COVER_SOUNDS: { [Enum.Material]: string } = {
+	[Enum.Material.Glass] = "HitGlass",
+	[Enum.Material.Wood] = "HitWood",
+	[Enum.Material.WoodPlanks] = "HitWood",
+	[Enum.Material.Metal] = "HitMetal",
+	[Enum.Material.DiamondPlate] = "HitMetal",
+	[Enum.Material.CorrodedMetal] = "HitMetal",
+	[Enum.Material.Foil] = "HitMetal",
+	[Enum.Material.Sand] = "HitSand",
+	[Enum.Material.Fabric] = "HitSand",
+	[Enum.Material.Rubber] = "HitSand",
+	[Enum.Material.Cardboard] = "HitSand",
+}
+
 -- A bullet hit `part` at `position`. Cover that isn't wood or glass wears down and bursts like a grenade's
 -- blast once enough has hit it; anything else is untouched.
 local coverHealth: { [BasePart]: number } = {}
@@ -359,11 +375,8 @@ function GrenadeService.shootCover(self, part: Instance, position: Vector3, dama
 	if not isCover then
 		return
 	end
-	-- every shot at cover is heard, whatever it is made of (Assets.Sounds.Cover)
-	local sound = if part.Material == Enum.Material.Glass then "GlassHit"
-		elseif part.Material == Enum.Material.Wood or part.Material == Enum.Material.WoodPlanks then "WoodHit"
-		else "CoverHit"
-	self.networker:fireAll("coverShot", position, `Cover/{sound}`)
+	-- every shot at cover is heard, whatever it is made of
+	self.networker:fireAll("coverShot", position, COVER_SOUNDS[part.Material] or "HitConcrete")
 	if table.find(Config.UnshootableMaterials, part.Material) then
 		return
 	end

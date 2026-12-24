@@ -180,7 +180,7 @@ local function newFigure(folder: Instance, color: Color3, agent: string?): Figur
 		hip = 2,
 		pitch = 0,
 		holding = 0,
-		walk = {},
+		walk = { agent = agent },
 	}
 	new.model.Parent = folder
 	task.spawn(function()
@@ -407,7 +407,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	end)
 	local markIndex = 1
 	local pending: Frames = marks or {}
-	local theirWalk = {}
+	local theirWalk = { agent = AgentLooks.agentNamed(account or killer) }
 	GunHud:replay(true)
 
 	-- the killer's gun and hands, doing what they did

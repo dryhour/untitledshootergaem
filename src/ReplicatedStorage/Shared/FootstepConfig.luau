@@ -37,6 +37,11 @@ return {
 		[Material.Carpet] = "LandSounds/Soft",
 	} :: { [Enum.Material]: string },
 
+	-- An agent's own, whatever it walks on (Agents: Steps). It lands like everyone else.
+	Own = {
+		Robot = { Step = "PlayerSounds/Foosteps/Robot/Walk", Jump = "PlayerSounds/Robot/Jump" },
+	} :: { [string]: { Step: string, Jump: string } },
+
 	Default = "Footsteps/Normal", -- for every material not listed here
 	Surfaces = {
 		[Material.Wood] = "Footsteps/Wood",
