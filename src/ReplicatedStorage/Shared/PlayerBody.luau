@@ -24,8 +24,8 @@ local PlayerBody = {
 local WORN = "AgentLook" -- AgentLooks' mark on everything put on a body
 local WEARS = "AgentLookOf" -- its mark on the body: whose looks it has
 local FEMALE = { Anchor1 = true, Scanner1 = true } -- Reze and Lady; everyone else has the man's
-local ROBOT = { Striker1 = true } -- Ace, with FLAGS.PLAYER_BODIES or without; has colors of its own
-local FORWARD = { Fragger1 = 0.14 } -- studs further out from the face than on the old one: Cameraman's red X
+local OWN = { Striker1 = "Robot", Fragger1 = "Jumper" } -- Ace and Jumper: theirs alone, with FLAGS.PLAYER_BODIES or without; colors of their own
+local FORWARD: { [string]: number } = {} -- studs further out from the face than on the old one (nobody's, now)
 local TINT = 0.35 -- how far the uniform goes toward the agent's color
 local TINTED = { PlayerBase_Shirt = true, PlayerBase_Trousers = true }
 local SAME = 0.05 -- studs: a limb this much another size is not the StarterCharacter's
@@ -60,8 +60,9 @@ end
 
 -- Which new body `agent` (nil: nobody's) has now, or nil for the old one.
 function PlayerBody.of(agent: string?): string?
-	if agent and ROBOT[agent] and sourceOf("Robot") then
-		return "Robot"
+	local own = agent and OWN[agent]
+	if own and sourceOf(own) then
+		return own
 	end
 	if not FLAGS.PLAYER_BODIES then
 		return nil
@@ -82,7 +83,7 @@ function PlayerBody.shift(agent: string?): CFrame
 end
 
 local function tintOf(agent: string?): Color3?
-	local info = if agent and not ROBOT[agent] then Agents.All[agent] else nil
+	local info = if agent and not OWN[agent] then Agents.All[agent] else nil
 	return if info and info.Color then Color3.new(1, 1, 1):Lerp(info.Color, TINT) else nil
 end
 
@@ -417,7 +418,7 @@ function PlayerBody.legs(parent: Instance, character: Model, limbs: { [string]: 
 	local pieces = sourceOf(name .. "Pieces")
 	local hips = pieces and pieces:FindFirstChild("LowerTorso")
 	local piece = hips and hips:FindFirstChildOfClass("MeshPart")
-	if piece and name ~= "Robot" then -- (whose hips are closed)
+	if piece and not (agent and OWN[agent] == name) then -- (those are closed)
 		local mesh = piece:Clone()
 		mesh.Size *= INSIDE
 		mesh.Anchored, mesh.CastShadow = true, false

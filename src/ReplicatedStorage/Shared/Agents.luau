@@ -11,10 +11,9 @@ return {
 
 	All = {
 		Fragger1 = {
-			Name = "Cameraman",
-			Short = "CM",
+			Name = "Jumper", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Jumper")
+			Short = "JP",
 			Icon = "rbxassetid://94369335297829",
-			Character = "Cameraman",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
