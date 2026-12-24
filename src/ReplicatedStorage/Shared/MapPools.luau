@@ -4,8 +4,8 @@
 -- The modes: match (the queue's normal game), practice (the menu's Practice), duel (1v1), gungame (the gun game 1v1).
 return {
 	-- Chorus is off for now: to have it back, add it here
-	match = { "Nuked Town" },
-	practice = { "Nuked Town", "Scrims" },
+	match = { "Nuked Town", "Oilrig", "La Vida" },
+	practice = { "Nuked Town", "Scrims", "Oilrig", "La Vida" },
 	duel = { "Scrims" },
 	gungame = { "Scrims" },
 } :: { [string]: { string } }
