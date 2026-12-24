@@ -24,12 +24,12 @@ def build(m):
         hs=g.noise(OLD,40,2,.7,(1,.010,1)); hw=g.noise(OLD,24,3,.6,(1,.018,1)); hb=g.noise(OLD,9,2,.5,(1,.07,1))
     if N=="Skin":
         at_=g.n("ShaderNodeAttribute",attribute_name="root"); root=at_.outputs["Fac"]
-    if kind=="Normal":
+    if kind in("Normal","Beauty"):
         cloth=A(K(fold,2.6),A(K(fine,.34),A(K(weave,.03),K(rip,.10)))); h={"Rubber":A(K(mid,.4),K(fine,.4)),"Glass":None,"Screen":None,"Skin":None,"Hair":A(K(hs,2.2),A(K(hw,3.0),K(hb,1.6))),"Web":A(K(fine,.3),K(g.ss(ab(sub(g.m("FRACT",K(A(U,Z),1/.03)),.5)),.1,.4),.08)),"Molle":A(A(K(fold,1.3),K(fine,.35)),A(K(tape,.8),K(sew,-.15))),"Under":A(K(fold,1.4),A(K(fine,.35),K(rib,.12))),"Glove":A(K(mid,.9),K(fine,.6)),"Boot":A(K(mid,.8),K(fine,.6)),"Patch":K(fine,.5)}.get(N,cloth if N in CLOTH else A(K(mid,.26),K(fine,.24)))
         b=g.n("ShaderNodeBsdfDiffuse"); nrm=bv.outputs[0]
         if N=="Skin": q=g.n("ShaderNodeNormalMap"); q.uv_map="old"; g.l(pic("Normal",OLD,"Non-Color"),q.inputs["Color"]); q.inputs["Strength"].default_value=.7; nrm=q.outputs[0]
         if h: q=g.n("ShaderNodeBump"); q.inputs["Strength"].default_value=.70 if N=="Hair" else .75 if N in CLOTH else .40; q.inputs["Distance"].default_value=(.0065 if N=="Hair" else .0075)/S; g.l(h,q.inputs["Height"]); g.l(nrm if N!="Hair" else geo.outputs["Normal"],q.inputs["Normal"]); nrm=q.outputs[0]
-        g.l(nrm,b.inputs["Normal"]); g.l(b.outputs[0],out.inputs[0]); return g
+        if kind=="Normal": g.l(nrm,b.inputs["Normal"]); g.l(b.outputs[0],out.inputs[0]); return g
     dt=g.n("ShaderNodeVectorMath",operation="DOT_PRODUCT"); g.l(bv.outputs[0],dt.inputs[0]); g.l(geo.outputs["Normal"],dt.inputs[1]); edge=g.ss(sub(1.0,dt.outputs["Value"]),.006,.09)
     aon=g.n("ShaderNodeAmbientOcclusion",samples=10); aon.inputs["Distance"].default_value=(.045 if N=="Skin" else .20)/S; ao=aon.outputs["AO"]; crev=g.ss(ao,.72,.25)
     wear=K(edge,g.ss(A(mid,K(fine,.5)),.55,.76)); scratch=g.ss(scr,.675,.71); ro=.5; me=0.; EARTH=(.150,.110,.068)
@@ -76,6 +76,8 @@ def build(m):
     elif N=="Steel": c=g.mix((.27,.27,.275),(.42,.42,.42),mid); c=dirty(g.mix(c,(.07,.065,.06),K(mx(crev,g.ss(streak,.58,.78)),.55)),.6); ro=A(.28,K(mid,.30)); me=.92
     elif N=="Screen": c=marks((.004,.010,.008),None,1); ro=.12
     else: c=g.mix((.004,.010,.014),(.009,.022,.030),mid); ro=A(.06,K(mid,.08)); me=.1
+    if kind=="Beauty":
+        b=g.n("ShaderNodeBsdfPrincipled"); g.set(b.inputs["Base Color"],(*c,1) if isinstance(c,tuple) else c); g.set(b.inputs["Roughness"],ro); g.set(b.inputs["Metallic"],me); g.l(nrm,b.inputs["Normal"]); g.l(b.outputs[0],out.inputs[0]); return g
     e=g.n("ShaderNodeEmission"); cc=g.n("ShaderNodeCombineColor")
     if kind=="Color": k=A(.52,K(ao,.48)) if N=="Skin" else 1. if N=="Screen" else A(.36,K(ao,.64)); [g.set(q,k) for q in cc.inputs[:3]]; g.l(g.mix(c,cc.outputs[0],1.0,"MULTIPLY"),e.inputs[0])
     else: [g.set(q,ro if kind=="Rough" else me) for q in cc.inputs[:3]]; g.l(cc.outputs[0],e.inputs[0])
@@ -87,7 +89,7 @@ def tone():      # what the shared skin has to be multiplied by to come out pale
         for l in p.loop_indices: u=uv[l].uv; L.append(a[int(u.y%1*h)%h,int(u.x%1*w)%w,:3])
     c=np.median(np.array(L),0); lin=np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4); print("BAKED skin was",np.round(lin,3)); return tuple(float(x) for x in np.minimum(np.array(PALE)/lin,4.))
 SKIN=tone()
-if __name__=="__main__":
+if __name__=="__main__" and kind!="Beauty":
     for m in bpy.data.materials:
         if m.name!="Eye" and m.users>(1 if m.use_fake_user else 0): g=build(m); t=g.n("ShaderNodeTexImage"); t.image=im; g.t.nodes.active=t
     for o in bpy.data.objects:

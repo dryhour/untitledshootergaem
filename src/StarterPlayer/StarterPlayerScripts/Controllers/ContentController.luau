@@ -20,7 +20,6 @@ local FIRST = { "Sounds", "Anims", "Models" } -- folders of Assets a round can't
 local ICONS = { "Agents", "ItemIcons", "EnemyFlames" } -- modules in Shared with pictures in them
 local SURFACES = { "GunSurfaces", "Towers" } -- folders of MaterialService
 local SCENE = "CharacterSelect" -- in Workspace: where agent select is seen
-local FLOSS = "rbxassetid://5917459365" -- what its Character does (AgentSelect's)
 local SCENE_WAIT = 5 -- seconds at most for it to be sent
 local BATCH = 30 -- things asked for at once (things, never addresses: an address alone fails for all but some pictures)
 local LANES = 8 -- batches on their way at the same time
@@ -275,9 +274,6 @@ local function fetchEverything()
 	local map = CurrentMap.wait()
 	local maps = assets:FindFirstChild("Maps")
 	add(maps and maps:FindFirstChild(map.Name) or map)
-	local floss = Instance.new("Animation")
-	floss.AnimationId = FLOSS
-	table.insert(lists, { floss })
 	local scene = workspace:WaitForChild(SCENE, SCENE_WAIT)
 	if scene then
 		scene:WaitForChild("Character", SCENE_WAIT)

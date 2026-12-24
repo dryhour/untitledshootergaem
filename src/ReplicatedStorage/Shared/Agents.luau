@@ -29,7 +29,7 @@ return {
 		Fragger2 = {
 			Name = "Recruit", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Recruit")
 			Short = "RC",
-			Icon = "rbxassetid://80089829953524",
+			Icon = "rbxassetid://87855454844472",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
@@ -45,7 +45,7 @@ return {
 		Scanner1 = {
 			Name = "Zemlya", -- (wears no model from Assets.Characters: her body is her own, PlayerBody's "Zemlya")
 			Short = "ZM",
-			Icon = "rbxassetid://98249294271265",
+			Icon = "rbxassetid://88806590525101",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
@@ -61,7 +61,7 @@ return {
 		Smokes1 = {
 			Name = "Sailor", -- (was Puffo) a boat crewman, with a body of his own (PlayerBody)
 			Short = "SR",
-			Icon = "rbxassetid://116495198621992",
+			Icon = "rbxassetid://95333877009506",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
@@ -77,7 +77,7 @@ return {
 		Anchor1 = {
 			Name = "Pigeon", -- (was Reze) a SWAT demolition expert, with a body of her own (PlayerBody)
 			Short = "PG",
-			Icon = "rbxassetid://77970769518265",
+			Icon = "rbxassetid://129461628142027",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),
