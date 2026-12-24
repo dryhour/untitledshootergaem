@@ -95,9 +95,9 @@ return {
 			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 150 }, -- Q
 			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
-		Striker1 = { -- no Character yet: the plain body
-			Name = "Dude",
-			Short = "DU",
+		Striker1 = { -- a robot, with a body of its own instead of a Character (PlayerBody)
+			Name = "Ace",
+			Short = "AC",
 			Icon = "rbxassetid://71796414170914",
 			Kit = "Military",
 			Role = "Initiator",
