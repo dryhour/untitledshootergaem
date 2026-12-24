@@ -531,6 +531,9 @@ for line in DATA:gmatch("[^\n]+") do
 		part = Maps.Chorus.Callouts.Mid:Clone()
 	end
 	part.Name, part.Anchored, part.Size, part.CFrame = name, true, size, at
+	if name == "Bulwark" or name == "Parapet" then -- what the minimap draws them as (Minimap, drawPlan)
+		part:SetAttribute("Plan", if name == "Bulwark" then "Wall" else "Path")
+	end
 	if look then
 		part.Color = look[2]
 		if kind ~= "G" then

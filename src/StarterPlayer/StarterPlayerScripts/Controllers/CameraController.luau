@@ -24,7 +24,8 @@ CameraController.BaseFov = math.deg(2 * math.atan(tanHalf(HORIZONTAL_FOV) / DESI
 CameraController.jolt = nil :: ((CFrame, BasePart) -> CFrame)?
 
 local current = CameraController.BaseFov
-local surge = 0 -- degrees wider for a moment, on top of that (setSurge)
+local surge = 0 -- degrees wider for a moment, on top of that (setSurge): all of `surges`
+local surges: { [string]: number } = {}
 
 -- Sets the field of view, given as the vertical angle at 16:9. Wider windows see no further to the
 -- sides; narrower ones (phones held upright, say) keep the height.
@@ -36,8 +37,13 @@ function CameraController.setFov(_self, fov: number)
 end
 
 -- Widens the view of the world by `degrees`, whatever else sets it, but not the gun in hand's; 0 when it is over.
-function CameraController.setSurge(self, degrees: number)
-	surge = degrees
+-- `from`: what does it, so that two at once (the Grapple and a stim) add up instead of undoing each other.
+function CameraController.setSurge(self, degrees: number, from: string?)
+	surges[from or "Grapple"] = degrees
+	surge = 0
+	for _, wider in surges do
+		surge += wider
+	end
 	self:setFov(current)
 end
 

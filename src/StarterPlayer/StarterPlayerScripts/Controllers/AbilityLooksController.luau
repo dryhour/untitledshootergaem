@@ -29,6 +29,7 @@ local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local Held = require(Shared:WaitForChild("Held"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
 local StimLooks = require(Shared:WaitForChild("StimLooks"))
+local StimRushController = require(script.Parent.StimRushController)
 
 local MERGE = 5 -- studs: one copy of a wall's look covers up to this much of it, while it runs straight
 local MERGE_TURN = math.rad(4) -- how far it may turn or tilt and still be "straight"
@@ -1822,7 +1823,12 @@ function AbilityLooksController.init(_self)
 	fx.crackersOn = crackersOn
 	fx.crackersPop = crackersPop
 	fx.crackersOff = crackersOff
-	fx.stimShot = StimLooks.fired
+	fx.stimShot = function(id: number, to: Vector3, target: any, healed: number, struck: boolean, reloads: boolean)
+		StimLooks.fired(id, to, target, healed, struck, reloads)
+		if id == Players.LocalPlayer.UserId and target ~= nil then
+			StimRushController:flash() -- (into ourselves it is a whole rush, which that controller sees by itself)
+		end
+	end
 	fx.orbOut = orbOut
 	fx.sootheOn = sootheOn
 	fx.soothePulse = soothePulse

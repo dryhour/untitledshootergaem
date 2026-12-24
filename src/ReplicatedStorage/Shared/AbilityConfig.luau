@@ -45,10 +45,10 @@ return {
 	-- air) as it passes is outlined for Reveal seconds.
 	Scan = { MinRange = 60, MaxRange = 210, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
 	-- Smokes 1
-	-- Supply = seconds it can stand raised on a full tank; lowered, an empty one fills again in Recharge seconds. Dry, it
+	-- Supply = seconds it can stand raised on a full tank, from when it is all poured; lowered, an empty one fills again in Recharge seconds. Dry, it
 	-- lowers itself, and can be raised again from Least seconds of water. Toggle = least time between lowering and
 	-- raising. It stays where it is for the round; once its owner has died it goes with its last water, or on lowering.
-	WaterWall = { Length = 120, Height = 26, Thickness = 1, Piece = 1.5, Supply = 12, Recharge = 20, Least = 2, Toggle = 1, Cooldown = 20, Speed = 60, Climb = 0.5, Fall = 0.45 },
+	WaterWall = { Length = 120, Height = 26, Thickness = 1, Piece = 1.5, Supply = 8, Recharge = 20, Least = 2, Toggle = 1, Cooldown = 20, Speed = 60, Climb = 0.5, Fall = 0.45 },
 	-- The Stim Pistol: one use is a pistol with Shots darts in it, one at a time, Reload seconds after each (the
 	-- last Swap of them changing the cartridge). A dart heals whoever it hits, teammate or enemy, by Heal health up to
 	-- full, at most Range studs away. Dart: how fast it is seen to fly, studs a second (it hits at once). The right button

@@ -2646,7 +2646,9 @@ updateWater = function(player: Player, water: Water, dt: number)
 	local info = Config.WaterWall
 	water.orphan = water.orphan or not living(player)
 	if water.up then
-		water.supply = math.max(water.supply - dt, 0)
+		if water.built then -- (its time starts once all of it is up)
+			water.supply = math.max(water.supply - dt, 0)
+		end
 		if water.supply <= 0 and water.built then
 			water.toggled = os.clock()
 			lowerOrRaise(player, water, false)
