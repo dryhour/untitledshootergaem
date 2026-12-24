@@ -3,8 +3,9 @@
 -- either puts it in the pool. FLAGS.MAP, when set, still picks one map by name over all of this.
 -- The modes: match (the queue's normal game), practice (the menu's Practice), duel (1v1), gungame (the gun game 1v1).
 return {
-	match = { "Nuked Town" }, -- Chorus is out for now
-	practice = {},
+	-- Chorus is off for now: to have it back, add it here
+	match = { "Nuked Town" },
+	practice = { "Nuked Town", "Scrims" },
 	duel = { "Scrims" },
 	gungame = { "Scrims" },
 } :: { [string]: { string } }
