@@ -1277,7 +1277,7 @@ local function drawPlan(model: Model): ImageLabel?
 			end
 		end
 	end
-	-- the ziplines (Lines: from one Vector3 to the other): a blue line all the way, also where they go under the map
+	-- the ziplines (Lines: from one Vector3 to the other): a blue line under everything else, so only where there is no floor
 	local lines = model:FindFirstChild("Lines")
 	for _, line in if lines then lines:GetChildren() else {} do
 		local from, to = line:GetAttribute("From"), line:GetAttribute("To")
@@ -1287,7 +1287,7 @@ local function drawPlan(model: Model): ImageLabel?
 				local spot = from:Lerp(to, n / long)
 				local i, j = math.floor((spot.X - origin.X) / step), math.floor((spot.Z - origin.Y) / step)
 				for wide = 0, 1 do -- two pixels across
-					if i >= 0 and j >= 0 and i < width and j + wide < height then
+					if i >= 0 and j >= 0 and i < width and j + wide < height and kindAt(i, j + wide) == 0 then
 						write(pixels, ((j + wide) * width + i) * 4, LINE)
 					end
 				end
