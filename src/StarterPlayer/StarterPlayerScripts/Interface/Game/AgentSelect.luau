@@ -2,13 +2,12 @@
 -- kit, then LOCK IN. Agents a teammate has locked in can't be picked. Your team's picks are along the bottom, with
 -- its bots, who pick once every player has.
 -- The game is seen through it from Workspace.CharacterSelect.Camera, looking at its Character, which takes on a
--- little of the colour of the agent we are looking at and wears what they do. Nobody stands there until an agent is clicked; then it comes on
--- flossing with one of that agent's abilities (EMOTES), slows to a stop on the last frame and holds it.
--- Clicking the Character does it again. The camera drifts in slowly and round it all the while, and keeps its head in
+-- little of the colour of the agent we are looking at and wears what they do. Nobody stands there until an agent is clicked; then it
+-- stands at ease, swaying a little (AgentStand). With ABILITIES it also shows one of that agent's abilities (EMOTES),
+-- again each time the Character is clicked. The camera drifts in slowly and round it all the while, and keeps its head in
 -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
 -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
 local CollectionService = game:GetService("CollectionService")
-local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -29,6 +28,7 @@ local Components = script.Parent.Parent:WaitForChild("Components")
 local New = require(Components:WaitForChild("New"))
 local Parts = require(Components:WaitForChild("Parts"))
 local ItemIcon = require(Components:WaitForChild("ItemIcon"))
+local AgentStand = require(script.Parent.AgentStand)
 local Hud = require(script.Parent.Hud)
 local GrenadeController = require(script.Parent.Parent.Parent.Controllers.GrenadeController)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
@@ -50,19 +50,15 @@ local PULL = 2
 local ORBIT = 14
 local SWAY = 1.5
 local APPEAR = 0.2 -- seconds the Character takes to fade in
-local LATE = 2 -- seconds after a click that it is waited for; without its animation it then just stands there
-local LAST = 0.02 -- seconds before an emote's end that count as its last frame (at the end itself it starts over)
-local SLOW = 0.45 -- seconds of the emote's end that are slowed down, so it eases to a stop
 
 local FINAL_SECONDS = 5 -- the last of these seconds tick, with the timer red and jumping
 local FINAL_TICK = "FinalTicksUI" -- in Assets.Sounds, as the round timer's
 
 local FX = "AgentSelect" -- what our abilities' looks are called
 
-local FLOSS = "rbxassetid://5917459365" -- Roblox's own; what the Character does for every agent
-local TIMES = 2 -- how many times over, then it is held on its last frame
+local ABILITIES = false -- whether an agent shows one of their abilities as they are clicked; off for now: they only stand
 
--- The ability that goes with it for each agent. Shows are its looks, each At that many seconds in; Clear takes them
+-- The ability for each agent. Shows are its looks, each At that many seconds in; Clear takes them
 -- away. They are given the Character, its place, and that place on the floor.
 type Show = { At: number, Do: (character: Model, place: CFrame, floor: CFrame) -> () }
 type Emote = { Shows: { Show }, Clear: (character: Model) -> () }
@@ -179,7 +175,7 @@ local looking: string? = nil -- the agent we have clicked
 local shownKit: string? = nil -- the agent whose kit is showing
 local showing = false
 local bodyColors: { [BasePart]: Color3 } = {} -- the scene's Character as it was made
--- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its floss
+-- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its joints
 type Actor = {
 	model: Model,
 	root: BasePart,
@@ -189,11 +185,11 @@ type Actor = {
 	headHeight: number,
 	floor: number,
 	anchored: boolean,
-	track: AnimationTrack?,
+	joints: { [string]: Motor6D },
 }
 local actor: Actor? = nil
--- what it is doing; track is nil until its animation is here, and shown is how many of its Shows have been
-local emote: { id: string, track: AnimationTrack?, played: number, shown: number }? = nil
+-- who it is, for how many seconds, and how many of their Shows have been
+local emote: { id: string, played: number, shown: number }? = nil
 local follow: Vector3? = nil -- where the camera takes the head to be
 local clicked = -math.huge -- os.clock() when the camera last started over
 local pulledFrom = 1 -- how far out it was then, 0 to 1
@@ -261,8 +257,7 @@ end
 local function endEmote()
 	local was = emote
 	emote = nil
-	if was and was.track and actor then
-		was.track:Stop(0)
+	if was and was.shown > 0 and actor then
 		pcall(EMOTES[was.id].Clear, actor.model)
 	end
 end
@@ -273,9 +268,7 @@ local function dropActor()
 	local was = actor
 	actor, follow = nil, nil
 	if was then
-		if was.track then
-			was.track:Destroy()
-		end
+		AgentStand.set(was.joints, nil)
 		if AgentLooks.dress(was.model, nil) then
 			findParts(was)
 		end
@@ -287,7 +280,7 @@ local function dropActor()
 	end
 end
 
--- The Character, held still for its emote, with that loaded. Nil until it has streamed in.
+-- The Character, held where it is. Nil until it has streamed in.
 local function getActor(): Actor?
 	local folder = scene()
 	local body = folder and folder:FindFirstChild("Character")
@@ -307,10 +300,8 @@ local function getActor(): Actor?
 	local wanted = emote and emote.id
 	dropActor()
 	if wanted then -- asked for before it was here
-		emote = { id = wanted, track = nil, played = 0, shown = 0 }
+		emote = { id = wanted, played = 0, shown = 0 }
 	end
-	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
-	animator.Parent = humanoid
 	local made: Actor = {
 		model = body,
 		root = root,
@@ -320,18 +311,9 @@ local function getActor(): Actor?
 		headHeight = head.Position.Y,
 		floor = foot.Position.Y - foot.Size.Y / 2,
 		anchored = root.Anchored,
-		track = nil,
+		joints = AgentStand.joints(body),
 	}
 	findParts(made)
-	-- Now, so that it doesn't have to be waited for when an agent is clicked.
-	local animation = Instance.new("Animation")
-	animation.AnimationId = FLOSS
-	local ok, track = pcall(animator.LoadAnimation, animator, animation)
-	if ok then
-		track.Priority = Enum.AnimationPriority.Action
-		track.Looped = true
-		made.track = track
-	end
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- no "Character" over its head
 	root.Anchored = true
 	actor = made
@@ -350,42 +332,34 @@ local function pull(): number
 	return 1 - TweenService:GetValue(t, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 end
 
--- Has the Character do agent `id`'s emote from the start.
+-- Has the Character be agent `id`, with their ability from the start.
 local function playEmote(id: string)
-	if not EMOTES[id] then
-		return
+	if not EMOTES[id] or (not ABILITIES and emote and emote.id == id) then
+		return -- (they are already standing there, with nothing to do again)
 	end
 	endEmote()
-	emote = { id = id, track = nil, played = 0, shown = 0 }
+	emote = { id = id, played = 0, shown = 0 }
 	pulledFrom = pull()
 	clicked = os.clock()
 end
 
--- Every frame: the emote goes on, slows to a stop and is held on its last frame. The Character isn't there until its
--- animation is, so it is never seen just standing, unless that takes too long: better that than nobody.
+-- Every frame: it fades in, sways, and shows as much of its ability as it is time for. Nobody is there before a click.
 local function stepEmote(body: Actor, dt: number)
 	local now = emote
-	local track = body.track
-	if now and AgentLooks.dress(body.model, now.id) then
+	if not now then
+		setGone(body, 1)
+		return
+	end
+	if AgentLooks.dress(body.model, now.id) then
 		findParts(body)
 	end
-	if not now or not track or track.Length <= 0 then
-		setGone(body, if now and os.clock() - clicked > LATE then 0 else 1)
+	AgentStand.set(body.joints, os.clock()) -- the clock's, so the next agent stands just as the last one did
+	setGone(body, 1 - math.clamp(now.played / APPEAR, 0, 1))
+	now.played += dt
+	if not ABILITIES then
 		return
 	end
 	local info = EMOTES[now.id]
-	if not now.track then
-		track:Play(0, 1, 0) -- we say where it is (below), so it stops just where it should whatever the frame rate
-		now.track = track
-	else
-		now.played += dt
-	end
-	local total = track.Length * TIMES - LAST
-	local steady = total - SLOW
-	local over = math.clamp(now.played - steady, 0, SLOW * 2)
-	local at = math.min(now.played, steady) + over - over * over / (SLOW * 4) -- its speed goes evenly to nothing
-	track.TimePosition = at % track.Length
-	setGone(body, 1 - math.clamp(now.played / APPEAR, 0, 1))
 	while info.Shows[now.shown + 1] and now.played >= info.Shows[now.shown + 1].At do
 		now.shown += 1
 		local floor = body.home + Vector3.new(0, body.floor - body.home.Position.Y, 0)
@@ -660,7 +634,7 @@ local function build()
 		Parent = gui,
 		New "UIGradient" { Transparency = Parts.fade(0, 0.35, 0.3, 0.85, 0.5, 1, 0.7, 0.85, 1, 0.35) },
 	}
-	-- over the Character: clicking it does the emote again
+	-- over the Character: clicking it shows the ability again (ABILITIES)
 	local again = New "TextButton" {
 		Name = "Character",
 		Text = "",
@@ -815,11 +789,6 @@ function AgentSelect.start(_self)
 		return -- no matches
 	end
 	build()
-	task.spawn(function() -- the floss, ahead of time
-		local animation = Instance.new("Animation")
-		animation.AnimationId = FLOSS
-		pcall(ContentProvider.PreloadAsync, ContentProvider, { animation })
-	end)
 	MatchController:onChanged(function(state)
 		setShowing(state.phase == "select" and state.me ~= nil)
 	end)

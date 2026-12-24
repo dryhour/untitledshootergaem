@@ -1,6 +1,6 @@
 -- The player's side of the bomb, with FLAGS.TEAMS_ENABLED. 4 takes it out; hold 4 on a site to plant it
 -- (the mouse does nothing), and hold 4 next to it to defuse it. Planting, we type the code in and drive it into the
--- floor; defusing, what we hold goes down and a little defuse kit comes up. Shows who has it and how long is left,
+-- floor, our view turned to where it goes; defusing, what we hold goes down and a little defuse kit comes up. Shows who has it and how long is left,
 -- but not where: that takes looking, or listening for the ticking. It ticks on after the round is over, until the next
 -- one. BombService decides what really happens.
 local CollectionService = game:GetService("CollectionService")
@@ -14,6 +14,7 @@ local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local Bomb = require(Shared:WaitForChild("Bomb"))
 local BombFx = require(Shared:WaitForChild("BombFx"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local Config = require(Shared:WaitForChild("BombConfig"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
@@ -48,6 +49,8 @@ local LIFTED_AT = CFrame.new(0.1, -0.45, -2) * CFrame.Angles(math.rad(12), 0, 0)
 local FLOOR_AT = CFrame.new(0.05, -2.35, -2.3) * CFrame.Angles(math.rad(-22), 0, 0)
 local PANEL = Vector3.new(0.06, 0.14, 0.42) -- where the hand hovers over the panel, on the bomb as it is drawn
 local PRESS = 0.1 -- studs in to a key
+local GLANCE_IN, GLANCE_OUT = 0.45, 0.25 -- seconds the view takes to turn to where it goes, and back
+local GLANCE_PITCH = math.rad(75) -- as far down as it looks
 
 -- Defusing: the kit in the left hand, the right one working on it.
 local KIT_AT = CFrame.new(-0.08, -0.78, -1.75) * CFrame.Angles(math.rad(48), math.rad(6), 0)
@@ -88,6 +91,11 @@ local using: Using? = nil
 type Kit = { viewmodel: any, bar: BasePart?, up: number, taps: number }
 local kit: Kit? = nil
 local typed = 0 -- keys pressed of the code so far
+
+-- Our view while planting: which way it looked before, how far it has been turned from there, and once we stop, since when
+-- it goes back and how much of that is left to undo.
+type Glance = { root: BasePart, since: number, yaw: number, pitch: number, turned: number, tilted: number, back: number?, left: number }
+local glance: Glance? = nil
 
 local heldTool: Tool? = nil -- the bomb in our own hand
 local viewmodel: any = nil -- from ViewmodelController
@@ -362,8 +370,8 @@ local function smooth(x: number): number
 end
 
 -- Where the bomb is in our hands `progress` (0 to 1) of the way through planting it, and the right hand on it while
--- that types (nil while it holds on).
-local function plantPose(progress: number): (CFrame, CFrame?)
+-- that types (nil while it holds on). `floorAt`: where it ends up, in camera space.
+local function plantPose(progress: number, floorAt: CFrame): (CFrame, CFrame?)
 	if progress < CODE_TO then
 		local near = smooth(progress / CODE_FROM)
 		local place = HELD:Lerp(CODE_AT, near)
@@ -389,7 +397,83 @@ local function plantPose(progress: number): (CFrame, CFrame?)
 		return CODE_AT:Lerp(LIFTED_AT, smooth(down / 0.35)), nil
 	end
 	local fall = math.clamp((down - 0.35) / 0.5, 0, 1)
-	return LIFTED_AT:Lerp(FLOOR_AT, fall * fall), nil
+	return LIFTED_AT:Lerp(floorAt, fall * fall), nil
+end
+
+-- Where the server has us planting it: the point on the floor. Nil until it has said so.
+local function plantingAt(root: BasePart): Vector3?
+	local over = root.Parent and root.Parent:GetAttribute(CharacterPose.BombCrouchAttribute)
+	return if typeof(over) == "Vector3" then over - Vector3.yAxis * 0.5 else nil
+end
+
+local function anglesOf(cframe: CFrame): (number, number)
+	local look = cframe.LookVector
+	return math.atan2(-look.X, -look.Z), math.asin(math.clamp(look.Y, -1, 1))
+end
+
+local function turnView(yaw: number, pitch: number)
+	camera.CFrame = CFrame.new(camera.CFrame.Position) * CFrame.fromOrientation(math.clamp(pitch, -math.rad(80), math.rad(80)), yaw, 0)
+end
+
+-- Turns our view to the bomb's place while we plant it (the mouse doesn't, meanwhile), and back afterwards, on top of
+-- whatever the mouse does by then. Only our own first person view.
+local function updateGlance(time: number)
+	local root = livingRoot()
+	local humanoid = root and (root.Parent :: Model):FindFirstChildOfClass("Humanoid")
+	if not root or camera.CameraType ~= Enum.CameraType.Custom or camera.CameraSubject ~= humanoid or (glance and glance.root ~= root) then
+		glance = nil
+		return
+	end
+	local spot = if using and using.kind == "plant" then plantingAt(root) else nil
+	if spot then
+		local now = glance
+		if not now or now.back then
+			local yaw, pitch = anglesOf(camera.CFrame)
+			now = { root = root, since = time, yaw = yaw, pitch = pitch, turned = 0, tilted = 0, back = nil, left = 0 }
+			glance = now
+		end
+		local current = now :: Glance
+		local to = spot + Vector3.yAxis * 0.5 - camera.CFrame.Position
+		local flat = math.sqrt(to.X * to.X + to.Z * to.Z)
+		local part = smooth((time - current.since) / GLANCE_IN)
+		local pitch = math.max(math.atan2(to.Y, flat), -GLANCE_PITCH)
+		local yaw = if flat > 0.6 then math.atan2(-to.X, -to.Z) else current.yaw -- (right under us: only down)
+		current.turned = ((yaw - current.yaw + math.pi) % (2 * math.pi) - math.pi) * part
+		current.tilted = (pitch - current.pitch) * part
+		turnView(current.yaw + current.turned, current.pitch + current.tilted)
+		return
+	end
+	local now = glance
+	if not now then
+		return
+	end
+	if using and not now.back then -- (planted, but we haven't been told)
+		turnView(now.yaw + now.turned, now.pitch + now.tilted)
+		return
+	end
+	if not now.back then
+		now.back, now.left = time, 1
+	end
+	local left = 1 - smooth((time - (now.back :: number)) / GLANCE_OUT)
+	local yaw, pitch = anglesOf(camera.CFrame)
+	turnView(yaw + now.turned * (left - now.left), pitch + now.tilted * (left - now.left))
+	now.left = left
+	if left <= 0 then
+		glance = nil
+	end
+end
+
+-- Where the planted bomb will be, in camera space, as big as the one in our hands is drawn.
+local function floorPose(root: BasePart): CFrame?
+	local spot = plantingAt(root)
+	local handle = heldTool and heldTool:FindFirstChild("Handle") :: BasePart?
+	if not spot or not handle then
+		return nil
+	end
+	local yaw = anglesOf(camera.CFrame)
+	local planted = CFrame.new(spot + Vector3.yAxis * (handle.Size.Y / 2 - Bomb.SINK)) * CFrame.Angles(0, yaw, 0)
+	local seen = camera.CFrame:ToObjectSpace(planted)
+	return seen.Rotation + seen.Position * HELD_SCALE
 end
 
 -- Where the kit's keys are on it: the middle of each one's top. 0 to 7, in two rows.
@@ -549,6 +633,7 @@ local function update(dt: number)
 	updateTick(now, time)
 	updateFloating(time)
 	SiteOutline.update(dt, heldTool ~= nil) -- where it can be planted, while we hold it
+	updateGlance(time)
 
 	if viewmodel then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -556,7 +641,14 @@ local function update(dt: number)
 		local place = HELD
 		viewmodel.right = nil
 		if using and using.kind == "plant" then
-			place, viewmodel.right = plantPose((time - using.since) / Config.PlantTime)
+			local progress = (time - using.since) / Config.PlantTime
+			local floorAt = floorPose(using.root)
+			place, viewmodel.right = plantPose(progress, floorAt or FLOOR_AT)
+			if floorAt then -- out of the side of the view, so it goes in right where it will be
+				viewmodel.aim = smooth((progress - CODE_TO) / (1 - CODE_TO) / 0.35)
+			end
+		else
+			viewmodel.aim = nil
 		end
 		ViewmodelController:pivotTo(viewmodel, camera.CFrame * place * lowered * moved)
 	end

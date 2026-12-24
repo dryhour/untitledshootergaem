@@ -11,10 +11,9 @@ return {
 
 	All = {
 		Fragger1 = {
-			Name = "Cameraman",
-			Short = "CM",
-			Icon = "rbxassetid://94369335297829",
-			Character = "Cameraman",
+			Name = "Jumper", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Jumper")
+			Short = "JP",
+			Icon = "rbxassetid://116310509085473",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
@@ -28,10 +27,9 @@ return {
 			Expensive = { Name = "Voltage Rift", Item = "Rift", Price = 300 }, -- E, the signature
 		},
 		Fragger2 = {
-			Name = "Burning Guy",
-			Short = "BG",
-			Icon = "rbxassetid://80089829953524",
-			Character = "Burning Guy",
+			Name = "Recruit", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Recruit")
+			Short = "RC",
+			Icon = "rbxassetid://87855454844472",
 			Kit = "Fire",
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
@@ -45,11 +43,10 @@ return {
 			Expensive = { Name = "Flame Armor", Item = "FlameArmor", Price = 300 }, -- E
 		},
 		Scanner1 = {
-			Name = "Lady",
+			Name = "Zemlya", -- (wears no model from Assets.Characters: her body is her own, PlayerBody's "Zemlya")
 			Voice = "Female", -- which cries of pain it has; without one, the male ones
-			Short = "LD",
-			Icon = "rbxassetid://98249294271265",
-			Character = "Lady",
+			Short = "ZM",
+			Icon = "rbxassetid://88806590525101",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
@@ -63,10 +60,9 @@ return {
 			Expensive = { Name = "Scan", Item = "Scan", Price = 300 }, -- E
 		},
 		Smokes1 = {
-			Name = "Puffo",
-			Short = "PF",
-			Icon = "rbxassetid://116495198621992",
-			Character = "Puffo",
+			Name = "Sailor", -- (was Puffo) a boat crewman, with a body of his own (PlayerBody)
+			Short = "SR",
+			Icon = "rbxassetid://95333877009506",
 			Kit = "Water",
 			Role = "Controller",
 			Color = Color3.fromRGB(130, 100, 220),
@@ -80,10 +76,9 @@ return {
 			Expensive = { Name = "Stim Pistol", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
-			Name = "Reze",
-			Short = "RZ",
-			Icon = "rbxassetid://77970769518265",
-			Character = "Reze",
+			Name = "Pigeon", -- (was Reze) a SWAT demolition expert, with a body of her own (PlayerBody)
+			Short = "PG",
+			Icon = "rbxassetid://129461628142027",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),
@@ -96,9 +91,10 @@ return {
 			Ability = { Name = "Fire Crackers", Item = "Crackers", Price = 150 }, -- Q
 			Expensive = { Name = "Dropcam", Item = "Dropcam", Price = 300 }, -- E
 		},
-		Striker1 = { -- no Icon or Character yet: he shows as his initials, in the plain body
-			Name = "Dude",
-			Short = "DU",
+		Striker1 = { -- a robot, with a body of its own instead of a Character (PlayerBody)
+			Name = "Ace",
+			Short = "AC",
+			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",
 			Role = "Initiator",
 			Color = Color3.fromRGB(150, 165, 75),
