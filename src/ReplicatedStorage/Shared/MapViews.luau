@@ -164,7 +164,7 @@ B 438 1.1 -475 14 0.2 14 0 180 0 6eaa78 SmoothPlastic 0
 ]],
 }
 
-MapViews.All.Towers = {
+MapViews.All.Nuketown = {
 	camera = { -133, 15.1, -399.98077, -0.86603, 0.17213, -0.46944, 0, 0.93888, 0.34425, 0.5, 0.29813, -0.81309 },
 	parts = [[
 B -118 1.05 -374 44 0.1 44 0 0 0 c48454 SmoothPlastic 0

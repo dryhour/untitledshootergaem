@@ -1,4 +1,4 @@
-"""The grey box map, traced from the user's picture (layout_from_user.png). Units: the picture as if it were 1165 wide
+"""The oil rig map (first a grey box), traced from the user's picture (layout_from_user.png). Units: the picture as if it were 1165 wide
 (x right, y down); build.py turns them into studs. Heights are studs over the lowest floor."""
 SCALE = 1165 / 1152          # units to a pixel of the picture
 
@@ -32,6 +32,8 @@ WALK = [
     (735, 237.5, 769.5, 269, LOW), (769.5, 184, 906, 307, LOW), (906, 220, 943, 271.5, ALCOVE), (849, 307, 877, 318, LOW),
     (841.75, 318, 885.5, 350, LOW), (841.75, 350, 885.5, 396, LINK), (696, 396, 885.5, 431, LINK), (696, 431, 732.5, 445, LINK),
     (696, 445, 732.5, 490, LOW),
+    # behind the breakable walls (BREAKABLES)
+    (348, 192, 358, 214, LINK), (480, 343, 492, 365, LOW), (712, 221, 734, 237.5, HALL),
 ]
 WALL = 10                    # how thick the walls round it are, in units
 
@@ -57,7 +59,7 @@ STUBS = [
     (369, 397, 372.5, 447), (519, 298, 546, 336), (583, 324, 621, 334),   # the thin one in A main, the two grey ones in mid
 ]
 PILLARS = [(248, 226, 282.5, 258), (314, 234, 326, 273), (807.5, 205, 870, 229)]      # blue: full height
-SHORT = [(225, 222, 253, 229, DAIS, 3.4), (225, 229, 233, 274, DAIS, 3.4), (807.5, 229, 815.5, 274, LOW, 3.6)]  # red
+SHORT = [(225, 222, 253, 229, DAIS, 7), (225, 229, 233, 274, DAIS, 7), (807.5, 229, 815.5, 274, LOW, 7)]  # red: higher than anyone standing, and they break
 # openings that look down: (x0, y0, x1, y1, floor), and the low parapet on their edge (SILL high)
 WINDOWS = [(262, 172.5, 297, 184, HEAVEN), (760, 190, 769.5, 215, HALL)]
 PARAPETS = [(262, 181.5, 297, 184, HEAVEN), (767, 190, 769.5, 215, HALL)]
@@ -77,7 +79,36 @@ CRATES = [
     (341, 455.5, 356, 470, 2, 2, LOW, [(0, 0)]), (770, 292, 802, 307, 4, 2, LOW, [(0, 0), (0, 1)]),
     (927, 257, 943, 271.5, 2, 2, ALCOVE, []),
 ]
-BREAKABLE = (371, 221, 415, 237.5, LINK)
+# walls that grenades and bullets open: the gap, its floor, and which way one walks through it. The first is drawn, the others asked for later.
+BREAKABLES = [(371, 221, 415, 237.5, LINK, "NS"), (348, 192, 358, 214, LINK, "EW"), (480, 343, 492, 365, LOW, "EW"), (712, 221, 734, 237.5, HALL, "NS")]
+# ---- outside the walls (none of it is in the picture): where the outer wall is low and the sea shows, and the way to the ziplines
+OPEN = [
+    (522, 589, 590, 599, LOW), (360, 524.5, 460, 534.5, LOW), (650, 524.5, 722, 534.5, LOW), (226, 385, 236, 445, LINK), (158, 190, 168, 262, LINK),
+    (520, 45.75, 592, 55.75, HALL), (250, 112, 330, 122, HEAVEN), (943, 228, 953, 264, ALCOVE), (885.5, 362, 895.5, 421, LINK),
+    (745, 431, 836, 441, LINK), (660, 112, 725, 122, HALL),
+]
+BULWARK = 3.2                # how high the wall is there, over the floor: seen over standing
+DOWN = -15                   # the walkway under the map
+DOORS = [(226, 494, 236, 516, LOW), (850, 431, 872, 441, LINK)]      # through the outer wall, at A Main's far end and in B Main
+DECKS = [(200, 490, 226, 520, LOW), (120, 440, 156, 516, DOWN), (156, 440, 758, 464, DOWN), (758, 440, 798, 500, DOWN), (850, 441, 880, 500, LINK)]
+STAIRS = [(156, 494, 200, 516, DOWN, LOW, "E"), (798, 478, 850, 500, DOWN, LINK, "E")]
+# the pockets: closed rooms round where one gets on and off, entered round a corner, so that nobody in the doorway, on the stairs or
+# at the low walls of A Main and B Main sees who is taking hold or letting go. Walls, then roofs; CEILING over the walkway.
+CEILING = 12
+POCKETS = [
+    (118.5, 438.5, 226, 441.5), (154.5, 462.5, 226, 465.5), (154.5, 465.5, 157.5, 481.5), (134, 478.5, 154.5, 481.5),
+    (758, 438.5, 799.5, 441.5), (743, 462.5, 759.5, 465.5), (756.5, 465.5, 759.5, 473.5), (772, 470.5, 799.5, 473.5), (796.5, 441.5, 799.5, 470.5),
+]
+POCKET_ROOFS = [(118.5, 438.5, 226, 465.5), (118.5, 465.5, 157.5, 481.5), (743, 438.5, 799.5, 465.5), (756.5, 465.5, 799.5, 473.5)]
+# their edges, where only people are stopped (the drawn railings don't stop bullets): x0, y0, x1, y1, floor
+EDGES = [
+    (200, 490, 226, 490, LOW), (200, 520, 226, 520, LOW), (200, 490, 200, 494, LOW), (200, 516, 200, 520, LOW), (156, 494, 200, 494, DOWN), (156, 516, 200, 516, DOWN),
+    (120, 440, 156, 440, DOWN), (120, 440, 120, 516, DOWN), (120, 516, 156, 516, DOWN), (156, 464, 156, 494, DOWN),
+    (156, 440, 798, 440, DOWN), (156, 464, 758, 464, DOWN), (758, 464, 758, 500, DOWN), (758, 500, 798, 500, DOWN), (798, 440, 798, 478, DOWN),
+    (798, 478, 850, 478, DOWN), (798, 500, 850, 500, DOWN), (850, 441, 850, 478, LINK), (850, 500, 880, 500, LINK), (880, 441, 880, 500, LINK),
+]
+# the cables: from, to (x, y, studs over the walkway). One each way, a little downhill
+CABLES = [("AtoB", (150, 447, 9.4), (786, 447, 7.6)), ("BtoA", (790, 457, 9.4), (142, 457, 7.6))]
 # the bomb sites: the open rectangle that carries the letter (bots go to its middle), the rest is "Site"
 SITES = [
     ("ASite", 233, 258, 299.5, 277, DAIS), ("Site", 233, 229, 248, 258, DAIS), ("Site", 282.5, 219, 299.5, 258, DAIS),
@@ -94,5 +125,5 @@ BARRIERS = [
 ]
 CALLOUTS = [
     ("Heaven", 278, 145), ("A Link", 400, 201), ("CT Mid", 555, 210), ("Vent", 398, 256), ("A Short", 425, 322), ("Mid", 556, 320),
-    ("B Link", 735, 200), ("B Connector", 720, 253), ("A Main", 330, 414), ("Mid Main", 545, 433), ("B Main", 790, 414),
+    ("B Link", 735, 200), ("B Connector", 720, 253), ("A Main", 330, 414), ("Mid Main", 545, 433), ("B Main", 790, 414), ("Zipline A", 138, 468), ("Zipline B", 778, 466),
 ]
