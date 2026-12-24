@@ -44,10 +44,9 @@ return {
 			Expensive = { Name = "Flame Armor", Item = "FlameArmor", Price = 300 }, -- E
 		},
 		Scanner1 = {
-			Name = "Lady",
-			Short = "LD",
+			Name = "Zemlya", -- (wears no model from Assets.Characters: her body is her own, PlayerBody's "Zemlya")
+			Short = "ZM",
 			Icon = "rbxassetid://98249294271265",
-			Character = "Lady",
 			Kit = "Earth",
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
