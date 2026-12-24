@@ -4,12 +4,14 @@
 -- A body moved further in one step than it could move by itself (a spawn, a teleport) starts over from where it is,
 -- and so does one inside a Voltage Rift, or pulled by a Grapple until a moment after it (NoFallUntil), or flying, until
 -- it next stands on something (FlyService).
+-- On a map in the sea (its attribute SeaLevel, a height) whoever falls below that drowns at once.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bots = require(Shared.Bots)
 local Config = require(Shared.MovementConfig)
+local CurrentMap = require(Shared.CurrentMap)
 local byInstance = require(Shared.Utils.byInstance)
 
 local DamageService = require(script.Parent.DamageService)
@@ -42,6 +44,8 @@ end
 local function step()
 	local characters = Bots.allCharacters()
 	params.FilterDescendantsInstances = characters
+	local map = CurrentMap.get()
+	local sea = map and map:GetAttribute("SeaLevel")
 	for _, character in characters do
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -50,6 +54,11 @@ local function step()
 			continue
 		end
 		local at = root.Position
+		if type(sea) == "number" and at.Y < sea and not character:GetAttribute("Phased") then
+			DamageService:note(character, humanoid.Health, nil, { weapon = "FALL", source = "FALL" })
+			humanoid.Health = 0
+			continue
+		end
 		local track = tracks[character]
 		local spared = workspace:GetServerTimeNow() < ((root:GetAttribute("NoFallUntil") or 0) :: number)
 		if root:GetAttribute("Flying") then

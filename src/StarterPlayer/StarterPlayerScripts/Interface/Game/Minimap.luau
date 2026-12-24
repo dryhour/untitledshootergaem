@@ -35,6 +35,7 @@ local RAISED_LOW = { 44, 45, 48, 0.8 }
 local RAISED_HIGH = { 24, 25, 28, 0.88 }
 local RAISED_SPAN = 12
 local EDGE = { 235, 235, 235, 1 }
+local LINE = { 45, 150, 255, 1 } -- the ziplines
 -- A wall part only stands in the way where it starts at most WALL_FROM studs above the ground under it (else it is
 -- a roof, and the path under it shows) and rises more than STEP_UP above it (else it is under a catwalk).
 local WALL_FROM = 5
@@ -996,7 +997,7 @@ local walkSpan = 0
 -- Calls `each(i, j, spot)` for every pixel of the plan the box covers seen from above, `spot` being the middle of
 -- that pixel in the box's own space (at the box's height).
 local function footprint(cframe: CFrame, size: Vector3, grid: Grid, each: (number, number, Vector3) -> ())
-	local half = size / 2
+	local half = size / 2 + Vector3.one * 0.05 -- (a little over, so that a pixel right on the edge between two parts is in both)
 	local right, up, look = cframe.RightVector, cframe.UpVector, cframe.LookVector
 	local reachX = math.abs(right.X) * half.X + math.abs(up.X) * half.Y + math.abs(look.X) * half.Z
 	local reachZ = math.abs(right.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(look.Z) * half.Z
@@ -1053,6 +1054,13 @@ function paintCover()
 	state.editable:WritePixelsBuffer(Vector2.zero, Vector2.new(grid.width, grid.height), pixels)
 end
 
+-- How far `part` goes along the world's own axes, whichever way it is turned (ExtentsSize goes along the part's).
+local function span(part: BasePart): Vector3
+	local size = part.Size
+	local right, up, look = part.CFrame.RightVector:Abs(), part.CFrame.UpVector:Abs(), part.CFrame.LookVector:Abs()
+	return right * size.X + up * size.Y + look * size.Z
+end
+
 -- How high the top of `part` is over the plan's pixel at `spot` (in its own space): a wedge slopes up to its back.
 local function topAt(part: BasePart, spot: Vector3): number
 	local half = part.Size / 2
@@ -1060,14 +1068,16 @@ local function topAt(part: BasePart, spot: Vector3): number
 		local y = -half.Y + part.Size.Y * (spot.Z + half.Z) / part.Size.Z
 		return part.CFrame:PointToWorldSpace(Vector3.new(spot.X, y, spot.Z)).Y
 	end
-	return part.Position.Y + part.ExtentsSize.Y / 2
+	return part.Position.Y + span(part).Y / 2
 end
 
 -- Calls `each(i, j, top)` for every pixel of the plan the part covers seen from above, with how high its top is
--- there. Blocks and wedges are worked out from their shape; anything else (unions, meshes: Heaven's catwalk, a
--- wall with a window) by a ray down onto a copy of it at the middle of each pixel, in `probe`.
+-- there. Upright blocks and wedges are worked out from their shape; anything else (unions, meshes: Heaven's catwalk, a
+-- wall with a window; stairs on a slope, and a slanted wall, which is a wedge on its side) by a ray down onto a copy
+-- of it at the middle of each pixel, in `probe`.
 local function traceTops(part: BasePart, grid: Grid, probe: WorldModel, each: (number, number, number) -> ())
-	if part:IsA("WedgePart") or (part:IsA("Part") and part.Shape == Enum.PartType.Block) then
+	local upright = part.CFrame.UpVector.Y > 0.999
+	if upright and (part:IsA("WedgePart") or (part:IsA("Part") and part.Shape == Enum.PartType.Block)) then
 		footprint(part.CFrame, part.Size, grid, function(i, j, spot)
 			each(i, j, topAt(part, spot))
 		end)
@@ -1079,7 +1089,7 @@ local function traceTops(part: BasePart, grid: Grid, probe: WorldModel, each: (n
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { copy }
-	local middle, extent, step, origin = part.Position, part.ExtentsSize, grid.step, grid.origin
+	local middle, extent, step, origin = part.Position, span(part), grid.step, grid.origin
 	local above, down = middle.Y + extent.Y / 2 + 1, Vector3.new(0, -(extent.Y + 2), 0)
 	local fromI = math.max(0, math.floor((middle.X - extent.X / 2 - origin.X) / step))
 	local toI = math.min(grid.width - 1, math.floor((middle.X + extent.X / 2 - origin.X) / step))
@@ -1127,7 +1137,7 @@ local function drawPlan(model: Model): ImageLabel?
 			elseif folder == "Floor" or folder == "Spawns" then
 				table.insert(floors, part)
 				if folder == "Floor" and part.Size.X * part.Size.Z > most then
-					ground, most = part.Position.Y + part.ExtentsSize.Y / 2, part.Size.X * part.Size.Z
+					ground, most = part.Position.Y + span(part).Y / 2, part.Size.X * part.Size.Z
 				end
 			elseif folder == "Walls" then
 				table.insert(walls, part)
@@ -1157,10 +1167,13 @@ local function drawPlan(model: Model): ImageLabel?
 	for _, part in sites do
 		lay(part, 2, false)
 	end
-	local standing = {} -- walls low enough to stand on (LEDGE) are raised ground; the rest stand in the way
+	-- walls low enough to stand on (LEDGE) are raised ground; the rest stand in the way. A map can say which a low wall is
+	-- with the attribute Plan: "Wall" (nobody gets on it: the rail along the sea) or "Path" (a sill one climbs through).
+	local standing = {}
 	for i = #walls, 1, -1 do
 		local part = walls[i]
-		if part.Position.Y + part.ExtentsSize.Y / 2 <= ground + LEDGE then
+		local said = part:GetAttribute("Plan")
+		if said == "Path" or (said ~= "Wall" and part.Position.Y + span(part).Y / 2 <= ground + LEDGE) then
 			table.insert(standing, table.remove(walls, i))
 		end
 	end
@@ -1171,7 +1184,7 @@ local function drawPlan(model: Model): ImageLabel?
 		lay(part, 3, true)
 	end
 	for _, part in walls do
-		local bottom, top = part.Position.Y - part.ExtentsSize.Y / 2, part.Position.Y + part.ExtentsSize.Y / 2
+		local bottom, top = part.Position.Y - span(part).Y / 2, part.Position.Y + span(part).Y / 2
 		traceTops(part, grid, probe, function(i, j)
 			local at = j * width + i
 			if buffer.readu8(kinds, at) ~= 0 then
@@ -1261,6 +1274,23 @@ local function drawPlan(model: Model): ImageLabel?
 					end
 				end
 				write(pixels, (j * width + i) * 4, look)
+			end
+		end
+	end
+	-- the ziplines (Lines: from one Vector3 to the other): a blue line under everything else, so only where there is no floor
+	local lines = model:FindFirstChild("Lines")
+	for _, line in if lines then lines:GetChildren() else {} do
+		local from, to = line:GetAttribute("From"), line:GetAttribute("To")
+		if typeof(from) == "Vector3" and typeof(to) == "Vector3" then
+			local long = math.ceil((to - from).Magnitude / step)
+			for n = 0, long do
+				local spot = from:Lerp(to, n / long)
+				local i, j = math.floor((spot.X - origin.X) / step), math.floor((spot.Z - origin.Y) / step)
+				for wide = 0, 1 do -- two pixels across
+					if i >= 0 and j >= 0 and i < width and j + wide < height and kindAt(i, j + wide) == 0 then
+						write(pixels, ((j + wide) * width + i) * 4, LINE)
+					end
+				end
 			end
 		end
 	end

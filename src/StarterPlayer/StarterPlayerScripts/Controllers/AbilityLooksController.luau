@@ -29,6 +29,7 @@ local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local Held = require(Shared:WaitForChild("Held"))
 local Lightning = require(Shared:WaitForChild("Lightning"))
 local StimLooks = require(Shared:WaitForChild("StimLooks"))
+local StimRushController = require(script.Parent.StimRushController)
 
 local MERGE = 5 -- studs: one copy of a wall's look covers up to this much of it, while it runs straight
 local MERGE_TURN = math.rad(4) -- how far it may turn or tilt and still be "straight"
@@ -261,6 +262,7 @@ type Wall = {
 	ball: { look: BasePart, marker: BasePart?, spin: CFrame, at: Vector3 }?,
 	ignite: { at: number, rise: number }?,
 	gone: number, -- by when it is cleared away whatever happens (a lost message)
+	lowered: boolean?, -- a Water Wall laid lowered: nothing of it is seen until it is raised
 }
 local walls: { [string]: Wall } = {}
 
@@ -321,7 +323,10 @@ local function newSpan(wall: Wall, from: Vector3, starts: number, key: Key, fall
 			effects(look, false)
 		else
 			for beam in look.beams do
-				beam.Enabled = true
+				beam.Enabled = not wall.lowered
+			end
+			if wall.lowered then
+				effects(look, false)
 			end
 		end
 	end
@@ -329,7 +334,7 @@ local function newSpan(wall: Wall, from: Vector3, starts: number, key: Key, fall
 		local plain = Instance.new("Part")
 		plain.Material = if wall.kind == "flame" then Enum.Material.Neon else Enum.Material.Glass
 		plain.Color = if wall.kind ~= "flame" then WATER_SHEET elseif wall.enemy then ENEMY_FLAME else FLAME
-		plain.Transparency = if wall.kind == "flame" then 0.15 else SHEET
+		plain.Transparency = if wall.lowered then 1 elseif wall.kind == "flame" then 0.15 else SHEET
 		still(plain)
 		plain.Size = Vector3.one * 0.1 -- nothing yet, where it starts (drawSpan)
 		plain.CFrame = CFrame.new(from)
@@ -551,8 +556,8 @@ end
 
 -- The whole wall, from the server at once: the drone goes up out of `hand` to over the first point in `climb`
 -- seconds, then flies over the points at `speed`, the water pouring down under it, each piece's foot taking
--- `fall` seconds to reach the floor.
-local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: number, climb: number, speed: number, fall: number)
+-- `fall` seconds to reach the floor. `lowered`: no water yet (a defender laid it in the buy phase).
+local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: number, climb: number, speed: number, fall: number, lowered: boolean?)
 	if #points < 2 then
 		return
 	end
@@ -563,7 +568,8 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 		template = if template and template:IsA("BasePart") then template else nil,
 		height = 0, -- each span's own, up to `level`
 		level = level,
-		gone = os.clock() + 120, -- long after it would have dried up
+		gone = math.huge, -- it can stand a whole round: the server says when it is gone
+		lowered = lowered,
 	}
 	walls[id] = wall
 	-- when the drone is over each point
@@ -589,6 +595,9 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 			if #wall.spans % FLOW_EVERY == 1 and made.look then
 				-- the wall rushes as it stands, heard close up
 				made.flow = loopSound(made.look.base, "WaterFlow", 1.2, 1, 50)
+				if lowered and made.flow then
+					made.flow:Stop()
+				end
 			end
 			span = made
 		end
@@ -615,7 +624,7 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 				local k = math.clamp((t - launched) / math.max(climb, 1e-3), 0, 1)
 				at = hand:Lerp(over(points[1]), 1 - (1 - k) ^ 2)
 			else
-				if not poured and stream then
+				if not poured and stream and not lowered then
 					poured = true
 					tween(stream, 0.15, { Volume = 2 })
 				end
@@ -654,8 +663,13 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 	end)
 end
 
--- "down" (lowered), "up" (raised again) or "dry" (gone).
-local function waterWallState(id: string, state: string)
+-- "down" (lowered), "up" (raised again) or "dry" (gone). Raised, its line comes along (as in waterWall), for whoever joined
+-- after it was laid.
+local function waterWallState(id: string, state: string, points: { Vector3 }?, level: number?)
+	if state == "up" and not walls[id] and points and points[1] and level then
+		waterWall(id, points[1], points, level, 0, 1e6, AbilityConfig.WaterWall.Fall)
+		return
+	end
 	local wall = walls[id]
 	if not wall then
 		return
@@ -665,6 +679,7 @@ local function waterWallState(id: string, state: string)
 		return
 	end
 	local up = state == "up"
+	wall.lowered = not up
 	for _, span in wall.spans do
 		if span.flow then
 			if up then
@@ -1808,7 +1823,12 @@ function AbilityLooksController.init(_self)
 	fx.crackersOn = crackersOn
 	fx.crackersPop = crackersPop
 	fx.crackersOff = crackersOff
-	fx.stimShot = StimLooks.fired
+	fx.stimShot = function(id: number, to: Vector3, target: any, healed: number, struck: boolean, reloads: boolean)
+		StimLooks.fired(id, to, target, healed, struck, reloads)
+		if id == Players.LocalPlayer.UserId and target ~= nil then
+			StimRushController:flash() -- (into ourselves it is a whole rush, which that controller sees by itself)
+		end
+	end
 	fx.orbOut = orbOut
 	fx.sootheOn = sootheOn
 	fx.soothePulse = soothePulse

@@ -22,6 +22,7 @@ local MatchController = require(script.Parent.MatchController)
 local MouseController = require(script.Parent.MouseController)
 
 local SpectateController = require(script.Parent.SpectateController)
+local ZiplineController = require(script.Parent.ZiplineController)
 
 local Hud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Hud"))
 local InventoryHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("InventoryHud"))
@@ -179,6 +180,12 @@ local function update()
 	if spike then
 		prompt = `{Keybinds.label("PickUp")}  PICK UP BOMB`
 	end
+	local zip = if MouseController.free or prompt then nil else ZiplineController:offering()
+	if zip == "ride" then
+		prompt = `{Keybinds.label("PickUp")}  RIDE ZIPLINE`
+	elseif zip == "leave" then
+		prompt = `{Keybinds.label("Jump")}  LET GO`
+	end
 	InventoryHud.set(shown, prompt)
 end
 
@@ -199,7 +206,7 @@ end
 
 -- Whether there is something at our feet to pick up (for the button on the screen).
 function InventoryController.offering(_self): boolean
-	return offered ~= nil or BombController:canPickUp()
+	return offered ~= nil or BombController:canPickUp() or ZiplineController:offering() == "ride"
 end
 
 function InventoryController.init(self)
@@ -268,8 +275,10 @@ function InventoryController.start(self)
 	action(context, "PickUp", { "PickUp", Keybinds.Pad.PickUp }, function()
 		if usable() and offered then
 			self.networker:fire("pickup", offered)
-		elseif usable() then
+		elseif usable() and BombController:canPickUp() then
 			BombController:pickUp()
+		elseif usable() then
+			ZiplineController:ride()
 		end
 	end)
 	local scroll = Instance.new("InputAction")

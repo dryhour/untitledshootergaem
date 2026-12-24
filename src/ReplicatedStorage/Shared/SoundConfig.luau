@@ -80,6 +80,9 @@ return {
 	GrappleHit = { Sound = "CoverHit", Near = 10, Far = 130, Pitch = { 0.75, 0.85 }, Volume = 1.3 },
 	GrappleLoop = { Near = 8, Far = 90 }, -- while it pulls
 	GrappleOff = { Sound = "NoAmmo", Near = 6, Far = 60, Pitch = { 0.8, 0.9 } },
+	-- the ziplines (ZiplineController)
+	ZipOn = { Sound = "CoverHit", Near = 8, Far = 90, Pitch = { 1.2, 1.3 }, Volume = 0.7 }, -- taking hold
+	ZipLoop = { Sound = "GrappleLoop", Near = 10, Far = 120, Pitch = { 1.15, 1.2 } }, -- the trolley running
 	-- the Airstrike: heard all over the map
 	AirstrikeStart = { Acoustics = false }, -- as it is called in: everyone hears it, from nowhere in particular (it doesn't give the spot away)
 	JetApproach = { Sound = "FireBurn", Near = 120, Far = 800, Pitch = { 0.55, 0.55 }, Volume = 1.5 }, -- its engine, over and over, as it comes in
@@ -95,6 +98,12 @@ return {
 	-- The map itself (AmbienceController): quiet, so that footsteps are still heard over it
 	Wind = { Sound = "Enviroment/Ambientind", Group = "Ambient", Volume = 0.3 },
 	Birds = { Sound = "Enviroment/birds-chirping", Group = "Ambient", Near = 30, Far = 160, Pitch = { 0.92, 1.08 }, Volume = 0.4, Acoustics = false },
+	-- a map in a storm (StormController); all Pro Sound Effects
+	StormRain = { Asset = "rbxassetid://9112853422", Group = "Ambient", Volume = 0.5 },
+	StormSea = { Asset = "rbxassetid://9126201825", Group = "Ambient", Volume = 0.35 },
+	StormWind = { Asset = "rbxassetid://9120610374", Group = "Ambient", Volume = 0.3 },
+	Thunder = { Asset = "rbxassetid://9120015808", Group = "Ambient", Pitch = { 0.9, 1.05 }, Volume = 0.9 },
+	ThunderFar = { Asset = "rbxassetid://9113169432", Group = "Ambient", Pitch = { 0.9, 1.05 }, Volume = 0.8 },
 
 	-- For the player, from nowhere in particular
 	Suspense = { Group = "Music" }, -- a round starts

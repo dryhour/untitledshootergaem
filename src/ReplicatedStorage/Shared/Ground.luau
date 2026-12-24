@@ -1,4 +1,4 @@
--- What the ground looks to be made of, on clients. A map can be drawn with meshes that nothing hits (Towers' Look), over a
+-- What the ground looks to be made of, on clients. A map can be drawn with meshes that nothing hits (Nuked Town's Look), over a
 -- plain floor that is what bullets and feet do hit: so its sand is looked for apart, in every mesh of the map whose
 -- Material is Sand. To make another count, set its Material to Sand, and see that its CollisionFidelity follows its shape
 -- (Box would make sand of everything under it).

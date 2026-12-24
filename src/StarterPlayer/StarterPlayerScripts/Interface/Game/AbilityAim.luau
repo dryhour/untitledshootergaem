@@ -27,6 +27,7 @@ local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local Look = require(Shared:WaitForChild("Look"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
 local SightWalls = require(Shared:WaitForChild("SightWalls"))
+local StimBoost = require(Shared:WaitForChild("StimBoost"))
 local NoiseOverlay = require(script.Parent.NoiseOverlay)
 local Minimap = require(script.Parent.Minimap)
 local StimPistol = require(script.Parent.StimPistol)
@@ -81,6 +82,8 @@ local MAP_CEILING = 9 -- on the map, what starts this far above the floor is lef
 local MAP_RISE = 14 -- and what counts as on top of it, a catwalk or a crate, goes up this far
 local ARMOR = Color3.fromHex("FFAD21")
 local ARMOR_DEEP = Color3.fromHex("FF5A16")
+local WATER = Color3.fromHex("33E6FF")
+local WATER_DEEP = Color3.fromHex("1673D6")
 local ARMOR_RELIT = Color3.fromHex("FFC47A") -- an orb shot: a bright, light orange flash
 local QUAKE_ANGLE = 0.8 -- degrees the earthquake shakes our view by
 local SCAN_OUTLINE = Color3.fromHex("FF6045")
@@ -262,6 +265,7 @@ local nextWallSteer = 0
 local heldHint: any = nil -- ControlHints
 
 -- Flame Armor
+local waterPanel: Frame? = nil -- how much is left in our Water Wall (updateWater)
 local armorGui: ScreenGui? = nil
 local armorSeen: number? = nil -- its FlameArmorUntil, while it is on
 
@@ -288,12 +292,22 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
+-- Whether the buy phase holds `name` back. The Dropcam can always be put up, and defenders can put some more down
+-- (AbilityService: it does nothing until the phase is over).
+local function heldBack(name: any): boolean
+	if name == "Dropcam" or not RoundController:isBuying() then
+		return false
+	end
+	local team = player.Team
+	return not (type(name) == "string" and Config.PlacedEarly[name] and team ~= nil and team.Name == "Defenders")
+end
+
 -- Bought (or paid for this round) and off cooldown, or free for testing (the freeabilities command). Never in
 -- the buy phase, but for the Dropcam (AbilityService holds the rest back then, free ones too), and what is placed from a
 -- map: that can be opened and marked, only not launched (launchMarks).
 local function ready(key: string): boolean
 	local name = player:GetAttribute("Ability" .. key)
-	if name ~= "Dropcam" and not MAPPED[name] and RoundController:isBuying() then
+	if not MAPPED[name] and heldBack(name) then
 		return false
 	end
 	if player:GetAttribute("FreeAbilities") then
@@ -1613,7 +1627,12 @@ function AbilityAim.press(key: string): boolean
 		return true
 	end
 	if name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
-		send("cast", key, "toggle")
+		local up = player:GetAttribute("WaterUp") == true
+		if RoundController:isBuying() or (not up and (player:GetAttribute("WaterLeft") :: number) < Config.WaterWall.Least) then
+			nudged[key] = os.clock() + 0.8 -- it can't be raised yet
+		else
+			send("cast", key, "toggle")
+		end
 		return true
 	end
 	if name == "Grapple" and GrappleController:cancel() then
@@ -2028,7 +2047,7 @@ local KEYS: { [string]: { { string } } } = {
 	Rift = { { "LMB", "TELEPORT" }, CANCEL },
 	Shock = { { "LMB", "THROW" }, { "RMB", "LOB" } },
 	WaterWall = { { "LMB", "SEND" }, CANCEL },
-	Soothe = { { "LMB", "FIRE" }, { "RMB", "PUT AWAY" } },
+	Soothe = { { "LMB", "FIRE" }, { "RMB", "HEAL YOURSELF" } },
 	Dropcam = { { "LMB", "STICK TO WALL" }, CANCEL },
 	Mud = { { "LMB", "THROW" }, CANCEL },
 	Scan = { { "HOLD LMB", "CHARGE" }, CANCEL },
@@ -2290,6 +2309,64 @@ local function updateArmor()
 end
 
 ---------------------------------------------------------------------
+-- The Water Wall: how much is left in it, running down while it is raised and filling up while it is lowered
+---------------------------------------------------------------------
+-- The Flame Armor's panel, in blue.
+local function buildWater()
+	local gui = armorGui
+	local panel = gui and gui:FindFirstChild("Panel")
+	if not gui or not panel then
+		return
+	end
+	local copy = panel:Clone() :: Frame
+	copy.Name = "Water"
+	for _, item in copy:GetDescendants() do
+		if item:IsA("UIScale") then
+			item:Destroy()
+		elseif item.Name == "Side" and item:IsA("Frame") then
+			item.BackgroundColor3 = WATER
+		elseif item:IsA("UIGradient") then
+			item.Color = ColorSequence.new(WATER_DEEP, WATER)
+		end
+	end
+	ControlHints.scale().Parent = copy;
+	(copy:FindFirstChild("Title") :: TextLabel).Text = "WATER WALL"
+	copy.Visible = false
+	copy.Parent = gui
+	waterPanel = copy
+end
+
+local function updateWater()
+	local panel = waterPanel
+	if not panel then
+		return
+	end
+	local left = player:GetAttribute("WaterLeft")
+	panel.Visible = type(left) == "number" and living() ~= nil
+	if not panel.Visible then
+		return
+	end
+	local info = Config.WaterWall
+	local water, up = left :: number, player:GetAttribute("WaterUp") == true
+	local state = ""
+	if up then
+		state = ""
+	elseif RoundController:isBuying() then
+		state = "PLACED  "
+	elseif water < info.Supply then
+		state = "RECHARGING  "
+	else
+		state = "FULL  "
+	end
+	(panel:FindFirstChild("Left") :: TextLabel).Text = string.format("%s%.1fs", state, water)
+	local fill = (panel:FindFirstChild("Track") :: Frame):FindFirstChild("Fill") :: Frame
+	fill.Size = UDim2.fromScale(math.clamp(water / info.Supply, 0, 1), 1)
+	-- nearly out it flickers; lowered it is faint until there is enough to raise it
+	local low = if up then water < 2 and math.floor(os.clock() * 8) % 2 == 0 else water < info.Least
+	fill.BackgroundTransparency = if low then 0.7 else 0
+end
+
+---------------------------------------------------------------------
 -- The earthquake: our view shakes while we stand in one
 ---------------------------------------------------------------------
 local function updateQuake(dt: number)
@@ -2323,9 +2400,11 @@ function AbilityAim.state(key: string): (any, string?)
 	if orb and inHand and orb.charging then
 		doing = `{NAMES[name]} {math.floor(Aim.scanRange(os.clock() - orb.charging))}/{Config.Scan.MaxRange}`
 	elseif name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
-		doing = string.format("WATER %.1fs", player:GetAttribute("WaterLeft") :: number)
+		doing = nil -- (it has a panel of its own: updateWater)
 	elseif name == "Dropcam" and player:GetAttribute("Dropcam") then
 		doing = `DROPCAM {string.upper(player:GetAttribute("Dropcam") :: string)}`
+	elseif name == "Soothe" and StimBoost.left(player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?) > 0 then
+		doing = string.format("STIMMED %.1fs", StimBoost.left((player.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?))
 	elseif name == "Soothe" and player:GetAttribute("StimDarts") then
 		doing = `{NAMES[name]} {player:GetAttribute("StimDarts")}/{Config.Soothe.Shots}`
 	elseif name == "Grapple" then
@@ -2337,8 +2416,8 @@ function AbilityAim.state(key: string): (any, string?)
 			doing = `FLAME ARMOR {math.max(math.ceil(untilTime - now()), 0)}s`
 		end
 	end
-	-- the buy phase holds back everything but the Dropcam (AbilityService)
-	local buying = name ~= "Dropcam" and RoundController:isBuying()
+	-- the buy phase holds back everything but the Dropcam, and what defenders may place (AbilityService)
+	local buying = heldBack(name)
 	local usable = paid and wait <= 0 and not buying
 	-- only the signature says whether it can be used; the rest only show their cooldown
 	local info = (Config :: any)[name]
@@ -2399,6 +2478,7 @@ function AbilityAim.start(_self)
 	buildScanned()
 	buildHeldHint()
 	buildArmor()
+	buildWater()
 	buildMap()
 
 	-- with an ability in hand: the left button uses it, the right puts it away. Above the guns, and they
@@ -2418,6 +2498,15 @@ function AbilityAim.start(_self)
 		elseif held and held.name == "Shock" and not MouseController.free then
 			if shockHold == nil then
 				shockHold, shockSince = true, os.clock() -- underhand: the right button lobs it, on letting go
+			end
+		elseif held and held.name == "Soothe" and not MouseController.free and not RoundController:isBuying() then
+			-- a dart for ourselves (nothing while it is being reloaded); its key again puts it away
+			local key = held.key
+			if StimPistol.canFire() then
+				StimPistol.inject(function()
+					local origin, direction = aimRay()
+					send("cast", key, "use", origin, direction, true)
+				end)
 			end
 		elseif held and not MouseController.free then
 			cancel(true)
@@ -2629,6 +2718,7 @@ function AbilityAim.start(_self)
 		updateFeed()
 		updateSteering()
 		updateArmor()
+		updateWater()
 		updateQuake(dt)
 	end)
 end

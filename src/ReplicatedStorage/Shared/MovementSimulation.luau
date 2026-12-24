@@ -7,6 +7,7 @@ local Config = require(script.Parent:WaitForChild("MovementConfig"))
 local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"))
 local GunStats = require(script.Parent:WaitForChild("GunStats"))
 local Held = require(script.Parent:WaitForChild("Held"))
+local StimBoost = require(script.Parent:WaitForChild("StimBoost"))
 local Ragdoll = require(script.Parent:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 
 local FEET_REACH = 0.4 -- studs the floor may be below the feet and still be jumped from
@@ -201,6 +202,7 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	if now < (root:GetAttribute("HitUntil") or 0) then
 		speed *= Config.HitSlow
 	end
+	speed *= StimBoost.speed(root)
 	return speed, slowed
 end
 

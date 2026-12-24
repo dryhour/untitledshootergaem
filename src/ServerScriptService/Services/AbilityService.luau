@@ -155,6 +155,9 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 			if TeamService:areTeammates(shooter, owner) and shooter ~= owner then
 				return -- not a teammate's
 			end
+			if GrenadeService:isLocked(owner) then
+				return -- placed in the buy phase: it doesn't go off in it
+			end
 			charges[tool] = nil
 			chargeOwners[tool] = nil
 			GrenadeService:explodeAt(charge.Position, owner, Config.C4.Damage, "C4")
@@ -501,6 +504,20 @@ local function flash(self: any, thrower: Player, position: Vector3)
 	end
 end
 
+-- Whether the buy phase keeps them from using `name`. Defenders may put some things down in it (AbilityConfig.PlacedEarly),
+-- that do nothing until it is over.
+local function heldBack(player: Player, name: any): boolean
+	if not GrenadeService:isLocked(player) then
+		return false
+	end
+	return not (type(name) == "string" and Config.PlacedEarly[name] and TeamService:isOn(player, "Defenders"))
+end
+
+-- The same for the gadget in their hand: its C4 thrown, it is only the detonator, which has to wait.
+local function gadgetHeldBack(player: Player, tool: Instance): boolean
+	return heldBack(player, if tool:GetAttribute("Thrown") then nil else tool:GetAttribute("Kind"))
+end
+
 local function aim(self: any, player: Player, origin: any, direction: any): Cast?
 	if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" or not (math.abs(direction.Magnitude - 1) < 0.01) then
 		return nil
@@ -529,7 +546,7 @@ end
 function AbilityService.gadget(self, player: Player, origin: any, direction: any)
 	local from = aim(self, player, origin, direction)
 	local tool = Held.get(player)
-	if not from or not tool or not CollectionService:HasTag(tool, "Gadget") or GrenadeService:isLocked(player) then
+	if not from or not tool or not CollectionService:HasTag(tool, "Gadget") or gadgetHeldBack(player, tool) then
 		return
 	end
 	local kind = tool:GetAttribute("Kind")
@@ -646,7 +663,7 @@ local function ready(player: Player, key: string, opening: boolean?): boolean
 	-- the buy phase locks every ability but the Dropcam's mounting, free ones too: it can be put up and looked
 	-- through (dropping and blowing it are held back in AgentAbilities)
 	local name = player:GetAttribute("Ability" .. key)
-	local locked = GrenadeService:isLocked(player) and name ~= "Dropcam" and not (opening and OPENS_EARLY[name])
+	local locked = heldBack(player, name) and name ~= "Dropcam" and not (opening and OPENS_EARLY[name])
 	if locked or pilots[player] then
 		return false
 	end

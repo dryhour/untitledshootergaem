@@ -19,6 +19,7 @@ local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local StimBoost = require(Shared:WaitForChild("StimBoost"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
@@ -520,6 +521,7 @@ local function onRenderStep(dt)
 		if aiming then
 			wait *= 1.1 -- aiming down the sights fires 10% slower
 		end
+		wait /= StimBoost.fire(player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?)
 		nextShot = math.max(nextShot, now - math.min(dt, 0.1)) + wait -- no catching up after a long freeze
 	end
 

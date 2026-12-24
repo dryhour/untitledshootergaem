@@ -19,6 +19,7 @@ local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local AbilityLooks = require(Shared.AbilityLooks)
 local Ballistics = require(Shared.Ballistics)
+local StimBoost = require(Shared.StimBoost)
 local AirstrikePath = require(Shared.AirstrikePath)
 local DeathmatchConfig = require(Shared.DeathmatchConfig)
 local GrenadeFlight = require(Shared.GrenadeFlight)
@@ -599,6 +600,9 @@ local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
 		return stuck.Position, stuck.LookVector
 	end
 	sound(stuck.Position, "ShockArc", 1, 1) -- the electric pop
+	while GrenadeService:isLocked(player) and round == this do
+		task.wait(0.1) -- put there by a defender in the buy phase: it only starts to charge when that is over
+	end
 	local function wait(seconds: number)
 		local stop = os.clock() + seconds
 		while os.clock() < stop and round == this do
@@ -833,10 +837,12 @@ type Water = {
 	up: boolean,
 	built: boolean,
 	supply: number,
-	ends: number,
 	toggled: number,
 	sides: { [Player]: number },
 	nextCheck: number,
+	orphan: boolean, -- its owner has died: it fills no more, and goes when it is next down
+	points: { Vector3 }, -- its line along the floor and its top, for screens that weren't here when it was laid
+	level: number,
 }
 local waters: { [Player]: Water } = {}
 local updateWater: (Player, Water, number) -> () -- below, with the rest of it
@@ -857,8 +863,9 @@ local function stimLeft(player: Player, left: number?)
 	player:SetAttribute("StimDarts", left)
 end
 
--- Each "use" is one dart, which heals whoever it hits: teammates, enemies and dummies alike. The pistol stays in hand
--- (AbilityService) until it is put away; its first dart uses the charge, and after the last there is no more.
+-- Each "use" is one dart, which heals whoever it hits: teammates, enemies and dummies alike; with `c` (the right button)
+-- it goes into the one holding it. They, and teammates, are faster for a while too (Shared/StimBoost). The pistol stays in
+-- hand (AbilityService) until it is put away; its first dart uses the charge, and after the last there is no more.
 handlers.Soothe = function(phase: string, cast: Cast): boolean?
 	if phase ~= "use" then
 		return nil
@@ -878,20 +885,25 @@ handlers.Soothe = function(phase: string, cast: Cast): boolean?
 	stimReady[player] = os.clock() + info.Reload - STIM_SLACK
 	cast.spend(if last then nil else info.Reload - STIM_SLACK, last)
 
-	local result = Ballistics.cast(origin, direction, info.Range, { character })
-	local humanoid = result and Ballistics.humanoidFromPart(result.Instance)
+	local own = cast.c == true
+	local result = if own then nil else Ballistics.cast(origin, direction, info.Range, { character })
+	local humanoid = if own then character:FindFirstChildOfClass("Humanoid") else result and Ballistics.humanoidFromPart(result.Instance)
 	local body = humanoid and humanoid.Parent
 	local root = body and body:FindFirstChild("HumanoidRootPart")
-	local at = if result then result.Position else origin + direction * info.Range
+	local at = if result then result.Position elseif own then cast.root.Position else origin + direction * info.Range
 	local healed = 0
 	if humanoid and humanoid.Health > 0 then
 		healed = math.clamp(humanoid.MaxHealth - humanoid.Health, 0, info.Heal)
 		humanoid.Health += healed
+		local who = Bodies.ownerOf(body)
+		if root and (own or (who and TeamService:areTeammates(player, who))) then
+			StimBoost.give(root :: BasePart)
+		end
 	else
 		root = nil
 	end
 	-- every screen shows it (AbilityLooksController): whose pistol, where the dart ends, in whom, and for how much
-	fx("stimShot", Bodies.idOf(player), at, if root then Bodies.partRef(root) else nil, healed, result ~= nil, not last)
+	fx("stimShot", Bodies.idOf(player), at, if root then Bodies.partRef(root) else nil, healed, result ~= nil or own, not last)
 	return true
 end
 
@@ -2429,7 +2441,8 @@ end
 -- was aimed, over everything, to Length: walls don't stop it. Under it the wall pours straight down to the floor,
 -- piece by piece. The pieces are the WaterWallSegment made in Studio (Shared/AbilityLooks, WaterWall), laid edge
 -- to edge like the Flame Wall's, tilted with the floor and smoothed over it. It blocks sight (kit.walls) from both
--- sides; the key lowers it and raises it again while there is Supply; it dries up when that runs out or after Life.
+-- sides; the key lowers it and raises it again. Raised it uses its Supply, lowered it fills up again (updateWater).
+-- Placed by a defender in the buy phase it lies there lowered, and can be raised once that is over.
 -- A piece starts or stops hiding what is behind it.
 local function block(piece: WaterPiece, on: boolean)
 	local index = table.find(kit.walls, piece.body)
@@ -2444,12 +2457,13 @@ local function block(piece: WaterPiece, on: boolean)
 	end
 end
 
-local function lowerOrRaise(water: Water, up: boolean)
+local function lowerOrRaise(player: Player, water: Water, up: boolean)
 	water.up = up
 	for _, piece in water.pieces do
 		block(piece, up)
 	end
-	fx("waterWallState", water.id, if up then "up" else "down")
+	player:SetAttribute("WaterUp", up)
+	fx("waterWallState", water.id, if up then "up" else "down", if up then water.points else nil, water.level)
 	local middle = water.pieces[math.ceil(#water.pieces / 2)]
 	if middle then
 		sound(middle.body.Position, "WaterSplash", if up then 0.9 else 0.5, if up then 1 else 0.8, 90)
@@ -2462,6 +2476,7 @@ local function dryUp(player: Player, water: Water)
 	end
 	waters[player] = nil
 	player:SetAttribute("WaterLeft", nil)
+	player:SetAttribute("WaterUp", nil)
 	for _, piece in water.pieces do
 		block(piece, false)
 		piece.body:Destroy()
@@ -2474,20 +2489,24 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 	local info = Config.WaterWall
 	local this = round
 	local height = info.Height
+	local up = not GrenadeService:isLocked(player)
 	local water: Water = {
 		id = wallId(),
 		key = key,
 		pieces = {},
-		up = true,
+		up = up,
 		built = false,
 		supply = info.Supply,
-		ends = os.clock() + info.Life,
 		toggled = os.clock(),
 		sides = {},
 		nextCheck = 0,
+		orphan = false,
+		points = {},
+		level = 0,
 	}
 	waters[player] = water
 	player:SetAttribute("WaterLeft", info.Supply)
+	player:SetAttribute("WaterUp", up)
 	local params = floorParams()
 
 	-- the line, all at once: straight from just in front of the hand to Length, a point every Piece (through walls:
@@ -2559,7 +2578,8 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 			end
 		end)
 	end
-	fx("waterWall", water.id, hand, points, level, info.Climb, info.Speed, info.Fall)
+	water.points, water.level = points, level
+	fx("waterWall", water.id, hand, points, level, info.Climb, info.Speed, info.Fall, not up)
 	sound(hand, "GrenadeThrow", 0.7, 1.3)
 	-- when the drone is over each point (the same sums as every screen's)
 	local due = os.clock() + info.Climb
@@ -2567,7 +2587,9 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 		task.wait()
 	end
 	if round == this and waters[player] == water then
-		sound(points[1], "WaterSplash", 0.8, 1, 90)
+		if up then
+			sound(points[1], "WaterSplash", 0.8, 1, 90)
+		end
 		for i = 2, #points do
 			pour(points[i - 1], points[i])
 			due += Vector3.new(points[i].X - points[i - 1].X, 0, points[i].Z - points[i - 1].Z).Magnitude / info.Speed
@@ -2588,10 +2610,17 @@ handlers.WaterWall = function(phase: string, cast: Cast)
 	local player = cast.player
 	local water = waters[player]
 	if phase == "toggle" then
-		-- a tap lowers it or raises it again, once it is all poured
-		if water and water.built and os.clock() - water.toggled >= Config.WaterWall.Toggle then
+		-- a tap lowers it or raises it again, once it is all poured: not in the buy phase, nor with next to no water
+		local info = Config.WaterWall
+		if
+			water
+			and water.built
+			and os.clock() - water.toggled >= info.Toggle
+			and not GrenadeService:isLocked(player)
+			and (water.up or water.supply >= info.Least)
+		then
 			water.toggled = os.clock()
-			lowerOrRaise(water, not water.up)
+			lowerOrRaise(player, water, not water.up)
 		end
 		return
 	end
@@ -2614,11 +2643,21 @@ handlers.WaterWall = function(phase: string, cast: Cast)
 end
 
 updateWater = function(player: Player, water: Water, dt: number)
+	local info = Config.WaterWall
+	water.orphan = water.orphan or not living(player)
 	if water.up then
-		water.supply -= dt
-		player:SetAttribute("WaterLeft", math.max(math.ceil(water.supply * 10) / 10, 0))
+		if water.built then -- (its time starts once all of it is up)
+			water.supply = math.max(water.supply - dt, 0)
+		end
+		if water.supply <= 0 and water.built then
+			water.toggled = os.clock()
+			lowerOrRaise(player, water, false)
+		end
+	elseif not water.orphan then
+		water.supply = math.min(water.supply + dt * info.Supply / info.Recharge, info.Supply)
 	end
-	if water.supply <= 0 or os.clock() >= water.ends then
+	player:SetAttribute("WaterLeft", math.ceil(water.supply * 10) / 10)
+	if water.orphan and water.built and not water.up then
 		dryUp(player, water)
 		return
 	end
@@ -2722,6 +2761,7 @@ function AgentAbilities.reset()
 	end
 	for player in waters do
 		player:SetAttribute("WaterLeft", nil)
+		player:SetAttribute("WaterUp", nil)
 	end
 	table.clear(waters)
 	for player in cams do
@@ -2734,6 +2774,12 @@ function AgentAbilities.reset()
 		stimLeft(player, nil)
 	end
 	table.clear(stimReady)
+	for _, player in Roster.all() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			StimBoost.clear(root)
+		end
+	end
 	table.clear(lit)
 	table.clear(squelched)
 	table.clear(drawing)
@@ -2754,7 +2800,9 @@ function AgentAbilities.forget(player: Player)
 	GrappleAbility.stop(player)
 	stopAim(player)
 	AgentAbilities.hold(player, nil)
-	waters[player] = nil
+	if waters[player] then
+		dryUp(player, waters[player]) -- it would stand there with nobody to lower it
+	end
 	cams[player] = nil
 	shocked[player] = nil
 	stims[player] = nil

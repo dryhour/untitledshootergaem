@@ -758,7 +758,7 @@ local function trade(self, player: Player, item: any, selling: boolean)
 			end
 			record[kind], record[kind .. "Fresh"] = true, true
 		end
-		charge(player, member)
+		player:SetAttribute("Charges" .. key, if record[kind] then 1 else 0) -- (not the other's: it may be placed already)
 	elseif kind == "armor" and typeof(a) == "string" then
 		local offer = Shop.armor(a)
 		local character = player.Character

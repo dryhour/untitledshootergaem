@@ -248,6 +248,21 @@ function MinimapService.init(self)
 	end
 	if map then
 		labels(map).Parent = copy
+		-- where the ziplines go, for the map to draw (ZiplineRules: a folder each, with its two ends)
+		local lines = Instance.new("Folder")
+		lines.Name = "Lines"
+		local cables = map:FindFirstChild("Ziplines")
+		for _, cable in if cables then cables:GetChildren() else {} do
+			local from, to = cable:FindFirstChild("From"), cable:FindFirstChild("To")
+			if from and to and from:IsA("BasePart") and to:IsA("BasePart") then
+				local line = Instance.new("Configuration")
+				line.Name = cable.Name
+				line:SetAttribute("From", from.Position)
+				line:SetAttribute("To", to.Position)
+				line.Parent = lines
+			end
+		end
+		lines.Parent = copy
 	end
 	copy.Parent = ReplicatedStorage
 
