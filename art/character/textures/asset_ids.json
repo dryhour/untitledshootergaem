@@ -7,6 +7,8 @@
   "eye": 82539612360096,
   "uniform_color": 126402628746249,
   "uniform_roughness": 106253835290843,
+  "uniform_normal": 80088244046345,
+  "uniform_metalness": 86722330305186,
   "game_model": 79541940746906,
   "pieces_model": 89565126337022
  },
@@ -18,6 +20,8 @@
   "eye": 90848458724967,
   "uniform_color": 97835643771824,
   "uniform_roughness": 105404445274382,
+  "uniform_normal": 81131253772660,
+  "uniform_metalness": 138267258129345,
   "game_model": 93164320912770,
   "pieces_model": 86575427823861
  }

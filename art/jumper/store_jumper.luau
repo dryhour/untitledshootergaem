@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts Jumper's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Jumper (on the man's bones) and .JumperPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://86088238266707",NormalMap="rbxassetid://113012679048829",RoughnessMap="rbxassetid://70738151718197",MetalnessMap="rbxassetid://133492638676813"}
+local MAPS={ColorMap="rbxassetid://86088238266707",NormalMap="rbxassetid://110030454561940",RoughnessMap="rbxassetid://138457661707099",MetalnessMap="rbxassetid://108318881289242"}
 local GLOW=Color3.fromRGB(132,136,140) -- the eyes: Neon, white, and dim enough not to bloom over the face
 local LIMB={PlayerBase_Head="Head",PlayerBase_Glow="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}

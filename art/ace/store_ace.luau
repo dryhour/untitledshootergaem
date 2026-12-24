@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts Ace's uploaded robot in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Robot (on the man's bones) and .RobotPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://128187884698095",NormalMap="rbxassetid://111211709627570",RoughnessMap="rbxassetid://127858569354133",MetalnessMap="rbxassetid://117910156763783"}
+local MAPS={ColorMap="rbxassetid://128187884698095",NormalMap="rbxassetid://134534846597263",RoughnessMap="rbxassetid://97894463020538",MetalnessMap="rbxassetid://79627661624437"}
 local GLOW=Color3.fromRGB(45,150,118) -- the eye: Neon, and brighter blooms over the whole visor
 local LIMB={PlayerBase_Head="Head",PlayerBase_Glow="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}

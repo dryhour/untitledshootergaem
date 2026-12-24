@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts Zemlya's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Zemlya (on the woman's bones, with her movable eyes painted blue) and .ZemlyaPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://124424514383209",NormalMap="rbxassetid://94590801296858",RoughnessMap="rbxassetid://77095618217740",MetalnessMap="rbxassetid://110657434327055"}
+local MAPS={ColorMap="rbxassetid://124424514383209",NormalMap="rbxassetid://86642579107101",RoughnessMap="rbxassetid://112488168545650",MetalnessMap="rbxassetid://137475008385317"}
 local EYES="rbxassetid://107469067654595"
 local LIMB={PlayerBase_Head="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}

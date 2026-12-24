@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts Pigeon's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Pigeon (on the woman's bones, with her movable eyes painted brown) and .PigeonPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://99460752379390",NormalMap="rbxassetid://123536619286596",RoughnessMap="rbxassetid://129573141381704",MetalnessMap="rbxassetid://93495778714165"}
+local MAPS={ColorMap="rbxassetid://99460752379390",NormalMap="rbxassetid://102937830969434",RoughnessMap="rbxassetid://138704267893288",MetalnessMap="rbxassetid://78102404775569"}
 local EYES="rbxassetid://119342201227974"
 local LIMB={PlayerBase_Head="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}

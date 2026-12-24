@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts Sailor's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Sailor (on the man's bones) and .SailorPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://111350126085463",NormalMap="rbxassetid://76429665571817",RoughnessMap="rbxassetid://130293427705377",MetalnessMap="rbxassetid://71255515439934"}
+local MAPS={ColorMap="rbxassetid://111350126085463",NormalMap="rbxassetid://135809359857849",RoughnessMap="rbxassetid://139390885990290",MetalnessMap="rbxassetid://95634270325190"}
 local LIMB={PlayerBase_Head="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}
 local function paint(p)

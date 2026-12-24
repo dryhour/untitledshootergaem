@@ -1,7 +1,7 @@
 -- Run in Studio's command bar (Edit). Puts the Recruit's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
 -- .Recruit (on the man's bones) and .RecruitPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MAPS={ColorMap="rbxassetid://115735366698437",NormalMap="rbxassetid://99112851731031",RoughnessMap="rbxassetid://121852807195431",MetalnessMap="rbxassetid://136340942108426"}
+local MAPS={ColorMap="rbxassetid://115735366698437",NormalMap="rbxassetid://112059390166149",RoughnessMap="rbxassetid://74342510980029",MetalnessMap="rbxassetid://120592482706302"}
 local EYE="rbxassetid://126217051154464" -- a picture of their own, so that they can turn (bones eye_l and eye_r)
 local LIMB={PlayerBase_Head="Head",PlayerBase_Eye_L="Head",PlayerBase_Eye_R="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local out={}

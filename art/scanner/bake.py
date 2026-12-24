@@ -24,11 +24,12 @@ def build(m):
         hs=g.noise(OLD,40,2,.7,(1,.010,1)); hw=g.noise(OLD,24,3,.6,(1,.018,1)); hb=g.noise(OLD,9,2,.5,(1,.07,1))
     if N=="Skin":
         at_=g.n("ShaderNodeAttribute",attribute_name="root"); root=at_.outputs["Fac"]
+    crease=g.m("POWER",sub(1.,ab(sub(K(g.noise(P,3.6,3,.5,(1,1,2.3)),2.),1.))),5.); grid=mx(g.ss(ab(sub(g.m("FRACT",K(U,1/.066)),.5)),.36,.47),g.ss(ab(sub(g.m("FRACT",K(Z,1/.066)),.5)),.36,.47))      # deeper cloth (2026-12-23): creases and ripstop squares big enough for the sheet to show
     if kind in("Normal","Beauty"):
-        cloth=A(K(fold,2.6),A(K(fine,.34),A(K(weave,.03),K(rip,.10)))); h={"Rubber":A(K(mid,.4),K(fine,.4)),"Glass":None,"Screen":None,"Skin":None,"Hair":A(K(hs,2.2),A(K(hw,3.0),K(hb,1.6))),"Web":A(K(fine,.3),K(g.ss(ab(sub(g.m("FRACT",K(A(U,Z),1/.03)),.5)),.1,.4),.08)),"Molle":A(A(K(fold,1.3),K(fine,.35)),A(K(tape,.8),K(sew,-.15))),"Under":A(K(fold,1.4),A(K(fine,.35),K(rib,.12))),"Glove":A(K(mid,.9),K(fine,.6)),"Boot":A(K(mid,.8),K(fine,.6)),"Patch":K(fine,.5)}.get(N,cloth if N in CLOTH else A(K(mid,.26),K(fine,.24)))
+        cloth=A(A(K(fold,2.6),A(K(fine,.34),A(K(weave,.03),K(rip,.10)))),A(K(crease,1.1),K(grid,.10))); h={"Rubber":A(K(mid,.4),K(fine,.4)),"Glass":None,"Screen":None,"Skin":None,"Hair":A(K(hs,2.2),A(K(hw,3.0),K(hb,1.6))),"Web":A(K(fine,.3),K(g.ss(ab(sub(g.m("FRACT",K(A(U,Z),1/.03)),.5)),.1,.4),.08)),"Molle":A(A(K(fold,1.3),K(fine,.35)),A(K(tape,.8),K(sew,-.15))),"Under":A(K(fold,1.4),A(K(fine,.35),K(rib,.12))),"Glove":A(K(mid,.9),K(fine,.6)),"Boot":A(K(mid,.8),K(fine,.6)),"Patch":K(fine,.5)}.get(N,cloth if N in CLOTH else A(K(mid,.26),K(fine,.24)))
         b=g.n("ShaderNodeBsdfDiffuse"); nrm=bv.outputs[0]
         if N=="Skin": q=g.n("ShaderNodeNormalMap"); q.uv_map="old"; g.l(pic("Normal",OLD,"Non-Color"),q.inputs["Color"]); q.inputs["Strength"].default_value=.7; nrm=q.outputs[0]
-        if h: q=g.n("ShaderNodeBump"); q.inputs["Strength"].default_value=.70 if N=="Hair" else .75 if N in CLOTH else .40; q.inputs["Distance"].default_value=(.0065 if N=="Hair" else .0075)/S; g.l(h,q.inputs["Height"]); g.l(nrm if N!="Hair" else geo.outputs["Normal"],q.inputs["Normal"]); nrm=q.outputs[0]
+        if h: q=g.n("ShaderNodeBump"); q.inputs["Strength"].default_value=.70 if N=="Hair" else .75 if N in CLOTH else .40; q.inputs["Distance"].default_value=(.0065 if N=="Hair" else .0075)/S*(1. if N in("Skin","Hair","Fur") else 2.6 if N in CLOTH else 1.8); g.l(h,q.inputs["Height"]); g.l(nrm if N!="Hair" else geo.outputs["Normal"],q.inputs["Normal"]); nrm=q.outputs[0]
         if kind=="Normal": g.l(nrm,b.inputs["Normal"]); g.l(b.outputs[0],out.inputs[0]); return g
     dt=g.n("ShaderNodeVectorMath",operation="DOT_PRODUCT"); g.l(bv.outputs[0],dt.inputs[0]); g.l(geo.outputs["Normal"],dt.inputs[1]); edge=g.ss(sub(1.0,dt.outputs["Value"]),.006,.09)
     aon=g.n("ShaderNodeAmbientOcclusion",samples=10); aon.inputs["Distance"].default_value=(.045 if N=="Skin" else .20)/S; ao=aon.outputs["AO"]; crev=g.ss(ao,.72,.25)
@@ -72,10 +73,12 @@ def build(m):
     elif N in("Sole","Rubber"): c=g.mix((.012,.012,.013),(.024,.024,.025),mid); c=dirty(g.mix(c,(.05,.05,.052),K(edge,.4)),.9); ro=.84
     elif N=="Shell": c,ro,me=paint(g.mix((.070,.085,.040),(.088,.104,.050),mid),(.10,.10,.09),.7)
     elif N=="Amber": c,ro,me=paint((.55,.22,.020),(.3,.2,.1),.4)
-    elif N in("Dark","Poly"): c,ro,me=paint(g.mix((.017,.0175,.0185),(.026,.0265,.0275),g.ss(big,.3,.7)),(.20,.20,.20) if N=="Dark" else (.07,.07,.07),.75,(.011,.011,.011)); me=mx(me,.25) if N=="Dark" else 0.; ro=sub(ro,.08)
+    elif N in("Dark","Poly"): c,ro,me=paint(g.mix((.017,.0175,.0185),(.026,.0265,.0275),g.ss(big,.3,.7)),(.20,.20,.20) if N=="Dark" else (.07,.07,.07),.75,(.011,.011,.011)); me=mx(me,.65) if N=="Dark" else 0.; ro=sub(ro,.08)
     elif N=="Steel": c=g.mix((.27,.27,.275),(.42,.42,.42),mid); c=dirty(g.mix(c,(.07,.065,.06),K(mx(crev,g.ss(streak,.58,.78)),.55)),.6); ro=A(.28,K(mid,.30)); me=.92
     elif N=="Screen": c=marks((.004,.010,.008),None,1); ro=.12
     else: c=g.mix((.004,.010,.014),(.009,.022,.030),mid); ro=A(.06,K(mid,.08)); me=.1
+    if N in CLOTH: ro=g.m("MINIMUM",A(A(ro,A(K(sub(mid,.5),.34),K(sub(fold,.5),-.22))),A(K(edge,-.16),K(crev,.08))),.97)
+    elif N not in("Skin","Glass","Lens","Screen","Eye","Hair","Fur"): ro=mx(A(A(ro,K(sub(fine,.5),.26)),K(wear,-.12)),.05)
     if kind=="Beauty":
         b=g.n("ShaderNodeBsdfPrincipled"); g.set(b.inputs["Base Color"],(*c,1) if isinstance(c,tuple) else c); g.set(b.inputs["Roughness"],ro); g.set(b.inputs["Metallic"],me); g.l(nrm,b.inputs["Normal"]); g.l(b.outputs[0],out.inputs[0]); return g
     e=g.n("ShaderNodeEmission"); cc=g.n("ShaderNodeCombineColor")
