@@ -10,7 +10,7 @@ it is `ReplicatedStorage.Assets.Maps.Oilrig`, middle at (2500, 0, -310), 0.6 stu
   Materials: `MaterialService["Oil Rig"]`.
 
 The model is asset 130285174984205 (uploaded to the group; a personal account as creator is refused). About 98,000 triangles, 538 parts with the solid ones
-(Nuketown has 724), 46 lamps without shadows. The sea is two copies of the waves that slide through each other (`StormController`).
+(Nuked Town has 724), 46 lamps without shadows. The sea is two copies of the waves that slide through each other (`StormController`).
 `overview.jpg` is the map in Studio in the storm's light.
 
 ## Heights (studs over the lowest floor)

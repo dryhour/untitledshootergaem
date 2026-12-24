@@ -3,7 +3,7 @@
 -- either puts it in the pool. FLAGS.MAP, when set, still picks one map by name over all of this.
 -- The modes: match (the queue's normal game), practice (the menu's Practice), duel (1v1), gungame (the gun game 1v1).
 return {
-	match = { "Nuketown" }, -- Chorus is out for now
+	match = { "Nuked Town" }, -- Chorus is out for now
 	practice = {},
 	duel = { "Scrims" },
 	gungame = { "Scrims" },
