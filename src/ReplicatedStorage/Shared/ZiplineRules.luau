@@ -16,6 +16,7 @@ Rules.Arrive = 24 -- studs/second at the end
 Rules.Hang = 4.6 -- studs the root part hangs under the cable
 Rules.Reach = 9 -- studs from under the start it can be taken from
 Rules.Slack = 9 -- more on the server, for what the connection hides
+Rules.Drop = 25 -- studs one may let go over a floor from
 Rules.SoftLanding = 2.5 -- seconds after it a landing doesn't hurt
 
 function Rules.all(): { Cable }
@@ -52,6 +53,19 @@ end
 -- Where the root part of whoever has come `along` studs is.
 function Rules.hanging(cable: Cable, along: number): Vector3
 	return cable.from + (cable.to - cable.from).Unit * along - Vector3.yAxis * Rules.Hang
+end
+
+-- Whether there is something of the map to stand on under a rider at `position`: nobody lets go over the sea.
+function Rules.floor(position: Vector3): boolean
+	local map = CurrentMap.get()
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	local floors = {}
+	for _, name in { "Floor", "Ramps" } do
+		table.insert(floors, map and map:FindFirstChild(name))
+	end
+	params.FilterDescendantsInstances = floors
+	return #floors > 0 and workspace:Raycast(position, Vector3.yAxis * -Rules.Drop, params) ~= nil
 end
 
 -- How far along the cable `position` is.

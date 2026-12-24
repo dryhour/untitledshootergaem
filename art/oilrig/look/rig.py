@@ -148,14 +148,14 @@ for (x0, x1, ya, yb, h0, h1) in ((156, 200, 494, 516, L.DOWN, 0), (798, 850, 478
     for y in (ya, yb): rail((X(x0), FL + h0, Z(y)), (X(x1), FL + h1, Z(y))); bar('Steel_Dark', (X(x0), FL + h0 - .5, Z(y)), (X(x1), FL + h1 - .5, Z(y)), .5, 1.6)
     n = round((x1 - x0) * S / 1.05)
     for i in range(n): t = (i + .5) / n; p = V((X(x0 + (x1 - x0) * t), FL + h0 + (h1 - h0) * t + .06, 0)); bar('Steel_Yellow' if i % 4 == 0 else 'Steel_Dark', p + V((0, 0, Z(ya) + .4)), p + V((0, 0, Z(yb) - .4)), .22, .12)
-for *r, base in L.DECKS:      # frames under the walkway and the platforms
+for *r, base in L.DECKS:      # frames under the platforms
     a, b, c, d = X(r[0]), X(r[2]), Z(r[1]), Z(r[3]); y = FL + base - .8
     for z in (c, d): bar('Steel_Dark', (a, y - .4, z), (b, y - .4, z), .6, 1.6)
     n = max(1, round((b - a) / 9)); [bar('Steel_Dark', (a + (b - a) * i / n, y - .5, c), (a + (b - a) * i / n, y - .5, d), .4, .9) for i in range(n + 1)]
-for i in range(16):       # the walkway hangs from the girders; a lamp at every other hanger
+for i in range(16):       # frames under the girders that the cables run through; a lamp at every other one
     x = 172 + i * 34 + 68
     if x > 742: break
-    for y in (439, 465): bar('Steel_Dark', (X(x), W_ - 1, Z(y)), (X(x), -1, Z(y)), .4)
+    for y in (439, 465): bar('Steel_Dark', (X(x), -3.9, Z(y)), (X(x), -1, Z(y)), .4)
     bar('Steel_Dark', (X(x), -3.6, Z(439)), (X(x), -3.6, Z(465)), .5, .7)
     if i % 2 == 0: box('Steel_Dark', (X(x) - 1.2, -4.7, Z(452) - .35), (X(x) + 1.2, -4, Z(452) + .35)); lens((X(x) - 1.1, -4.72, Z(452) - .28), (2.2, 0, 0), (0, 0, .56)); light((X(x), -5.5, Z(452)), (0, -1, 0), 1.3, 36)
 for name, a, b in L.CABLES:
@@ -163,8 +163,7 @@ for name, a, b in L.CABLES:
     for e, s in ((p - d * 2.4, 1), (q + d * 2.4, -1)):       # a frame with the wheel the cable runs over, at both ends
         for k in (-1.7, 1.7): bar('Steel_Yellow', (e.x - s * 1.0, W_, e.z + k), (e.x, e.y + 1.0, e.z + k * .55), .5); bar('Steel_Yellow', (e.x + s * 1.2, W_, e.z + k), (e.x, e.y + 1.0, e.z + k * .55), .4)
         tube('Steel_Red', [(e.x, e.y - .1, e.z - .25), (e.x, e.y - .1, e.z + .25)], 1.0, 14, True); bar('Steel_Dark', (e.x, e.y + .9, e.z - 1.3), (e.x, e.y + .9, e.z + 1.3), .5, caps=True); bar('Steel_Dark', (e.x, e.y - .1, e.z - 1.1), (e.x, e.y - .1, e.z + 1.1), .3)
-for x, y, s in ((123, 478, 1), (795, 452, -1)):       # signs and lamps at the platforms
-    pass
+for e, s in ((172, -1), (743, 1)): [pic(8, (min(X(e), X(e) + s * 1.6), W_ + .07, Z(441.5) + k * 6.3), (0, 0, 6.3), (1.6, 0, 0)) for k in (0, 1)]      # stripes where the platforms end over the sea
 def mast(x, z, y, n): bar('Steel_Dark', (x, y, z), (x, y + 11, z), .4); box('Steel_Dark', (x - .8, y + 10.6, z - .5), (x + .8, y + 11.4, z + .5)); lens((x - .7, y + 10.58, z - .4), (1.4, 0, 0), (0, 0, .8)); light((x, y + 10, z), n, 1.5, 44)
 mast(X(121.5), Z(514), W_, (0, -1, 0)); mast(X(202), Z(518.5), FL, (0, -1, 0)); mast(X(878), Z(498), FL + 3, (0, -1, 0)); mast(X(796), Z(498), W_, (0, -1, 0))
 for x, y in ((138, 472), (150, 452), (786, 452), (765, 468)):      # lamps under the roofs of the pockets

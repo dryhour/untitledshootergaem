@@ -12,6 +12,7 @@ local map = Instance.new("Folder")
 map.Name = "--NAME--"
 map:SetAttribute("MadeBy", "art/oilrig")
 map:SetAttribute("Weather", "Storm") -- StormController
+map:SetAttribute("SeaLevel", --SEA--) -- FallService
 local function under(path: string): Instance
 	local at: Instance = map
 	for name in path:gmatch("[^/]+") do
@@ -91,7 +92,7 @@ for line in DATA:gmatch("[^\n]+") do
 	end
 	part.Parent = folder
 end
-local camera = Maps.Towers.LoadingCamera:Clone() -- what the loading screen looks from
+local camera = Maps["Nuked Town"].LoadingCamera:Clone() -- what the loading screen looks from
 camera.CFrame = CFrame.lookAt(MIDDLE + Vector3.new(-190, 150, 215), MIDDLE + Vector3.new(-10, 0, -5))
 camera.Parent = map
 local sea = Instance.new("Folder") -- look/install.luau puts the waves in; until then, and far out under them, it is flat

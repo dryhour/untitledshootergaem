@@ -202,7 +202,8 @@ local DATA = [[
 #Floor|Deck|P|grate
 -205.8 0.6 109.8 15.6 0.8 18
 -250.8 -14.4 93.6 21.6 0.8 45.6
--59.4 -14.4 78 361.2 0.8 14.4
+-235.2 -14.4 78 9.6 0.8 14.4
+116.7 -14.4 78 9 0.8 14.4
 133.2 -14.4 88.8 24 0.8 36
 #Ramps|Deck|P|grate
 185.4 3.6 89.1 18 0.8 35.4
@@ -231,8 +232,10 @@ local DATA = [[
 -261.6 6.1 93.6 0.6 41.8 46.2
 -250.8 6.1 116.4 22.2 41.8 0.6
 -240 6.1 94.2 0.6 41.8 18.6
--47.4 -7.4 70.8 385.8 14.8 0.6
--59.4 -7.4 85.2 361.8 14.8 0.6
+-235.2 6.1 70.8 10.2 41.8 0.6
+128.7 -7.4 70.8 33.6 14.8 0.6
+-235.2 6.1 85.2 10.2 41.8 0.6
+116.7 -7.4 85.2 9.6 14.8 0.6
 121.2 6.1 96 0.6 41.8 22.2
 133.2 6.1 106.8 24.6 41.8 0.6
 145.2 6.1 82.2 0.6 41.8 23.4
@@ -457,6 +460,7 @@ local map = Instance.new("Folder")
 map.Name = "Oilrig"
 map:SetAttribute("MadeBy", "art/oilrig")
 map:SetAttribute("Weather", "Storm") -- StormController
+map:SetAttribute("SeaLevel", -58) -- FallService
 local function under(path: string): Instance
 	local at: Instance = map
 	for name in path:gmatch("[^/]+") do
@@ -536,7 +540,7 @@ for line in DATA:gmatch("[^\n]+") do
 	end
 	part.Parent = folder
 end
-local camera = Maps.Towers.LoadingCamera:Clone() -- what the loading screen looks from
+local camera = Maps["Nuked Town"].LoadingCamera:Clone() -- what the loading screen looks from
 camera.CFrame = CFrame.lookAt(MIDDLE + Vector3.new(-190, 150, 215), MIDDLE + Vector3.new(-10, 0, -5))
 camera.Parent = map
 local sea = Instance.new("Folder") -- look/install.luau puts the waves in; until then, and far out under them, it is flat

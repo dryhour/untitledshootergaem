@@ -1,6 +1,6 @@
 -- Riding a zipline (Shared/ZiplineRules): the pick up key takes hold of the cable whose start we stand under
 -- (InventoryController offers it), and then it moves us, in place of ordinary movement, until we are there or let go
--- with a jump. The weapon stays in hand. Also draws the trolley over everyone who is on one, and its whirring.
+-- with a jump, which only works with a floor under us, not over the sea. The weapon stays in hand. Also draws the trolley over everyone who is on one, and its whirring.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -63,7 +63,8 @@ end
 -- What there is to say about it, for the prompt: "ride" by a cable we may take, "leave" on one.
 function ZiplineController.offering(_self): string?
 	if ride then
-		return "leave"
+		local _, root = living()
+		return if root and Rules.floor(root.Position) then "leave" else nil
 	end
 	if os.clock() >= nextLook then
 		nextLook = os.clock() + LOOK_EVERY
@@ -98,7 +99,8 @@ local function drive(character: Model, humanoid: Humanoid, root: BasePart, dt: n
 	if not current then
 		return false
 	end
-	if current.character ~= character or root:GetAttribute("Busy") or root:GetAttribute("Frozen") or character:GetAttribute("Phased") then
+	-- (looking through a drone or a camera doesn't end it: there may be nothing under us)
+	if current.character ~= character or root:GetAttribute("Frozen") or character:GetAttribute("Phased") then
 		finish()
 		return false
 	end
@@ -117,8 +119,11 @@ local function drive(character: Model, humanoid: Humanoid, root: BasePart, dt: n
 	if current.along - passed > BEHIND then
 		current.late = current.late or os.clock()
 		if os.clock() - (current.late :: number) > STUCK then
-			finish(Vector3.zero) -- against something
-			return false
+			if Rules.floor(root.Position) then
+				finish(Vector3.zero) -- against something
+				return false
+			end
+			current.along, current.late = passed, nil -- over the sea we hold on, and go on from here
 		end
 	else
 		current.late = nil
@@ -220,7 +225,7 @@ function ZiplineController.start(_self)
 	letGo.Parent = context
 	letGo.Pressed:Connect(function()
 		local _, root = living()
-		if ride and root then
+		if ride and root and Rules.floor(root.Position) then
 			local v = root.AssemblyLinearVelocity
 			finish(Vector3.new(v.X, 0, v.Z) * 0.45 + Vector3.yAxis * 14)
 		end

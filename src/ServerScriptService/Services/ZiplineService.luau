@@ -85,7 +85,6 @@ function ZiplineService.init(self)
 				player.Character ~= ride.character
 				or ride.humanoid.Health <= 0
 				or now() > ride.ends
-				or ride.root:GetAttribute("Busy")
 				or ride.character:GetAttribute("Phased")
 			then
 				stop(player)

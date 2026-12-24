@@ -88,12 +88,13 @@ OPEN = [
     (745, 431, 836, 441, LINK), (660, 112, 725, 122, HALL),
 ]
 BULWARK = 3.2                # how high the wall is there, over the floor: seen over standing
-DOWN = -15                   # the walkway under the map
+DOWN = -15                   # the platforms of the ziplines, under the map; between them there is only the sea
+SEA = -58                    # who falls below this drowns (FallService)
 DOORS = [(226, 494, 236, 516, LOW), (850, 431, 872, 441, LINK)]      # through the outer wall, at A Main's far end and in B Main
-DECKS = [(200, 490, 226, 520, LOW), (120, 440, 156, 516, DOWN), (156, 440, 758, 464, DOWN), (758, 440, 798, 500, DOWN), (850, 441, 880, 500, LINK)]
+DECKS = [(200, 490, 226, 520, LOW), (120, 440, 156, 516, DOWN), (156, 440, 172, 464, DOWN), (743, 440, 758, 464, DOWN), (758, 440, 798, 500, DOWN), (850, 441, 880, 500, LINK)]
 STAIRS = [(156, 494, 200, 516, DOWN, LOW, "E"), (798, 478, 850, 500, DOWN, LINK, "E")]
 # the pockets: closed rooms round where one gets on and off, entered round a corner, so that nobody in the doorway, on the stairs or
-# at the low walls of A Main and B Main sees who is taking hold or letting go. Walls, then roofs; CEILING over the walkway.
+# at the low walls of A Main and B Main sees who is taking hold or letting go. Walls, then roofs; CEILING over the platforms.
 CEILING = 12
 POCKETS = [
     (118.5, 438.5, 226, 441.5), (154.5, 462.5, 226, 465.5), (154.5, 465.5, 157.5, 481.5), (134, 478.5, 154.5, 481.5),
@@ -104,10 +105,10 @@ POCKET_ROOFS = [(118.5, 438.5, 226, 465.5), (118.5, 465.5, 157.5, 481.5), (743, 
 EDGES = [
     (200, 490, 226, 490, LOW), (200, 520, 226, 520, LOW), (200, 490, 200, 494, LOW), (200, 516, 200, 520, LOW), (156, 494, 200, 494, DOWN), (156, 516, 200, 516, DOWN),
     (120, 440, 156, 440, DOWN), (120, 440, 120, 516, DOWN), (120, 516, 156, 516, DOWN), (156, 464, 156, 494, DOWN),
-    (156, 440, 798, 440, DOWN), (156, 464, 758, 464, DOWN), (758, 464, 758, 500, DOWN), (758, 500, 798, 500, DOWN), (798, 440, 798, 478, DOWN),
+    (156, 440, 172, 440, DOWN), (743, 440, 798, 440, DOWN), (156, 464, 172, 464, DOWN), (743, 464, 758, 464, DOWN), (758, 464, 758, 500, DOWN), (758, 500, 798, 500, DOWN), (798, 440, 798, 478, DOWN),
     (798, 478, 850, 478, DOWN), (798, 500, 850, 500, DOWN), (850, 441, 850, 478, LINK), (850, 500, 880, 500, LINK), (880, 441, 880, 500, LINK),
 ]
-# the cables: from, to (x, y, studs over the walkway). One each way, a little downhill
+# the cables: from, to (x, y, studs over the platforms). One each way, a little downhill
 CABLES = [("AtoB", (150, 447, 9.4), (786, 447, 7.6)), ("BtoA", (790, 457, 9.4), (142, 457, 7.6))]
 # the bomb sites: the open rectangle that carries the letter (bots go to its middle), the rest is "Site"
 SITES = [

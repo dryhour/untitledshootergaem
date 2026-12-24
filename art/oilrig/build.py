@@ -164,7 +164,7 @@ for r in rows:
     data.append(" ".join(map(num, r[4:] if r[10] else r[4:10])))
 code = open(os.path.join(here, "build_template.luau")).read()
 code = code.replace("--LOOKS--", "\n".join(f"\t{k} = {{ Enum.Material.{m}, Color3.fromRGB{c}, \"{v}\" }}," for k, (m, c, v) in LOOKS.items()))
-code = code.replace("--DATA--", "\n".join(data)).replace("--NAME--", NAME).replace("--MIDDLE--", f"{CX}, 0, {CZ}")
+code = code.replace("--DATA--", "\n".join(data)).replace("--NAME--", NAME).replace("--SEA--", str(L.SEA)).replace("--MIDDLE--", f"{CX}, 0, {CZ}")
 size = ((xs[-1] - xs[0]) * S + 20, 52, (ys[-1] - ys[0]) * S + 20)
 code = code.replace("--ROOF--", f"{num(X((xs[0] + xs[-1]) / 2))}, {TOP - 1 + 26}, {num(Z((ys[0] + ys[-1]) / 2))}").replace("--ROOFSIZE--", ", ".join(map(num, size)))
 open(os.path.join(here, "build.luau"), "w").write(code)
