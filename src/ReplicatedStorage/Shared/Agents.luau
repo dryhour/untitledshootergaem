@@ -13,7 +13,7 @@ return {
 		Fragger1 = {
 			Name = "Jumper", -- (wears no model from Assets.Characters: his body is his own, PlayerBody's "Jumper")
 			Short = "JP",
-			Icon = "rbxassetid://94369335297829",
+			Icon = "rbxassetid://116310509085473",
 			Kit = "Electricity",
 			Role = "Duelist",
 			Color = Color3.fromRGB(235, 95, 75),
@@ -78,10 +78,9 @@ return {
 			Expensive = { Name = "Stim Pistol", Item = "Soothe", Price = 300 }, -- E
 		},
 		Anchor1 = {
-			Name = "Reze",
-			Short = "RZ",
+			Name = "Pigeon", -- (was Reze) a SWAT demolition expert, with a body of her own (PlayerBody)
+			Short = "PG",
 			Icon = "rbxassetid://77970769518265",
-			Character = "Reze",
 			Kit = "Explosion",
 			Role = "Sentinel",
 			Color = Color3.fromRGB(70, 140, 230),
