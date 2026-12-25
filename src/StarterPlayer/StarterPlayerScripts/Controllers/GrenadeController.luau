@@ -524,8 +524,8 @@ function GrenadeController.prepareBreak(_self, id: number, position: Vector3)
 end
 
 -- Called by GrenadeService: and now it does.
-function GrenadeController.breakCover(_self, id: number, position: Vector3, thrower: Player?, radius: number?)
-	CoverController:blast(id, position, RoundController:isMuted(thrower), radius)
+function GrenadeController.breakCover(_self, id: number, position: Vector3, thrower: Player?, radius: number?, spared: { Vector3 }?)
+	CoverController:blast(id, position, RoundController:isMuted(thrower), radius, spared)
 end
 
 -- Called by GrenadeService: what broke before we joined.

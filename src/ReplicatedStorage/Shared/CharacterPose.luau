@@ -154,6 +154,8 @@ type Hold = {
 	shells: ReloadPose.Poses?,
 	rack: RackPose.Poses?,
 	rackTurn: CFrame,
+	loadNear: Vector3, -- how much closer the gun comes for the left hand to reach what it does in a reload
+	rackNear: Vector3, -- and in drawing it
 	rackAt: Attachment?,
 }
 -- Springs, all as seen from the root part. The turns are an axis times an angle.
@@ -323,6 +325,30 @@ local function armOf(rig: Rig, side: string): LimbIK.Limb
 	return limbOf(rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"])
 end
 
+-- How far the left hand at `hand` is past what its arm reaches, as the way it would have to come back.
+local function tooFar(rig: Rig, arm: LimbIK.Limb, hand: CFrame): Vector3
+	local away = hand * arm.wristC - rig.joints.LeftShoulder.c0.Position
+	return away.Unit * math.max(away.Magnitude - (arm.upperLength + arm.lowerLength) * 0.99, 0)
+end
+
+-- `gun` turned by `turn` about the right hand.
+local function turnedGun(hold: Hold, turn: CFrame): CFrame
+	local pivot = CFrame.new(hold.right.Position)
+	return hold.gun * pivot * turn * pivot:Inverse()
+end
+
+-- How far the gun has to come in, turned by `turn`, for the left hand to get to all of `places` on it.
+local function bringIn(rig: Rig, hold: Hold, turn: CFrame, places: { CFrame }): Vector3
+	local gun = turnedGun(hold, turn)
+	local moved = Vector3.zero
+	for _ = 1, 4 do
+		for _, place in places do
+			moved -= tooFar(rig, hold.arms.Left, (gun + moved) * place * CFrame.new(-rig.gripL))
+		end
+	end
+	return moved
+end
+
 -- The arm joints that put the hands on a gun at `gun`, the left one at `left` on it.
 local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [string]: CFrame }
 	local joints: { [string]: CFrame } = {}
@@ -332,6 +358,9 @@ local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [st
 			Left = gun * left * CFrame.new(-rig.gripL),
 		}
 	do
+		if side == "Left" then
+			hand -= tooFar(rig, hold.arms.Left, hand) -- rather than the arm coming off the shoulder
+		end
 		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
 		local upper, lower = LimbIK.solve(hold.arms[side], hand, shoulder.c0.Position, hold.poles[side])
 		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
@@ -397,7 +426,12 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		rack = RackPose.poses(grip, rack, held),
 		rackTurn = RackPose.turned(rack),
 		rackAt = rack,
+		loadNear = Vector3.zero,
+		rackNear = Vector3.zero,
 	}
+	local loading = if result.magazine then { result.magazine.grab, result.magazine.slap } elseif result.shells then { result.shells.push } else {}
+	result.loadNear = bringIn(rig, result, cfg.ReloadTilt.Rotation, loading)
+	result.rackNear = bringIn(rig, result, result.rackTurn.Rotation, { result.rack.grab, result.rack.back })
 	result.joints = armJoints(rig, result, gun, grip)
 	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
 	result.aimJoints = armJoints(rig, result, CFrame.new(shift) * gun, grip)
@@ -456,10 +490,11 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 			rig.reloadStart = nil
 		end
 	end
-	local turned = cfg.ReloadTilt.Rotation
+	local turned, near = cfg.ReloadTilt.Rotation, hold.loadNear
 	local drawing = if hold.rack and not left then RackPose.progress(rig.tool) else nil
 	if hold.rack and drawing then
 		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing), hold.rackTurn.Rotation
+		near = hold.rackNear
 		-- (the right hand stays put as a lever swings: the gun is welded to it, and would swing along)
 		fingers = grip and RackPose.fingers(hold.rackAt, grip, drawing)
 	end
@@ -469,10 +504,8 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 	if not left then
 		return steady(rig, hold)
 	end
-	-- the gun turns about the right hand
-	local turn = CFrame.identity:Lerp(turned, tilt)
-	local pivot = CFrame.new(hold.right.Position)
-	return armJoints(rig, hold, hold.gun * pivot * turn * pivot:Inverse(), left)
+	-- the gun turns about the right hand, and comes in as far as the left one needs
+	return armJoints(rig, hold, turnedGun(hold, CFrame.identity:Lerp(turned, tilt)) + near * tilt, left)
 end
 
 -- The right arm's joints with the knife where the swing has it (at rest: held ready), and how far that turns the body

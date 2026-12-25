@@ -10,6 +10,7 @@ local Bodies = require(Shared.Bodies)
 local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
 local StimBoost = require(Shared.StimBoost)
+local Passives = require(Shared.Passives)
 local RackPose = require(Shared.RackPose)
 local Networker = require(ReplicatedStorage.Packages.Networker)
 
@@ -215,7 +216,7 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 			local hit = hits[humanoid] or { damage = 0, zones = { Head = 0, Body = 0, Legs = 0 }, seen = false, head = false, part = result.Instance, position = result.Position, normal = result.Normal, direction = pellet }
 			hits[humanoid] = hit
 			-- the marker is for shots that went straight to them: not through a wall, nor through smoke
-			if not struck.walled and not GrenadeService:smokeBetween(origin, result.Position) then
+			if not struck.walled and (Passives.has(player, "SmokeSight") or not GrenadeService:smokeBetween(origin, result.Position)) then
 				hit.seen = true
 			end
 			hit.damage += cfg.Damage[zone] * Ballistics.falloff(struck.distance, cfg) * struck.kept

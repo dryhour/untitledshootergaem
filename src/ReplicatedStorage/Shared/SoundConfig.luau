@@ -46,7 +46,13 @@ return {
 
 	-- People
 	-- jumps and landings too. (The robot's two steps start with this much silence)
-	Footstep = { Near = 8, Far = 150, Pitch = { 0.85, 1.15 }, SkipIn = { Walk = 0.15, Walk2 = 0.19 } },
+	Footstep = {
+		Near = 8,
+		Far = 150,
+		Pitch = { 0.85, 1.15 },
+		SkipIn = { Walk = 0.15, Walk2 = 0.19 },
+		VolumeIn = { Step1 = 2, Step2 = 2.4 }, -- the ones in water: as loud over all as Footsteps/Normal (they last longer, and overlap)
+	},
 	Flesh = { Near = 8, Far = 140, Pitch = { 0.9, 1.1 } }, -- the blood of someone hit
 	BodyHit = { Sound = "GunSounds/GunHits/Hit", Near = 8, Far = 120, Pitch = { 0.92, 1.08 } }, -- and the bullet going in
 	MetalHit = { Sound = "GunSounds/GunHits/HitMetal", Near = 8, Far = 120, Pitch = { 0.92, 1.08 } }, -- both of those, for a robot
@@ -87,6 +93,7 @@ return {
 	C4Press = { Sound = "NoAmmo", Pitch = { 1.15, 1.25 } }, -- the detonator's button
 	DroneHum = { Near = 6, Far = 80 },
 	TeslaLoop = { Near = 6, Far = 80 }, -- the Shock's buzz: a warning, so not Ambient
+	SelfDestructCharge = { Sound = "TeslaLoop", Near = 12, Far = 130, Volume = 1.6 }, -- Ace about to blow up; it climbs (SelfDestructFx)
 	CrackerFizz = { Near = 6, Far = 80 },
 	-- Graverobber's bear trap (BearTrapController) and the smoke out of a body (GraverobberController); Reaper's canister
 	TrapSet = { Sound = "GrenadeBounce", Pitch = { 0.5, 0.6 }, Volume = 0.8 }, -- ours on the floor

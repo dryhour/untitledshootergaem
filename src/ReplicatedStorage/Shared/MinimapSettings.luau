@@ -11,6 +11,7 @@ local MinimapSettings = SettingState.new({
 	zoom = 180,
 	zoomed = true, -- the default: following you, zoomed in
 	size = 1,
+	callouts = false, -- the names of the places on it ("A Main", "Mid", the spawns); the sites' are always there
 })
 
 return MinimapSettings

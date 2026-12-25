@@ -1,5 +1,5 @@
 -- Plays footsteps from every character near us, to suit what it walks on, and its jumps and landings,
--- in place of Roblox's own sounds; landing on sand throws up some dust. Each client works them out from how the characters move, so nothing is sent.
+-- in place of Roblox's own sounds; landing on sand throws up some dust, and feet on a wet floor water. Each client works them out from how the characters move, so nothing is sent.
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Config = require(Shared:WaitForChild("FootstepConfig"))
+local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 local Ground = require(Shared:WaitForChild("Ground"))
 local MovementConfig = require(Shared:WaitForChild("MovementConfig"))
 local MovementSimulation = require(Shared:WaitForChild("MovementSimulation"))
@@ -63,9 +64,39 @@ local function agentOf(character: Model): string?
 	return if type(agent) == "string" then agent else nil
 end
 
+-- Whether it rains on this map, so that its floors are wet.
+local function isWet(): boolean
+	local map = CurrentMap.get()
+	return map ~= nil and map:GetAttribute("Weather") == "Storm"
+end
+
+-- What a step on `material` sounds like, and landing on it (nil: there is no telling what it is).
+local function stepOn(material: Enum.Material): string
+	return if isWet() then Config.Wet.Step else Config.Surfaces[material] or Config.Default
+end
+
+local function landOn(material: Enum.Material?): string
+	return if isWet() then Config.Wet.Land else material and Config.LandSurfaces[material] or Config.LandDefault
+end
+
+-- The splash of a foot on a wet floor: under whichever foot of `character` is down, or (nil) right where `floor` was hit.
+local function splashOn(floor: RaycastResult?, character: Model?, hard: number, replay: boolean?)
+	if not floor or not isWet() then
+		return
+	end
+	local at, normal = floor.Position, floor.Normal
+	local left = character and character:FindFirstChild("LeftFoot") :: BasePart?
+	local right = character and character:FindFirstChild("RightFoot") :: BasePart?
+	if left and right then
+		local foot = if left.Position.Y < right.Position.Y then left.Position else right.Position
+		at = foot - normal * (foot - at):Dot(normal)
+	end
+	EffectsController:splash(at, normal, hard, replay)
+end
+
 local function playStep(root: Instance, agent: string?, material: Enum.Material, speed: number)
 	local own = ownOf(agent)
-	playFrom(root, if own then own.Step else Config.Surfaces[material] or Config.Default, Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
+	playFrom(root, if own then own.Step else stepOn(material), Config.Volume * math.clamp(speed / FULL_SPEED, 0.4, 1))
 end
 
 -- Jumps and landings. They go by how the body moves, since only its own player knows when it jumps.
@@ -91,7 +122,8 @@ local function updateAir(character: Model, humanoid: Humanoid, root: BasePart): 
 			if under then
 				EffectsController:landDust(under, air.fall / JUMP_SPEED)
 			end
-			local source = under and Config.LandSurfaces[Ground.material(under)] or Config.LandDefault
+			splashOn(under, nil, math.clamp(1.3 * air.fall / JUMP_SPEED, 1, 2))
+			local source = landOn(under and Ground.material(under))
 			playFrom(root, source, Config.LandVolume * math.clamp(air.fall / JUMP_SPEED, 0.5, Config.LandLoudest))
 		end
 		air.off, air.fall, air.peak = false, 0, -math.huge
@@ -155,6 +187,7 @@ local function update(dt: number)
 		if floor then
 			travelled[character] = 0
 			playStep(root, agentOf(character), Ground.material(floor), speed)
+			splashOn(floor, character, math.clamp(speed / FULL_SPEED, 0.4, 1))
 		else
 			travelled[character] = step -- in the air: the next step is the landing
 		end
@@ -201,13 +234,14 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 		if (walk.peak or position.Y) - position.Y >= Config.LandHeight then
 			local volume = Config.LandVolume * math.clamp((walk.fall or 0) / JUMP_SPEED, 0.5, Config.LandLoudest)
 			local floor = if far then nil else floorAt(position)
-			local source = floor and Config.LandSurfaces[Ground.material(floor)] or Config.LandDefault
+			local source = landOn(floor and Ground.material(floor))
 			heard(function(at)
 				playFrom(at, source, volume)
 			end)
 			walk.travelled = 0
 			if floor then
 				EffectsController:landDust(floor, (walk.fall or 0) / JUMP_SPEED, true)
+				splashOn(floor, nil, math.clamp(1.3 * (walk.fall or 0) / JUMP_SPEED, 1, 2), true)
 			end
 		end
 		walk.off, walk.peak, walk.fall = false, nil, nil
@@ -226,6 +260,7 @@ function FootstepController.replay(_self, walk: Walk, position: Vector3, velocit
 				heard(function(at)
 					playStep(at, walk.agent, Ground.material(floor), speed)
 				end)
+				splashOn(floor, nil, math.clamp(speed / FULL_SPEED, 0.4, 1), true)
 			end
 		end
 	end

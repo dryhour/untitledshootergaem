@@ -579,6 +579,11 @@ function Settings.init(_self)
 	end, function(on)
 		MinimapSettings.zoomed = on
 	end)
+	addToggle("Show callouts on the map", "callouts", function() -- (the sites always show)
+		return MinimapSettings.callouts
+	end, function(on)
+		MinimapSettings.callouts = on
+	end)
 	addHeader("GAMEPLAY")
 	addSlider("Weapon left / right", { -- of what is in our hands, from where it is held by itself
 		key = "viewside",

@@ -20,6 +20,7 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local BombController = require(script.Parent.BombController)
 local MatchController = require(script.Parent.MatchController)
 local MouseController = require(script.Parent.MouseController)
+local PassiveController = require(script.Parent.PassiveController)
 
 local SpectateController = require(script.Parent.SpectateController)
 local ZiplineController = require(script.Parent.ZiplineController)
@@ -186,6 +187,7 @@ local function update()
 	elseif zip == "leave" then
 		prompt = `{Keybinds.label("Jump")}  LET GO`
 	end
+	prompt = prompt or PassiveController:offering()
 	InventoryHud.set(shown, prompt)
 end
 
@@ -206,7 +208,7 @@ end
 
 -- Whether there is something at our feet to pick up (for the button on the screen).
 function InventoryController.offering(_self): boolean
-	return offered ~= nil or BombController:canPickUp() or ZiplineController:offering() == "ride"
+	return offered ~= nil or BombController:canPickUp() or ZiplineController:offering() == "ride" or PassiveController:offering() ~= nil
 end
 
 function InventoryController.init(self)
@@ -272,14 +274,19 @@ function InventoryController.start(self)
 			end
 		end
 	end))
-	action(context, "PickUp", { "PickUp", Keybinds.Pad.PickUp }, function()
+	local pickUp = action(context, "PickUp", { "PickUp", Keybinds.Pad.PickUp }, function()
 		if usable() and offered then
 			self.networker:fire("pickup", offered)
 		elseif usable() and BombController:canPickUp() then
 			BombController:pickUp()
-		elseif usable() then
+		elseif usable() and ZiplineController:offering() == "ride" then
 			ZiplineController:ride()
+		elseif usable() then
+			PassiveController:hold()
 		end
+	end)
+	pickUp.Released:Connect(function()
+		PassiveController:release()
 	end)
 	local scroll = Instance.new("InputAction")
 	scroll.Name = "Scroll"

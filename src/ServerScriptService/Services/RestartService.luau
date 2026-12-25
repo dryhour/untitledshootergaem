@@ -19,6 +19,7 @@ local MatchService = require(script.Parent.MatchService)
 
 local GIVE_UP = 20 -- seconds after which, for anyone still here, the game goes on here
 local TRIES = 3 -- times each player is sent, when it goes wrong on the way
+local MATCH_TIME = 3 * 60 * 60 -- and how long a match can be gone back to at most
 local LISTING_TIME = 120 -- seconds the menu's queue knows a new deathmatch for; from then on it keeps that up itself
 
 local RestartService = { networker = nil :: any }
@@ -27,7 +28,14 @@ local busy = false
 local tries: { [Player]: number } = {} -- everyone on their way
 
 -- The menu's queue sends more players into a deathmatch by its listing (QueueService): the new server takes over ours.
+-- A match has one of its own, for whoever loses their connection (RejoinService).
 local function moveListing(code: string, serverId: string, map: string)
+	if FLAGS.MODE == "match" then
+		pcall(function()
+			MemoryStoreService:GetHashMap("Matches"):SetAsync(serverId, { code = code, map = map, ai = FLAGS.AI_ENABLED }, MATCH_TIME)
+		end)
+		return
+	end
 	if FLAGS.MODE ~= "practice" or game.PrivateServerId == "" then
 		return
 	end

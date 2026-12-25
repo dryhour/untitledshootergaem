@@ -17,7 +17,6 @@ local ROW = 46
 local RESULTS = {
 	win = { text = "VICTORY", color = Style.Good },
 	loss = { text = "DEFEAT", color = Style.Bad },
-	left = { text = "LEFT EARLY", color = Style.Soft },
 }
 
 local function ago(at: number): string
@@ -38,7 +37,7 @@ local function ratio(kills: number, deaths: number): string
 end
 
 local function matchRow(match: any, order: number): Frame
-	local result = RESULTS[match.result] or RESULTS.left
+	local result = RESULTS[match.result] or RESULTS.loss -- (old ones may say "left")
 	return New "Frame" {
 		Name = "Match",
 		LayoutOrder = order,

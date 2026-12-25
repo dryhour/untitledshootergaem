@@ -872,12 +872,12 @@ function Minimap.cover(block: BasePart?, standing: { BasePart }?)
 end
 
 -- The names written on the map (see NAME_COLOR), and where in the world each goes.
-local names: { { label: TextLabel, position: Vector3 } } = {}
+local names: { { label: TextLabel, position: Vector3, site: boolean } } = {}
 
 -- Where to write each name, near where it was put, so that in the whole-map view it lies on the map (not over its
 -- lines or off its edge) and not on another name: the nearest spot within 60 studs that does best at both.
 local NAME_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
-local function fitNames(list: { { text: string, at: Vector3 } }): { Vector3 }
+local function fitNames(list: { { text: string, at: Vector3, site: boolean } }): { Vector3 }
 	local state = planCover
 	local spots: { Vector3 } = {}
 	if not state then
@@ -902,12 +902,15 @@ local function fitNames(list: { { text: string, at: Vector3 } }): { Vector3 }
 	params.Size = 100
 	params.Width = 100000
 	local taken: { { x: number, z: number, w: number, h: number } } = {}
-	-- the longest first: they have the fewest places to go
+	-- the sites first, as they always show, then the longest: they have the fewest places to go
 	local order = {}
 	for k in list do
 		table.insert(order, k)
 	end
 	table.sort(order, function(a, b)
+		if list[a].site ~= list[b].site then
+			return list[a].site
+		end
 		return #list[a].text > #list[b].text
 	end)
 	for _, k in order do
@@ -968,7 +971,7 @@ local function writeNames(model: Model)
 	local list = {}
 	for _, value in if folder then folder:GetChildren() else {} do
 		if value:IsA("Vector3Value") then
-			table.insert(list, { text = value.Name, at = value.Value })
+			table.insert(list, { text = value.Name, at = value.Value, site = value:GetAttribute("Kind") == "Site" })
 		end
 	end
 	local spots = fitNames(list)
@@ -988,7 +991,7 @@ local function writeNames(model: Model)
 		label.TextStrokeTransparency = NAME_EDGE
 		label.FontFace = NAME_FONT
 		label.Parent = holder
-		table.insert(names, { label = label, position = spots[k] })
+		table.insert(names, { label = label, position = spots[k], site = item.site })
 	end
 end
 
@@ -1573,7 +1576,9 @@ local function placeNames()
 	if not opened then
 		tall = math.clamp(tall, NAME_LEAST, NAME_MOST)
 	end
+	local callouts = MinimapSettings.callouts
 	for _, name in names do
+		name.label.Visible = name.site or callouts
 		name.label.Position = place(name.position)
 		name.label.Size = UDim2.fromScale(NAME_WIDE, tall)
 	end

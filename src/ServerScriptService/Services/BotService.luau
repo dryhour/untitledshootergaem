@@ -52,6 +52,7 @@ local GunStats = require(Shared.GunStats)
 local Aim = require(Shared.AbilityAim)
 local AbilityConfig = require(Shared.AbilityConfig)
 local StimBoost = require(Shared.StimBoost)
+local Passives = require(Shared.Passives)
 local MovementConfig = require(Shared.MovementConfig)
 local GrenadeConfig = require(Shared.GrenadeConfig)
 
@@ -402,7 +403,11 @@ local function canSee(brain: Brain, from: Vector3, target: Model, point: Vector3
 	if hit and not hit.Instance:IsDescendantOf(target) then
 		return false
 	end
-	return not GrenadeService:smokeBetween(from, point) and not AbilityService:blocksSight(from, point)
+	local smoked = GrenadeService:smokeBetween(from, point)
+	if smoked and Passives.has(brain.bot, "SmokeSight") then
+		smoked = (point - from).Magnitude > AbilityConfig.SmokeSight.Bot
+	end
+	return not smoked and not AbilityService:blocksSight(from, point)
 end
 
 -- Looks for enemies; the nearest one in sight becomes its target (the one it already had, if still in sight).

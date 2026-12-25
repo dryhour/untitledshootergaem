@@ -495,6 +495,12 @@ local function showKit(id: string)
 		end
 		row(10 + order, kind, thing.Name, if thing.Taken then "" else UI.credits(thing.Price), Parts.White, nil, thing.Item)
 	end
+	local passive = agent.Passive
+	if passive then
+		local frame = box(kitList, 0.6, { LayoutOrder = 20, Size = UDim2.new(1, 0, 0, 52) })
+		text(frame, `PASSIVE  ·  {string.upper(passive.Name)}`, if small then 12 else 10, { Position = UDim2.fromOffset(10, 5), TextColor3 = Parts.Muted, Size = UDim2.new(1, -20, 0, 13) })
+		text(frame, passive.Text, 13, { Position = UDim2.fromOffset(10, 19), Size = UDim2.new(1, -20, 0, 29), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
+	end
 end
 
 local function tick()
@@ -664,9 +670,9 @@ local function arrange()
 	end
 	put(lockButton, left, top + height + (if small then gap else 10), width, lockHeight)
 
-	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 360) else 1
+	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 416) else 1
 	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
-	kit.Size = UDim2.fromOffset(360, if small then 360 else 430)
+	kit.Size = UDim2.fromOffset(360, if small then 416 else 486)
 	kitHeading.Visible = not small
 	nameLabel.TextSize = if small then 24 else 30
 	nameLabel.Position = UDim2.fromOffset(16, if small then 4 else 12)

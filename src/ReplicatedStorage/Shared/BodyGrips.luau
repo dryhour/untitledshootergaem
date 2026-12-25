@@ -302,6 +302,10 @@ local KNIVES: { [string]: Knife } = {
 
 local BodyGrips = {}
 
+-- Where a gun sits on its handle, and how the right hand is turned on it (+Y toward the wrist, -Z toward the thumb).
+BodyGrips.Handle = CFrame.new(0.0133, -0.1852, -0.0111) * CFrame.Angles(0, math.rad(178.49), 0)
+BodyGrips.RightHand = CFrame.new(0, 0, 0, 0.98480773, 0.145633623, 0.094575569, 0, 0.544638991, -0.838670552, -0.173648179, 0.825929284, 0.536364675)
+
 -- How `held` (a tool, or the copy of one a body holds) is held: one of the above, or nil.
 function BodyGrips.of(held: Instance?): any
 	if not held then
@@ -314,12 +318,14 @@ end
 -- What goes in place of `tool`'s Grip to hold it like that, in a hand whose RightGripAttachment is turned by `palm`.
 function BodyGrips.weld(tool: Tool, palm: CFrame): CFrame
 	local fitted = BodyGrips.of(tool)
-	if not fitted then
-		return tool.Grip
-	elseif fitted.On then
+	if fitted and fitted.On then
 		return fitted.On * palm
+	elseif not tool:GetAttribute("GunType") then
+		return tool.Grip
 	end
-	return tool.Grip * palm:Inverse() * HandPose.place(fitted.RightAt) * palm
+	-- (not a gun's Grip: the server fits that as the gun is drawn, and a client may have yet to hear of it)
+	local on = BodyGrips.Handle * BodyGrips.RightHand
+	return (if fitted then on * HandPose.place(fitted.RightAt) else on) * palm
 end
 
 return BodyGrips

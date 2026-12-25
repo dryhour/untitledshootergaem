@@ -14,6 +14,7 @@ local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local BombController = require(Controllers:WaitForChild("BombController"))
 local InventoryController = require(Controllers:WaitForChild("InventoryController"))
+local PassiveController = require(Controllers:WaitForChild("PassiveController"))
 local MatchController = require(Controllers:WaitForChild("MatchController"))
 local MouseController = require(Controllers:WaitForChild("MouseController"))
 local RoundController = require(Controllers:WaitForChild("RoundController"))
@@ -372,7 +373,7 @@ local function update()
 	local scores = Keybinds.pressing("Leaderboard")
 	for _, item in items do
 		local clear = not scores or item.on or item.id == "Leaderboard"
-		local visible = show and clear and (alive or FOR_THE_DEAD[item.id] == true) and item.shown()
+		local visible = show and clear and (alive or FOR_THE_DEAD[item.id] == true or (item.id == "Fire" and PassiveController:primed())) and item.shown()
 		item.button.Visible = visible
 		if item.id == "Leaderboard" then -- beside the scoreboard while that is up
 			item.button.Position = UDim2.fromScale(if scores then 0.9 else 0.42, 0.2)

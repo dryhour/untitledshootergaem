@@ -24,6 +24,7 @@ local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local CameraController = require(script.Parent.CameraController)
+local SwingController = require(script.Parent.SwingController)
 local ViewmodelLightController = require(script.Parent.ViewmodelLightController)
 
 local camera = workspace.CurrentCamera
@@ -380,6 +381,9 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		end
 		dress(armsModel, character)
 		viewmodel.skin = PlayerBody.arms(armsModel, character, viewmodel.arms, armsConfig.Scale or 1, tool) -- the new body's, over them
+		if viewmodel.skin then
+			SwingController.draw(viewmodel.skin)
+		end
 
 		-- the new hands lie on the gun itself, a little off where the old ones go (HandGrips), and all the left one does starts there
 		local rightGrip, leftGrip = body:FindFirstChild("RightGrip"), body:FindFirstChild("LeftGrip")

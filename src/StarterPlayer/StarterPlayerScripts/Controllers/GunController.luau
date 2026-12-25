@@ -78,6 +78,9 @@ local nextShot, lastShotTime, shotIndex = 0, 0, 0
 local burstLeft = 0 -- rounds still to come of a burst
 local aimAlpha = 0
 local viewApplied = Vector2.zero -- how far recoil has the camera turned now (degrees: X right, Y up)
+local pulled = Vector2.zero -- how far we have turned it back against that ourselves (the same way: down is negative)
+local viewLeft: CFrame? = nil -- the camera as the last frame left it, to tell what we turned since
+local PULL_AHEAD = 1 -- degrees of pulling that count before the kick they are for
 
 local GunController = { networker = nil :: any }
 
@@ -154,7 +157,7 @@ local function unequip(swapping: boolean?)
 		sentAim = false
 		GunController.networker:fire("aim", false)
 	end
-	viewApplied = Vector2.zero
+	viewApplied, pulled, viewLeft = Vector2.zero, Vector2.zero, nil
 	if not swapping then
 		refreshInput()
 	end
@@ -476,6 +479,32 @@ local function fireShot(now)
 	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
+-- What counts of `by`, turned by the player on one axis, against a `kick` there: only what goes against it, and hardly
+-- more than all of it.
+local function against(kick: number, by: number): number
+	return if kick >= 0 then math.clamp(by, -kick - PULL_AHEAD, 0) else math.clamp(by, 0, PULL_AHEAD - kick)
+end
+
+-- Notes what the player has turned the view since the last frame.
+local function notePull(kick: Vector2)
+	local turned = if viewLeft then viewLeft:VectorToObjectSpace(camera.CFrame.LookVector) else -Vector3.zAxis
+	local right, up = math.deg(math.atan2(turned.X, -turned.Z)), math.deg(math.asin(math.clamp(turned.Y, -1, 1)))
+	pulled = Vector2.new(against(kick.X, pulled.X + right), against(kick.Y, pulled.Y + up))
+end
+
+-- What the player pulled back stays as it is: the camera only has the rest of the kick to come back from.
+local function keepPulled(view: any)
+	local kick: Vector2 = view.target
+	local kept = Vector2.new(
+		math.sign(kick.X) * math.min(math.abs(pulled.X), math.abs(kick.X)),
+		math.sign(kick.Y) * math.min(math.abs(pulled.Y), math.abs(kick.Y))
+	)
+	view.target -= kept
+	view.value -= kept
+	viewApplied -= kept
+	pulled = Vector2.zero
+end
+
 ---------------------------------------------------------------------
 -- Every frame, right after the camera has moved
 ---------------------------------------------------------------------
@@ -484,6 +513,7 @@ local function onRenderStep(dt)
 		return
 	end
 	if BodyViewController.away then
+		viewLeft = nil
 		ViewmodelController:setVisible(gun.viewmodel, false)
 		return
 	end
@@ -573,8 +603,11 @@ local function onRenderStep(dt)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
 	Sensitivity.scale = Sensitivity.mouse(cfg.AimSensitivity, aimAlpha)
 
-	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops
+	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops, except for
+	-- as much of it as the player has pulled back
+	notePull(springs.view.target)
 	if now - lastShotTime > cfg.Recoil.RecoverDelay then
+		keepPulled(springs.view)
 		local left = springs.view.target * math.exp(-dt * cfg.Recoil.RecoverSpeed)
 		springs.view.target = if left.Magnitude > 1e-3 then left else Vector2.zero
 	end
@@ -585,6 +618,7 @@ local function onRenderStep(dt)
 	if delta.Magnitude > 1e-5 then
 		camera.CFrame *= CFrame.Angles(math.rad(delta.Y), -math.rad(delta.X), 0)
 	end
+	viewLeft = camera.CFrame
 
 	-- gun model: hip <-> sights, plus how it moves with us, recoil and reload
 	springs.aim.target = if wantAim then 1 else 0

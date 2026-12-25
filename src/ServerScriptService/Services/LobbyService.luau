@@ -58,6 +58,11 @@ function LobbyService.send(self, players: { Player })
 	end
 end
 
+-- Whether they are on their way to the menu, which isn't losing their connection (MatchService).
+function LobbyService.isLeaving(_self, player: Player): boolean
+	return leaving[player] == true
+end
+
 -- Called by LobbyController.
 function LobbyService.leave(self, player: Player)
 	if leaving[player] then
@@ -84,7 +89,9 @@ function LobbyService.init(self)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		leaving[player] = nil
+		task.delay(1, function() -- not at once: MatchService asks about it as they go
+			leaving[player] = nil
+		end)
 	end)
 end
 

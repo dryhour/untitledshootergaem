@@ -37,6 +37,9 @@ return {
 		[Material.Carpet] = "LandSounds/Soft",
 	} :: { [Enum.Material]: string },
 
+	-- On a map where it rains (its attribute Weather is "Storm": the Oilrig), whatever the floor is made of
+	Wet = { Step = "Footsteps/Water", Land = "LandSounds/Water" },
+
 	-- An agent's own, whatever it walks on (Agents: Steps). It lands like everyone else.
 	Own = {
 		Robot = { Step = "PlayerSounds/Foosteps/Robot/Walk", Jump = "PlayerSounds/Robot/Jump" },

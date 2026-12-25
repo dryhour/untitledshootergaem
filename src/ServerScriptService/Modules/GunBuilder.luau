@@ -6,16 +6,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GunModels = require(Shared.GunModels)
 local GunConfig = require(Shared.GunConfig)
 local Attachments = require(Shared.Attachments)
+local BodyGrips = require(Shared.BodyGrips)
 local RackPose = require(Shared.RackPose)
 local Held = require(Shared.Held)
 local SkinLook = require(script.Parent.SkinLook)
 
 -- How the character holds the handle, and where the gun sits on it (at the right hand)
 local TOOL_GRIP = CFrame.new(-0.189, -0.1645, -0.0645) * CFrame.Angles(0, math.rad(-158.56), 0)
-local HAND = CFrame.new(0.0133, -0.1852, -0.0111) * CFrame.Angles(0, math.rad(178.49), 0)
+local HAND = BodyGrips.Handle
 -- Hand rotations in the gun's space: +Y toward the wrist, -Z toward the thumb. The left one
 -- holds an upright foregrip; ForeRoll turns it palm up to hold a handguard from below.
-local RIGHT_HAND = CFrame.new(0, 0, 0, 0.98480773, 0.145633623, 0.094575569, 0, 0.544638991, -0.838670552, -0.173648179, 0.825929284, 0.536364675)
+local RIGHT_HAND = BodyGrips.RightHand
 local LEFT_HAND = CFrame.new(0, 0, 0, 0.939692616, -0.340718627, 0.029809026, 0, -0.0871557668, -0.996194661, 0.342020124, 0.936116815, -0.081899628)
 local SIGHT_BEHIND_GRIP = 0.31 -- studs
 local HANDGUARD_DROP = 0.07 -- studs a palm-up hand sits lower, so the thumb stays beside the gun

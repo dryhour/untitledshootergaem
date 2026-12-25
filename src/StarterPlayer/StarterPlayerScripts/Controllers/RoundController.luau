@@ -69,13 +69,15 @@ end
 
 -- The barriers hum while they are up (BarrierHum) and buzz as they go (BarrierEnd): each sound is a child of the
 -- barrier part itself, so it is heard from wherever that part is. Their hexagons (the Textures on them) scroll upward,
--- and glow in the color of whose barrier it is: red for the attackers', blue for the defenders'.
+-- and glow in the color of whose barrier it is: a soft red for the attackers', the same shade of blue for the defenders'. So does the border
+-- around each barrier, which stays put.
 local LIST_EVERY = 0.5 -- seconds between looks for them: the map streams in and out around us
 local SCROLL = 1.6 -- studs a second the hexagons climb, unless the Texture has its own Scroll attribute
-local COLORS = { Attacker = Color3.fromRGB(255, 45, 35), Defender = Color3.fromRGB(40, 110, 255) } -- by the folder it is in
-local HEXAGONS = Content.fromUri("rbxassetid://124854228525073")
-local GLOWS = Content.fromUri("rbxassetid://76227843865224") -- its emissive map: which of it gives off light
-local GLOW = 4 -- how strongly
+local COLORS = { Attacker = Color3.fromRGB(255, 115, 115), Defender = Color3.fromRGB(115, 195, 255) } -- by the folder it is in
+local SOFTER = 0.45 -- times the glow: colors this light turn white at full strength
+-- The pictures, and which of them gives off light (EmissiveMaskContent), are saved on the Textures in the place: a running
+-- game can't set that. art/barriers/install.luau puts them on; run it again after adding a map.
+local GLOW = 4 -- how strongly they glow, unless the Texture has its own Glow attribute
 local PANE = 0.45 -- how bright the pane inside is next to them
 local walls: { BasePart } = {}
 local pictures: { [Texture]: number } = {} -- and how fast each climbs
@@ -84,18 +86,15 @@ local hums: { [BasePart]: AudioPlayer } = {}
 local humming = false
 
 local function paint(item: Instance)
-	local color = if item:FindFirstAncestor("Attacker") then COLORS.Attacker elseif item:FindFirstAncestor("Defender") then COLORS.Defender else nil
-	if not color then
+	local side = if item:FindFirstAncestor("Attacker") then "Attacker" elseif item:FindFirstAncestor("Defender") then "Defender" else nil
+	if not side then
 		return
 	end
+	local color = COLORS[side]
 	if item:IsA("Texture") then
-		if item.EmissiveMaskContent ~= GLOWS then
-			item.ColorMapContent = HEXAGONS
-			item.EmissiveMaskContent = GLOWS
-		end
 		item.Color3 = color
 		item.EmissiveTint = color
-		item.EmissiveStrength = GLOW
+		item.EmissiveStrength = ((item:GetAttribute("Glow") or GLOW) :: number) * SOFTER
 	elseif item:IsA("BasePart") then
 		item.Color = Color3.new(color.R * PANE, color.G * PANE, color.B * PANE)
 	end

@@ -1,6 +1,7 @@
 -- Draws smoke clouds with the effect made in Studio, Assets.Effects.SmokeVFX: its puffs, made as big as the cloud the game
 -- counts with (GrenadeConfig.SmokeRadius), and its hiss. From inside, the view fills with smoke.
 -- Bullets and people go straight through. GrenadeController passes on where they are.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -8,6 +9,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Audio = require(Shared:WaitForChild("Audio"))
 local Config = require(Shared:WaitForChild("GrenadeConfig"))
 local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
+local Passives = require(Shared:WaitForChild("Passives"))
+local AbilityConfig = require(Shared:WaitForChild("AbilityConfig"))
 
 local SmokeFog = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SmokeFog"))
 
@@ -31,7 +34,13 @@ local clouds: { [number]: Cloud } = {}
 local going: { [Cloud]: true } = {} -- those thinning out, blown away ones too
 local hazes: { { position: Vector3, radius: number, ends: number } } = {} -- the smoke explosions leave (GrenadeController draws it)
 
-local SmokeController = {}
+local SmokeController = {
+	eyes = function(): Instance -- whose eyes the view is through (SpectateController sets it)
+		return Players.LocalPlayer
+	end,
+}
+
+local sheer = 1 -- how much of the puffs shows: less to a Reaper (AbilityConfig.SmokeSight)
 
 -- How far the cloud reaches: it billows out as it goes off.
 local function reach(cloud: Cloud): number
@@ -86,7 +95,7 @@ local function thin(cloud: Cloud)
 	for emitter, see in cloud.puffs do
 		local points = {}
 		for i, point in see do
-			points[i] = NumberSequenceKeypoint.new(point.Time, 1 - (1 - point.Value) * cloud.left, point.Envelope * cloud.left)
+			points[i] = NumberSequenceKeypoint.new(point.Time, 1 - (1 - point.Value) * cloud.left * sheer, point.Envelope * cloud.left * sheer)
 		end
 		emitter.Transparency = NumberSequence.new(points)
 	end
@@ -113,6 +122,7 @@ function SmokeController.spawn(_self, id: number, position: Vector3, seconds: nu
 	}
 	clouds[id] = cloud
 	billow(cloud, seconds, quiet)
+	thin(cloud)
 	if not quiet then
 		Audio.play("SmokePop", position)
 	end
@@ -142,6 +152,14 @@ function SmokeController.blow(_self, id: number)
 end
 
 local function update(dt: number)
+	local seer = Passives.has(SmokeController.eyes(), "SmokeSight")
+	local puffs = if seer then AbilityConfig.SmokeSight.Puffs else 1
+	if puffs ~= sheer then
+		sheer = puffs
+		for _, cloud in clouds do
+			thin(cloud)
+		end
+	end
 	for cloud in going do
 		cloud.left -= dt / (cloud.fading or 1)
 		if cloud.left <= 0 then
@@ -158,7 +176,7 @@ local function update(dt: number)
 			thickest = math.max(thickest, math.clamp((radius - out) / (radius * (1 - DEEP)), 0, 1) * math.max(cloud.left, 0))
 		end
 	end
-	SmokeFog.set(thickest, COLOR)
+	SmokeFog.set(if seer then thickest * AbilityConfig.SmokeSight.Fog else thickest, COLOR)
 end
 
 -- Something blew up at `position`: until it thins out nothing is outlined through its smoke.

@@ -102,6 +102,11 @@ local lastWinner = 0 -- the squad that won the round that just ended; 0 for nobo
 local planted = false
 local winner = 0 -- of the match, once it has ended
 local fielded = { false, false } -- squads that have had anyone in this match
+-- Every player who has been in this match, by UserId, here or not: someone who lost their connection comes back to the
+-- same team, agent and credits (RejoinService sends them), and the result is written down for all of them once it is over.
+-- away: os.clock() when they left; quit: it was with the door, not a lost connection; counts: they were in it after agent select
+export type Logged = { member: Member, away: number?, quit: boolean?, counts: boolean }
+local log: { [number]: Logged } = {}
 
 local MatchService = {
 	beforePlay = nil :: (() -> ())?, -- set by BotService: fills the empty slots with bots as a match starts
@@ -109,8 +114,11 @@ local MatchService = {
 	onJoined = nil :: ((Player) -> ())?, -- someone joined a match going on: a bot makes room for them
 	onLeft = nil :: ((Player, Team?) -> ())?, -- someone left one: a bot takes their place
 	onPlaying = nil :: (() -> ())?, -- set by HistoryService: agent select is over and the first round is about to start
-	-- and a player's match is over, or they left it (then `won` is nil): their team's score, the other's, their agent
-	onResult = nil :: ((Player, boolean?, number, number, string?) -> ())?,
+	-- and the match is over, for each one who was in it, by UserId, still here or not: their team's score, the other's, their agent
+	onResult = nil :: ((number, boolean, number, number, string?) -> ())?,
+	onRoundStarted = nil :: (() -> ())?, -- set by AfkService: a round is starting, and nobody has spawned yet
+	onRoundEnded = nil :: (() -> ())?, -- and somebody has won one
+	onOver = nil :: (() -> ())?, -- and the match
 }
 
 local function newGun(fresh: boolean): Gun
@@ -297,6 +305,11 @@ local function taken(squad: number, agent: string, except: Player?): boolean
 			return true
 		end
 	end
+	for userId, entry in log do -- someone who may still come back
+		if entry.away and not entry.quit and entry.member.squad == squad and entry.member.agent == agent and not (except and except.UserId == userId) then
+			return true
+		end
+	end
 	return false
 end
 
@@ -337,10 +350,23 @@ local function join(player: Player)
 	if members[player] or phase == "lobby" or player:GetAttribute("InTutorial") then
 		return
 	end
-	local member = newMember(squadOfTeam(player), if isOvertime() then Config.Credits.Overtime else Config.Credits.Start)
+	local member: Member
+	local entry = if Roster.isBot(player) then nil else log[player.UserId]
+	if entry then -- back again: with their agent and credits, but none of what they carried
+		squadOfTeam(player) -- (TeamService puts them on the team of `sideFor`)
+		member = entry.member
+		startOver(member)
+		entry.away, entry.quit = nil, nil
+		entry.counts = entry.counts or phase == "playing"
+	else
+		member = newMember(squadOfTeam(player), if isOvertime() then Config.Credits.Overtime else Config.Credits.Start)
+		if not Roster.isBot(player) and phase ~= "ended" then
+			log[player.UserId] = { member = member, counts = phase == "playing" }
+		end
+	end
 	members[player] = member
 	fielded[member.squad] = true
-	if phase ~= "select" then
+	if phase ~= "select" and not member.agent then
 		lockIn(player, nil) -- too late to choose
 	end
 	if MatchService.onJoined and not Roster.isBot(player) then
@@ -358,6 +384,29 @@ end
 function MatchService.removeMember(self, who: any)
 	members[who] = nil
 	self:tellAll()
+end
+
+-- For RejoinService: everyone who has been in the match going on, by UserId (see Logged); nobody without one.
+function MatchService.logged(_self): { [number]: Logged }
+	return if phase == "select" or phase == "playing" then log else {}
+end
+
+-- Tells `onResult` how it went for everyone in the log. `won`: the squad that won it, or 0 for neither.
+local function results(self, won: number)
+	for userId, entry in log do
+		local member = entry.member
+		if entry.counts and self.onResult then
+			self.onResult(userId, member.squad == won, scores[member.squad], scores[3 - member.squad], member.agent)
+		end
+	end
+	table.clear(log)
+end
+
+-- For HistoryService: the server is closing in the middle of a match that everyone has left. All of them lose it.
+function MatchService.abandon(self)
+	if phase == "playing" then
+		results(self, 0)
+	end
 end
 
 -- Whether a match is being played (past agent select).
@@ -1023,6 +1072,9 @@ local function roundStarted(buy: number, ends: number)
 		member.gadgetKept = nil
 		member.earned = { kill = 0, plant = 0 }
 	end
+	if MatchService.onRoundStarted then
+		MatchService.onRoundStarted()
+	end
 	MatchService:tellAll()
 	task.spawn(function() -- the bomb going down pays every attacker
 		while phase == "playing" and not BombService:isOver() do
@@ -1088,6 +1140,9 @@ local function roundEnded(how: string)
 	losses[won] = 0
 	losses[3 - won] += 1
 	keepOrLose()
+	if MatchService.onRoundEnded then
+		MatchService.onRoundEnded()
+	end
 	MatchService:tellAll()
 end
 
@@ -1112,12 +1167,18 @@ local function swapSides()
 	placeTeams()
 end
 
--- A team that had players and has none left; then the other one wins. (Alone, you can still play rounds.)
+-- A team that had players and has none left; then the other one wins. (Alone, you can still play rounds.) Someone who has
+-- only just lost their connection still counts.
 local function emptySquad(): number?
 	local counts = { 0, 0 }
 	for player, member in members do
 		if player.Parent then
 			counts[member.squad] += 1
+		end
+	end
+	for _, entry in log do
+		if entry.away and not entry.quit and os.clock() - entry.away < Config.RejoinGrace then
+			counts[entry.member.squad] += 1
 		end
 	end
 	for squad = 1, 2 do
@@ -1141,12 +1202,16 @@ function MatchService.play(self)
 	table.clear(history)
 	winner = 0
 	table.clear(members)
+	table.clear(log)
 	for _, player in Roster.all() do
 		if player:GetAttribute("InTutorial") then
 			player.Team = nil
 			continue
 		end
 		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
+		if not Roster.isBot(player) then
+			log[player.UserId] = { member = members[player], counts = false }
+		end
 		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
 			player:SetAttribute(name, 0)
 		end
@@ -1208,6 +1273,9 @@ function MatchService.play(self)
 	pickBots()
 
 	phase = "playing"
+	for _, entry in log do
+		entry.counts = entry.away == nil -- whoever left in agent select has no result, unless they come back
+	end
 	if self.onPlaying then
 		self.onPlaying()
 	end
@@ -1255,12 +1323,9 @@ function MatchService.play(self)
 	end
 
 	phase = "ended"
-	if self.onResult then
-		for player, member in members do
-			if not Roster.isBot(player) then
-				self.onResult(player, member.squad == winner, scores[member.squad], scores[3 - member.squad], member.agent)
-			end
-		end
+	results(self, winner)
+	if self.onOver then
+		self.onOver()
 	end
 	self:tellAll()
 	task.wait(Config.EndTime)
@@ -1353,6 +1418,7 @@ function MatchService.halt(self)
 		end
 	end
 	table.clear(members)
+	table.clear(log) -- nobody wins or loses it
 	if self.afterPlay then
 		self.afterPlay()
 	end
@@ -1371,6 +1437,10 @@ function MatchService.init(self)
 	RoundService.onEnd = roundEnded
 	InventoryService.onChanged = inventoryChanged
 	KillFeedService:onKilled(onKilled)
+	TeamService.sideFor = function(player: Player): string?
+		local entry = MatchService:logged()[player.UserId]
+		return entry and sideName(entry.member.squad)
+	end
 	Players.PlayerAdded:Connect(function(player)
 		lastJoined = os.clock()
 		joinedAt[player] = lastJoined
@@ -1396,8 +1466,9 @@ function MatchService.init(self)
 		loaded[player], joinedAt[player] = nil, nil
 		local member = members[player]
 		local wasIn = member ~= nil
-		if member and phase == "playing" and self.onResult then
-			self.onResult(player, nil, scores[member.squad], scores[3 - member.squad], member.agent)
+		local entry = log[player.UserId]
+		if member and entry then
+			entry.away, entry.quit = os.clock(), LobbyService:isLeaving(player)
 		end
 		members[player] = nil
 		if wasIn and self.onLeft then

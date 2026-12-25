@@ -16,7 +16,9 @@ local SIDES = { -- in the order a tie is settled
 
 local TEAM_SIZE = 5 -- people a party can fill a team up to
 
-local TeamService = {}
+local TeamService = {
+	sideFor = nil :: ((Player) -> string?)?, -- set by MatchService: the side someone who is coming back to the match was on
+}
 
 -- Everyone on a team, bots too (Team:GetPlayers() only knows players).
 local function onTeam(team: Team): { any }
@@ -63,6 +65,13 @@ end
 local function assign(player: Player)
 	if Roster.isBot(player) and player.Team then
 		return -- BotService put it where a slot was free
+	end
+	local side = TeamService.sideFor and not Roster.isBot(player) and TeamService.sideFor(player)
+	local before = side and Teams:FindFirstChild(side) :: Team?
+	if before then
+		player.Neutral = false
+		player.Team = before
+		return
 	end
 	local friends = partyTeam(player)
 	if friends then

@@ -56,10 +56,10 @@ local NAMES = {
 	FlameWall = "FLAME WALL",
 	Breach = "BREACH",
 	Grapple = "GRAPPLE",
-	Graverob = "GRAVEROB",
+	Graverob = "SNATCH",
 	Stolen = "NOTHING STOLEN", -- a Graverobber's other key, with nothing on it
-	Shroud = "SHROUD",
-	Fog = "GROUND FOG",
+	Shroud = "SMOKESCREEN",
+	Fog = "MIST",
 }
 local INSTANT = { FlameArmor = true, Graverob = true } -- go off on the key, no orb
 local OLD = { Breach = true } -- one use a charge; aimed only by where you look

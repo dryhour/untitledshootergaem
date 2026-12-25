@@ -29,6 +29,7 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 local SpectateItemController = require(script.Parent.SpectateItemController)
 local DeathCameraController = require(script.Parent.DeathCameraController)
 local MouseController = require(script.Parent.MouseController)
+local SmokeController = require(script.Parent.SmokeController)
 local RoundController = require(script.Parent.RoundController)
 
 local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
@@ -457,6 +458,9 @@ end
 function SpectateController.init(_self)
 	if not FLAGS.TEAMS_ENABLED then
 		return
+	end
+	SmokeController.eyes = function()
+		return SpectateController:watching() or player
 	end
 	-- the round is over (or the half, or the game): the bomb is not watched any more
 	RoundController.onEnded = function()

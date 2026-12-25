@@ -270,7 +270,7 @@ function GrappleLooksController.launch(_self, id: number, shot: Rules.Shot)
 		shot = shot,
 		holder = holder,
 		born = os.clock(),
-		lands = Rules.flight(distance),
+		lands = Rules.flight(shot),
 		distance = distance,
 		from = nil,
 		hand = handAt,
@@ -313,7 +313,7 @@ end
 
 local function throw(rope: Rope, hand: Vector3)
 	rope.thrown, rope.from = true, hand
-	local way = (rope.shot.at - hand).Unit
+	local way = rope.shot.velocity.Unit
 	burst(hand + way * 0.4, way, 7, 0.45, 16, EDGE, 0.7, 0.05, 0.16, 0, 0.8)
 	Audio.play("GrappleFire", hand)
 end
@@ -402,8 +402,8 @@ local function updateRope(rope: Rope, dt: number)
 	end
 	if age < rope.lands then
 		local from = rope.from :: Vector3
-		local at = Rules.hookAt(from, shot.at, rope.distance, age)
-		local ahead = Rules.hookAt(from, shot.at, rope.distance, age + 0.02)
+		local at = Rules.hookAt(from, shot, age)
+		local ahead = Rules.hookAt(from, shot, age + 0.02)
 		local way = if (ahead - at).Magnitude > 0.01 then (ahead - at).Unit else rope.at.LookVector
 		rope.at = CFrame.lookAlong(at, way) * CFrame.Angles(0, 0, age * SPIN)
 		local u = (age - Config.Windup) / math.max(rope.lands - Config.Windup, 0.01)
