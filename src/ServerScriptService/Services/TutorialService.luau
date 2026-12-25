@@ -1,6 +1,6 @@
--- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B against five defenders. They run up
--- the lane, ping it, shoot the two who hold it, plant, and beat the three who come for the bomb: one with the zap, one
--- with a grenade, the last however they like. Barriers (ServerStorage.TutorialWalls) leave only the way from the
+-- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B against six defenders. They shoot
+-- one who steps out from the boxes on the way, ping the lane, shoot the two who hold it, plant, and beat the three who
+-- come for the bomb: one with the zap, one with a grenade, the last however they like. Barriers (ServerStorage.TutorialWalls) leave only the way from the
 -- attackers' spawn to B.
 -- Whoever takes it is teleported to a reserved server of their own, which runs on that map and nothing else
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
@@ -51,17 +51,20 @@ local WON_TIME = 4 -- seconds the round's result has the screen
 
 -- The round, on the map as it stands in Assets.Maps (x and z; the floor is found)
 type Spot = { number }
-local WAY: { Spot } = { { 60, -148 }, { 95, -166 }, { 76, -200 }, { 82, -228 }, { 110, -240 } } -- from the spawn to the lane
+local TO_BOXES: { Spot } = { { 60, -148 }, { 95, -166 }, { 93, -184 } } -- from the spawn to the square with the boxes
+local TO_LANE: { Spot } = { { 87, -228 }, { 110, -240 } } -- from there past them
+local PASSING = 6 -- studs before one of those that it counts as reached
 local LANE: Spot = { 110, -300 } -- further up it, for whoever comes back there to face
 local SITE: Spot = { 93, -372 }
 -- the defenders: who each looks like, where it comes from (out of sight) and where it holds
 type Defender = { agent: string, from: Spot, to: Spot }
+local BOXES: Defender = { agent = "Scanner2", from = { 98, -222.5 }, to = { 84, -222.5 } } -- behind them, and out
 local FIRST: Defender = { agent = "Fragger2", from = { 104, -286 }, to = { 104, -286 } }
 local SECOND: Defender = { agent = "Anchor1", from = { 113, -296 }, to = { 113, -296 } }
 local THIRD: Defender = { agent = "Smokes1", from = { 55, -338 }, to = { 88, -346 } }
 local FOURTH: Defender = { agent = "Scanner1", from = { 104, -300 }, to = { 110, -338 } }
 local FIFTH: Defender = { agent = "Striker1", from = { 134, -352 }, to = { 122, -352 } }
-local ORDER = { FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
+local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
 local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
 
 type Session = {
@@ -199,7 +202,7 @@ end
 -- Where they begin: on the attackers' spawn, facing the way to go.
 local function startingSpot(): CFrame
 	local at = spawnAt :: Vector3
-	local ground, to = floorUnder(at) or at, placeOf(WAY[1])
+	local ground, to = floorUnder(at) or at, placeOf(TO_BOXES[1])
 	return CFrame.lookAt(ground, Vector3.new(to.X, ground.Y, to.Z)) + Vector3.yAxis * ROOT_HEIGHT
 end
 
@@ -384,33 +387,73 @@ end
 ---------------------------------------------------------------------
 -- The round, step by step: each sets itself up and returns what says it is done.
 ---------------------------------------------------------------------
+-- Has them go from one marker to the next, `after` being where they go from the last. One is behind them once they are
+-- about as near the next as it is itself, however wide they went round it (or if they went past several at once).
+local function follow(session: Session, way: { Spot }, after: Spot): () -> boolean
+	local player = session.player
+	local places = {}
+	for i, spot in way do
+		places[i] = placeOf(spot)
+	end
+	places[#way + 1] = placeOf(after)
+	local index = 1
+	go(player, places[1])
+	return function()
+		for i = #way, index, -1 do
+			if near(player, places[i + 1], (places[i + 1] - places[i]).Magnitude + PASSING) then
+				index = i + 1
+				if index <= #way then
+					go(player, places[index])
+				end
+				break
+			end
+		end
+		return index > #way
+	end
+end
+
+-- Has them shoot these, saying how: the keys until the first is down, and to stand still if they don't.
+local function shoot(session: Session, words: string, targets: { Humanoid? }): () -> boolean
+	local player = session.player
+	return function()
+		local down = 0
+		for _, target in targets do
+			down += if dead(target) then 1 else 0
+		end
+		local tool = rifle(player)
+		cue(player, if tool and tool:GetAttribute("Ammo") == 0 then "Reload" elseif down > 0 then nil else "Shoot")
+		say(player, if os.clock() - session.ranAt < 1.2 then "STAND STILL TO SHOOT" else words)
+		return down >= #targets
+	end
+end
+
 type Step = { say: string, set: (Session) -> (() -> boolean) }
 
 local STEPS: { Step } = {
 	{
 		say = "FOLLOW THE MARKERS TO B SITE",
 		set = function(session)
-			local index = 1
-			local at = placeOf(WAY[index])
-			go(session.player, at)
-			return function()
-				if near(session.player, at, 7) then
-					index += 1
-					if index > #WAY then
-						session.back = standing(WAY[#WAY], LANE)
-						return true
-					end
-					at = placeOf(WAY[index])
-					go(session.player, at)
-				end
-				return false
-			end
+			return follow(session, TO_BOXES, BOXES.to)
+		end,
+	},
+	{
+		say = "ENEMY AT THE BOXES  ·  SHOOT THEM",
+		set = function(session)
+			session.back = standing(TO_BOXES[#TO_BOXES], BOXES.to)
+			return shoot(session, "ENEMY AT THE BOXES  ·  SHOOT THEM", { (defender(session, BOXES)) })
+		end,
+	},
+	{
+		say = "FOLLOW THE MARKERS TO B SITE",
+		set = function(session)
+			return follow(session, TO_LANE, LANE)
 		end,
 	},
 	{
 		say = "PING THE LANE FOR YOUR TEAM",
 		set = function(session)
 			session.pinged = false
+			session.back = standing(TO_LANE[#TO_LANE], LANE)
 			go(session.player, placeOf(LANE))
 			cue(session.player, "Ping")
 			local seen: number? = nil
@@ -426,17 +469,7 @@ local STEPS: { Step } = {
 	{
 		say = "TAKE OUT BOTH DEFENDERS",
 		set = function(session)
-			local first = defender(session, FIRST)
-			local second = defender(session, SECOND)
-			return function()
-				local tool = rifle(session.player)
-				cue(
-					session.player,
-					if tool and tool:GetAttribute("Ammo") == 0 then "Reload" elseif dead(first) or dead(second) then nil else "Shoot"
-				)
-				say(session.player, if os.clock() - session.ranAt < 1.2 then "STAND STILL TO SHOOT" else "TAKE OUT BOTH DEFENDERS")
-				return dead(first) and dead(second)
-			end
+			return shoot(session, "TAKE OUT BOTH DEFENDERS", { (defender(session, FIRST)), (defender(session, SECOND)) })
 		end,
 	},
 	{
@@ -445,7 +478,6 @@ local STEPS: { Step } = {
 			local player = session.player
 			local at = placeOf(SITE)
 			go(player, at)
-			session.back = standing(WAY[#WAY], LANE)
 			if not isOwnServer() then
 				return function() -- the bomb only knows the map this server is on, not our copy of it
 					return near(player, at, 4)

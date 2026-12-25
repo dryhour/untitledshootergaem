@@ -174,6 +174,8 @@ local function build()
 	if FLAGS.MODE == "tutorial" then
 		bar = Hud.parts().topBar
 		bar.ourScore.TextColor3, bar.theirScore.TextColor3 = UI.Ours, UI.Theirs
+		local cells = bar.frame:FindFirstChild("RightTeam"):FindFirstChildOfClass("UIGridLayout")
+		cells.CellSize = UDim2.fromScale(0.15, 1) -- six of them, not five
 		RollingText.attach(bar.timer)
 	end
 	gui.Parent = player:WaitForChild("PlayerGui")
