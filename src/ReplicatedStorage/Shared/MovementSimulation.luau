@@ -151,10 +151,11 @@ local function canStand(character: Model, drop: number): boolean
 	return workspace:Raycast(head.Position, Vector3.yAxis * (drop + head.Size.Y / 2), params) == nil
 end
 
-local function updateCrouch(player: Player, humanoid: Humanoid, root: BasePart, dt: number): boolean
+-- `upright`: stand, whatever is pressed (flying, where the crouch key goes down)
+local function updateCrouch(player: Player, humanoid: Humanoid, root: BasePart, dt: number, upright: boolean?): boolean
 	local drop = root:GetAttribute("Drop") or 0
 	local keep = root:GetAttribute("KeepCrouch") -- looking out of a Dropcam or drone: the body stays as it was
-	local pressed = if keep ~= nil then keep == true else held(player, "Crouch")
+	local pressed = if upright then false elseif keep ~= nil then keep == true else held(player, "Crouch")
 	local crouching = pressed or (drop > 0 and not canStand(player.Character :: Model, drop))
 	local goal = if crouching then Config.CrouchDrop else 0
 	local step = math.clamp(goal - drop, -Config.CrouchRate * dt, Config.CrouchRate * dt)
@@ -205,6 +206,44 @@ local function maxSpeed(player: Player, root: BasePart, crouching: boolean): (nu
 	return speed, slowed
 end
 
+-- Flying (FlyService sets Flying on the root): where the camera looks, up with jump and down with crouch, slower with
+-- the walk key. Walls and floors still stop us, but not the invisible barriers over the roofs.
+local function fly(player: Player, humanoid: Humanoid, root: BasePart, grounded: boolean, dt: number)
+	updateCrouch(player, humanoid, root, dt, true)
+	local camera = cameraCFrame(player)
+	local wish = Vector3.zero
+	-- not while busy, held still, or looking out of a Dropcam or drone
+	if not root:GetAttribute("Busy") and not root:GetAttribute("Frozen") and root:GetAttribute("KeepCrouch") == nil then
+		local input = moveState(player)
+		local lift = (if jumpHeld(player) then 1 else 0) - (if held(player, "Crouch") then 1 else 0)
+		wish = camera:VectorToWorldSpace(Vector3.new(input.X, 0, -input.Y)) + Vector3.yAxis * lift
+		if wish.Magnitude > 1 then
+			wish = wish.Unit
+		end
+	end
+	if grounded and wish.Y > 0.1 then -- off the floor, which the humanoid would hold us to
+		root:SetAttribute("JumpStateUntil", time() + 0.1)
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+	local goal = wish * (if held(player, "Walk") then Config.FlySlowSpeed else Config.FlySpeed)
+	local velocity = root.AssemblyLinearVelocity:Lerp(goal, 1 - math.exp(-Config.FlyResponse * dt))
+	root.AssemblyLinearVelocity = velocity + Vector3.yAxis * workspace.Gravity * dt -- (weightless)
+
+	-- what ordinary movement goes on from
+	local flat = Vector3.new(velocity.X, 0, velocity.Z)
+	local _, yaw = camera:ToOrientation()
+	root:SetAttribute("Velocity", flat)
+	root:SetAttribute("LastYaw", yaw)
+	root:SetAttribute("Airborne", true)
+	root:SetAttribute("JumpHeld", jumpHeld(player)) -- a press now goes up, and is no jump
+	root:SetAttribute("JumpQueuedUntil", 0)
+	root:SetAttribute("Flew", true)
+	humanoid.Jump = false
+	humanoid.WalkSpeed = flat.Magnitude
+	humanoid:Move(if flat.Magnitude > 0.05 then flat.Unit else Vector3.zero, false)
+end
+
 function Simulation.step(player: Player, dt: number)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -230,6 +269,17 @@ function Simulation.step(player: Player, dt: number)
 		root:SetAttribute("JumpHeld", jumpHeld(player)) -- a press now is the driver's, not a jump
 		humanoid.Jump = false
 		return
+	end
+
+	-- through the barriers over the roofs, until back on the ground (FallService ends SoftLanding)
+	CharacterCollider.passBarriers(character :: Model, (root:GetAttribute("Flying") or root:GetAttribute("SoftLanding")) == true)
+	if root:GetAttribute("Flying") then
+		fly(player, humanoid, root, grounded, dt)
+		return
+	elseif root:GetAttribute("Flew") then -- just stopped: straight down from here, not on upward
+		root:SetAttribute("Flew", nil)
+		local last = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(last.X, math.min(last.Y, 0), last.Z)
 	end
 
 	updateJump(player, humanoid, root, grounded)

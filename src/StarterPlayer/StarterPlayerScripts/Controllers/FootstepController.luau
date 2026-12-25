@@ -124,6 +124,11 @@ local function update(dt: number)
 			end
 		end
 
+		if root:GetAttribute("Flying") then -- (FlyService) no steps, jumps or landings
+			airs[character], travelled[character] = nil, 0
+			continue
+		end
+
 		if humanoid.Health <= 0 or (root.Position - ear).Magnitude > SoundConfig.Footstep.Far then
 			airs[character] = nil
 		elseif updateAir(character, humanoid, root) then

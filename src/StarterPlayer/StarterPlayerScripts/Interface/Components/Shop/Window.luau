@@ -2,6 +2,7 @@
 -- and the armor beside it. It only has the places for the cards; Interface/Game/Shop puts them in.
 --   window.gui is the screen, and window.shade the one behind it that darkens the game.
 --   window.team, window.columns[1..3], window.items and window.armor are what the cards go in.
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -13,6 +14,12 @@ local Parts = require(script.Parent.Parent.Parts)
 local scale = UDim2.fromScale
 local PALE = Color3.fromRGB(233, 240, 255)
 local WIDE, OPEN_TIME = 0.62, 0.28 -- how it opens: see grow()
+local SHARE = 0.45 -- of the screen's width that it takes
+local NARROW, SHARE_MOST = 16 / 9 - 0.1, 0.58 -- on a screen narrower for its height than this it takes more, up to SHARE_MOST
+local ASPECT = 1.38
+-- On a phone it takes all of the screen, with no player beside it: the header and CLOSE are up beside Roblox's own buttons, and the
+-- credits and the hint are on a line under it. In pixels:
+local SMALL = { Edge = 10, Top = 58, Bar = 42, BarTop = 8, Under = 28, Close = 118, Gap = 8, Armor = 0.2 }
 
 local Window = {}
 
@@ -235,10 +242,11 @@ function Window.new(name: string)
 	Keybinds.onChanged(function()
 		close.Text = closeWords()
 	end)
-	-- It opens sideways out of the screen's edge, as wide as WIDE of the screen, by when all of it is uncovered.
+	-- It opens sideways out of the screen's edge, as wide as `wideAt` of the screen, by when all of it is uncovered.
 	local main = gui:FindFirstChild("Main") :: Frame
+	local canvas = New "UIScale" { Parent = main }
 	local panel = main:FindFirstChild("Panel") :: Frame
-	local full = panel.Size
+	local full, wideAt = panel.Size, WIDE
 	local slit = holder("Slit", { Size = scale(1, 1) }) :: Frame
 	panel.Parent = slit
 	slit.Parent = main
@@ -251,10 +259,10 @@ function Window.new(name: string)
 		local function step()
 			local t = (os.clock() - began) / OPEN_TIME
 			if t < 1 and gui.Enabled then
-				local wide = math.max(WIDE * TweenService:GetValue(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), 0.001)
+				local wide = math.max(wideAt * TweenService:GetValue(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), 0.001)
 				slit.ClipsDescendants = true
 				slit.Size = scale(wide, 1)
-				panel.Size = UDim2.fromScale(full.X.Scale / wide, full.Y.Scale) -- what is in it keeps its size
+				panel.Size = UDim2.new(full.X.Scale / wide, full.X.Offset, full.Y.Scale, full.Y.Offset) -- what is in it keeps its size
 				return
 			end
 			slit.ClipsDescendants = false
@@ -268,6 +276,75 @@ function Window.new(name: string)
 		growing = RunService.PreRender:Connect(step)
 		step()
 	end
+
+	local catalog = panel:FindFirstChild("Catalog") :: Frame
+	local weapons = catalog:FindFirstChild("Weapons") :: Frame
+	local side = panel:FindFirstChild("Team") :: Frame
+	local aspect = panel:FindFirstChildOfClass("UIAspectRatioConstraint") :: UIAspectRatioConstraint
+	local inset = main:FindFirstChildOfClass("UIPadding") :: UIPadding
+	local teamGrid = team:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout
+	local function arrange()
+		local small = Parts.compact()
+		local screen = workspace.CurrentCamera.ViewportSize
+		gui.ScreenInsets = if small then Enum.ScreenInsets.DeviceSafeInsets else Enum.ScreenInsets.CoreUISafeInsets
+		-- on a big screen all of it is bigger, so that its words and gaps keep up with it
+		local big = if small then 1 else Parts.pixels()
+		canvas.Scale = big
+		main.Size = scale(1 / big, 1 / big)
+		inset.PaddingLeft = UDim.new(if small then 0 else 0.025, 0)
+
+		local width = screen.X - SMALL.Edge * 2 -- (these are for a phone)
+		local w = math.floor((width - SMALL.Gap) / (1 + SMALL.Armor))
+		local h = screen.Y - SMALL.Top - SMALL.Under
+		if small then
+			full, wideAt = UDim2.fromOffset(w, h), 1
+			panel.Position = UDim2.fromOffset(SMALL.Edge, SMALL.Top + h / 2)
+			aspect.AspectRatio = w / h
+		else
+			local share = math.clamp(SHARE + (NARROW - screen.X / screen.Y) * 0.5, SHARE, SHARE_MOST)
+			full, wideAt = scale(share, 0.733), math.max(WIDE, share * 1.23 + 0.06)
+			panel.Position = scale(0, 0.5)
+			aspect.AspectRatio = ASPECT
+		end
+		if not growing then
+			panel.Size = full
+		end
+
+		local up = SMALL.BarTop - SMALL.Top -- to the header, from the top of the panel
+		local from = Parts.topLeft() + SMALL.Gap - SMALL.Edge -- right of the buttons there
+		header.Position = if small then UDim2.fromOffset(from, up + SMALL.Bar) else scale(0, -0.015)
+		header.Size = if small then UDim2.fromOffset(width - from - SMALL.Close - SMALL.Gap, SMALL.Bar) else scale(1, 0.1)
+		close.Position = if small then UDim2.fromOffset(width - SMALL.Close, up) else scale(1.1067, 1.029)
+		close.Size = if small then UDim2.fromOffset(SMALL.Close, SMALL.Bar) else scale(0.1477, 0.025)
+		close.BackgroundTransparency = if small then 0.3 else 1
+		close.BackgroundColor3 = Parts.Black
+		close.TextXAlignment = if small then Enum.TextXAlignment.Center else Enum.TextXAlignment.Right
+
+		credits.TextSize = if small then 18 else 20
+		credits.Position = if small then UDim2.fromOffset(4, h + 3) else scale(0.0082, 1.029)
+		credits.Size = if small then UDim2.fromOffset(w * 0.31, 22) else scale(0.2955, 0.0464)
+		nextRound.Position = if small then UDim2.fromOffset(w * 0.32, h + 3) else scale(0.0082, 1.0935)
+		nextRound.Size = if small then UDim2.fromOffset(w * 0.33, 22) else scale(0.2955, 0.0286)
+		message.Position = if small then UDim2.fromOffset(w * 0.65, h + 3) else scale(0.0227, 0.9571)
+		message.Size = if small then UDim2.fromOffset(width - w * 0.65, 22) else scale(0.7841, 0.025)
+		message.TextSize = if small then 9 else 11 -- (all of it has to fit)
+		message.TextXAlignment = if small then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+
+		side.Position = scale(0.0227, if small then 0.02 else 0.0571)
+		side.Size = scale(0.2273, if small then 0.95 else 0.8822);
+		(side:FindFirstChild("Title") :: GuiObject).Size = scale(1, if small then 0.05 else 0.0391)
+		teamGrid.CellPadding = UDim2.fromOffset(0, if small then 5 else 20)
+		teamGrid.CellSize = UDim2.new(1, 0, 0.2, if small then -5 else -22) -- (five of them, with the gaps between)
+		weapons.Size = scale(1, if small then 0.7 else 0.602)
+		items.Size = scale(1, if small then 0.25 else 0.251)
+		for _, list in columns do
+			(list:FindFirstChildOfClass("UIListLayout") :: UIListLayout).Padding = UDim.new(if small then 0.03 else 0.04, 0)
+		end
+		armor.Position = UDim2.new(1, if small then SMALL.Gap else 20, 0, 0)
+		armor.Size = scale(if small then SMALL.Armor else 0.23, 1)
+	end
+	Parts.onScreen(gui, arrange)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(arrange)
 	return {
 		gui = gui,
 		grow = grow,

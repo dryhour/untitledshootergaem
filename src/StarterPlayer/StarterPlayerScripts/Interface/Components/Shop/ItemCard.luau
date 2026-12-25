@@ -33,6 +33,18 @@ function ItemCard.new(order: number)
 		Parts.cardGlow(2.15),
 		iconArea,
 	}
+	local limit: UITextSizeConstraint = New "UITextSizeConstraint" {}
+	limit.Parent = footer.itemName
+	Parts.onScreen(button, function() -- a phone's cards are low: more of them for the words
+		local low = Parts.compact()
+		footer.frame.Size = UDim2.fromScale(1, if low then 0.3 else 0.2)
+		iconArea.Size = UDim2.fromScale(1, if low then 0.7 else 0.8)
+		local space = footer.itemName:FindFirstChildOfClass("UIPadding") :: UIPadding
+		space.PaddingTop = UDim.new(if low then 0.1 else 0.3, 0)
+		space.PaddingBottom = UDim.new(if low then 0.1 else 0.3, 0)
+		space.PaddingRight = UDim.new(if low then 0.4 else 0.5, 0)
+		limit.MaxTextSize = if low then 13 else 100
+	end)
 	local card = Card.new(button, stroke, footer.price) :: any
 	local state = card.state
 	function card.state(text: string, look: Card.Look)

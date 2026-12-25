@@ -14,7 +14,7 @@ return {
 
 	-- Jumping and bunny hopping: pressing jump again just before you land skips the ground
 	-- friction and keeps your speed. In the air your momentum follows the camera, and A/D strafe.
-	JumpHeight = 4,
+	JumpHeight = 3.25,
 	-- Weight: on top of the world's gravity, players are pulled down by this much more, and by FallWeight times
 	-- that again (and the world's) once they are on the way down, so a jump is quick up and snaps back to the floor.
 	-- The jump itself is made faster to match, so it still reaches JumpHeight.
@@ -25,8 +25,8 @@ return {
 	AirAcceleration = 90, -- how sharply air strafing bends your path
 	AirCap = 12, -- how fast any direction key can push you that way in the air (what turning the camera while holding it builds on)
 	AirFollow = 0, -- 0 to 1: how much your momentum turns with the camera by itself, with or without a key held
-	MaxAirSpeed = 32, -- bunny hop speed limit
-	KnifeAirSpeed = 28, -- the same with the knife out, or nothing in hand: no faster than running with it (EmptyHandsSpeed)
+	MaxAirSpeed = 27, -- bunny hop speed limit
+	KnifeAirSpeed = 20, -- the same with the knife out, or nothing in hand: no faster than running with it (EmptyHandsSpeed)
 	AirBrake = 20, -- studs/second lost each second in the air by who is over their limit, having just taken the knife out
 
 	CarryBrake = 32, -- studs/second lost each second over that limit by who let go of a Grapple (GrappleController)
@@ -35,6 +35,11 @@ return {
 	-- it takes FallDamage health (shields soak it up as they do any hit). A jump on the flat falls about 4.
 	FallSafe = 16,
 	FallDamage = 3.5,
+
+	-- Flying (the "fly" command, FlyService)
+	FlySpeed = 60,
+	FlySlowSpeed = 20, -- holding the walk key
+	FlyResponse = 10, -- higher = up to speed, and stopped, sooner
 
 	-- Short slows
 	HitSlow = 0.45, -- speed multiplier just after taking damage

@@ -24,6 +24,7 @@ local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitFor
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
+local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
 local Style = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Crates"):WaitForChild("Style"))
 local Hud = require(script.Parent.Hud)
@@ -379,8 +380,6 @@ function Settings.init(_self)
 	button = Instance.new("TextButton")
 	button.Name = "SettingsButton"
 	button.AnchorPoint = Vector2.new(1, 0)
-	button.Position = UDim2.new(1, -10, 0, 10)
-	button.Size = UDim2.fromOffset(100, 34)
 	button.BackgroundColor3 = BLACK -- a see-through black box, as the kill feed's rows under it
 	button.BackgroundTransparency = SHEER
 	button.BorderSizePixel = 0
@@ -388,8 +387,30 @@ function Settings.init(_self)
 	button.TextSize = 16
 	button.TextColor3 = WHITE
 	button.Text = "Settings"
+	local function placeButton()
+		-- on a phone it is up beside Roblox's own buttons, big enough for a finger, with the kill feed's room for ours
+		local above = Parts.compact() and Keybinds.device() == "Touch"
+		local inset = GuiService:GetGuiInset().Y
+		-- (sized here rather than with a UIScale, which Button.animate would take for its own)
+		local big = Parts.pixels()
+		button.Size = if above then UDim2.fromOffset(96, 42) else UDim2.fromOffset(100 * big, 34 * big)
+		button.TextSize = 16 * big
+		-- (Button.animate moves its anchor to the middle, so this goes by wherever the anchor is)
+		local top = if above then math.min(6 - inset, 10) else 10
+		local anchor = button.AnchorPoint
+		button.Position = UDim2.new(
+			1,
+			-10 - (1 - anchor.X) * button.Size.X.Offset,
+			0,
+			top + anchor.Y * button.Size.Y.Offset
+		)
+	end
+	Parts.onScreen(gui, placeButton)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeButton)
+	Keybinds.onChanged(placeButton)
 	button.Parent = gui
 	Button.animate(button)
+	placeButton()
 
 	panel = Instance.new("ScrollingFrame")
 	panel.BorderSizePixel = 0
@@ -404,6 +425,7 @@ function Settings.init(_self)
 	panel.BackgroundColor3 = BLACK
 	panel.BackgroundTransparency = SHEER
 	panel.Visible = false
+	Parts.fit().Parent = panel
 	panel.Parent = gui
 
 	local title = label("Title", "Settings", 18, Enum.Font.GothamBold)
@@ -594,7 +616,7 @@ function Settings.setOpen(_self, open: boolean)
 	shade.Enabled = open
 	if open then
 		-- all of it, or as much as the screen has room for, and it scrolls
-		local room = workspace.CurrentCamera.ViewportSize.Y * ROOM
+		local room = workspace.CurrentCamera.ViewportSize.Y * ROOM / Parts.pixels()
 		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, math.min(content, 150), content)))
 	else
 		Pop.close(panel)

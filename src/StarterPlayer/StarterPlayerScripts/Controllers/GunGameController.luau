@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared.FLAGS)
+local Parts = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Components"):WaitForChild("Parts"))
 
 local player = Players.LocalPlayer
 
@@ -52,6 +53,10 @@ function GunGameController.start(_self)
 		text.TextSize = size
 		text.TextColor3 = Color3.new(1, 1, 1)
 		text.TextStrokeTransparency = 0.4
+		Parts.fit().Parent = text
+		Parts.onScreen(text, function()
+			text.Position = UDim2.new(0.5, 0, 0, if Parts.compact() then y * 0.35 else y * Parts.pixels())
+		end)
 		text.Parent = gui
 		return text
 	end

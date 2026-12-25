@@ -80,6 +80,9 @@ function MapScreen.new(map: string, picture: boolean?): ScreenGui
 		TextStrokeTransparency = 0.6,
 		ZIndex = 3,
 		Parent = gui,
+		Parts.fit(function()
+			return math.max(workspace.CurrentCamera.ViewportSize.Y / 1080, 0.7)
+		end),
 	})
 	return gui
 end

@@ -21,6 +21,7 @@ local scopeDot: Frame
 local markerLines = {} -- the hitmarker: a small X around the middle
 local round = false -- whether the gun in hand has the shotguns' round crosshair
 local watching = false -- the crosshair is up for someone we are watching
+local bare = false -- the crosshair is up by itself, for the knife (GunHud.plain)
 local gunName = "" -- of the one in hand, shown above the ammo
 
 type Spread = GunSpread.Parts -- how far off the aim bullets go, in degrees
@@ -160,7 +161,7 @@ end
 -- `circle` picks the round crosshair.
 function GunHud.show(_self, title: string, circle: boolean?)
 	setOn(true)
-	watching = false
+	watching, bare = false, false
 	ammoLabel.Visible, statusLabel.Visible = true, true
 	round = circle == true
 	crosshair.frame.Visible = true
@@ -174,6 +175,7 @@ function GunHud.replay(_self, on: boolean)
 		return -- not built yet: nothing to show
 	end
 	setOn(on)
+	bare = false
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 	crosshair.frame.Visible = false
@@ -184,6 +186,7 @@ function GunHud.watchScope(_self, visible: boolean)
 	if not gui then
 		return
 	end
+	bare = false
 	if visible then
 		setOn(true)
 		ammoLabel.Visible, statusLabel.Visible = false, false
@@ -197,7 +200,7 @@ function GunHud.hide(_self)
 		return
 	end
 	setOn(false)
-	watching = false
+	watching, bare = false, false
 	ammoLabel.Visible, statusLabel.Visible = false, false
 	scope.Visible = false
 end
@@ -255,7 +258,7 @@ function GunHud.watch(_self, code: any, spread: Spread, aimAlpha: number, pellet
 		return
 	end
 	if not watching then
-		watching = true
+		watching, bare = true, false
 		setOn(true)
 		ammoLabel.Visible, statusLabel.Visible = false, false
 		crosshair.frame.Visible = true
@@ -263,6 +266,31 @@ function GunHud.watch(_self, code: any, spread: Spread, aimAlpha: number, pellet
 	local look = watched(code)
 	showScope(scoped, look)
 	crosshair:update(look, CrosshairView.aim(spread, aimAlpha, pellets or 0), pellets ~= nil, scoped, sight)
+end
+
+-- Called every frame while the knife is out: our crosshair, at rest, without the ammo. hidePlain() puts it away.
+local EXACT: Spread = { still = 0, moving = 0, all = 0, fire = 0, heat = 0 }
+function GunHud.plain(_self)
+	if not gui then
+		return
+	end
+	if not bare then
+		bare, watching = true, false
+		setOn(true)
+		ammoLabel.Visible, statusLabel.Visible = false, false
+		scope.Visible = false
+		crosshair.frame.Visible = true
+	end
+	crosshair:update(CrosshairSettings.current(), CrosshairView.aim(EXACT, 0, 0), false, false)
+end
+
+-- Puts that away, unless a gun taken out instead already has the crosshair. Returns whether it did.
+function GunHud.hidePlain(self): boolean
+	if not bare then
+		return false
+	end
+	self:hide()
+	return true
 end
 
 -- Called every frame while a gun is out. `pellets` is how wide a shotgun's fan out, in degrees; `sight`: it has a holosight.

@@ -535,6 +535,17 @@ end
 
 local SET_DOWN_REACH = 7 -- studs below the head a drone is still put on the floor
 
+-- Called by AbilityController: the left button has gone down with a gadget in hand, which `gadget` follows when the hands
+-- have done it. Only for whoever watches them through their eyes to see (SpectateItemController).
+function AbilityService.startGadget(_self, player: Player)
+	local tool = Held.get(player)
+	if not living(player) or not tool or not CollectionService:HasTag(tool, "Gadget") or tool:GetAttribute("Using") or GrenadeService:isLocked(player) then
+		return
+	end
+	tool:SetAttribute("Using", true)
+	task.delay(1.2, tool.SetAttribute, tool, "Using", nil)
+end
+
 -- Called by AbilityController: the left button with a gadget in hand (once the arm has put it down or thrown it).
 function AbilityService.gadget(self, player: Player, origin: any, direction: any)
 	local from = aim(self, player, origin, direction)
@@ -604,6 +615,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 			tool:Destroy()
 		elseif not tool:GetAttribute("Thrown") then
 			tool:SetAttribute("Thrown", true)
+			tool:SetAttribute("Using", nil) -- (its detonator isn't)
 			self.networker:fireAll("handled", Bodies.idOf(player), "C4")
 			lob(from, "C4", Vector3.new(0.9, 0.5, 1.2), Config.C4, function(body)
 				body.CanQuery = true -- so bullets hit it (shot)
@@ -655,10 +667,13 @@ end
 
 -- An agent ability may be used when it was bought (a charge left, or paid for already this round), its
 -- cooldown is over and the round isn't in its buy phase. Free ones only wait for the buy phase and a Dropcam.
-local function ready(player: Player, key: string): boolean
+-- `opening`: only taking it out, which in the buy phase those placed from a map may be too, to look and mark.
+local OPENS_EARLY: { [string]: boolean } = { Crackers = true, Airstrike = true, Shroud = true }
+local function ready(player: Player, key: string, opening: boolean?): boolean
 	-- the buy phase locks every ability but the Dropcam's mounting, free ones too: it can be put up and looked
 	-- through (dropping and blowing it are held back in AgentAbilities)
-	local locked = heldBack(player, player:GetAttribute("Ability" .. key)) and player:GetAttribute("Ability" .. key) ~= "Dropcam"
+	local name = player:GetAttribute("Ability" .. key)
+	local locked = heldBack(player, name) and name ~= "Dropcam" and not (opening and OPENS_EARLY[name])
 	if locked or pilots[player] or GraverobberAbility.used(player, key) or player:GetAttribute("Ability" .. key) == "Stolen" then
 		return false -- ("Stolen": a Graverobber with nothing in the stack)
 	end
@@ -724,7 +739,7 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 		return -- in a bear trap: this doesn't get them out of it (nor does the Grapple: GrappleAbility)
 	end
 	if phase == "equip" then
-		if not ready(player, key) then
+		if not ready(player, key, true) then
 			return
 		end
 		AgentAbilities.hold(player, name)
@@ -921,7 +936,7 @@ function AbilityService.init(self)
 	unsent = Instance.new("Camera")
 	unsent.Name = "Unsent"
 	unsent.Parent = workspace
-	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone, self.pry })
+	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone, self.startGadget, self.pry })
 	-- pressing Play in Studio: every ability free, any of them on Q or E (the AbilityTest screen)
 	local function testing(player: Player)
 		if not FLAGS.testing() then

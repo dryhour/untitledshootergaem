@@ -381,6 +381,7 @@ local function press()
 		stoop(root, spot.Position)
 	end
 	using = new
+	AbilityController.networker:fire("startGadget")
 end
 
 -- Where the hands are in that by now.

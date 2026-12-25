@@ -230,7 +230,7 @@ end
 -- The open map (M, MinimapController): the minimap made big in the middle of the screen, showing all of the map,
 -- where a point can be pinged (Z, PingController). It is moved into a screen of its own, over every other one, with
 -- the rest of the screen dimmed behind it.
-local OPEN_SIZE = 0.82 -- of the screen's height
+local OPEN_SIZE = 2 / 3 -- of the screen's height
 local OPEN_ORDER = 100 -- over every other screen (the highest of the rest is 40)
 local DIM = 0.45 -- how see-through the dark over the rest of the screen is
 local opened = false

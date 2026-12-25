@@ -1,6 +1,7 @@
 -- The buttons on a phone or tablet: a cluster under the right thumb, and the ability bar, which can be tapped. Roblox's own
 -- thumbstick walks, and dragging anywhere else (or from FIRE) looks around. Each button presses what its key would
 -- (Keybinds.press), and only shows while that would do something. It also makes room for them in the HUD.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,10 +22,12 @@ local New = require(Components:WaitForChild("New"))
 local Parts = require(Components:WaitForChild("Parts"))
 local Hud = require(script.Parent.Hud)
 local HudSway = require(script.Parent.HudSway)
+local MatchScreens = require(script.Parent.MatchScreens)
 local Minimap = require(script.Parent.Minimap)
 local Settings = require(script.Parent.Settings)
 
 local CLUSTER = 0.72 -- of the screen's height: the square in the bottom right corner the buttons are in
+local LEAST, MOST = 330, 440 -- but at least this many pixels (or all of the height), and at most: fingers don't grow with it
 local ORDER = 45 -- over the views of the Dropcam and the drone, under a flashbang's white
 local MAP_ORDER = 200 -- and the button that closes the map, over it
 local SETTLE = 0.15 -- seconds a press has to reach the action before it counts as switched off
@@ -136,8 +139,6 @@ local function build()
 		AnchorPoint = Vector2.new(1, 1),
 		BackgroundTransparency = 1,
 		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.fromScale(CLUSTER, CLUSTER),
-		SizeConstraint = Enum.SizeConstraint.RelativeYY,
 	}
 	cluster.Parent = gui
 
@@ -151,27 +152,28 @@ local function build()
 	})
 	round("Jump", 0.62, 0.86, 0.19, always)
 	round("Crouch", 0.86, 0.88, 0.16, always, { toggle = always })
-	round("Reload", 0.62, 0.36, 0.15, live("Reload"))
-	round("Swap", 0.84, 0.36, 0.15, function()
+	round("Reload", 0.62, 0.36, 0.16, live("Reload"))
+	round("Swap", 0.84, 0.36, 0.16, function()
 		return not Keybinds.live("CamDetonate")
 	end)
-	round("CamDrop", 0.62, 0.36, 0.15, live("CamDrop"))
-	round("CamDetonate", 0.84, 0.36, 0.15, live("CamDetonate"))
+	round("CamDrop", 0.62, 0.36, 0.16, live("CamDrop"))
+	round("CamDetonate", 0.84, 0.36, 0.16, live("CamDetonate"))
 	round("Use", 0.38, 0.76, 0.16, function()
 		return BombController:claims()
 	end)
 	round("PickUp", 0.38, 0.76, 0.16, function()
 		return not BombController:claims() and InventoryController:offering()
 	end)
-	round("Leaderboard", 0.42, 0.2, 0.12, live("Leaderboard"), { toggle = always })
-	round("Map", 0.58, 0.2, 0.12, Minimap.canOpen)
-	round("Ping", 0.74, 0.2, 0.12, live("Ping"))
-	round("Shop", 0.9, 0.2, 0.12, buying)
-	round("Drop", 0.9, 0.2, 0.12, function()
+	round("Leaderboard", 0.42, 0.2, 0.14, live("Leaderboard"), { toggle = always })
+	round("Map", 0.58, 0.2, 0.14, Minimap.canOpen)
+	round("Ping", 0.74, 0.2, 0.14, live("Ping"))
+	round("Shop", 0.9, 0.2, 0.14, buying)
+	round("Drop", 0.9, 0.2, 0.14, function()
 		return not buying()
 	end)
-	round("SpectatePrevious", 0.55, 0.62, 0.2, live("SpectatePrevious"))
-	round("SpectateNext", 0.82, 0.62, 0.2, live("SpectateNext"))
+	-- (in the places of Ping and Shop, which the dead don't have: the combat report is under them)
+	round("SpectatePrevious", 0.74, 0.2, 0.14, live("SpectatePrevious"))
+	round("SpectateNext", 0.9, 0.2, 0.14, live("SpectateNext"))
 
 	-- the ability bar: a button over each of its diamonds
 	local bar = Hud.parts().abilityBar
@@ -243,28 +245,108 @@ local function hideJump(touchGui: Instance)
 	end
 end
 
--- The abilities and the ammo move out from under the buttons, and go back for a mouse or a controller.
+-- Everything in the HUD has its place for the screen: what is bigger on a short one (Parts.boost) moves out of the way of
+-- the rest, and on a touch screen the abilities, the ammo and the credits move out from under the buttons and the
+-- thumbstick. For a mouse or a controller on a screen that isn't short, all of it is where it was made.
+local STICK = 110 -- pixels from the left that a phone's thumbstick takes
+local nameLimit = Instance.new("UITextSizeConstraint")
 local places: { [GuiObject]: UDim2 } = {}
+local function put(part: GuiObject, goal: (UDim2) -> UDim2)
+	places[part] = places[part] or HudSway.rest(part)
+	HudSway.place(part, goal(places[part]))
+end
+
 local function arrange()
 	local parts = Hud.parts()
 	local touch = Keybinds.device() == "Touch"
 	local screen = workspace.CurrentCamera.ViewportSize
-	-- the bar ends where the cluster's buttons begin (it is 0.4 of the height wide, in a HUD padded by 0.025 a side)
-	local x = ((screen.X - screen.Y * (CLUSTER * 0.7 + 0.2)) / math.max(screen.X, 1) - 0.025) / 0.95
-	x = math.clamp(x, 0.42, 0.7)
-	local left = x - 0.2 * screen.Y / math.max(screen.X, 1) - 0.02
-	for part, goal in {
-		[parts.abilityBar.frame] = UDim2.fromScale(x, 0.8),
-		[parts.ammo] = UDim2.fromScale(left, 1),
-		[parts.gunStatus] = UDim2.fromScale(left, 0.94),
-	} do
-		if touch then
-			places[part] = places[part] or HudSway.rest(part)
-			HudSway.place(part, goal)
-		elseif places[part] then
-			HudSway.place(part, places[part])
-		end
+	if screen.X < 1 or screen.Y < 1 then
+		return
 	end
+	local room = math.max(gui.AbsoluteSize.Y, 1)
+	local side = math.clamp(room * CLUSTER, math.min(room, LEAST), MOST)
+	cluster.Size = UDim2.fromOffset(side, side)
+
+	local big = Parts.boost()
+	local rise = 0.2 * (big - 1) -- the ability bar is that much taller (it is 0.2 of the HUD high)
+	local x, left = 0.5, 0
+	if not touch then
+		rise += 0.08 * (big - 1) -- the names of its keys are under it
+	end
+	if touch then
+		-- the bar ends where the cluster's buttons begin (it is twice as wide as high, in a HUD with a padding all round)
+		local wide = 0.4 * 0.915 * big * screen.Y
+		x = (screen.X - side * 0.7 - 6 - wide / 2) / screen.X
+		left = (x - wide / 2 / screen.X - 0.015 - 0.025) / 0.95
+		x = math.clamp((x - 0.025) / 0.95, 0.36, 0.7)
+	end
+	put(parts.abilityBar.frame, function()
+		return UDim2.fromScale(x, 0.8 - rise)
+	end)
+	put(parts.status, function(at)
+		return UDim2.fromScale(x, at.Y.Scale - rise)
+	end)
+	put(parts.prompts, function(at)
+		return UDim2.fromScale(at.X.Scale, at.Y.Scale - rise)
+	end)
+	local up = rise + (if touch and Parts.compact() then 0.19 else 0) -- on a phone the combat report reaches this far left
+	for _, part in { parts.spectateName, parts.spectateHint } do
+		put(part, function(at)
+			return UDim2.fromScale(at.X.Scale, at.Y.Scale - up)
+		end)
+	end
+	put(parts.bombNotice.frame, function(at)
+		return UDim2.fromScale(at.X.Scale, 0.15 + (at.Y.Scale - 0.15) * big)
+	end)
+	put(parts.ammo, function(at)
+		return if touch then UDim2.fromScale(left, 1) else at
+	end)
+	put(parts.gunStatus, function(at)
+		return UDim2.fromScale(if touch then left else at.X.Scale, (if touch then 0.94 else at.Y.Scale) - 0.06 * (math.min(big, 1.2) - 1))
+	end)
+	-- its name is on two lines, as wide as there is room beside the thumbstick
+	local small = touch and Parts.compact()
+	local label = parts.gunStatus :: TextLabel
+	local around = label.Parent
+	local box = if around and around:GetAttribute("GlitchWrap") then around :: GuiObject else label
+	local share = ((left * 0.95 + 0.025) * screen.X - STICK) / (0.95 * screen.X) / big
+	box.Size = if small then UDim2.fromScale(math.clamp(share, 0.08, 0.16), 0.055) else UDim2.fromScale(0.16, 0.03)
+	label.TextYAlignment = if small then Enum.TextYAlignment.Bottom else Enum.TextYAlignment.Center
+	nameLimit.MaxTextSize = 12
+	nameLimit.Parent = if small then label else nil
+	if not touch then
+		put(parts.credits, function(at)
+			return at
+		end)
+	end
+	-- the top bar is in the middle, between the buttons at the top left and as much on the other side; or on a phone, where
+	-- that isn't enough, in the middle of what is left between them and the Settings button
+	local from = Parts.topLeft() + 8
+	local middle, wide = screen.X / 2, screen.X - from * 2
+	if Parts.compact() then
+		local to = screen.X - (if touch then 114 else 18)
+		middle, wide = (from + to) / 2, to - from
+	end
+	parts.topBar.fit(wide)
+	put(parts.topBar.frame, function(at)
+		return at + UDim2.fromOffset(math.round(middle - screen.X / 2), 0)
+	end)
+end
+
+-- On a touch screen the credits are under the minimap, out of the way of the thumbstick. (It is moved, and has a size
+-- they can set, so this looks every frame.)
+local function placeCredits()
+	local parts = Hud.parts()
+	local map = parts.minimap.frame :: GuiObject
+	if Keybinds.device() ~= "Touch" or Minimap.isOpen() then
+		return
+	end
+	local screen = map.Parent :: ScreenGui
+	local tall = 0.05 * 0.915 * Parts.boost() * screen.AbsoluteSize.Y
+	local y = map.AbsolutePosition.Y + map.AbsoluteSize.Y - screen.AbsolutePosition.Y - 0.05 * screen.AbsoluteSize.Y + tall + 2
+	put(parts.credits, function()
+		return UDim2.fromOffset(0, math.round(y))
+	end)
 end
 
 local function showing(): boolean
@@ -273,6 +355,7 @@ local function showing(): boolean
 		and not MouseController.free
 		and not Settings.isOpen()
 		and not ReplayLog.active
+		and not MatchScreens.isOver()
 end
 
 local FOR_THE_DEAD = { SpectateNext = true, SpectatePrevious = true, Leaderboard = true, Map = true }
@@ -287,9 +370,16 @@ local function update()
 		bar.button.Position = UDim2.fromOffset(at.X - gui.AbsolutePosition.X, at.Y - gui.AbsolutePosition.Y)
 		bar.button.Size = UDim2.fromOffset(size.X, size.Y)
 	end
+	placeCredits()
+	-- the scoreboard is as wide as the screen, so the others are out of its way meanwhile (but not what is held down)
+	local scores = Keybinds.pressing("Leaderboard")
 	for _, item in items do
-		local visible = show and (alive or FOR_THE_DEAD[item.id] == true) and item.shown()
+		local clear = not scores or item.on or item.id == "Leaderboard"
+		local visible = show and clear and (alive or FOR_THE_DEAD[item.id] == true) and item.shown()
 		item.button.Visible = visible
+		if item.id == "Leaderboard" then -- beside the scoreboard while that is up
+			item.button.Position = UDim2.fromScale(if scores then 0.9 else 0.42, 0.2)
+		end
 		-- let go of when it goes away, or when what it had pressed was switched off (another weapon taken out)
 		local settled = os.clock() - (item.since or 0) > SETTLE
 		if item.on and (not visible or (settled and not Keybinds.pressing(item.id))) then
@@ -319,6 +409,9 @@ function TouchControls.start(_self)
 	end)
 	Keybinds.onChanged(arrange)
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(arrange)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(arrange)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
+	arrange()
 	task.delay(1, arrange) -- once everything in the HUD is in its place
 	RunService.PreRender:Connect(update)
 end

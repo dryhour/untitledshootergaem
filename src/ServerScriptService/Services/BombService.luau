@@ -6,7 +6,6 @@
 -- it all away and puts out a new one for the next round.
 -- BombController shows it and asks to plant and defuse; everything is decided here.
 local CollectionService = game:GetService("CollectionService")
-local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -26,6 +25,7 @@ local DamageService = require(script.Parent.DamageService)
 local DeathService = require(script.Parent.DeathService)
 local GrenadeService = require(script.Parent.GrenadeService)
 local TeamService = require(script.Parent.TeamService)
+local BotSpots = require(script.Parent.Parent.Modules.BotSpots)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local TICK = 0.05
@@ -234,7 +234,7 @@ local function solid(): RaycastParams
 	return params
 end
 
--- Where one that landed at `landing` should hover: there, if an attacker (a bot too, so without jumping) can walk to it
+-- Where one that landed at `landing` should hover: there, if an attacker (a bot too: see BotSpots.find) can get to it
 -- from their spawn, or else on the floor beside it, or else at `safe`. Yields.
 local function reachable(landing: Vector3?, safe: Vector3): Vector3
 	local map = CurrentMap.get()
@@ -244,10 +244,10 @@ local function reachable(landing: Vector3?, safe: Vector3): Vector3
 	elseif not spawn then
 		return landing
 	end
-	local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5.5, AgentCanJump = false })
+	local paths = BotSpots.newPaths()
 	local function walkable(place: Vector3): boolean
-		local ok = pcall(path.ComputeAsync, path, spawn.Position, place)
-		return ok and path.Status == Enum.PathStatus.Success
+		local way = BotSpots.find(paths, spawn.Position, place)
+		return way ~= nil and math.abs(way[#way].Position.Y - place.Y) < 3 -- (not just to the foot of what it is on)
 	end
 	if walkable(landing) then
 		return landing
@@ -552,10 +552,14 @@ local function syncCrouch()
 	local old = crouchedOver
 	if old and old.Character then
 		old.Character:SetAttribute(CharacterPose.BombCrouchAttribute, nil)
+		old.Character:SetAttribute(CharacterPose.DefuseAttribute, nil)
+		old.Character:SetAttribute(CharacterPose.PlantAttribute, nil)
 	end
 	crouchedOver = who
 	if character then
 		local over = use :: Use
+		-- (before the other, which starts the pose)
+		character:SetAttribute(if over.kind == "defuse" then CharacterPose.DefuseAttribute else CharacterPose.PlantAttribute, workspace:GetServerTimeNow())
 		character:SetAttribute(CharacterPose.BombCrouchAttribute, over.spot + Vector3.yAxis * (if over.kind == "defuse" then WORK_HEIGHT else 0.5))
 	end
 end

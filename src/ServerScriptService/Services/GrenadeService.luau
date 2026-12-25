@@ -477,17 +477,24 @@ local function isLocked(player: Player): boolean
 end
 
 -- Called by GrenadeController: the pin is out. From here it goes off after Fuse, whatever happens.
-function GrenadeService.cook(self, player: Player)
+-- `lob`: with the right button. The tool says so for whoever watches them through their eyes (SpectateItemController).
+function GrenadeService.cook(self, player: Player, lob: any)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local tool = Held.get(player)
-	if not humanoid or humanoid.Health <= 0 or not root or not tool or not CollectionService:HasTag(tool, "Grenade") then
+	if not humanoid or humanoid.Health <= 0 or not root or not tool then
 		return
 	end
-	if cooking[player] or isLocked(player) then
+	local pulled = if lob == true then "Lob" else "Throw"
+	if CollectionService:HasTag(tool, "SmokeGrenade") and not isLocked(player) then
+		tool:SetAttribute("PinPulled", pulled) -- that is all: one of these can be held ready, and put away again
 		return
 	end
+	if not CollectionService:HasTag(tool, "Grenade") or cooking[player] or isLocked(player) then
+		return
+	end
+	tool:SetAttribute("PinPulled", pulled)
 	thrown += 1
 	local grenade: Live = { id = thrown, player = player, tool = tool, root = root, conns = {}, flight = nil, exploded = false, smoke = false, flash = tool:GetAttribute("Kind") == "Flash" }
 	cooking[player] = grenade
@@ -564,6 +571,11 @@ function GrenadeService.throw(self, player: Player, direction: Vector3, lob: any
 end
 
 function GrenadeService.init(self)
+	Held.onChanged(function(_who, _now, was)
+		if was and was:HasTag("SmokeGrenade") then
+			was:SetAttribute("PinPulled", nil)
+		end
+	end)
 	self.networker = Networker.server.new("GrenadeService", self, {
 		self.cook,
 		self.throw,

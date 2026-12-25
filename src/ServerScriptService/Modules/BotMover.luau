@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterCollider = require(Shared.CharacterCollider)
+local CharacterPose = require(Shared.CharacterPose)
 local Config = require(Shared.MovementConfig)
 local Simulation = require(Shared.MovementSimulation)
 
@@ -36,6 +37,7 @@ type Body = {
 	push: Vector3?, -- the way it keeps going through the air after a jump over something
 	grounded: boolean,
 	held: boolean, -- moved by someone else for now (a Rift trip)
+	drop: number, -- how far crouching over the bomb has lowered it, studs (their other crouching doesn't)
 	sent: Vector3, -- the velocity written last frame, to spot one set from outside
 }
 
@@ -44,7 +46,7 @@ local bodies: { [Model]: Body } = {}
 local BotMover = {}
 
 local function standHeight(body: Body): number
-	return body.root.Size.Y / 2 + body.humanoid.HipHeight
+	return body.root.Size.Y / 2 + body.humanoid.HipHeight - body.drop
 end
 
 -- Takes `character` over: from now on only this moves it.
@@ -70,6 +72,7 @@ function BotMover.attach(character: Model)
 		jump = false,
 		grounded = false,
 		held = false,
+		drop = 0,
 		sent = Vector3.zero,
 	}
 	character.Destroying:Connect(function()
@@ -216,9 +219,13 @@ local function step(body: Body, dt: number)
 	if root:GetAttribute("Frozen") then -- before a deathmatch begins
 		body.want, body.jump, body.push = Vector3.zero, false, nil
 	end
-	local stand = standHeight(body)
 	local position = root.Position
-	local feet = position.Y - stand
+	local feet = position.Y - standHeight(body)
+	-- down over the bomb and up again, its feet staying where they are: clients crouch it by how low its body is
+	local low = if body.character:GetAttribute(CharacterPose.BombCrouchAttribute) then Config.CrouchDrop else 0
+	body.drop += math.clamp(low - body.drop, -Config.CrouchRate * dt, Config.CrouchRate * dt)
+	local stand = standHeight(body)
+	position = Vector3.new(position.X, feet + stand, position.Z)
 
 	-- a velocity set from outside since last frame is where this one starts
 	local actual = root.AssemblyLinearVelocity

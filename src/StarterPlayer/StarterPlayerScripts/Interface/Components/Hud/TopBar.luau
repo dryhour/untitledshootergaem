@@ -121,6 +121,7 @@ function TopBar.new()
 	local glow = Parts.textGlow(Parts.White, 0, 1.71)
 	glow.ZIndex = 4 -- over the clock's diamond, under the words
 	glow.Parent = planted
+	local aspect = Parts.aspect(15)
 	local edges = Parts.fade(0, 0.4809, 0.3292, 1, 0.4973, 1, 0.6981, 0.9563, 1, 0.4481)
 	local frame: Frame = New "Frame" {
 		Name = "TopBar",
@@ -145,7 +146,7 @@ function TopBar.new()
 			Parts.aspect(),
 			planted,
 		},
-		Parts.aspect(15),
+		aspect,
 		status,
 		ourScore,
 		theirScore,
@@ -185,7 +186,22 @@ function TopBar.new()
 			list[index].frame.Visible = false
 		end
 	end
-	return {
+	local bar = { size = frame.Size } -- when it is open
+
+	-- No wider than `width` pixels: a shorter bar, a little taller for its width.
+	function bar.fit(width: number)
+		local screen = frame.Parent :: ScreenGui
+		local room = screen.AbsoluteSize.X * 0.95 -- (the HUD's padding)
+		local short = room * 0.55 > width
+		aspect.AspectRatio = if short then 11 else 15
+		local open = frame.Size == bar.size
+		bar.size = scale(if short then width / room else 0.55, 1)
+		if open then
+			frame.Size = bar.size
+		end
+	end
+
+	local made = {
 		frame = frame,
 		ourScore = ourScore,
 		theirScore = theirScore,
@@ -194,6 +210,10 @@ function TopBar.new()
 		planted = planted,
 		setTeam = setTeam,
 	}
+	for name, value in made do
+		(bar :: any)[name] = value
+	end
+	return bar :: typeof(bar) & typeof(made)
 end
 
 return TopBar

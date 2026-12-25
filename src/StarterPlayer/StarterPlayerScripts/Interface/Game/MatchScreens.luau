@@ -23,6 +23,7 @@ local MatchScreens = {}
 
 local lobby: Frame, lobbyCount: TextLabel
 local ending: Frame, endBanner: any, endScore: TextLabel, endLine: TextLabel, endBlur: BlurEffect
+local placeEnding: () -> ()
 local ended = false -- the end is on the screen
 local toast: Frame, toastInside: Frame, toastText: TextLabel
 local toastId = 0
@@ -33,10 +34,16 @@ local HEIGHT = 34 -- pixels; the text is this less the prompt's padding (5 above
 local LINE = HEIGHT - 10
 local SIDES = 0.1 -- of the width, the prompt's padding either side of its text
 
+-- How big they are: no wider than the screen, however long the line.
+local function popupSize(): number
+	return if Parts.compact() then 0.8 else Parts.pixels()
+end
+
 -- A HUD prompt for a line of text, hidden: the box grows (Pop), the text in it doesn't. `position` is of its top
 -- middle.
 local function popup(gui: ScreenGui, name: string, color: Color3, position: UDim2): (Frame, Frame, TextLabel)
 	local prompt = Prompt.new(color, { Name = name, Position = position, Size = UDim2.fromOffset(0, HEIGHT) })
+	Parts.fit(popupSize).Parent = prompt.frame
 	prompt.frame.Parent = gui
 	return prompt.frame, prompt.inside, prompt.label
 end
@@ -44,7 +51,8 @@ end
 -- A prompt is as wide as its line.
 local function sizeFor(text: string): UDim2
 	local bounds = TextService:GetTextSize(text, LINE, Enum.Font.GothamBold, Vector2.new(10000, LINE))
-	return UDim2.fromOffset(math.ceil(bounds.X / (1 - SIDES * 2)), HEIGHT)
+	local most = workspace.CurrentCamera.ViewportSize.X * 0.96 / popupSize()
+	return UDim2.fromOffset(math.min(math.ceil(bounds.X / (1 - SIDES * 2)), most), HEIGHT)
 end
 
 local built = false
@@ -69,6 +77,7 @@ local function build()
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(440, 190),
 	})
+	Parts.fit().Parent = card
 	UI.text(card, "WAITING FOR PLAYERS", 26, { Position = UDim2.fromOffset(0, 36), TextXAlignment = Enum.TextXAlignment.Center })
 	UI.text(card, `Type "{Config.StartWord}" in chat to start the match`, 17, {
 		Position = UDim2.fromOffset(0, 84),
@@ -112,19 +121,34 @@ local function build()
 		TextScaled = true,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0.67),
-		Size = UDim2.fromScale(0.5, 0.019),
+		Size = UDim2.fromScale(0.5, 0.019 * Parts.boost()),
 		TextTransparency = 1,
 		ZIndex = 3,
 		Parent = ending,
 	}
+	placeEnding = function() -- under the banner, which is a bigger part of a phone's screen
+		local screen = math.max(over.AbsoluteSize.Y, 1)
+		local under = math.max(0.56, 0.4 + 105 * Banner.size(screen) / screen + 0.02)
+		endScore.Position = UDim2.fromScale(0.5, under)
+		endLine.Position = UDim2.fromScale(0.5, under + 0.11)
+		endLine.Size = UDim2.fromScale(0.5, 0.019 * Parts.boost())
+	end
+	over:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeEnding)
 	endBlur = Instance.new("BlurEffect")
 	endBlur.Name = "MatchEndBlur"
 	endBlur.Size = 0
 	endBlur.Enabled = false
 	endBlur.Parent = Lighting
 
-	toast, toastInside, toastText = popup(gui, "Toast", UI.Theirs, UDim2.new(0.5, 0, 1, -150 - HEIGHT))
-	receipt, receiptInside, receiptText = popup(gui, "Receipt", Parts.White, UDim2.new(0.5, 0, 0, 96))
+	toast, toastInside, toastText = popup(gui, "Toast", UI.Theirs, UDim2.new())
+	Parts.onScreen(toast, function() -- over the ability bar and the prompts
+		local up = if Parts.compact() then 190 else 150 * Parts.pixels()
+		toast.Position = UDim2.new(0.5, 0, 1, -up - HEIGHT * popupSize())
+	end)
+	receipt, receiptInside, receiptText = popup(gui, "Receipt", Parts.White, UDim2.new())
+	Parts.onScreen(receipt, function()
+		receipt.Position = UDim2.new(0.5, 0, 0, if Parts.compact() then 84 else 96 * Parts.pixels())
+	end)
 end
 
 -- The waiting screen; `players` nil hides it.
@@ -188,6 +212,7 @@ function MatchScreens.ending(title: string?, won: boolean?, mine: number?, their
 		return
 	end
 	ended = true
+	placeEnding()
 	RoundResult.hide(true)
 	local slow = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	ending.BackgroundTransparency = 1
@@ -207,6 +232,11 @@ function MatchScreens.ending(title: string?, won: boolean?, mine: number?, their
 		drift(won)
 	end
 	Audio.play(if won == false then "MatchLost" else "MatchWon")
+end
+
+-- The end of the match is up.
+function MatchScreens.isOver(): boolean
+	return ended
 end
 
 -- What the last round paid, at the top of the screen. With `seconds`, it is put up for that long; without, the

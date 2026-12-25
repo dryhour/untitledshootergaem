@@ -286,6 +286,14 @@ function Audio.again(player: AudioPlayer, pitch: { number }?)
 	player:Play()
 end
 
+-- What it is in (a gun in our hands) is about to go: if it is playing it is still heard to its end, and then it goes.
+function Audio.finish(player: AudioPlayer)
+	if player.IsPlaying and not player.Looping then
+		player.Parent = SoundService
+		cleanUp(player)
+	end
+end
+
 -- Fades it out over `seconds`, and that is the end of it.
 function Audio.fade(player: AudioPlayer, seconds: number)
 	TweenService:Create(player, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Volume = 0 }):Play()

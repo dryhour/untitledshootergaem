@@ -1,10 +1,13 @@
 -- Look down in first person and you see your own feet. The real body stays hidden; what is drawn is a fake copy of
--- the hips and legs that is moved onto the real ones every frame, so it walks, slides and jumps with the body.
+-- the hips and legs that is moved onto the real ones every frame, so it walks and slides with the body, and its feet stand
+-- on the ground as theirs do (Shared/CharacterPose). In the air it goes by CharacterPose.aloft.
 -- (The arms are the viewmodel's.)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local PlayerBody = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("PlayerBody"))
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 
 local camera = workspace.CurrentCamera
 local player = Players.LocalPlayer
@@ -21,10 +24,15 @@ local COPIED = {
 local TURN = CFrame.identity -- each fake part turned on the spot: CFrame.Angles(0, math.pi, 0) is half way round
 local FIRST_PERSON = 4 -- studs: the camera is this close to the root part or nearer
 
+local BLEND = 0.12 -- seconds the legs take from the ground's pose to the air's, and back
+
 local FeetController = {}
 
 local folder: Folder
-local pairs_: { { real: BasePart, fake: BasePart, grounded: CFrame? } } = {}
+-- `shown`: where it is, from the root part; `from`: where it was as we last left the ground or landed
+local pairs_: { { real: BasePart, fake: BasePart, shown: CFrame?, from: CFrame? } } = {}
+local wasAirborne = false
+local changedAt = -math.huge -- os.clock() of that
 local shownFor: Model? = nil
 local shownLooks: any = nil -- the agent whose looks they were copied with (Shared/AgentLooks)
 local shownBody: any = nil -- which of the new bodies it wore then (Shared/PlayerBody), nil for the old one
@@ -114,17 +122,33 @@ local function update()
 	end
 	-- in the air the legs hold the pose they had on the ground: the jump and fall animations don't play on them
 	local airborne = humanoid.FloorMaterial == Enum.Material.Air
+	local now = os.clock()
+	if airborne ~= wasAirborne then
+		wasAirborne, changedAt = airborne, now
+		for _, pair in pairs_ do
+			pair.from = pair.shown
+		end
+	end
+	local aloft = if airborne then CharacterPose.aloft(character :: Model) else nil
+	local blend = math.clamp((now - changedAt) / BLEND, 0, 1)
+	blend *= blend * (3 - 2 * blend)
 	for _, pair in pairs_ do
 		if pair.real.Parent then
 			if pair.fake.Color ~= pair.real.Color then -- the agent's tint comes after the body (BodyTintController)
 				pair.fake.Color = pair.real.Color
 			end
-			if airborne and pair.grounded then
-				pair.fake.CFrame = root.CFrame * pair.grounded * TURN
-			else
-				pair.grounded = root.CFrame:ToObjectSpace(pair.real.CFrame)
-				pair.fake.CFrame = pair.real.CFrame * TURN
+			local at = root.CFrame:ToObjectSpace(pair.real.CFrame)
+			if airborne then
+				-- (what the agent wears goes with the limb it is on)
+				local limb = if pair.real.Parent == character then pair.real else pair.real.Parent :: BasePart
+				local place = aloft and aloft[limb.Name]
+				at = if place then place * limb.CFrame:ToObjectSpace(pair.real.CFrame) else pair.shown or at
 			end
+			if blend < 1 and pair.from then
+				at = pair.from:Lerp(at, blend)
+			end
+			pair.shown = at
+			pair.fake.CFrame = root.CFrame * at * TURN
 		end
 		pair.real.LocalTransparencyModifier = 1 -- the real ones stay hidden
 	end

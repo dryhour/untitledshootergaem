@@ -182,7 +182,7 @@ function MultiKill.show(kills: number)
 	current += 1
 	local this = current
 	local gui = holder.Parent :: ScreenGui
-	scale.Scale = math.clamp(gui.AbsoluteSize.Y / SCREEN, 0.55, 1.6)
+	scale.Scale = math.clamp(gui.AbsoluteSize.Y / SCREEN, 0.7, 3)
 	holder.Visible = true
 
 	title.Text = tier.Name

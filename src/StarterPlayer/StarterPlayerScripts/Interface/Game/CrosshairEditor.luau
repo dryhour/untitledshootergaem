@@ -19,6 +19,8 @@ local CrosshairView = require(Components:WaitForChild("Hud"):WaitForChild("Cross
 
 local WIDTH, HEIGHT = 860, 600
 local FILL = 0.92 -- of the screen, at most
+local SMALL, SMALL_FILL = 0.72, 0.96 -- on a phone: how big it is, and it is as high as the screen lets it be
+local LESS = 90 -- and how much lower its preview is, for the profiles under it
 local LEFT = 250 -- how wide the column with the preview and the profiles is
 local EDGE = 16
 local ROW = 38
@@ -39,6 +41,10 @@ type Row = {
 
 local panel: Frame
 local scale: UIScale
+local height = HEIGHT -- of the panel
+local less = 0 -- how much lower the preview is now
+local previewBox: Frame
+local under: { GuiObject } = {} -- what is under the preview
 local changed: () -> () -- has it saved
 local tab = 1
 local tabButtons: { TextButton } = {}
@@ -589,7 +595,9 @@ local function showProfiles()
 end
 
 local function addProfiles(column: Frame)
-	Style.text(15, { Text = "PROFILES", Position = UDim2.fromOffset(0, 246), Size = UDim2.new(1, 0, 0, 20) }).Parent = column
+	local title = Style.text(15, { Text = "PROFILES", Position = UDim2.fromOffset(0, 246), Size = UDim2.new(1, 0, 0, 20) })
+	title.Parent = column
+	table.insert(under, title)
 	list = New "ScrollingFrame" {
 		Name = "Profiles",
 		BackgroundTransparency = 1,
@@ -599,6 +607,7 @@ local function addProfiles(column: Frame)
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 	}
 	list.Parent = column
+	table.insert(under, list)
 
 	local sure = false -- Delete was clicked once
 	local deleteButton: TextButton
@@ -694,6 +703,7 @@ local function addPreview(column: Frame)
 		},
 	}
 	box.Parent = column
+	previewBox = box
 	-- the crosshair keeps its true size however the panel is scaled
 	previewScale = New "UIScale" {}
 	local holder = New "Frame" {
@@ -738,6 +748,7 @@ local function addPreview(column: Frame)
 			TextSize = 12,
 			Parent = column,
 		})
+		table.insert(under, button)
 		button.Activated:Connect(function()
 			local on
 			if index == 1 then
@@ -758,7 +769,25 @@ end
 local function step()
 	local gui = panel.Parent :: ScreenGui
 	local room = gui.AbsoluteSize
-	scale.Scale = math.max(math.min(room.X * FILL / WIDTH, room.Y * FILL / HEIGHT, 1.6), 0.3)
+	local small = Parts.compact()
+	if small then
+		scale.Scale = math.max(math.min(room.X * SMALL_FILL / WIDTH, SMALL), 0.3)
+		height = room.Y * SMALL_FILL / scale.Scale
+	else
+		scale.Scale = math.max(math.min(room.X * FILL / WIDTH, room.Y * FILL / HEIGHT, math.max(1.6, Parts.pixels())), 0.3)
+		height = HEIGHT
+	end
+	local shorter = if small then LESS else 0
+	if shorter ~= less then
+		local by = shorter - less
+		less = shorter
+		previewBox.Size -= UDim2.fromOffset(0, by)
+		lens.Size -= UDim2.fromOffset(by, by)
+		for _, part in under do
+			part.Position -= UDim2.fromOffset(0, by)
+		end
+		list.Size += UDim2.fromOffset(0, by)
+	end
 	previewScale.Scale = 1 / scale.Scale
 
 	local look = current()
@@ -936,7 +965,7 @@ function CrosshairEditor.setOpen(_self, open: boolean)
 		CrosshairEditor:refresh()
 		step()
 		stepping = stepping or RunService.RenderStepped:Connect(step)
-		Pop.open(panel, UDim2.fromOffset(WIDTH, HEIGHT))
+		Pop.open(panel, UDim2.fromOffset(WIDTH, height))
 	else
 		if stepping then
 			stepping:Disconnect()

@@ -112,10 +112,15 @@ function Banner.new(gui: ScreenGui, spec: Spec)
 	}, Banner)
 end
 
+-- How big it is drawn, on a screen this high.
+function Banner.size(height: number): number
+	return math.clamp(height / SCREEN, 0.7, 3)
+end
+
 function Banner.show(self: any, title: string, line: string, color: Color3)
 	self.shown += 1
 	local gui = self.frame.Parent :: ScreenGui
-	local scale = math.clamp(gui.AbsoluteSize.Y / SCREEN, 0.5, 1.6)
+	local scale = Banner.size(gui.AbsoluteSize.Y)
 	self.scale.Scale = scale
 	-- (scaled about its middle, so its ends come short of the screen's: made wider by as much)
 	local frame = self.frame

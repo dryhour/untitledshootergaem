@@ -140,6 +140,9 @@ local function unequip(swapping: boolean?)
 	for _, conn in gun.conns do
 		conn:Disconnect()
 	end
+	for _, voice in gun.fireSounds do
+		Audio.finish(voice) -- the last shots ring out, though the gun is put away
+	end
 	ViewmodelController:destroy(gun.viewmodel)
 	setToolHidden(gun.tool, false)
 	gun = nil

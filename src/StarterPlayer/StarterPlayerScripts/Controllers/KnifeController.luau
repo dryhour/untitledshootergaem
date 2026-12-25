@@ -4,6 +4,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bodies = require(Shared:WaitForChild("Bodies"))
@@ -18,7 +19,9 @@ local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Audio = require(Shared:WaitForChild("Audio"))
+local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
+local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
 local EffectsController = require(script.Parent.EffectsController)
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
@@ -156,6 +159,9 @@ local function putAway()
 		ViewmodelController:destroy(viewmodel)
 		viewmodel = nil
 	end
+	if GunHud:hidePlain() then
+		UserInputService.MouseIconEnabled = true
+	end
 	refreshInput()
 end
 
@@ -277,6 +283,10 @@ local function update(dt: number)
 	if not viewmodel then
 		leaned = Vector3.zero
 		return
+	end
+	if not ReplayLog.active then -- (the kill cam has the screen otherwise)
+		GunHud:plain() -- the crosshair stays, in place of the mouse's cursor, as with a gun
+		UserInputService.MouseIconEnabled = MouseController.free
 	end
 	-- not until it has been drawn, as guns can't fire until then (KnifeService checks it too)
 	if wanted and os.clock() - drawnAt >= KnifeSwing.DrawTime and os.clock() - swinger.swungAt >= Config.Interval then

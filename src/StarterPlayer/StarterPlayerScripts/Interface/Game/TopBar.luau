@@ -12,6 +12,7 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Audio = require(Shared:WaitForChild("Audio"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local BombHud = require(script.Parent.BombHud)
 local RollingText = require(script.Parent.RollingText)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
@@ -48,7 +49,6 @@ local bar: Frame
 local ourScore: TextLabel, theirScore: TextLabel, roundLabel: TextLabel, timer: TextLabel
 local planted: Frame -- the banner under the clock
 local credits: TextLabel
-local fullSize = UDim2.new() -- the bar's size when open
 local opened = false -- whether it has opened out for this game
 local OPEN_DELAY = 0 -- seconds before it opens (its glitch, Glitch, plays over it as it does)
 local OPEN_TIME = 0.6
@@ -116,11 +116,13 @@ local function update()
 	elseif not opened then
 		opened = true
 		-- the bar opens up along the X axis from its middle, at the start of the game
-		bar.Size = UDim2.new(0, 0, fullSize.Y.Scale, fullSize.Y.Offset)
+		local full = Hud.parts().topBar.size
+		bar.Size = UDim2.new(0, 0, full.Y.Scale, full.Y.Offset)
 		bar.ClipsDescendants = true -- only while it opens: the clock box hangs below the bar
-		local opening = TweenService:Create(bar, TweenInfo.new(OPEN_TIME, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, OPEN_DELAY), { Size = fullSize })
+		local opening = TweenService:Create(bar, TweenInfo.new(OPEN_TIME, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, OPEN_DELAY), { Size = full })
 		opening.Completed:Once(function()
 			bar.ClipsDescendants = false
+			bar.Size = Hud.parts().topBar.size
 		end)
 		opening:Play()
 	end
@@ -183,7 +185,6 @@ local function build()
 	ourScore, theirScore = top.ourScore, top.theirScore
 	ourScore.TextColor3, theirScore.TextColor3 = UI.Ours, UI.Theirs
 	RollingText.attach(timer) -- its characters roll in from the top as they change
-	fullSize = bar.Size
 	credits = parts.credits
 	HudSway.add(credits, 0.6)
 end
@@ -198,8 +199,6 @@ showGain = function(amount: number)
 		label.Name = "Gain"
 		label.BackgroundTransparency = 1
 		label.Size = UDim2.fromScale(1, 1)
-		label.AnchorPoint = Vector2.new(0, 1)
-		label.Position = UDim2.new(0, 0, 0, -2) -- above the credits
 		label.Font = credits.Font
 		label.TextSize = credits.TextSize
 		label.TextScaled = credits.TextScaled
@@ -212,6 +211,9 @@ showGain = function(amount: number)
 	gainId += 1
 	local id = gainId
 	label.Text = `+{UI.credits(amount)}`
+	local beside = Keybinds.device() == "Touch" -- there the minimap is right above them
+	label.AnchorPoint = Vector2.new(0, if beside then 0 else 1)
+	label.Position = if beside then UDim2.fromScale(0.3, 0) else UDim2.new(0, 0, 0, -2)
 	label.Visible = true
 	task.delay(5, function()
 		if gainId == id then

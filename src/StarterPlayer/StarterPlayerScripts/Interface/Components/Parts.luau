@@ -1,4 +1,7 @@
--- What the HUD's and the shop's components share: fonts, pictures, and the little pieces that come up again and again.
+-- What the HUD's and the shop's components share: fonts, pictures, the little pieces that come up again and again, and how
+-- big things are on each screen (see SCREEN).
+local GuiService = game:GetService("GuiService")
+
 local New = require(script.Parent.New)
 
 local Parts = {}
@@ -18,6 +21,57 @@ Parts.Muted = Color3.fromRGB(125, 129, 137)
 local GLOW = "rbxassetid://6673021984"
 local DOTS = "rbxassetid://12516780409"
 local TRIM = "rbxassetid://12364106853"
+
+-- Everything is drawn for a screen SCREEN high. What is sized in pixels keeps its size on a smaller one, where it would be too
+-- small to read, and grows on a bigger one (Parts.pixels). What is sized by the screen's height is made bigger again on a
+-- short one (Parts.boost). A phone, lying down, is `compact`: the screens with a lot on them are laid out anew for it.
+local SCREEN = 1080
+local SHORT = 700 -- a screen lower than this is short
+local COMPACT = 500
+local MOST = 1.6 -- the most that is made bigger on one
+local LOBBY = 66 -- pixels the "Back to lobby" button takes, with the gap before it
+local FAR = 1.25 -- on a TV, which is looked at from further away
+
+function Parts.compact(): boolean
+	return workspace.CurrentCamera.ViewportSize.Y < COMPACT
+end
+
+function Parts.boost(): number
+	return math.clamp(SHORT / math.max(workspace.CurrentCamera.ViewportSize.Y, 1), 1, MOST)
+end
+
+-- How big a pixel of what is drawn is. `need`: what has to fit, in drawn pixels; it is smaller where that doesn't.
+function Parts.pixels(need: Vector2?): number
+	local room = workspace.CurrentCamera.ViewportSize
+	local size = math.max(room.Y / SCREEN * (if GuiService:IsTenFootInterface() then FAR else 1), 1)
+	if need then
+		size = math.min(size, room.X / need.X, room.Y / need.Y)
+	end
+	return math.max(size, 0.1)
+end
+
+-- How far right the buttons at the top left reach: Roblox's, and our own "Back to lobby" beside them (LobbyController).
+function Parts.topLeft(): number
+	return GuiService.TopbarInset.Min.X + LOBBY
+end
+
+-- Calls `fit` now, and whenever the screen changes, for as long as `owner` is there.
+function Parts.onScreen(owner: Instance, fit: () -> ())
+	local changed = workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	owner.Destroying:Once(function()
+		changed:Disconnect()
+	end)
+	fit()
+end
+
+-- A UIScale that is always what `size` returns (Parts.pixels, unless it is given).
+function Parts.fit(size: (() -> number)?): UIScale
+	local scale: UIScale = New "UIScale" { Name = "Fit" }
+	Parts.onScreen(scale, function()
+		scale.Scale = (size or Parts.pixels)()
+	end)
+	return scale
+end
 
 -- A gradient's transparency: time, value, time, value, ...
 function Parts.fade(...: number): NumberSequence

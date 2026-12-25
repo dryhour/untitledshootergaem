@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 local Crates = require(script.Parent.Crates)
 local Market = require(script.Parent.Market)
 local PointsShop = require(script.Parent.PointsShop)
+local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 
 local player = Players.LocalPlayer
 
@@ -34,6 +35,7 @@ local function buildCareer(body: Frame): (Frame, TextLabel)
 	text.Font = Enum.Font.GothamBold
 	text.TextSize = 22
 	text.LineHeight = 1.5
+	Parts.fit().Parent = text
 	text.Parent = page
 	page.Parent = body
 	return page, text

@@ -3,7 +3,7 @@
 --     reaches further than the one that opens it, and both take a moment, so it doesn't flicker at the edge.
 --   Touch: a wider tab is pressed to open it; pressing it again, or anywhere else, closes it.
 --   Gamepad: Y opens and closes it, B closes it.
--- Sidebar.new(gui) returns { content (put things in it), badge(text), isOpen(), hold(on) (stays as it is),
+-- Sidebar.new(gui), where `gui` is all of the screen, scaled by Parts.pixels, returns { content (put things in it), badge(text), isOpen(), hold(on) (stays as it is),
 -- onMoved (called with whether it is open now, and how wide it is) }.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
 local Style = require(script.Parent.Parent.Crates.Style)
 
 local Sidebar = {}
@@ -24,7 +25,7 @@ local AWAY = 28 -- and this far outside the open bar closes it
 local OPEN_AFTER, CLOSE_AFTER = 0.06, 0.22 -- seconds it has to be there first
 local SLIDE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
-function Sidebar.new(gui: ScreenGui)
+function Sidebar.new(gui: GuiObject)
 	local open, held = false, false
 	local self = { onMoved = nil :: ((boolean, number) -> ())? }
 
@@ -145,7 +146,7 @@ function Sidebar.new(gui: ScreenGui)
 		end
 		local right = gui.AbsolutePosition.X + gui.AbsoluteSize.X
 		local top = bar.AbsolutePosition.Y
-		local reach = if open then WIDTH + AWAY else NEAR
+		local reach = (if open then WIDTH + AWAY else NEAR) * Parts.pixels()
 		local there = mouse.X >= right - reach and mouse.Y >= top - (if open then AWAY else 0)
 		if there == open then
 			since = 0

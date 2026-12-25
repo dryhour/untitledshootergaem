@@ -106,7 +106,10 @@ local function dropOf(player: any, character: Model, root: BasePart): number
 	if type(known) == "number" then
 		return known
 	end
-	local crouched = character:GetAttribute(CharacterPose.CrouchAttribute) == true and not Roster.isBot(player)
+	-- (bots only come down over the bomb: BotMover)
+	local crouched = if Roster.isBot(player)
+		then character:GetAttribute(CharacterPose.BombCrouchAttribute) ~= nil
+		else character:GetAttribute(CharacterPose.CrouchAttribute) == true
 	return if crouched then MovementConfig.CrouchDrop else 0
 end
 

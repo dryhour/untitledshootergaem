@@ -261,6 +261,10 @@ local function wrapped(label: TextLabel): Frame?
 	label.Rotation = 0
 	label.LayoutOrder = 0
 	label.SizeConstraint = Enum.SizeConstraint.RelativeXY
+	local fit = label:FindFirstChild("Fit") -- (Hud's, which makes it bigger on a short screen)
+	if fit then
+		fit.Parent = wrap
+	end
 	label.Parent = wrap
 	return wrap
 end

@@ -2,6 +2,7 @@ local TweenService = game:GetService("TweenService")
 
 local Components = script.Parent.Parent
 local New = require(Components.New)
+local Parts = require(Components.Parts)
 local Theme = require(script.Parent.Theme)
 local Header = require(script.Parent.Header)
 local TeamTable = require(script.Parent.TeamTable)
@@ -12,6 +13,8 @@ local CLOSE = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local DISPLAY_ORDER = 28
 local MOST = Vector2.new(0.5, 0.6) -- of the screen, at most (its height never goes over two thirds)
 local SCREEN = 1080 -- it is drawn at its own size on a screen this high, however few are in it
+local MOST_SMALL = 0.94 -- of the height, on a phone, where it is over everything
+local SETTINGS = 108 -- pixels a phone's Settings button takes at the right, which it stays clear of
 local GAP = 10 -- between the header and the teams
 
 local Window = {}
@@ -20,6 +23,9 @@ local Window = {}
 local function fitScale(rows: number): number
 	local size = workspace.CurrentCamera.ViewportSize
 	local height = Theme.Margin * 2 + Header.Height + (GAP + TeamTable.Heading) * 2 + rows * (Theme.RowHeight + Theme.RowGap)
+	if Parts.compact() then
+		return math.max(math.min((size.X - SETTINGS * 2) / Theme.Width, size.Y * MOST_SMALL / height, 1), 0.1)
+	end
 	return math.max(math.min(size.X * MOST.X / Theme.Width, size.Y * MOST.Y / height, size.Y / SCREEN), 0.1)
 end
 
