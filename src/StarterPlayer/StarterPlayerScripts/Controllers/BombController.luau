@@ -312,11 +312,10 @@ function BombController.plantedAt(_self): Vector3?
 	return if bomb and bomb.phase == "planted" then bomb.position else nil
 end
 
--- Called by BombService: the carrier has started planting it. Two quiet beeps, for whoever is near; the whole map only hears
--- it once it is planted (changed).
+-- Called by BombService: the carrier has started planting it. The beeps of its keys, for whoever is near; the whole map only
+-- hears it once it is planted (changed).
 function BombController.planting(_self, position: Vector3)
 	Audio.play("BombPlanting", position)
-	task.delay(0.18, Audio.play, "BombPlanting", position)
 end
 
 -- Called by BombService: a defender has started on it.
@@ -721,6 +720,7 @@ function BombController.start(self)
 	if not FLAGS.TEAMS_ENABLED then
 		return
 	end
+	Audio.keep({ "BombPlanted" }) -- not a moment late
 	local context = Instance.new("InputContext")
 	context.Name = "BombContext"
 	action(context, "Use", { "Use", Enum.KeyCode.DPadUp })

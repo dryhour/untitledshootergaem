@@ -118,7 +118,7 @@ return {
 			Color = Color3.fromRGB(225, 105, 35),
 			Guns = {
 				{ Gun = "Makarova", Kind = "Pistol" },
-				{ Gun = "Uzi", Kind = "SMG", Price = 500 },
+				{ Gun = "1887", Kind = "Shotgun", Price = 500 },
 				{ Gun = "FAL", Kind = "Battle Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Bear Trap", Item = "BearTrap", Price = 200 },

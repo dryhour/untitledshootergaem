@@ -45,8 +45,9 @@ return {
 	EarRinging = { Volume = 3, SkipIn = { Ring1 = 3 } }, -- that one takes about this long to build up
 
 	-- The bomb
-	BombPlanted = { Near = 1000, Far = 2000, Acoustics = false }, -- the whole map hears it
-	BombPlanting = { Sound = "BombTick", Near = 8, Far = 60 }, -- someone starting to plant it: only heard close by
+	-- it is down: an alarm, just as loud all over the map (Pro Sound Effects)
+	BombPlanted = { Asset = "rbxassetid://9118805673", Near = 5000, Far = 10000, Volume = 2, Acoustics = false },
+	BombPlanting = { Sound = "BombPlanted", Near = 8, Far = 60 }, -- someone typing its code in, planting it: only heard close by
 	BombDefuse = { Near = 60, Far = 300, Volume = 2 }, -- carries further and louder than the tick
 	BombTick = { Near = 15, Far = 140 },
 	BombSet = { Sound = "CoverHit", Near = 15, Far = 120, Pitch = { 0.6, 0.65 }, Volume = 1.2 }, -- its stakes going into the floor
