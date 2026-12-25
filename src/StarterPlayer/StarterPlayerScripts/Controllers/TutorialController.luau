@@ -1,5 +1,7 @@
 -- The tutorial's words on screen (TutorialService puts them on us as attributes): which exercise and how long it has
 -- left, what to do, and how it is going. {Reload} and the like become the key of that binding.
+-- Its defenders (tagged TutorialEnemy) are plain dummies until they are dressed and posed here, as players' bodies are.
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -7,6 +9,8 @@ local RunService = game:GetService("RunService")
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
+local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
 local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local ContentController = require(script.Parent:WaitForChild("ContentController"))
@@ -25,7 +29,33 @@ local function words(name: string): string?
 	end))
 end
 
+local function dress(enemy: Instance)
+	if not enemy:IsA("Model") then
+		return
+	end
+	CharacterPose.add(enemy, function()
+		return 0 -- looking level
+	end)
+	enemy.Destroying:Once(function()
+		CharacterPose.remove(enemy)
+	end)
+	for _ = 1, 40 do
+		local humanoid = enemy:FindFirstChildOfClass("Humanoid")
+		if not enemy.Parent or (humanoid and humanoid.Health <= 0) then
+			return
+		end
+		if AgentLooks.dress(enemy, enemy:GetAttribute("Agent") :: string?) then
+			return
+		end
+		task.wait(0.25) -- its looks aren't here yet
+	end
+end
+
 function TutorialController.start(self)
+	CollectionService:GetInstanceAddedSignal("TutorialEnemy"):Connect(dress)
+	for _, enemy in CollectionService:GetTagged("TutorialEnemy") do
+		task.spawn(dress, enemy)
+	end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Tutorial"
 	gui.DisplayOrder = 30

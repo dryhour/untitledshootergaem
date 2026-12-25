@@ -167,7 +167,7 @@ function TeamService.areTeammates(_self, a: Player?, b: Player?): boolean
 end
 
 function TeamService.init(_self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	for _, side in SIDES do
@@ -176,6 +176,9 @@ function TeamService.init(_self)
 		team.TeamColor = side.color
 		team.AutoAssignable = false -- assign() does it
 		team.Parent = Teams
+	end
+	if not FLAGS.TEAMS_ENABLED then
+		return -- TutorialService puts them on the attackers
 	end
 	Players.PlayerAdded:Connect(assign)
 	Roster.onAdded(assign)

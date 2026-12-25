@@ -638,6 +638,8 @@ local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
 				table.insert(caught, { who = Bodies.idOfBody(character) or character, at = root.Position })
 				if target.player then
 					stun(target.player, root)
+				else
+					root:SetAttribute("SlowUntil", now() + info.SlowTime) -- the tutorial's defenders go by it
 				end
 			end
 		end

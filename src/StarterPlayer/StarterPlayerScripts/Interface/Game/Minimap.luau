@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local Hud = require(script.Parent.Hud)
+local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
@@ -1729,7 +1730,8 @@ function Minimap.start(_self)
 	end)
 	while true do
 		holder.Visible = os.clock() - heard < STALE and Hud.picked()
-			and not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial")
+			-- (the tutorial's own server is on the map this shows; a copy of it elsewhere isn't)
+			and (not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial") or FLAGS.MODE == "tutorial")
 		if opened and not holder.Visible then
 			Minimap.setOpen(false)
 		end

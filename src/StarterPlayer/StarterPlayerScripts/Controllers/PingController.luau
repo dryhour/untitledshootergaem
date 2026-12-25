@@ -81,7 +81,7 @@ function PingController.init(self)
 end
 
 function PingController.start(_self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	local context = Instance.new("InputContext")

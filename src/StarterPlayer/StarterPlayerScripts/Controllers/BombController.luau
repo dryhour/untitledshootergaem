@@ -649,7 +649,8 @@ local function update(dt: number)
 	-- the bomb's time left goes in the clock at the top (TopBar); the banner is for what just happened
 	local planted = now ~= nil and now.phase == "planted"
 	BombHud.left = if planted then math.max(endsAt - time, 0) else nil
-	BombHud.banner(if time < noticeUntil then notice else nil, noticeColor)
+	-- (the tutorial has its own words there)
+	BombHud.banner(if time < noticeUntil and not player:GetAttribute("InTutorial") then notice else nil, noticeColor)
 
 	-- in the middle: what holding the button does, and how far along it is
 	local current = using
@@ -697,14 +698,14 @@ local function welcome()
 end
 
 function BombController.init(self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	self.networker = Networker.client.new("BombService", self)
 end
 
 function BombController.start(self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	Audio.keep({ "BombPlanted" }) -- not a moment late

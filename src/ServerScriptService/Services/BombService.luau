@@ -69,7 +69,9 @@ local botWait = 0 -- seconds bots leave this one alone once it has landed
 local botsAt = 0 -- os.clock() from when they may take it: not while it is still falling
 local moving = Vector3.zero -- how the carrier was going, and their body's push, for when they die
 
-local BombService = {}
+local BombService = {
+	fuse = nil :: number?, -- seconds from planted to the explosion, in place of Config.Fuse (TutorialService)
+}
 
 local function living(player: Player): BasePart?
 	local character = player.Character
@@ -533,7 +535,7 @@ function BombService.updateUse(self, now: number)
 	local look = current.root.CFrame.LookVector
 	facing = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
 	position = current.spot
-	at = now + Config.Fuse
+	at = now + (self.fuse or Config.Fuse)
 	planter = player
 	self:enter("planted")
 	self:tellAll()
@@ -600,7 +602,7 @@ function BombService.ready(self, player: Player)
 end
 
 function BombService.init(self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	self.networker = Networker.server.new("BombService", self, {
