@@ -1,6 +1,6 @@
 -- Ghost's two abilities.
 -- Eye (E): a white orb floats off the way he looks for a second and hangs there a moment. Whichever enemy it can see on the
--- way, not through walls or smoke, is pinged and outlined for his team, once each.
+-- way, not through walls or smoke, is pinged and highlighted for his team, once each.
 -- Experience (Q): he leaves his body where it stands and goes on ahead as a ghost (AbilityService.haunt walks it, as it does a
 -- drone). Both can be shot.
 -- Every screen draws the orb and the ghost itself (GhostController).
@@ -58,7 +58,7 @@ local function eye(id: string, player: any, from: Vector3, to: Vector3, seconds:
 			local head = character:FindFirstChild("Head")
 			if sees(at, root.Position) or (head and head:IsA("BasePart") and sees(at, head.Position)) then
 				caught[character] = true
-				AgentAbilities.reveal(player, target, info.Reveal)
+				AgentAbilities.reveal(player, target, info.Reveal, true)
 				PingService:mark(player, root.Position)
 			end
 		end

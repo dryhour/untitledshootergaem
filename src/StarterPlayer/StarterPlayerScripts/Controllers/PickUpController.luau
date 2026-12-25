@@ -12,7 +12,7 @@ local TAG = "PickUp"
 local CLOSE = 4 -- studs away it needn't be looked at
 local AHEAD = 0.55 -- and further off, how nearly we have to look at it (1 is right at it)
 local GADGETS = { BearTrap = "BEAR TRAP", C4 = "C4" }
-local ABILITIES = { Dropcam = "DROPCAM", Fog = "MIST", Coffin = "COFFIN", Shock = "SHOCK", WaterWall = "WATER WALL" }
+local ABILITIES = { Dropcam = "DROPCAM", Fog = "MIST", Shock = "SHOCK", WaterWall = "WATER WALL" }
 
 local player = Players.LocalPlayer
 

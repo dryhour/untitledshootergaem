@@ -360,7 +360,7 @@ local function tooEarly(): boolean
 	return RoundController:refuseThrow()
 end
 
--- Where a bear trap would go: on the floor right under us, facing the way we look.
+-- Where a bear trap would go: on the floor just in front of us, facing the way we look.
 local function trapFrame(root: BasePart): CFrame?
 	local spot, facing = Aim.trapSpot(root.Position, camera.CFrame.LookVector, root.CFrame.LookVector)
 	if not spot then
@@ -403,7 +403,7 @@ local function press()
 			return -- no floor under us: it stays in hand
 		end
 		new.spot, new.root = spot, root
-		stoop(root, spot.Position + spot.LookVector * 0.6) -- (right under us we would look between our own feet)
+		stoop(root, spot.Position)
 	end
 	using = new
 	AbilityController.networker:fire("startGadget")
@@ -630,7 +630,8 @@ local function update(dt: number)
 		yaw = ahead + math.clamp(off, -1.5, 1.5) -- (never so far that it would turn the other way)
 		local want = CFrame.fromOrientation(0, yaw, 0).LookVector
 		heading, turning = DroneWalk.haunt(heading, turning, want, info, dt)
-		DroneWalk.step(state, heading, walkSpeed, Config.Drone.Gravity, dt, GrenadeFlight.params())
+		local look = CFrame.fromOrientation(pitch, yaw, 0).LookVector
+		DroneWalk.float(state, heading, walkSpeed, look.Y, info, dt, GrenadeFlight.params())
 		local real = part.Position - Vector3.yAxis * (info.Up - DroneWalk.HALF)
 		if (real - state.position).Magnitude > 12 then
 			state.position, state.fall = real, 0
@@ -640,7 +641,7 @@ local function update(dt: number)
 		camera.CFrame = CFrame.lookAlong(state.position + Vector3.yAxis * (info.Eyes - DroneWalk.HALF), heading) * CFrame.Angles(pitch, 0, 0) * CFrame.Angles(0, 0, turning * 0.05)
 		if os.clock() >= nextSteer then
 			nextSteer = os.clock() + STEER_EVERY
-			AbilityController.networker:fire("steer", heading, want)
+			AbilityController.networker:fire("steer", heading, look)
 		end
 		GhostController:view(left)
 		return

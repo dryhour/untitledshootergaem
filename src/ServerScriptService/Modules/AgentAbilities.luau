@@ -1969,16 +1969,16 @@ local function moving(target: Target): boolean
 	return Vector3.new(relative.X, 0, relative.Z).Magnitude > Config.Scan.Moving
 end
 
-local function reveal(caster: Player, target: Target, seconds: number?)
+local function reveal(caster: Player, target: Target, seconds: number?, highlight: boolean?)
 	local shown = seconds or Config.Scan.Reveal
-	-- the caster's team sees a live outline through walls; whoever was caught is told
+	-- the caster's team sees a live outline through walls (`highlight`: all of them lit up); whoever was caught is told
 	for _, other in Players:GetPlayers() do
 		if other == caster or TeamService:areTeammates(caster, other) then
-			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), shown)
+			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), shown, highlight)
 		end
 	end
 	if target.player then
-		kit.networker:fire(target.player, "scannedMe", shown)
+		kit.networker:fire(target.player, "scannedMe", shown, highlight)
 		kit.reveal(target.player, shown)
 	end
 end

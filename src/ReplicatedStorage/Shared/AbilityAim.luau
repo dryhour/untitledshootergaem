@@ -210,15 +210,16 @@ local function floorAhead(head: Vector3, way: Vector3, ahead: number, margin: nu
 	return nil
 end
 
--- Where a bear trap goes: the floor right under someone whose root is at `at` (nil without one), and which way it faces.
+-- Where a bear trap goes: the floor just in front of someone whose root is at `at`, or under them if that isn't level with
+-- where they stand (nil without either), and which way it faces.
 -- `forward`: the way they face, for when they look straight down.
 function AbilityAim.trapSpot(at: Vector3, direction: Vector3, forward: Vector3): (Hit?, Vector3)
 	local way = flat(direction) or flat(forward) or Vector3.zAxis
-	local floor = CoverBreak.raycast(at, Vector3.yAxis * -ARM, GrenadeFlight.params())
-	if floor and floor.Normal.Y > FLOOR and not AbilityAim.barrier(floor.Instance) then
-		return floor, way
+	local ahead, under = floorAhead(at, way, Config.BearTrap.Ahead, 1), floorAhead(at, way, 0, 0)
+	if ahead and (not under or math.abs(ahead.Position.Y - under.Position.Y) < 1.5) then
+		return ahead, way
 	end
-	return nil, way
+	return under, way
 end
 
 -- The floor they look at within `reach`: past that, or at a wall (`margin` studs off it), the floor below there.

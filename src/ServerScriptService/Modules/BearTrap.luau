@@ -89,7 +89,7 @@ local function free(trap: Trap)
 	trap.victim, trap.root, trap.humanoid, trap.pryFrom = nil, nil, nil, nil
 end
 
--- Called by AbilityService: puts one on the floor right under `player`, who looks along `direction`. Whether there is any.
+-- Called by AbilityService: puts one on the floor in front of `player`, who looks along `direction`. Whether there is any.
 function BearTrap.place(player: any, root: BasePart, direction: Vector3): boolean
 	local spot, facing = Aim.trapSpot(root.Position, direction, root.CFrame.LookVector)
 	if not spot then

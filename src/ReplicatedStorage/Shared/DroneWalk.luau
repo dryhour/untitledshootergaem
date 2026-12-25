@@ -81,6 +81,53 @@ function DroneWalk.haunt(heading: Vector3, turning: number, want: Vector3, info:
 	return CFrame.Angles(0, turning * dt, 0):VectorToWorldSpace(heading), turning
 end
 
+-- One step of a ghost's: on along `heading`, floating. `up`: how far up it looks (-1 to 1), which takes it higher
+-- (AbilityConfig.Experience). state.fall is how fast it is rising.
+local FALL = 16 -- studs a second at most, down from higher than it can climb
+local LEVEL = 0.08 -- looking up less than this is looking ahead
+type Floats = { Hover: number, Rise: number, Climb: number, Sink: number, Eyes: number }
+function DroneWalk.float(state: State, heading: Vector3, speed: number, up: number, info: Floats, dt: number, params: RaycastParams)
+	local tall = info.Eyes - HALF + 0.5 -- from its middle here to the top of its head
+	local down = workspace:Raycast(state.position + Vector3.yAxis, Vector3.yAxis * -60, params)
+	local height = if down then state.position.Y - HALF - down.Position.Y else info.Rise -- (over nothing it stays as high)
+	local step = heading * speed * dt
+	-- its head meets something it could go under: it waits there while it sinks
+	local duck = false
+	if height > 0.05 then
+		local head = workspace:Spherecast(state.position + Vector3.yAxis * (tall - 0.4), 0.4, step + heading * 0.6, params)
+		if head and not workspace:Spherecast(state.position + Vector3.yAxis * (RADIUS - HALF + STEP), RADIUS, step + heading * 0.6, params) then
+			duck = true
+			step = Vector3.zero
+		end
+	end
+	across(state, step, params)
+	local wish
+	if duck then
+		wish = -FALL * 1.5
+	elseif height < info.Hover then
+		wish = (info.Hover - height) * 10 + math.max(up, 0) * info.Climb
+	elseif up > LEVEL or height > info.Rise then
+		wish = math.clamp((info.Rise - height) * 6, -FALL, math.max(up, 0) * info.Climb)
+	else
+		wish = -math.min(info.Sink + math.max(-up, 0) * info.Climb, (height - info.Hover) * 6)
+	end
+	state.fall += (wish - state.fall) * math.min(dt * (if duck then 30 else 10), 1)
+	local rise = state.fall * dt
+	local above = workspace:Raycast(state.position, Vector3.yAxis * (tall + math.max(rise, 0)), params)
+	if above then
+		rise = math.min(rise, above.Distance - tall)
+		state.fall = math.min(state.fall, 0)
+	end
+	local to = state.position.Y + rise
+	-- never into the floor (there may be another under it by now)
+	local floor = workspace:Raycast(state.position + Vector3.yAxis, Vector3.yAxis * -(1 + HALF + math.max(-rise, 0)), params)
+	if floor and floor.Normal.Y > 0.5 then
+		to = math.max(to, floor.Position.Y + HALF)
+	end
+	state.position = Vector3.new(state.position.X, to, state.position.Z)
+	state.grounded = false
+end
+
 -- A jump, if it is on the floor. Whether it jumped.
 function DroneWalk.jump(state: State, speed: number): boolean
 	if not state.grounded then

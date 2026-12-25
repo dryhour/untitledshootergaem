@@ -210,7 +210,7 @@ end
 function BearTrapController.holding(_self, held: boolean, at: CFrame?, part: number?)
 	placing = if held then part else nil
 	if hint then
-		hint.set(if not held then nil elseif part then { { "LET GO", "CANCEL" } } else { { "HOLD LMB", "PLACE UNDER YOU" } })
+		hint.set(if not held then nil elseif part then { { "LET GO", "CANCEL" } } else { { "HOLD LMB", "PLACE" } })
 	end
 	if held and at and not ghost then
 		buildGhost()

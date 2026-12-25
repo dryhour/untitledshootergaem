@@ -160,20 +160,22 @@ return {
 	-- come within Wide and Deep studs of its middle, along its jaws and across them, and no more than High over the floor,
 	-- loses Damage and is stuck until they have pulled it off, Pry seconds of holding Use. A bullet sets it off. Shut on
 	-- nobody it lies there Fade seconds more.
-	BearTrap = { Open = 1.1, Wide = 1.7, Deep = 1.4, High = 1.3, Damage = 25, Pry = 2, Fade = 4 },
+	-- It goes Ahead studs in front of her, or nearer with a wall or an edge there.
+	BearTrap = { Ahead = 2.2, Open = 1.1, Wide = 1.7, Deep = 1.4, High = 1.3, Damage = 25, Pry = 2, Fade = 4 },
 	-- Coffin: a wall of grave dirt that comes up out of the floor in Rise seconds, at most Reach studs away and no nearer than
 	-- Near: Wide, High and Deep studs (lower under a ceiling, but not under Least; it goes on into walls beside it). Enemies' bullets take its Health; a blast
 	-- within Blast studs breaks it.
 	Coffin = { Reach = 14, Near = 4.5, Wide = 20, High = 7.7, Deep = 1.8, Least = 3, Rise = 0.7, Health = 350, Blast = 9 },
 	-- Initiator 3 (Ghost)
 	-- Eye: a white orb that floats off the way they look for Time seconds at Speed studs a second, hangs there Stay seconds and
-	-- is gone. Every enemy it can see within Reach studs, all round it, is pinged and outlined for Reveal seconds.
-	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 50, Reveal = 3, Cooldown = 35 },
+	-- is gone. Every enemy it can see within Reach studs, all round it, is pinged and highlighted, through walls, for Reveal seconds.
+	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 90, Reveal = 3, Cooldown = 35 },
 	-- Experience: they leave their body where it stands for Time seconds and look round as a ghost, which only goes forward, at
 	-- Speed (running is 25), and comes round to where they look a little late (Lag: how quickly it takes up a turn) and no faster than (at most
 	-- Turn radians a second). Shooting the ghost hurts them, as shooting their body does. Size: what is shot at; Up: its middle and Eyes: its eyes, over
-	-- where it walks.
-	Experience = { Time = 4, Speed = 38, Turn = 3.8, Lag = 10, Look = 1, Size = Vector3.new(2.2, 5, 1.6), Up = 2.4, Eyes = 4.2 },
+	-- where it walks. It floats Hover studs over the floor; looking up it climbs, as fast as Climb studs a second, to Rise studs over
+	-- the floor, and from there it comes down slowly (Sink), or quickly looking down.
+	Experience = { Time = 4, Speed = 38, Turn = 3.8, Lag = 10, Look = 1, Hover = 0.8, Rise = 5, Climb = 14, Sink = 2, Size = Vector3.new(2.2, 5, 1.6), Up = 2.4, Eyes = 4.2 },
 	-- Controller 2 (Reaper)
 	-- Shroud: one smoke grenade's cloud (GrenadeConfig), marked on the map as Fire Crackers are; it goes up Delay seconds after.
 	-- Anywhere: only the middle of it needs room, however narrow it is round that.

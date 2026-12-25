@@ -2083,7 +2083,8 @@ end
 -- Scan: someone it caught, and being caught
 ---------------------------------------------------------------------
 -- Called by AbilityService: our side's scan caught `character` moving. A live outline, through walls.
-function AbilityAim.scanned(_self, id: number?, seconds: number)
+-- `highlight` (Ghost's Eye): all of them lit up, standing still too.
+function AbilityAim.scanned(_self, id: number?, seconds: number, highlight: boolean?)
 	local character = if id then Bodies.of(id) else nil
 	if not character or not character.Parent then
 		return
@@ -2095,15 +2096,16 @@ function AbilityAim.scanned(_self, id: number?, seconds: number)
 	local outline = Instance.new("Highlight")
 	outline.Name = "ScanOutline"
 	outline.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop -- through walls
-	outline.FillTransparency = 1 -- just the outline
-	outline.OutlineColor = SCAN_SEEN
+	outline.FillTransparency = if highlight then 0.45 else 1 -- (a scan: just the outline)
+	outline.FillColor = Color3.fromRGB(255, 60, 60)
+	outline.OutlineColor = if highlight then Color3.new(1, 1, 1) else SCAN_SEEN
 	outline.OutlineTransparency = 0
 	outline.Parent = character
 	-- only while they are moving, and not through an ability wall
 	local watch = RunService.PreRender:Connect(function()
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local velocity = if root then root.AssemblyLinearVelocity else Vector3.zero
-		local moving = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > Config.Scan.Moving or math.abs(velocity.Y) > 2
+		local moving = highlight or Vector3.new(velocity.X, 0, velocity.Z).Magnitude > Config.Scan.Moving or math.abs(velocity.Y) > 2
 		outline.Enabled = moving and not (root and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position))
 	end)
 	outline.Destroying:Once(function()
@@ -2114,7 +2116,7 @@ function AbilityAim.scanned(_self, id: number?, seconds: number)
 	task.delay(0.12, playSound, "BombTick", 0.7, 2.6)
 	task.delay(seconds, function()
 		if outline.Parent then
-			local fade = TweenService:Create(outline, TweenInfo.new(0.3), { OutlineTransparency = 1 })
+			local fade = TweenService:Create(outline, TweenInfo.new(0.3), { OutlineTransparency = 1, FillTransparency = 1 })
 			fade:Play()
 			fade.Completed:Once(function()
 				outline:Destroy()
@@ -2123,8 +2125,11 @@ function AbilityAim.scanned(_self, id: number?, seconds: number)
 	end)
 end
 
--- Called by AbilityService: an enemy scan caught us.
-function AbilityAim.scannedMe(_self, seconds: number)
+-- Called by AbilityService: an enemy scan (or Eye: `highlight`) caught us.
+function AbilityAim.scannedMe(_self, seconds: number, highlight: boolean?)
+	if scannedGui then
+		scannedGui:SetAttribute("Word", if highlight then "HIGHLIGHTED" else nil)
+	end
 	scannedUntil = os.clock() + seconds
 	playSound("BombTick", 0.6, 1.4)
 end
@@ -2826,7 +2831,7 @@ function AbilityAim.start(_self)
 			local left = scannedUntil - os.clock()
 			scannedGui.Enabled = left > 0
 			if left > 0 then
-				(scannedGui:FindFirstChild("Words") :: TextLabel).Text = string.format("SCANNED  %.1f", left)
+				(scannedGui:FindFirstChild("Words") :: TextLabel).Text = string.format("%s  %.1f", scannedGui:GetAttribute("Word") or "SCANNED", left)
 			end
 		end
 		updateFeed()

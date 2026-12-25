@@ -37,7 +37,7 @@ local function wisps(parent: Instance, size: number, rate: number): ParticleEmit
 	local new = Instance.new("ParticleEmitter")
 	new.Texture = PUFF
 	new.Color = ColorSequence.new(PALE, COLD)
-	new.LightEmission, new.LightInfluence = 0.6, 0.3
+	new.LightEmission, new.LightInfluence = 0.1, 0.6 -- (mist, not a light: it piles up where a ghost stands)
 	new.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size * 0.5), NumberSequenceKeypoint.new(0.4, size), NumberSequenceKeypoint.new(1, size * 0.3) })
 	new.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.2, 0.7), NumberSequenceKeypoint.new(1, 1) })
 	new.Lifetime = NumberRange.new(0.5, 0.9)
@@ -180,7 +180,7 @@ local function update(dt: number)
 	for mark, ghost in ghosts do
 		if ghost.body.Parent and mark.Parent then
 			ghost.at = ghost.at:Lerp(where(ghost), 1 - math.exp(-dt * 16))
-			ghost.body:PivotTo(ghost.at)
+			ghost.body:PivotTo(ghost.at + Vector3.yAxis * math.sin(os.clock() * 4) * 0.15) -- (bobbing in the air)
 		end
 	end
 end
@@ -234,7 +234,7 @@ function GhostController.view(_self, left: number?)
 		tone.Parent = if left then workspace.CurrentCamera else nil
 	end
 	if left then
-		hint.set({ { "MOUSE", "TURN" }, { "LMB", "BACK TO BODY" } }, string.format("EXPERIENCE  %.1f", left))
+		hint.set({ { "MOUSE", "TURN" }, { "LOOK UP", "RISE" }, { "LMB", "BACK TO BODY" } }, string.format("EXPERIENCE  %.1f", left))
 	end
 end
 

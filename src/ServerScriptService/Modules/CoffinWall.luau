@@ -35,7 +35,7 @@ local function occupied(frame: CFrame, size: Vector3): boolean
 	return false
 end
 
--- It is gone: in pieces, or (taken back) down into the ground again.
+-- It is gone: in pieces, or (its owner has left) down into the ground again.
 local function drop(body: BasePart, how: string)
 	if walls[body] == nil then
 		return
@@ -85,9 +85,6 @@ AgentAbilities.handlers.Coffin = function(phase: string, cast: AgentAbilities.Ca
 		body.Parent = home
 	end
 	CollectionService:AddTag(body, TAG)
-	kit.pickUp(body, player, "Coffin", cast.key, function()
-		drop(body, "coffinSink")
-	end)
 	-- in the way once it is halfway up, and nobody is left where it stands
 	task.spawn(function()
 		task.wait(Config.Rise / 2)

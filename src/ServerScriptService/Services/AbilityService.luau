@@ -49,6 +49,7 @@ type Pilot = {
 	nextJump: number,
 	finished: () -> (),
 	turning: number?, -- a ghost (haunt): how fast it is coming round, radians a second. `move` is where it heads
+	up: number?, -- and how far up it looks, -1 to 1
 }
 
 local TUMBLE = math.pi * 1.5 -- radians a second a tossed charge turns over at
@@ -284,7 +285,7 @@ local function flat(vector: Vector3): Vector3?
 end
 
 -- Ghost's Experience: `player` leaves their body where it stands and goes on from there as a ghost, which is piloted as a drone
--- is, but always runs on ahead and comes round slowly to where they look (DroneWalk.haunt). It is over when its time is up, on
+-- is, but always runs on ahead and comes round slowly to where they look (DroneWalk.haunt), floating (DroneWalk.float). It is over when its time is up, on
 -- the left button, or with their life.
 local function haunt(self: any, player: Player, root: BasePart, direction: Vector3)
 	local info = Config.Experience
@@ -344,6 +345,7 @@ function AbilityService.steer(_self, player: Player, move: any, look: any)
 		pilot.move = Vector3.new(move.X, 0, move.Z)
 	end
 	pilot.facing = flat(look) or pilot.facing
+	pilot.up = if look.Magnitude > 0.1 and look.Magnitude < 1.01 then look.Unit.Y else 0
 end
 
 -- Called by AbilityController: the left button, while piloting. It goes off now.
@@ -380,7 +382,7 @@ local function update(self: any, dt: number)
 		if pilot.turning then
 			local info = Config.Experience
 			pilot.move, pilot.turning = DroneWalk.haunt(pilot.move, pilot.turning, pilot.facing, info, dt)
-			DroneWalk.step(pilot.state, pilot.move, pilot.speed, Config.Drone.Gravity, dt, params)
+			DroneWalk.float(pilot.state, pilot.move, pilot.speed, pilot.up or 0, info, dt, params)
 			pilot.part.CFrame = CFrame.lookAlong(pilot.state.position + Vector3.yAxis * (info.Up - DroneWalk.HALF), pilot.move)
 			continue
 		end
