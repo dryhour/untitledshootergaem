@@ -25,10 +25,21 @@ local tags: { [Player]: BillboardGui } = {}
 local hidden: { [Player]: { [Instance]: true } } = {}
 
 -- A faint red outline on the other team, only where we can see them (not through walls). A scan has its own,
--- stronger one through walls (AbilityAim.scanned: "ScanOutline"); the two sit side by side on the character.
+-- stronger one through walls (AbilityAim.scanned: "ScanOutline"), as has Reaper's fog. Only one is ever drawn on a body, so
+-- ours gives way to theirs.
 local OUTLINE_NAME = "EnemyOutline"
 local OUTLINE_COLOR = Color3.fromRGB(255, 50, 50)
 local outlines: { [Player]: Highlight } = {}
+
+local function litUp(character: Model?): boolean
+	for _, name in { "ScanOutline", "FogOutline" } do
+		local other = character and character:FindFirstChild(name)
+		if other and other:IsA("Highlight") and other.Enabled then
+			return true
+		end
+	end
+	return false
+end
 
 local function tagFor(other: Player): BillboardGui
 	local tag = tags[other]
@@ -148,7 +159,7 @@ local function updateOne(other: any, character: Model?)
 		local smoked = root ~= nil and SmokeController:blocks(workspace.CurrentCamera.CFrame.Position, root.Position)
 		-- nor through an ability wall
 		local walled = root ~= nil and SightWalls.blocks(workspace.CurrentCamera.CFrame.Position, root.Position)
-		setOutline(other, character, living ~= nil and living.Health > 0 and not teammate and not smoked and not walled and not RoundController:isMuted(other))
+		setOutline(other, character, living ~= nil and living.Health > 0 and not teammate and not smoked and not walled and not litUp(character) and not RoundController:isMuted(other))
 		local head = character and character:FindFirstChild("Head")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if teammate and head and humanoid and humanoid.Health > 0 then

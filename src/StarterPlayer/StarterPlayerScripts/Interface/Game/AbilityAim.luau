@@ -2083,9 +2083,18 @@ end
 -- Scan: someone it caught, and being caught
 ---------------------------------------------------------------------
 -- Called by AbilityService: our side's scan caught `character` moving. A live outline, through walls.
--- `highlight` (Ghost's Eye): all of them lit up, standing still too.
-function AbilityAim.scanned(_self, id: number?, seconds: number, highlight: boolean?)
-	local character = if id then Bodies.of(id) else nil
+-- `highlight` (Ghost's Eye): all of them lit up, standing still too. `who`: their id, or the body itself (a dummy's).
+function AbilityAim.scanned(_self, who: any, seconds: number, highlight: boolean?)
+	local function find(): Model?
+		return if typeof(who) == "Instance" then who else Bodies.of(who)
+	end
+	local character = find()
+	-- behind a wall we are not sent their body until the server hears of this (VisibilityService): it is on its way
+	local giveUp = os.clock() + 1
+	while who and not character and os.clock() < giveUp do
+		task.wait()
+		character = find()
+	end
 	if not character or not character.Parent then
 		return
 	end

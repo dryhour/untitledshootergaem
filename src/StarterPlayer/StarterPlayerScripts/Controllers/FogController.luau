@@ -102,8 +102,15 @@ local function fogOff(id: string)
 	end
 end
 
--- Someone the pink fog shows us, or no longer: `who` is their id, or the body itself (a dummy's).
+local marked: { [any]: true } = {} -- whoever it shows us now, by id
+
+-- Someone the pink fog shows us, or no longer: `who` is their id, or the body itself (a dummy's). A body we are only sent
+-- after this (it was behind a wall) is outlined as it comes.
 local function fogMark(who: any, on: boolean)
+	if who == nil then
+		return
+	end
+	marked[who] = if on then true else nil
 	local body = if typeof(who) == "Instance" then who else Bodies.of(who)
 	if not body then
 		return
@@ -165,6 +172,11 @@ function FogController.init(_self)
 end
 
 function FogController.start(_self)
+	Bodies.onAdded(function(id)
+		if marked[id] then
+			fogMark(id, true)
+		end
+	end)
 	RunService.Heartbeat:Connect(function(dt)
 		for _, cloud in clouds do
 			step(cloud, dt)

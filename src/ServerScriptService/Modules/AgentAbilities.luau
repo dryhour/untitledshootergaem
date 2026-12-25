@@ -1971,15 +1971,18 @@ end
 
 local function reveal(caster: Player, target: Target, seconds: number?, highlight: boolean?)
 	local shown = seconds or Config.Scan.Reveal
+	if target.player then
+		kit.reveal(target.player, shown) -- first, so whoever could not see them is sent their body to light up
+	end
+	local who = Bodies.idOfBody(target.character) or target.character -- (a dummy has no id)
 	-- the caster's team sees a live outline through walls (`highlight`: all of them lit up); whoever was caught is told
 	for _, other in Players:GetPlayers() do
 		if other == caster or TeamService:areTeammates(caster, other) then
-			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), shown, highlight)
+			kit.networker:fire(other, "scanned", who, shown, highlight)
 		end
 	end
 	if target.player then
 		kit.networker:fire(target.player, "scannedMe", shown, highlight)
-		kit.reveal(target.player, shown)
 	end
 end
 AgentAbilities.reveal = reveal

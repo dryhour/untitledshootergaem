@@ -309,6 +309,9 @@ local function updateFog(owner: any, fog: Fog, dt: number)
 	for _, target in AgentAbilities.bodies() do
 		if AgentAbilities.isFoe(owner, target) and not target.character:GetAttribute("Phased") and within(fog, Aim.feet(target.root, target.humanoid)) then
 			found[target.character] = true
+			if fog.pink and target.player then
+				kit.reveal(target.player, 0.5) -- first, so whoever could not see them is sent their body to outline
+			end
 			if not fog.pink then
 				if fog.supply >= info.Least and os.clock() - fog.toggled >= info.Toggle and not GrenadeService:isLocked(owner) then
 					turn(owner, fog, true) -- a bot's: as soon as someone is in it
@@ -321,9 +324,6 @@ local function updateFog(owner: any, fog: Fog, dt: number)
 				if target.player then
 					kit.networker:fire(target.player, "scannedMe", 1)
 				end
-			end
-			if target.player then
-				kit.reveal(target.player, 0.5)
 			end
 		end
 	end

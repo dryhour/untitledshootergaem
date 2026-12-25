@@ -1,6 +1,6 @@
 -- Ghost's two abilities, as they look: the Eye, a small white ghost that floats off and hangs in the air; and Experience, a
--- phantom of whoever used it, white and see-through, with mist for legs, flying ahead of the body they left behind. And for them, how the world looks
--- from in there (`view`, called by AbilityController, which has the camera meanwhile).
+-- glowing blue sheet with hollow eyes, rippling and trailing smoke, flying ahead of the body they left behind. And for them, how
+-- the world looks from in there (`view`, called by AbilityController, which has the camera meanwhile).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,25 +8,26 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local AbilityAim = require(Shared:WaitForChild("AbilityAim"))
 local AbilityFx = require(Shared:WaitForChild("AbilityFx")) :: any
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Config = require(Shared:WaitForChild("AbilityConfig")).Experience
 local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
-local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 local ControlHints = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("ControlHints"))
 
 local TAG = "GhostWalk"
 local PUFF = "rbxassetid://404342776" -- SmokeVFX's
 local PALE, COLD = Color3.fromRGB(255, 255, 255), Color3.fromRGB(196, 214, 232)
-local HOLLOW = Color3.fromRGB(20, 26, 34) -- its eyes and mouth
-local SEE = 0.45 -- how see-through a ghost is
-local LEAN = math.rad(-20)
-local TAIL = 9 -- puffs of mist down its tail, after the first
+local WISP = "rbxassetid://132939033964102" -- a curl of smoke
+local BRIGHT, DEEP = Color3.fromRGB(150, 230, 250), Color3.fromRGB(24, 112, 168) -- a ghost's smoke, new and thinning
+local LEAN = math.rad(-8)
+local CHAINS, JOINTS = 8, 3 -- the sheet's bones: chains of them round it (0 in front, 4 behind), down to the hem
+local LOOSE = { 0.05, 0.13, 0.24 } -- studs each joint ripples
+local SWING = { 0.3, 0.65, 1 } -- how much of a turn each lags behind
 
 local player = Players.LocalPlayer
 
-type Ghost = { mark: BasePart, body: Model, up: number, at: CFrame, tail: { Attachment } }
+type Joint = { bone: Bone, rest: Vector3, chain: number, depth: number }
+type Ghost = { mark: BasePart, sheet: MeshPart, joints: { Joint }, at: CFrame, slow: CFrame, pace: number }
 
 local GhostController = {}
 
@@ -62,164 +63,87 @@ local function home(): Instance
 end
 
 ---------------------------------------------------------------------
--- Experience: the phantom
+-- Experience: the ghost
 ---------------------------------------------------------------------
--- Mist `at` a place on it, `see` see-through at its thickest: `stays` with it, or is left behind it in the air.
-local function mist(at: Attachment, size: number, rate: number, life: number, see: number, stays: boolean)
+-- Smoke off the sheet at `at`, left behind it in the air.
+local function smoke(at: Instance, size: number, rate: number, life: number, see: number)
 	local new = wisps(at, size, rate)
-	new.LightEmission, new.LightInfluence = 0.15, 0.4
-	new.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size * 0.8), NumberSequenceKeypoint.new(0.4, size), NumberSequenceKeypoint.new(1, size * 0.7) })
-	new.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.25, see),
-		NumberSequenceKeypoint.new(0.6, see + (1 - see) * 0.3),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	new.Lifetime = NumberRange.new(life * 0.7, life)
-	new.Speed = NumberRange.new(0.05, 0.3)
-	new.LockedToPart = stays
+	new.Color = ColorSequence.new(BRIGHT, DEEP)
+	new.LightEmission, new.LightInfluence = 0.3, 0.2
+	new.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size * 0.5), NumberSequenceKeypoint.new(1, size * 1.3) })
+	new.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, see), NumberSequenceKeypoint.new(1, 1) })
+	new.Lifetime = NumberRange.new(life * 0.6, life)
+	new.Speed = NumberRange.new(0.1, 0.6)
 end
 
-local function spot(part: Instance, at: Vector3): Attachment
-	local new = Instance.new("Attachment")
-	new.Position = at
-	new.Parent = part
-	return new
+-- A ribbon of smoke drawn out behind it, between two places on its hem.
+local function ribbon(sheet: MeshPart, from: Bone, to: Bone)
+	local new = Instance.new("Trail")
+	new.Attachment0, new.Attachment1 = from, to
+	new.Texture, new.TextureMode = WISP, Enum.TextureMode.Stretch
+	new.Color = ColorSequence.new(BRIGHT, DEEP)
+	new.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.55), NumberSequenceKeypoint.new(1, 1) })
+	new.LightEmission, new.LightInfluence = 0.4, 0.2
+	new.Lifetime = 0.45
+	new.MinLength = 0.15
+	new.FaceCamera = false
+	new.Parent = sheet
 end
 
--- Turns the arm on `side` about its shoulder, and bends its elbow by `bend`.
-local function swing(body: Model, side: string, turn: CFrame, bend: number)
-	local upper, lower, hand = body:FindFirstChild(side .. "UpperArm"), body:FindFirstChild(side .. "LowerArm"), body:FindFirstChild(side .. "Hand")
-	if not (upper and lower and hand and upper:IsA("BasePart") and lower:IsA("BasePart") and hand:IsA("BasePart")) then
-		return
-	end
-	local shoulder = upper.CFrame * CFrame.new(0, upper.Size.Y * 0.4, 0)
-	local moved = shoulder * turn * shoulder:Inverse()
-	upper.CFrame = moved * upper.CFrame
-	local elbow = moved * lower.CFrame * CFrame.new(0, lower.Size.Y * 0.45, 0)
-	moved = elbow * CFrame.Angles(bend, 0, 0) * elbow:Inverse() * moved
-	lower.CFrame, hand.CFrame = moved * lower.CFrame, moved * hand.CFrame
-end
-
--- Where its tail is thickest (0) to where it ends (TAIL), from its middle; it sways, more and more toward the end.
-local function tailAt(index: number, time: number): Vector3
-	local sway = index / TAIL
-	return Vector3.new(math.sin(time * 5 - index * 0.6) * 0.28 * sway, -0.35 - index * 0.36, 0.022 * index * index - 0.1 + math.sin(time * 3.3 - index * 0.5) * 0.12 * sway)
-end
-
--- Makes a phantom of a white body: no legs but a tail of mist, arms out, hollow eyes and a gaping mouth, and mist left in
--- the air behind it. Returns the places its tail comes from.
-local function phantom(body: Model, root: BasePart, pose: () -> ()): { Attachment }
-	swing(body, "Left", CFrame.Angles(math.rad(12), 0, math.rad(-20)), math.rad(30))
-	swing(body, "Right", CFrame.Angles(math.rad(-4), 0, math.rad(20)), math.rad(30))
-	pose()
-	for _, item in body:GetChildren() do
-		if not item:IsA("BasePart") then
-			continue
-		end
-		local name = item.Name
-		if name:find("Leg$") or name:find("Foot$") or name == "LowerTorso" or name == "PlayerBase_Trousers" or name == "PlayerBase_Boots" then
-			item:Destroy() -- (with whatever is worn on it)
-		elseif name:find("^PlayerBase_Eye") then
-			item.Size *= 1.5
-			item.Color, item.Transparency = HOLLOW, 0
-		elseif name == "PlayerBase_Mouth" then
-			local gape = Instance.new("Part")
-			gape.Name = "Gape"
-			gape.Anchored, gape.CanCollide, gape.CanQuery, gape.CanTouch, gape.CastShadow = true, false, false, false, false
-			gape.Color, gape.Material = HOLLOW, Enum.Material.SmoothPlastic
-			gape.Size = Vector3.new(0.17, 0.3, 0.12)
-			local ball = Instance.new("SpecialMesh")
-			ball.MeshType = Enum.MeshType.Sphere
-			ball.Parent = gape
-			gape.CFrame = item.CFrame * CFrame.new(0, -0.05, 0.025 - item.Size.Z / 2)
-			gape.Parent = body
-			item:Destroy()
-		end
-	end
-	local tail = {}
-	for index = 0, TAIL do
-		local part = index / TAIL
-		local at = spot(root, tailAt(index, 0))
-		mist(at, 1.15 * (1 - part) ^ 0.85 + 0.16, 14, 0.8, 0.4 + 0.25 * part, true)
-		table.insert(tail, at)
-	end
-	for _, side in { "LeftHand", "RightHand" } do
-		local hand = body:FindFirstChild(side)
-		if hand then
-			mist(spot(hand, Vector3.zero), 0.7, 10, 0.5, 0.7, true)
-		end
-	end
-	mist(spot(root, Vector3.zero), 1.1, 45, 0.9, 0.72, false)
-	mist(spot(root, Vector3.new(0, 1.6, 0.3)), 0.7, 26, 0.6, 0.78, false)
-	return tail
-end
-
--- The phantom of someone, as they stand now, only there to be seen; and its tail (phantom).
-local function pale(character: Model): (Model?, { Attachment })
-	local was = character.Archivable
-	character.Archivable = true
-	local body = character:Clone()
-	character.Archivable = was
-	body.Name = "Ghost"
-	for name in body:GetAttributes() do
-		body:SetAttribute(name, nil)
-	end
-	for _, tag in body:GetTags() do
-		body:RemoveTag(tag)
-	end
-	-- (its joints go below: a drawing of the new body holds its pose without them)
-	local drawing = PlayerBody.still(body, character)
-	if drawing then
-		PlayerBody.pose(drawing)
-	end
-	for _, item in body:GetDescendants() do
-		if item:IsA("BasePart") then
-			for _, tag in item:GetTags() do
-				item:RemoveTag(tag)
-			end
-			item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch, item.CastShadow = true, false, false, false, false
-			item.LocalTransparencyModifier = 0
-			if item.Transparency < 1 then
-				item.Transparency, item.Color, item.Material = SEE, PALE, Enum.Material.SmoothPlastic
-				if item:IsA("MeshPart") then
-					item.TextureID = ""
-				end
-			end
-		elseif
-			item:IsA("SurfaceAppearance")
-			or item:IsA("Decal")
-			or item:IsA("Tool")
-			or item:IsA("Humanoid")
-			or item:IsA("Animator")
-			or item:IsA("Highlight")
-			or item:IsA("Sound")
-			or item:IsA("ParticleEmitter")
-			or item:IsA("Light")
-			or item:IsA("BillboardGui")
-			or item:IsA("LuaSourceContainer")
-			or item:IsA("JointInstance")
-			or item:IsA("Constraint")
-			or item.Name == "HeldLook"
-			or item.Name == "AbilityOrb"
-		then
-			item:Destroy()
-		end
-	end
-	local root = body:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
+local function sheetOf(): (MeshPart?, { Joint })
+	local sheet = GadgetLooks.model("GhostSheet") :: any
+	if not sheet or not sheet:IsA("MeshPart") then
 		return nil, {}
 	end
-	return body, phantom(body, root, function()
-		if drawing then
-			PlayerBody.pose(drawing)
+	local joints: { Joint } = {}
+	local ends: { [number]: Bone } = {}
+	local pivot = sheet:GetPivot()
+	for chain = 0, CHAINS - 1 do
+		for depth = 1, JOINTS do
+			local bone = sheet:FindFirstChild(`c{chain}_{depth}`, true)
+			if not bone or not bone:IsA("Bone") then
+				return nil, {}
+			end
+			table.insert(joints, { bone = bone, rest = pivot:PointToObjectSpace(bone.WorldPosition), chain = chain, depth = depth })
+			ends[chain] = bone
 		end
-	end)
+	end
+	smoke(sheet, 2.2, 14, 0.9, 0.84)
+	for _, chain in { 0, 2, 4, 6 } do
+		smoke(ends[chain], 1.5, 11, 1, 0.76)
+	end
+	ribbon(sheet, ends[2], ends[3])
+	ribbon(sheet, ends[3], ends[4])
+	ribbon(sheet, ends[5], ends[6])
+	local glow = Instance.new("PointLight")
+	glow.Color, glow.Brightness, glow.Range, glow.Shadows = BRIGHT, 0.6, 10, false
+	glow.Parent = sheet
+	return sheet, joints
 end
 
-local function where(ghost: Ghost): CFrame
-	local mark = ghost.mark
-	return CFrame.lookAlong(mark.Position + Vector3.yAxis * (ghost.up - Config.Up), mark.CFrame.LookVector) * CFrame.Angles(LEAN, 0, 0)
+-- The sheet ripples, more and more toward the hem; it swings out in a turn; and it was made streaming in the wind, so
+-- when the ghost slows down, what is behind him sinks.
+local function ripple(ghost: Ghost, time: number)
+	local lag = ghost.at.Rotation:Inverse() * ghost.slow.Rotation
+	local above = Vector3.zero
+	for _, joint in ghost.joints do
+		local depth, chain = joint.depth, joint.chain
+		if depth == 1 then
+			above = Vector3.zero
+		end
+		local phase = time * 4.2 - depth * 1.1 + chain * 2.4
+		local loose = LOOSE[depth] * (0.7 + 0.6 * ghost.pace)
+		local behind = (1 - math.cos(chain / CHAINS * 2 * math.pi)) / 2
+		local offset = Vector3.new(math.sin(phase), math.sin(phase * 0.8 + 1) * 0.6, math.cos(phase * 0.9)) * loose
+			+ (lag * joint.rest - joint.rest) * SWING[depth]
+			+ Vector3.new(0, -0.3, -0.42) * (behind * depth * (1 - ghost.pace) * 0.8)
+		joint.bone.Transform = CFrame.new(offset - above) -- (each hangs from the one before, all turned the same way)
+		above = offset
+	end
+end
+
+local function where(mark: BasePart): CFrame
+	return CFrame.lookAlong(mark.Position, mark.CFrame.LookVector) * CFrame.Angles(LEAN, 0, 0)
 end
 
 local function add(mark: Instance)
@@ -227,24 +151,17 @@ local function add(mark: Instance)
 		return
 	end
 	AbilityFx.sound(mark.Position, "FireWhoosh", 0.5, 1.7, 60)
-	local id = mark:GetAttribute("DroneOwner")
-	if id == player.UserId then
+	if mark:GetAttribute("DroneOwner") == player.UserId then
 		return -- we look out of it
 	end
-	local character = if type(id) == "number" then Bodies.of(id) else nil
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not character or not root or not root:IsA("BasePart") then
+	local sheet, joints = sheetOf()
+	if not sheet then
 		return
 	end
-	local body, tail = pale(character)
-	local middle = body and body:FindFirstChild("HumanoidRootPart")
-	if not body or not middle or not middle:IsA("BasePart") then
-		return
-	end
-	body.PrimaryPart = middle
-	local ghost: Ghost = { mark = mark, body = body, up = AbilityAim.rootHeight(root, character:FindFirstChildOfClass("Humanoid")), at = root.CFrame, tail = tail }
-	ghosts[mark] = ghost
-	body.Parent = home()
+	local at = where(mark)
+	ghosts[mark] = { mark = mark, sheet = sheet, joints = joints, at = at, slow = at, pace = 0 }
+	sheet:PivotTo(at)
+	sheet.Parent = home()
 end
 
 local function drop(mark: Instance)
@@ -253,30 +170,32 @@ local function drop(mark: Instance)
 	if not ghost then
 		return
 	end
-	-- it comes apart into mist
-	local middle = ghost.body.PrimaryPart
-	for _, item in ghost.body:GetDescendants() do
-		if item:IsA("BasePart") and item.Transparency < 1 then
-			TweenService:Create(item, TweenInfo.new(0.35), { Transparency = 1 }):Play()
-		elseif item:IsA("ParticleEmitter") then
-			item:Emit(5)
+	-- it comes apart into smoke
+	local sheet = ghost.sheet
+	TweenService:Create(sheet, TweenInfo.new(0.35), { Transparency = 1 }):Play()
+	for _, item in sheet:GetDescendants() do
+		if item:IsA("ParticleEmitter") then
+			item:Emit(6)
+			item.Enabled = false
+		elseif item:IsA("Trail") or item:IsA("Light") then
 			item.Enabled = false
 		end
 	end
-	if middle then
-		AbilityFx.sound(middle.Position, "FireWhoosh", 0.4, 1.3, 60)
-	end
-	task.delay(1.1, ghost.body.Destroy, ghost.body)
+	AbilityFx.sound(sheet.Position, "FireWhoosh", 0.4, 1.3, 60)
+	task.delay(1.1, sheet.Destroy, sheet)
 end
 
 local function update(dt: number)
+	local time = os.clock()
 	for mark, ghost in ghosts do
-		if ghost.body.Parent and mark.Parent then
-			ghost.at = ghost.at:Lerp(where(ghost), 1 - math.exp(-dt * 16))
-			ghost.body:PivotTo(ghost.at + Vector3.yAxis * math.sin(os.clock() * 4) * 0.15) -- (bobbing in the air)
-			for index, at in ghost.tail do
-				at.Position = tailAt(index - 1, os.clock())
-			end
+		if ghost.sheet.Parent and mark.Parent and dt > 0 then
+			local before = ghost.at.Position
+			ghost.at = ghost.at:Lerp(where(ghost.mark), 1 - math.exp(-dt * 16))
+			ghost.slow = ghost.slow:Lerp(ghost.at, 1 - math.exp(-dt * 5))
+			local pace = math.clamp((ghost.at.Position - before).Magnitude / dt / Config.Speed, 0, 1)
+			ghost.pace += (pace - ghost.pace) * (1 - math.exp(-dt * 4))
+			ghost.sheet:PivotTo(ghost.at + Vector3.yAxis * math.sin(time * 2.6) * 0.15) -- (bobbing in the air)
+			ripple(ghost, time)
 		end
 	end
 end
