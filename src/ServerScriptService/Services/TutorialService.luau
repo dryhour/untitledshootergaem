@@ -1,7 +1,7 @@
--- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B against six defenders. They shoot
--- one who steps out from the boxes on the way, ping the lane, shoot the two who hold it, plant, and beat the three who
--- come for the bomb: one with the zap, one with a grenade, the last however they like. Barriers (ServerStorage.TutorialWalls) leave only the way from the
--- attackers' spawn to B.
+-- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B through mid against six defenders.
+-- They shoot one who steps out from the boxes there, blow open the breakable wall to the house by B Link, ping that lane,
+-- shoot the two who come up it, plant, and beat the three who come for the bomb: one with the zap, one with a grenade,
+-- the last however they like. Barriers (ServerStorage.TutorialWalls) leave only that way to B.
 -- Whoever takes it is teleported to a reserved server of their own, which runs on that map and nothing else
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
 -- the map stands well away from the one being played, and they are left out of the match or the mode going on (their
@@ -23,6 +23,7 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterPose = require(Shared.CharacterPose)
+local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
 local Held = require(Shared.Held)
@@ -33,6 +34,7 @@ local AbilityService = require(script.Parent.AbilityService)
 local BombService = require(script.Parent.BombService)
 local DamageService = require(script.Parent.DamageService)
 local DeathService = require(script.Parent.DeathService)
+local GrenadeService = require(script.Parent.GrenadeService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local LobbyService = require(script.Parent.LobbyService)
 local MatchService = require(script.Parent.MatchService)
@@ -51,24 +53,26 @@ local WON_TIME = 4 -- seconds the round's result has the screen
 
 -- The round, on the map as it stands in Assets.Maps (x and z; the floor is found)
 type Spot = { number }
-local TO_BOXES: { Spot } = { { 60, -148 }, { 95, -166 } } -- from the spawn to the square with the boxes
-local TO_LANE: { Spot } = { { 87, -228 }, { 110, -240 } } -- from there past them
+local TO_BOXES: { Spot } = { { -18, -180 }, { 6, -238 } } -- from the spawn to the boxes in mid
+local WALL: Spot = { 28.5, -310 } -- the middle of the breakable wall past them, 20 studs long (along z)
+local TO_LANE: { Spot } = { { 36, -310 }, { 57, -326 } } -- through the hole, and the house, to its door on B Link
 local PASSING = 6 -- studs before one of those that it counts as reached
-local LANE: Spot = { 110, -300 } -- further up it, for whoever comes back there to face
+local LANE: Spot = { 58, -352 } -- further down it: what they ping
 local SITE: Spot = { 93, -372 }
--- the defenders: who each looks like, and the ways it may come: from out of sight behind something, to where it holds
+-- the defenders: who each looks like, and the ways it may come, to where it holds. It waits
+-- somewhere along one, just before they would see it (hiding), so the ways begin well out of sight.
 type Defender = { agent: string, ways: { { Spot } } }
-local FROM_LINK: { Spot } = { { 57, -366 }, { 57, -340 }, { 88, -346 } }
-local FROM_BACK: { Spot } = { { 126, -400 }, { 126, -360 }, { 122, -352 } }
-local BOXES: Defender = { agent = "Scanner2", ways = { { { 98, -222.5 }, { 84, -222.5 } } } } -- behind them, and out
-local FIRST: Defender = { agent = "Fragger2", ways = { { { 88, -339 }, { 105, -337 }, { 104, -286 } } } } -- up the lane
-local SECOND: Defender = { agent = "Anchor1", ways = { { { 132, -348 }, { 115, -342 }, { 113, -296 } } } }
+local FROM_LINK: { Spot } = { { 57, -396 }, { 61, -341 }, { 88, -346 } }
+local FROM_BACK: { Spot } = { { 126, -408 }, { 125, -362 }, { 122, -352 } }
+local BOXES: Defender = { agent = "Scanner2", ways = { { { -10, -297 }, { 13, -298 } } } } -- behind them, and out
+local FIRST: Defender = { agent = "Fragger2", ways = { { { 80, -372 }, { 78, -341 }, { 62, -347 } } } } -- into the lane
+local SECOND: Defender = { agent = "Anchor1", ways = { { { 86, -376 }, { 85, -343 }, { 60, -342 }, { 57, -358 } } } }
 local THIRD: Defender = { agent = "Smokes1", ways = { FROM_LINK, FROM_BACK } }
 local FOURTH: Defender = { agent = "Scanner1", ways = { FROM_BACK, FROM_LINK } }
 local FIFTH: Defender = { agent = "Striker1", ways = { FROM_LINK, FROM_BACK } }
 local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
 local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
-local HIDDEN, WATCHED = 1, 4 -- seconds one waits out of sight: at least (to be dressed), and at most for them to look its way
+local HIDDEN, WATCHED = 1, 2.5 -- seconds one waits out of sight: at least (to be dressed), and at most for them to look its way
 
 type Session = {
 	player: Player,
@@ -229,7 +233,22 @@ local function hold(session: Session, still: boolean)
 	end
 end
 
+-- Their own grenade, thrown at a wall this near, would kill them: nothing hurts them for as long as clear() isn't called.
+local function shield(player: Player)
+	local character = player.Character
+	if character and not character:FindFirstChildOfClass("ForceField") then
+		local field = Instance.new("ForceField")
+		field.Name = "TutorialShield"
+		field.Visible = false
+		field.Parent = character
+	end
+end
+
 local function clear(session: Session)
+	local field = session.player.Character and session.player.Character:FindFirstChild("TutorialShield")
+	if field then
+		field:Destroy()
+	end
 	hold(session, false)
 	cue(session.player, nil)
 	go(session.player, nil)
@@ -276,13 +295,44 @@ local function sees(player: Player, at: Vector3): boolean
 	return false
 end
 
+-- Where along its way one can wait unseen, a step or two from coming into view, and which of the way's places is next from
+-- there. Nil if they see it, or are upon it, where it begins.
+local function hiding(player: Player, way: { Vector3 }): (Vector3?, number)
+	local passed: { { at: Vector3, next: number } } = {}
+	for i = 2, #way do
+		local along = way[i] - way[i - 1]
+		for step = 0, along.Magnitude do
+			local at = way[i - 1] + along.Unit * step
+			if sees(player, at) or near(player, at, 15) then
+				local spot = passed[math.max(#passed - 2, 1)]
+				if spot then
+					return spot.at, spot.next
+				end
+				return nil, 2
+			end
+			table.insert(passed, { at = at, next = i })
+		end
+	end
+	return way[1], 2 -- they are nowhere near
+end
+
 local rng = Random.new()
 local gun: Tool? = nil -- what the defenders hold copies of
 
--- What a defender does until it dies: waits out of sight until they look where it will hold, runs its way there, then steps from side to side there, facing them.
+-- What a defender does until it dies: waits out of sight, moving back or on as they do, until they look where it
+-- will hold, runs its way there, then steps from side to side there, facing them.
 local function defend(session: Session, body: Model, humanoid: Humanoid, root: BasePart, way: { Vector3 })
-	local last, came = way[#way], os.clock()
+	local last, came, index = way[#way], os.clock(), 2
+	local height = body:GetPivot().Position.Y - way[1].Y
 	while body.Parent and humanoid.Health > 0 and not session.stopped do
+		local at, after = hiding(session.player, way)
+		if at then
+			index = after
+			local ahead = way[index]
+			if ((ahead - at) * Vector3.new(1, 0, 1)).Magnitude > 0.1 then
+				body:PivotTo(CFrame.lookAt(at, Vector3.new(ahead.X, at.Y, ahead.Z)) + Vector3.yAxis * height)
+			end
+		end
 		local waited, theirs = os.clock() - came, rootOf(session.player)
 		local off = if theirs then (last - theirs.Position) * Vector3.new(1, 0, 1) else Vector3.zero
 		local looking = theirs and off.Magnitude > 1 and theirs.CFrame.LookVector:Dot(off.Unit) > 0.7 and sees(session.player, last)
@@ -291,7 +341,8 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 		end
 		task.wait(0.1)
 	end
-	local index, to = 2, way[2]
+	local to = way[index]
+	body:SetAttribute("Coming", true) -- TutorialHud marks it from now on
 	local flat = Vector3.new(1, 0, 1)
 	local hold = Instance.new("Attachment")
 	hold.Name = "Facing"
@@ -355,17 +406,20 @@ local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	root.Anchored = true
-	local spots = who.ways[1]
-	for _, other in who.ways do
-		local start = placeOf(other[1])
-		if not sees(session.player, start) and not near(session.player, start, 25) then
-			spots = other
+	local function placesOf(spots: { Spot }): { Vector3 }
+		local places = {}
+		for i, spot in spots do
+			places[i] = placeOf(spot)
+		end
+		return places
+	end
+	local way = placesOf(who.ways[1])
+	for _, spots in who.ways do -- the first of them they can't see the beginning of
+		local places = placesOf(spots)
+		if hiding(session.player, places) then
+			way = places
 			break
 		end
-	end
-	local way = {}
-	for i, spot in spots do
-		way[i] = placeOf(spot)
 	end
 	local from, toward = way[1], way[2]
 	body:PivotTo(CFrame.lookAt(from, Vector3.new(toward.X, from.Y, toward.Z)) + Vector3.yAxis * (lift + 0.05))
@@ -477,6 +531,50 @@ local function follow(session: Session, way: { Spot }, after: Spot): () -> boole
 	end
 end
 
+-- Whether there is a hole in the wall that someone could walk through.
+local function isWallOpen(): boolean
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { (map :: any).Cover }
+	params.RespectCanCollide = true
+	for along = -8, 8 do
+		local at = placeOf({ WALL[1], WALL[2] + along }) + Vector3.yAxis * 3.2
+		if not CoverBreak.blocked(CFrame.new(at), Vector3.new(4, 4.6, 2.6), params) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Has them throw a grenade until `hit` says it did what it was for: each time it didn't, they get another.
+local function throw(session: Session, hit: () -> boolean): () -> boolean
+	local player = session.player
+	giveGrenade(player)
+	local thrown: number? = nil
+	return function()
+		if not living(player) then
+			thrown = nil
+			return false
+		end
+		if not thrown then
+			if not toolOf(player, grenade) then
+				thrown = os.clock()
+			end
+			cue(player, if thrown then nil else "Grenade")
+			return false
+		end
+		if os.clock() - thrown > 3.5 then -- it has gone off
+			if hit() then
+				return true
+			end
+			thrown = nil
+			say(player, "MISSED  ·  TRY AGAIN")
+			giveGrenade(player)
+		end
+		return false
+	end
+end
+
 -- Has them shoot these, saying how: the keys until the first is down, and to stand still if they don't.
 local function shoot(session: Session, words: string, targets: { Humanoid? }): () -> boolean
 	local player = session.player
@@ -506,6 +604,30 @@ local STEPS: { Step } = {
 		set = function(session)
 			session.back = standing(TO_BOXES[#TO_BOXES], BOXES.ways[1][2])
 			return shoot(session, "ENEMY AT THE BOXES  ·  SHOOT THEM", { (defender(session, BOXES)) })
+		end,
+	},
+	{
+		say = "BLOW THE WALL OPEN WITH YOUR GRENADE",
+		set = function(session)
+			local player = session.player
+			go(player, placeOf(WALL))
+			if not isOwnServer() then -- only the cover of the map this server is on breaks, not our copy's
+				for _, part in (map :: any).Cover:GetChildren() do
+					if part:IsA("BasePart") and part.Name == "HalfCover" and ((part.Position - placeOf(WALL)) * Vector3.new(1, 0, 1)).Magnitude < 3 then
+						part:Destroy()
+					end
+				end
+			end
+			local try, checked = throw(session, isWallOpen), 0
+			return function()
+				shield(player)
+				local tried = try()
+				if os.clock() - checked > 0.2 then -- (shooting it breaks it too)
+					checked = os.clock()
+					return tried or isWallOpen()
+				end
+				return tried
+			end
 		end,
 	},
 	{
@@ -607,33 +729,10 @@ local STEPS: { Step } = {
 	{
 		say = "THROW YOUR GRENADE AT THEM",
 		set = function(session)
-			local player = session.player
 			local humanoid = defender(session, FOURTH)
-			giveGrenade(player)
-			local thrown: number? = nil
-			return function()
-				if not living(player) then
-					thrown = nil
-					return false
-				end
-				if not thrown then
-					if not toolOf(player, grenade) then
-						thrown = os.clock()
-					end
-					cue(player, if thrown then nil else "Grenade")
-					return false
-				end
-				local since = os.clock() - thrown
-				if since > 3.5 then -- it has gone off
-					if dead(humanoid) then
-						return true
-					end
-					thrown = nil
-					say(player, "MISSED  ·  TRY AGAIN")
-					giveGrenade(player)
-				end
-				return false
-			end
+			return throw(session, function()
+				return dead(humanoid)
+			end)
 		end,
 	},
 	{
@@ -808,6 +907,7 @@ function TutorialService.enter(_self, player: Player): string?
 	end
 	if isOwnServer() then
 		BombService:clear()
+		GrenadeService:reset() -- the wall is whole again
 		player.Neutral = false
 		player.Team = Teams:FindFirstChild("Attackers") :: Team? -- who may have the bomb
 		player:SetAttribute("Agent", AGENT)

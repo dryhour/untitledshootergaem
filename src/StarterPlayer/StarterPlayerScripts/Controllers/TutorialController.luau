@@ -79,7 +79,7 @@ function TutorialController.start(self)
 		local foes = {}
 		for _, enemy in CollectionService:GetTagged("TutorialEnemy") do
 			local humanoid = enemy:FindFirstChildOfClass("Humanoid")
-			if humanoid and humanoid.Health > 0 and enemy:IsDescendantOf(workspace) then
+			if humanoid and humanoid.Health > 0 and enemy:GetAttribute("Coming") and enemy:IsDescendantOf(workspace) then
 				table.insert(foes, enemy)
 			end
 		end
