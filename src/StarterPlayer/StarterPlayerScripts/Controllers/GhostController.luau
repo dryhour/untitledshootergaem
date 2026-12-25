@@ -108,9 +108,9 @@ local function sheetOf(): (MeshPart?, { Joint })
 			ends[chain] = bone
 		end
 	end
-	smoke(sheet, 2.2, 14, 0.9, 0.84)
-	for _, chain in { 0, 2, 4, 6 } do
-		smoke(ends[chain], 1.5, 11, 1, 0.76)
+	smoke(sheet, 2.2, 8, 0.9, 0.82) -- (about 25 puffs at a time, all told)
+	for _, chain in { 2, 4, 6 } do
+		smoke(ends[chain], 1.6, 8, 1, 0.74)
 	end
 	ribbon(sheet, ends[2], ends[3])
 	ribbon(sheet, ends[3], ends[4])
