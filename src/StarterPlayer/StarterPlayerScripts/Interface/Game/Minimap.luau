@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local Hud = require(script.Parent.Hud)
+local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local UI = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("WhiteUI"))
@@ -493,6 +494,8 @@ end
 local ZONE_LOOKS = { -- colour, and how see-through
 	Smoke = { Color3.fromRGB(215, 218, 224), 0.35 },
 	Mud = { Color3.fromRGB(150, 112, 74), 0.45 },
+	Fog = { Color3.fromRGB(235, 238, 242), 0.5 },
+	FogPink = { Color3.fromRGB(255, 96, 178), 0.35 },
 	Crackers = { Color3.fromRGB(255, 125, 60), 0.55 },
 	Airstrike = { Color3.fromRGB(255, 60, 50), 0.45 },
 	FlameWall = { Color3.fromRGB(255, 125, 40), 0 },
@@ -682,7 +685,7 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 			zoned["z" .. thing.id] = true
 			zoneFor("z" .. thing.id, thing)
 		else
-			local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" elseif thing.kind == "Rift" then "R" else "X"
+			local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" elseif thing.kind == "Rift" then "R" elseif thing.kind == "BearTrap" then "T" elseif thing.kind == "FogCanister" then "F" else "X"
 			add("m" .. thing.id, thing.position, if thing.ally then UI.Ours else UI.Theirs, 11, true, letter)
 		end
 	end
@@ -1733,7 +1736,8 @@ function Minimap.start(_self)
 	end)
 	while true do
 		holder.Visible = os.clock() - heard < STALE and Hud.picked()
-			and not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial")
+			-- (the tutorial's own server is on the map this shows; a copy of it elsewhere isn't)
+			and (not game:GetService("Players").LocalPlayer:GetAttribute("InTutorial") or FLAGS.MODE == "tutorial")
 		if opened and not holder.Visible then
 			Minimap.setOpen(false)
 		end

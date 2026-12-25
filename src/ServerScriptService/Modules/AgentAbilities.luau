@@ -4,6 +4,8 @@
 -- and for the ones already out: "toggle" (Water Wall), "drop" and "blow" (Dropcam).
 -- Everything they make goes in Workspace.Abilities so everyone sees it. Tuning is in Shared/AbilityConfig,
 -- where each may go in Shared/AbilityAim (the client's aiming preview uses the same rules).
+-- Graverobber's (GraverobberAbility, BearTrap) and Reaper's (ReaperAbility) are modules of their own, which AbilityService
+-- starts: they use what is handed out here (bodies, isFoe, hurt) and put their handlers in with the rest.
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -111,7 +113,12 @@ local C = {
 }
 
 -- a handler returns true for what stays in hand after "use"
-local AgentAbilities = { handlers = {} :: { [string]: (string, Cast) -> ...any } }
+local AgentAbilities = {
+	handlers = {} :: { [string]: (string, Cast) -> ...any },
+	borrowed = function(_who: any, _key: string): boolean -- whether what is on that key was stolen (set by GraverobberAbility)
+		return false
+	end,
+}
 local handlers = AgentAbilities.handlers
 
 local kit: Kit
@@ -270,6 +277,8 @@ local function hurt(target: Target, amount: number, from: Vector3, killer: Playe
 		DeathService:die(target.character, target.root, Vector3.yAxis * 10, nil, { killer = killer, weapon = weapon })
 	end
 end
+
+AgentAbilities.bodies, AgentAbilities.isFoe, AgentAbilities.hurt = bodies, isFoe, hurt
 
 local function aimed(cast: Cast): (Vector3?, Vector3?)
 	local origin, direction = cast.a, cast.b
@@ -629,6 +638,8 @@ local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
 				table.insert(caught, { who = Bodies.idOfBody(character) or character, at = root.Position })
 				if target.player then
 					stun(target.player, root)
+				else
+					root:SetAttribute("SlowUntil", now() + info.SlowTime) -- the tutorial's defenders go by it
 				end
 			end
 		end
@@ -2463,7 +2474,7 @@ local function lowerOrRaise(player: Player, water: Water, up: boolean)
 		block(piece, up)
 	end
 	player:SetAttribute("WaterUp", up)
-	fx("waterWallState", water.id, if up then "up" else "down", if up then water.points else nil, water.level)
+	fx("waterWallState", water.id, if up then "up" else "down", if up then water.points else nil, water.level, Bodies.idOf(player))
 	local middle = water.pieces[math.ceil(#water.pieces / 2)]
 	if middle then
 		sound(middle.body.Position, "WaterSplash", if up then 0.9 else 0.5, if up then 1 else 0.8, 90)
@@ -2500,7 +2511,7 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 		toggled = os.clock(),
 		sides = {},
 		nextCheck = 0,
-		orphan = false,
+		orphan = AgentAbilities.borrowed(player, key), -- (a stolen one is good for one time up)
 		points = {},
 		level = 0,
 	}
@@ -2579,7 +2590,7 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 		end)
 	end
 	water.points, water.level = points, level
-	fx("waterWall", water.id, hand, points, level, info.Climb, info.Speed, info.Fall, not up)
+	fx("waterWall", water.id, hand, points, level, info.Climb, info.Speed, info.Fall, not up, Bodies.idOf(player))
 	sound(hand, "GrenadeThrow", 0.7, 1.3)
 	-- when the drone is over each point (the same sums as every screen's)
 	local due = os.clock() + info.Climb
@@ -2691,6 +2702,16 @@ end
 ---------------------------------------------------------------------
 -- Every frame, and a new round
 ---------------------------------------------------------------------
+-- Whether something they used is still going on: a wall or a camera of theirs is out, a flame running, a rope pulling.
+function AgentAbilities.busy(player: Player): boolean
+	return waters[player] ~= nil
+		or cams[player] ~= nil
+		or drawing[player] ~= nil
+		or traveling[player] == true
+		or aiming[player] ~= nil
+		or GrappleAbility.has(player)
+end
+
 function AgentAbilities.update(dt: number)
 	GrappleAbility.update()
 	for _, portal in table.clone(portals) do

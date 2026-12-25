@@ -105,6 +105,7 @@ local BombController = {
 	-- how it is held in first person, and whose eyes we look out of, for SpectateController and SpectateItemController
 	Held = { At = HELD, Scale = HELD_SCALE, Right = RIGHT_HAND, Left = LEFT_HAND },
 	watched = nil :: Model?,
+	other = nil :: { text: string, part: number? }?, -- what to say in the middle instead, and how far along it is (BearTrapController)
 }
 
 local function isOn(side: string): boolean
@@ -141,7 +142,7 @@ end
 -- What holding E would do here.
 local function available(root: BasePart?): ("plant" | "defuse")?
 	local now = bomb
-	if not now or not root or now.over then
+	if not now or not root or now.over or root:GetAttribute("Trapped") then
 		return nil
 	end
 	if now.phase == "carried" and now.carrierId == player.UserId and Bomb.plantSpot(root.Position) then
@@ -175,9 +176,10 @@ function BombController.pickUp(self)
 	end
 end
 
--- Whether pressing 4 here plants or defuses (so InventoryController leaves it to us).
+-- Whether pressing 4 here plants or defuses, or takes a bear trap off (so InventoryController leaves it to us).
 function BombController.claims(_self): boolean
-	return available(livingRoot()) ~= nil
+	local root = livingRoot()
+	return available(root) ~= nil or (root ~= nil and root:GetAttribute("Trapped") ~= nil)
 end
 
 -- Stops what we were doing here. The server is told by whoever calls this, if it doesn't know.
@@ -304,11 +306,10 @@ function BombController.plantedAt(_self): Vector3?
 	return if bomb and bomb.phase == "planted" then bomb.position else nil
 end
 
--- Called by BombService: the carrier has started planting it. Two quiet beeps, for whoever is near; the whole map only hears
--- it once it is planted (changed).
+-- Called by BombService: the carrier has started planting it. The beeps of its keys, for whoever is near; the whole map only
+-- hears it once it is planted (changed).
 function BombController.planting(_self, position: Vector3)
 	Audio.play("BombPlanting", position)
-	task.delay(0.18, Audio.play, "BombPlanting", position)
 end
 
 -- Called by BombService: a defender has started on it.
@@ -416,7 +417,8 @@ local function turnView(yaw: number, pitch: number)
 	camera.CFrame = CFrame.new(camera.CFrame.Position) * CFrame.fromOrientation(math.clamp(pitch, -math.rad(80), math.rad(80)), yaw, 0)
 end
 
--- Turns our view to the bomb's place while we plant it (the mouse doesn't, meanwhile), and back afterwards, on top of
+-- Turns our view to the bomb's place while we plant it, or to our root's LookAt (a bear trap we set down or pull off: the
+-- mouse doesn't, meanwhile), and back afterwards, on top of
 -- whatever the mouse does by then. Only our own first person view.
 local function updateGlance(time: number)
 	local root = livingRoot()
@@ -425,7 +427,8 @@ local function updateGlance(time: number)
 		glance = nil
 		return
 	end
-	local spot = if using and using.kind == "plant" then plantingAt(root) else nil
+	local other = root:GetAttribute("LookAt")
+	local spot = if using and using.kind == "plant" then plantingAt(root) elseif typeof(other) == "Vector3" then other else nil
 	if spot then
 		local now = glance
 		if not now or now.back then
@@ -646,12 +649,17 @@ local function update(dt: number)
 	-- the bomb's time left goes in the clock at the top (TopBar); the banner is for what just happened
 	local planted = now ~= nil and now.phase == "planted"
 	BombHud.left = if planted then math.max(endsAt - time, 0) else nil
-	BombHud.banner(if time < noticeUntil then notice else nil, noticeColor)
+	-- (the tutorial has its own words there)
+	BombHud.banner(if time < noticeUntil and not player:GetAttribute("InTutorial") then notice else nil, noticeColor)
 
 	-- in the middle: what holding the button does, and how far along it is
 	local current = using
 	local kind = if current then current.kind else available(livingRoot())
-	if current then
+	local other = BombController.other
+	if other then
+		BombHud.prompt(other.text)
+		BombHud.progress(other.part)
+	elseif current then
 		local total = if current.kind == "plant" then Config.PlantTime else Config.DefuseTime
 		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
 		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))
@@ -690,16 +698,17 @@ local function welcome()
 end
 
 function BombController.init(self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
 	self.networker = Networker.client.new("BombService", self)
 end
 
 function BombController.start(self)
-	if not FLAGS.TEAMS_ENABLED then
+	if not FLAGS.TEAMS_ENABLED and FLAGS.MODE ~= "tutorial" then
 		return
 	end
+	Audio.keep({ "BombPlanted" }) -- not a moment late
 	local context = Instance.new("InputContext")
 	context.Name = "BombContext"
 	action(context, "Use", { "Use", Enum.KeyCode.DPadUp })

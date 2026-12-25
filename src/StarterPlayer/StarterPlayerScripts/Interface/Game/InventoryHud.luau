@@ -80,7 +80,7 @@ local function modelFor(name: string): Instance?
 	elseif name == "Bomb" then
 		return Bomb.part()
 	end
-	for item, tool in { Drone = "Drone", C4 = "C4" } do
+	for item, tool in { Drone = "Drone", C4 = "C4", BearTrap = "Bear Trap" } do
 		if name == tool then
 			return GadgetLooks.part(item)
 		end

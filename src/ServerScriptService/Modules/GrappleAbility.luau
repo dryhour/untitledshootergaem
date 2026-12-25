@@ -36,6 +36,11 @@ function GrappleAbility.stop(player: Player)
 	networker:fireAll("fx", "grappleOff", player.UserId, rope.serial)
 end
 
+-- Whether their rope is out.
+function GrappleAbility.has(player: Player): boolean
+	return ropes[player] ~= nil
+end
+
 -- "use" with where they looked from and which way, and their own number for this shot; "release" with that number.
 function GrappleAbility.handle(phase: string, cast: any)
 	local player: Player = cast.player
@@ -64,6 +69,7 @@ function GrappleAbility.handle(phase: string, cast: any)
 		or not (math.abs(direction.Magnitude - 1) < 0.01)
 		or not ((origin - cast.head.Position).Magnitude < EYE)
 		or root:GetAttribute("Busy")
+		or root:GetAttribute("Trapped") -- in a bear trap
 		or character:GetAttribute("Phased")
 	then
 		networker:fire(player, "fx", "grappleOff", player.UserId, serial) -- theirs has already left the hand: back with it

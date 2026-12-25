@@ -12,7 +12,7 @@ local AbilityAim = require(script.Parent:WaitForChild("AbilityAim"))
 
 local ROW = 26
 local TOP = 34
-local GADGETS = { "Drone", "C4", "Flash", "Grenade", "Smoke" }
+local GADGETS = { "Drone", "C4", "BearTrap", "Flash", "Grenade", "Smoke" }
 
 local player = Players.LocalPlayer
 
@@ -23,6 +23,9 @@ function AbilityTest.start(_self)
 	for _, id in Agents.Order do
 		local agent = Agents.All[id]
 		for _, entry in { agent.Ability, agent.Expensive } do
+			if entry.Taken then
+				continue -- (a Graverobber's other key: it comes with Graverob)
+			end
 			table.insert(entries, { item = entry.Item, name = entry.Name, agent = agent.Short })
 		end
 	end

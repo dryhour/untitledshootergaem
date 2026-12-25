@@ -49,6 +49,7 @@ local COLORS = {
 	WaterWall = Color3.fromHex("33E6FF"),
 	Crackers = Color3.fromHex("FF7829"),
 	Airstrike = Color3.fromHex("FF3B30"),
+	Shroud = Color3.fromHex("9A9CA3"),
 	Dropcam = Color3.fromHex("36E4FF"),
 	Mud = Color3.fromHex("8C7560"),
 	Scan = Color3.fromHex("A9825A"),
@@ -251,6 +252,7 @@ type Span = {
 	lit: boolean,
 	done: boolean,
 	flow: AudioPlayer?,
+	marks: { BasePart }?, -- the blue line on the floor where a lowered Water Wall lies
 }
 type Wall = {
 	kind: string,
@@ -262,7 +264,8 @@ type Wall = {
 	ball: { look: BasePart, marker: BasePart?, spin: CFrame, at: Vector3 }?,
 	ignite: { at: number, rise: number }?,
 	gone: number, -- by when it is cleared away whatever happens (a lost message)
-	lowered: boolean?, -- a Water Wall laid lowered: nothing of it is seen until it is raised
+	lowered: boolean?, -- a Water Wall laid lowered: nothing of it is seen until it is raised, but for a blue line on the floor
+	marked: boolean?, -- ours or a teammate's: that line is shown to us (the other side is not told where it lies)
 }
 local walls: { [string]: Wall } = {}
 
@@ -370,6 +373,43 @@ local function drawSpan(wall: Wall, span: Span, t: number)
 	end
 end
 
+-- The blue line along the floor where a lowered Water Wall lies: a bright strip with a faint wider one round it.
+local MARK = { { width = 0.3, see = 0.3 }, { width = 1.5, see = 0.88 } }
+local MARK_COLOR = Color3.fromRGB(35, 105, 255)
+local MARK_LIFT = 0.05 -- studs over the floor
+
+local function markSpan(wall: Wall, span: Span, on: boolean)
+	local marks = span.marks
+	if not on or not wall.marked then
+		span.marks = nil
+		for _, strip in marks or {} do
+			tween(strip, 0.3, { Transparency = 1 })
+			task.delay(0.35, strip.Destroy, strip)
+		end
+		return
+	end
+	local to = span.keys[#span.keys].point
+	local way = to - span.from
+	if marks or way.Magnitude < 0.05 or (wall.level and wall.level - math.max(span.from.Y, to.Y) < 0.3) then
+		return -- (something taller than the wall stands there: no water, so no line)
+	end
+	local made = {}
+	for i, kind in MARK do
+		local strip = Instance.new("Part")
+		strip.Name = "WaterLine"
+		strip.Material = Enum.Material.Neon
+		strip.Color = MARK_COLOR
+		strip.Transparency = 1
+		still(strip)
+		strip.Size = Vector3.new(kind.width, 0.05, way.Magnitude + 0.05)
+		strip.CFrame = CFrame.lookAlong((span.from + to) / 2, way) * CFrame.new(0, MARK_LIFT - i * 0.01, 0)
+		strip.Parent = home()
+		tween(strip, 0.3, { Transparency = kind.see })
+		table.insert(made, strip)
+	end
+	span.marks = made
+end
+
 local function clearWall(id: string, seconds: number)
 	local wall = walls[id]
 	if not wall then
@@ -380,6 +420,7 @@ local function clearWall(id: string, seconds: number)
 		wall.ball.look:Destroy()
 	end
 	for _, span in wall.spans do
+		markSpan(wall, span, false)
 		if span.flow then
 			tween(span.flow, seconds, { Volume = 0 })
 		end
@@ -556,8 +597,8 @@ end
 
 -- The whole wall, from the server at once: the drone goes up out of `hand` to over the first point in `climb`
 -- seconds, then flies over the points at `speed`, the water pouring down under it, each piece's foot taking
--- `fall` seconds to reach the floor. `lowered`: no water yet (a defender laid it in the buy phase).
-local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: number, climb: number, speed: number, fall: number, lowered: boolean?)
+-- `fall` seconds to reach the floor. `lowered`: no water yet (a defender laid it in the buy phase). `owner`: whose it is.
+local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: number, climb: number, speed: number, fall: number, lowered: boolean?, owner: number?)
 	if #points < 2 then
 		return
 	end
@@ -570,6 +611,7 @@ local function waterWall(id: string, hand: Vector3, points: { Vector3 }, level: 
 		level = level,
 		gone = math.huge, -- it can stand a whole round: the server says when it is gone
 		lowered = lowered,
+		marked = not EnemyFlames.isEnemy(owner),
 	}
 	walls[id] = wall
 	-- when the drone is over each point
@@ -665,9 +707,9 @@ end
 
 -- "down" (lowered), "up" (raised again) or "dry" (gone). Raised, its line comes along (as in waterWall), for whoever joined
 -- after it was laid.
-local function waterWallState(id: string, state: string, points: { Vector3 }?, level: number?)
+local function waterWallState(id: string, state: string, points: { Vector3 }?, level: number?, owner: number?)
 	if state == "up" and not walls[id] and points and points[1] and level then
-		waterWall(id, points[1], points, level, 0, 1e6, AbilityConfig.WaterWall.Fall)
+		waterWall(id, points[1], points, level, 0, 1e6, AbilityConfig.WaterWall.Fall, false, owner)
 		return
 	end
 	local wall = walls[id]
@@ -681,6 +723,7 @@ local function waterWallState(id: string, state: string, points: { Vector3 }?, l
 	local up = state == "up"
 	wall.lowered = not up
 	for _, span in wall.spans do
+		markSpan(wall, span, not up)
 		if span.flow then
 			if up then
 				span.flow:Play()
@@ -708,6 +751,9 @@ local function updateWalls(dt: number)
 		for _, span in wall.spans do
 			if not span.done then
 				drawSpan(wall, span, t)
+				if span.done and wall.lowered then
+					markSpan(wall, span, true) -- laid lowered: its line comes up behind the drone
+				end
 			end
 			local ignite = wall.ignite
 			if ignite and not span.lit and t >= ignite.at + span.along / ignite.rise then
@@ -1659,6 +1705,7 @@ local function makeHeld(character: Model, name: string)
 		then shockGadget(SHOCK_HELD, SHOCK_HELD_SIZE)
 		elseif name == "Mud" or name == "Scan" then AbilityLooks.particles("EarthquakeGround", "HandBall", nil, true)
 		elseif name == "Dropcam" then GadgetLooks.model("Dropcam")
+		elseif name == "Fog" then GadgetLooks.model("FogCanister")
 		else nil
 	local droneBase = drone and drone:FindFirstChild("Base")
 	if drone and drone:IsA("Model") and droneBase and droneBase:IsA("BasePart") then
@@ -1714,6 +1761,7 @@ local function makeHeld(character: Model, name: string)
 		loose(spark)
 		spark.CFrame = if name == "Shock" or name == "Dropcam"
 			then below * CFrame.new(0, -spark.Size.Z / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+			elseif name == "Fog" then below * CFrame.new(0, -spark.Size.Y / 2, 0) * CFrame.Angles(math.pi, 0, 0) -- (the hand's down is its up)
 			else below * CFrame.new(0, -0.3, 0)
 		spark.Name = "AbilityOrb"
 		weld(hand, spark, "Hold")

@@ -18,6 +18,7 @@ local records: { [Player]: Record } = {}
 local PingService = {
 	networker = nil :: any,
 	onPing = nil :: ((Player, Vector3) -> ())?, -- set by BotService: bots do what a teammate points out
+	watching = nil :: ((Player) -> ())?, -- set by TutorialService: they pinged
 }
 
 local function finite(position: Vector3): boolean
@@ -29,7 +30,7 @@ end
 
 -- Called by PingController: they pinged at `position`.
 function PingService.ping(self, player: Player, position: Vector3)
-	if not FLAGS.TEAMS_ENABLED or typeof(position) ~= "Vector3" or not finite(position) then
+	if not (FLAGS.TEAMS_ENABLED or FLAGS.MODE == "tutorial") or typeof(position) ~= "Vector3" or not finite(position) then
 		return
 	end
 	local character = player.Character
@@ -68,6 +69,9 @@ function PingService.ping(self, player: Player, position: Vector3)
 	end
 	if self.onPing then
 		self.onPing(player, position)
+	end
+	if self.watching then
+		self.watching(player)
 	end
 end
 

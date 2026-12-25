@@ -12,6 +12,7 @@ local DEFAULTS = {
 	ABILITY_TEST_MODE = false, -- in Studio only (pressing Play): no teams or matches, so you spawn straight onto the
 	-- map with random guns and respawn when you die; every ability is free, a list on the left puts any of them on
 	-- Q or E, and dummies stand and walk around the map. Off, Studio plays the real game.
+	TUTORIAL_TEST_MODE = false, -- in Studio only (pressing Play): straight into the tutorial, as in its own server (Server.server)
 	GUNS_DROP = true, -- the dead drop their gun for others to pick up; off in practice
 	SPAWN_SHIELD = 0, -- shield everyone spawns with each life, outside matches (a 1v1 gives 25)
 	HEAL_ON_KILL = false, -- a kill gives the killer their health back (a 1v1 does)

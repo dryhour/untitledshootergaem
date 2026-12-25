@@ -1,4 +1,4 @@
--- How the gadgets look: the models in Assets.Models.Gadgets (Flashbang, Smoke, Drone, Dropcam and the DropcamWheel, StimPistol with its StimSlide and StimCartridge, C4 and the C4Detonator), each
+-- How the gadgets look: the models in Assets.Models.Gadgets (Flashbang, Smoke, Drone, Dropcam and the DropcamWheel, StimPistol with its StimSlide and StimCartridge, C4 and the C4Detonator, BearTrap (whole and shut) and its TrapBase and TrapJaw, FogCanister), each
 -- one mesh. Made on the server for the tool and what is put down, and on the client for the loadout's picture.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +8,7 @@ local Looks = {
 	Flash = { Vector3.new(0.6, 1, 0.6), Color3.fromRGB(230, 230, 235) },
 	Drone = { Vector3.new(1.4, 0.5, 1.4), Color3.fromRGB(60, 175, 120) },
 	C4 = { Vector3.new(1.2, 0.5, 0.9), Color3.fromRGB(200, 170, 90) },
+	BearTrap = { Vector3.new(3.8, 0.4, 1.8), Color3.fromRGB(90, 80, 72) },
 }
 
 local GadgetLooks = {}
@@ -22,6 +23,8 @@ GadgetLooks.Grips = {
 	C4Detonator = CFrame.new(-0.163, -0.006, 0.006, -1, 0, 0, 0, -0.139173, -0.990268, 0, -0.990268, 0.139173),
 	-- by one of its side handles
 	Spike = CFrame.new(0.7, -0.07, 0, -0.340755, 0.93828, 0.059309, 0.340755, 0.182054, -0.922357, -0.876226, -0.294088, -0.381759),
+	-- by one end, hanging from the hand
+	BearTrap = CFrame.new(1.7, -0.45, 0, -0.340755, 0.93828, 0.059309, 0.340755, 0.182054, -0.922357, -0.876226, -0.294088, -0.381759),
 } :: { [string]: CFrame }
 
 -- A copy of the model called `name`, loose and touching nothing, or nil without one.

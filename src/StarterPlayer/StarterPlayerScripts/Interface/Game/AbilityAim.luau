@@ -56,8 +56,12 @@ local NAMES = {
 	FlameWall = "FLAME WALL",
 	Breach = "BREACH",
 	Grapple = "GRAPPLE",
+	Graverob = "GRAVEROB",
+	Stolen = "NOTHING STOLEN", -- a Graverobber's other key, with nothing on it
+	Shroud = "SHROUD",
+	Fog = "GROUND FOG",
 }
-local INSTANT = { FlameArmor = true } -- go off on the key, no orb
+local INSTANT = { FlameArmor = true, Graverob = true } -- go off on the key, no orb
 local OLD = { Breach = true } -- one use a charge; aimed only by where you look
 local ORB_COLORS = {
 	Rift = Color3.fromHex("00D9FF"),
@@ -65,6 +69,7 @@ local ORB_COLORS = {
 	WaterWall = Color3.fromHex("33E6FF"),
 	Crackers = Color3.fromHex("FF7829"),
 	Airstrike = Color3.fromHex("FF3B30"),
+	Shroud = Color3.fromHex("9A9CA3"),
 	Dropcam = Color3.fromHex("36E4FF"),
 	Mud = Color3.fromHex("8C7560"),
 	Scan = Color3.fromHex("A9825A"),
@@ -75,7 +80,7 @@ local GUIDE_SEE = 0.55 -- how see-through they are
 local LINE = 0.12 -- studs across their lines
 local BAD = Color3.fromRGB(255, 70, 70)
 local CRACK = GUIDE
-local MAPPED: { [string]: any } = { Crackers = Config.Crackers, Airstrike = Config.Airstrike } -- placed from a map seen from above, not aimed at the world
+local MAPPED: { [string]: any } = { Crackers = Config.Crackers, Airstrike = Config.Airstrike, Shroud = Config.Shroud } -- placed from a map seen from above, not aimed at the world
 local MAP_WIDE = 2.3 -- the map is this many times as wide as what is placed on it reaches, with us in the middle
 local MAP_FOV = 8 -- narrow and far away, so there is next to no perspective
 local MAP_CEILING = 9 -- on the map, what starts this far above the floor is left out: roofs
@@ -123,6 +128,12 @@ local HOLDS: { [string]: Hold } = {
 		Face = CFrame.Angles(math.rad(-8), math.rad(162), 0),
 		Hand = ViewmodelController.gripPose(Vector3.new(0.28, -0.1, 0.05), Vector3.new(0.35, -0.55, 0.8), Vector3.new(-0.2, 1, 0.4)),
 		At = CFrame.new(0.55, -0.75, -1.9) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+	},
+	Fog = { -- stood on the palm
+		Size = 0.62,
+		Face = CFrame.Angles(math.rad(-6), math.rad(25), 0),
+		Hand = ViewmodelController.gripPose(Vector3.new(0.34, 0.2, 0.06), Vector3.new(0.4, -0.5, 0.8), Vector3.new(-0.3, 1, 0.3)),
+		At = CFrame.new(0.5, -1.05, -1.95) * CFrame.Angles(math.rad(10), math.rad(3), 0),
 	},
 	Rock = { -- resting in the hand (Mud and Scan)
 		Size = 0.62,
@@ -265,7 +276,12 @@ local nextWallSteer = 0
 local heldHint: any = nil -- ControlHints
 
 -- Flame Armor
-local waterPanel: Frame? = nil -- how much is left in our Water Wall (updateWater)
+-- how much is left in our Water Wall and in our fog's canister (updateWater), as the server has it on us (Left, On)
+type Meter = { Left: string, On: string, Supply: number, Least: number, panel: Frame? }
+local meters: { [string]: Meter } = {
+	WaterWall = { Left = "WaterLeft", On = "WaterUp", Supply = Config.WaterWall.Supply, Least = Config.WaterWall.Least },
+	Fog = { Left = "FogLeft", On = "FogOn", Supply = Config.Fog.Supply, Least = Config.Fog.Least },
+}
 local armorGui: ScreenGui? = nil
 local armorSeen: number? = nil -- its FlameArmorUntil, while it is on
 
@@ -307,7 +323,7 @@ end
 -- map: that can be opened and marked, only not launched (launchMarks).
 local function ready(key: string): boolean
 	local name = player:GetAttribute("Ability" .. key)
-	if not MAPPED[name] and heldBack(name) then
+	if name == "Stolen" or (not MAPPED[name] and heldBack(name)) then
 		return false
 	end
 	if player:GetAttribute("FreeAbilities") then
@@ -344,6 +360,11 @@ end
 -- For the AbilityTest screen: asks for a gadget (Drone, C4...), straight into the hand.
 function AbilityAim.testGadget(item: string)
 	send("testGadget", item)
+end
+
+-- What an ability is called on screen.
+function AbilityAim.nameOf(name: string): string
+	return NAMES[name] or string.upper(name)
 end
 
 function AbilityAim.handles(name: string?): boolean
@@ -460,11 +481,11 @@ local function line(a: Vector3, b: Vector3, width: number?)
 	end
 end
 
--- The Dropcam's own model, all in the preview's white, copied each time.
-local ghostCam: MeshPart? = nil
-local function dropcamGhost(frame: CFrame)
-	if not ghostCam then
-		local model = GadgetLooks.model("Dropcam")
+-- A gadget's own model (the Dropcam, the canister), all in the preview's white, copied each time.
+local ghosts: { [string]: MeshPart } = {}
+local function gadgetGhost(name: string, frame: CFrame)
+	if not ghosts[name] then
+		local model = GadgetLooks.model(name)
 		if not model then
 			ghost({ Size = Vector3.new(0.9, 0.8, 0.7), CFrame = frame })
 			return
@@ -473,9 +494,9 @@ local function dropcamGhost(frame: CFrame)
 		model.TextureID = ""
 		model.Color, model.Material = Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
 		model.Transparency, model.CastShadow, model.Anchored = 0.35, false, true
-		ghostCam = model
+		ghosts[name] = model
 	end
-	local copy = (ghostCam :: MeshPart):Clone()
+	local copy = ghosts[name]:Clone()
 	copy:PivotTo(frame)
 	copy.Parent = preview
 end
@@ -632,11 +653,19 @@ local function drawPreview(name: string)
 			Minimap.preview(base, base + level * length, GUIDE) -- and on the map
 			target = { origin, direction }
 		end
+	elseif name == "Fog" then
+		local spot = Aim.standSpot(head.Position, direction, Config.Fog.Reach)
+		if spot then
+			gadgetGhost("FogCanister", CFrame.lookAlong(spot, Aim.flat(direction) or Vector3.zAxis)) -- where it will stand
+			ring(spot + Vector3.yAxis * 0.05, 1.2, GUIDE)
+			Minimap.preview(feet, spot, GUIDE)
+			target = { origin, direction }
+		end
 	elseif name == "Dropcam" then
 		local hit = Aim.wall(origin, direction, Config.Dropcam.Reach)
 		if hit then
 			local mount = Aim.mount(hit)
-			dropcamGhost(mount) -- the camera itself, as it will sit there
+			gadgetGhost("Dropcam", mount) -- the camera itself, as it will sit there
 			local below = Aim.below(mount.Position, 80)
 			if below then -- and where it will land, once it is dropped
 				ring(below.Position + below.Normal * 0.05, 0.8, GUIDE)
@@ -780,6 +809,7 @@ local function takeOut(key: string, name: string, previous: Tool?)
 	local look = if name == "FlameWall" then AbilityLooks.get("FlameWall", "Ball")
 		elseif name == "Shock" then GadgetLooks.model("ShockTrap")
 		elseif name == "Dropcam" then GadgetLooks.model("Dropcam")
+		elseif name == "Fog" then GadgetLooks.model("FogCanister")
 		elseif name == "Mud" or name == "Scan" then AbilityLooks.get("EarthquakeGround", "HandBall")
 		else nil
 	if look and look:IsA("BasePart") then
@@ -1626,10 +1656,11 @@ function AbilityAim.press(key: string): boolean
 		end
 		return true
 	end
-	if name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
-		local up = player:GetAttribute("WaterUp") == true
-		if RoundController:isBuying() or (not up and (player:GetAttribute("WaterLeft") :: number) < Config.WaterWall.Least) then
-			nudged[key] = os.clock() + 0.8 -- it can't be raised yet
+	local meter = meters[name]
+	if meter and player:GetAttribute(meter.Left) ~= nil then
+		local up = player:GetAttribute(meter.On) == true
+		if RoundController:isBuying() or (not up and (player:GetAttribute(meter.Left) :: number) < meter.Least) then
+			nudged[key] = os.clock() + 0.8 -- it can't be raised (or turned pink) yet
 		else
 			send("cast", key, "toggle")
 		end
@@ -1642,7 +1673,12 @@ function AbilityAim.press(key: string): boolean
 		cancel(true) -- the same key again puts it away
 		return true
 	end
-	if not ready(key) then
+	local _, _, standing = living()
+	if
+		not ready(key)
+		or (name == "Graverob" and not player:GetAttribute("GraveNear")) -- no body to take from
+		or ((name == "Rift" or name == "Grapple") and standing and standing:GetAttribute("Trapped")) -- not out of a bear trap
+	then
 		nudged[key] = os.clock() + 0.8
 		return true
 	end
@@ -2049,6 +2085,7 @@ local KEYS: { [string]: { { string } } } = {
 	WaterWall = { { "LMB", "SEND" }, CANCEL },
 	Soothe = { { "LMB", "FIRE" }, { "RMB", "HEAL YOURSELF" } },
 	Dropcam = { { "LMB", "STICK TO WALL" }, CANCEL },
+	Fog = { { "LMB", "PUT DOWN" }, CANCEL },
 	Mud = { { "LMB", "THROW" }, CANCEL },
 	Scan = { { "HOLD LMB", "CHARGE" }, CANCEL },
 	FlameWall = { { "LMB", "STRAIGHT" }, { "HOLD LMB", "STEER" }, CANCEL },
@@ -2309,45 +2346,44 @@ local function updateArmor()
 end
 
 ---------------------------------------------------------------------
--- The Water Wall: how much is left in it, running down while it is raised and filling up while it is lowered
+-- The Water Wall and the fog: how much is left in it, running down while it is raised (or pink) and filling up while it isn't
 ---------------------------------------------------------------------
--- The Flame Armor's panel, in blue.
-local function buildWater()
+-- The Flame Armor's panel, in blue, or in the fog's pink.
+local function buildMeter(name: string, color: Color3, deep: Color3)
 	local gui = armorGui
 	local panel = gui and gui:FindFirstChild("Panel")
 	if not gui or not panel then
 		return
 	end
 	local copy = panel:Clone() :: Frame
-	copy.Name = "Water"
+	copy.Name = name
 	for _, item in copy:GetDescendants() do
 		if item:IsA("UIScale") then
 			item:Destroy()
 		elseif item.Name == "Side" and item:IsA("Frame") then
-			item.BackgroundColor3 = WATER
+			item.BackgroundColor3 = color
 		elseif item:IsA("UIGradient") then
-			item.Color = ColorSequence.new(WATER_DEEP, WATER)
+			item.Color = ColorSequence.new(deep, color)
 		end
 	end
 	ControlHints.scale().Parent = copy;
-	(copy:FindFirstChild("Title") :: TextLabel).Text = "WATER WALL"
+	(copy:FindFirstChild("Title") :: TextLabel).Text = NAMES[name]
 	copy.Visible = false
 	copy.Parent = gui
-	waterPanel = copy
+	meters[name].panel = copy
 end
 
-local function updateWater()
-	local panel = waterPanel
+local function updateMeter(info: Meter)
+	local panel = info.panel
 	if not panel then
 		return
 	end
-	local left = player:GetAttribute("WaterLeft")
+	local left = player:GetAttribute(info.Left)
 	panel.Visible = type(left) == "number" and living() ~= nil
 	if not panel.Visible then
 		return
 	end
-	local info = Config.WaterWall
-	local water, up = left :: number, player:GetAttribute("WaterUp") == true
+	local water, up = left :: number, player:GetAttribute(info.On) == true
 	local state = ""
 	if up then
 		state = ""
@@ -2392,15 +2428,15 @@ function AbilityAim.state(key: string): (any, string?)
 		return nil
 	end
 	local free = player:GetAttribute("FreeAbilities") == true
-	local paid = free or ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true
+	local paid = name ~= "Stolen" and (free or ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true)
 	local wait = if free then 0 else ((player:GetAttribute("Cooldown" .. key) or 0) :: number) - now()
 	local doing: string? = nil
 	local orb = held
 	local inHand = orb ~= nil and orb.key == key
 	if orb and inHand and orb.charging then
 		doing = `{NAMES[name]} {math.floor(Aim.scanRange(os.clock() - orb.charging))}/{Config.Scan.MaxRange}`
-	elseif name == "WaterWall" and player:GetAttribute("WaterLeft") ~= nil then
-		doing = nil -- (it has a panel of its own: updateWater)
+	elseif meters[name] and player:GetAttribute(meters[name].Left) ~= nil then
+		doing = nil -- (it has a panel of its own: updateMeter)
 	elseif name == "Dropcam" and player:GetAttribute("Dropcam") then
 		doing = `DROPCAM {string.upper(player:GetAttribute("Dropcam") :: string)}`
 	elseif name == "Soothe" and StimBoost.left(player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?) > 0 then
@@ -2416,9 +2452,18 @@ function AbilityAim.state(key: string): (any, string?)
 			doing = `FLAME ARMOR {math.max(math.ceil(untilTime - now()), 0)}s`
 		end
 	end
+	-- what else a Graverobber has taken, behind the one on this key
+	local after = player:GetAttribute("StolenNext")
+	if type(after) == "string" and player:GetAttribute("Ability" .. (if key == "Q" then "E" else "Q")) == "Graverob" then
+		local names = {}
+		for _, other in string.split(after, ",") do
+			table.insert(names, AbilityAim.nameOf(other))
+		end
+		doing = `{if doing then doing .. "  ·  " else ""}NEXT: {table.concat(names, ", ")}`
+	end
 	-- the buy phase holds back everything but the Dropcam, and what defenders may place (AbilityService)
 	local buying = heldBack(name)
-	local usable = paid and wait <= 0 and not buying
+	local usable = paid and wait <= 0 and not buying and (name ~= "Graverob" or player:GetAttribute("GraveNear") ~= nil)
 	-- only the signature says whether it can be used; the rest only show their cooldown
 	local info = (Config :: any)[name]
 	local signature = type(info) == "table" and info.Signature == true
@@ -2478,7 +2523,8 @@ function AbilityAim.start(_self)
 	buildScanned()
 	buildHeldHint()
 	buildArmor()
-	buildWater()
+	buildMeter("WaterWall", WATER, WATER_DEEP)
+	buildMeter("Fog", Color3.fromHex("FF60B2"), Color3.fromHex("A82A6E"))
 	buildMap()
 
 	-- with an ability in hand: the left button uses it, the right puts it away. Above the guns, and they
@@ -2718,7 +2764,9 @@ function AbilityAim.start(_self)
 		updateFeed()
 		updateSteering()
 		updateArmor()
-		updateWater()
+		for _, info in meters do
+			updateMeter(info)
+		end
 		updateQuake(dt)
 	end)
 end

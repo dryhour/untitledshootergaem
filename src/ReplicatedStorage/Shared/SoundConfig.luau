@@ -56,8 +56,9 @@ return {
 	EarRinging = { Volume = 3, SkipIn = { Ring1 = 3 } }, -- that one takes about this long to build up
 
 	-- The bomb
-	BombPlanted = { Near = 1000, Far = 2000, Acoustics = false }, -- the whole map hears it
-	BombPlanting = { Sound = "BombTick", Near = 8, Far = 60 }, -- someone starting to plant it: only heard close by
+	-- it is down: an alarm, just as loud all over the map (Pro Sound Effects)
+	BombPlanted = { Asset = "rbxassetid://9118805673", Near = 5000, Far = 10000, Volume = 2, Acoustics = false },
+	BombPlanting = { Sound = "BombPlanted", Near = 8, Far = 60 }, -- someone typing its code in, planting it: only heard close by
 	BombDefuse = { Near = 60, Far = 300, Volume = 2 }, -- carries further and louder than the tick
 	BombTick = { Near = 15, Far = 140 },
 	BombSet = { Sound = "CoverHit", Near = 15, Far = 120, Pitch = { 0.6, 0.65 }, Volume = 1.2 }, -- its stakes going into the floor
@@ -87,6 +88,14 @@ return {
 	DroneHum = { Near = 6, Far = 80 },
 	TeslaLoop = { Near = 6, Far = 80 }, -- the Shock's buzz: a warning, so not Ambient
 	CrackerFizz = { Near = 6, Far = 80 },
+	-- Graverobber's bear trap (BearTrapController) and the smoke out of a body (GraverobberController); Reaper's canister
+	TrapSet = { Sound = "GrenadeBounce", Pitch = { 0.5, 0.6 }, Volume = 0.8 }, -- ours on the floor
+	TrapOpen = { Asset = "rbxassetid://9118043651", Near = 8, Far = 60, Pitch = { 0.9, 1 }, Volume = 0.7 }, -- its springs
+	TrapSnap = { Asset = "rbxassetid://9113756960", Near = 15, Far = 140, Pitch = { 0.8, 0.9 }, Volume = 2 },
+	TrapPry = { Asset = "rbxassetid://9118043651", Near = 8, Far = 60, Pitch = { 0.7, 0.8 }, Volume = 0.6 },
+	TrapOff = { Sound = "GrenadeBounce", Near = 8, Far = 70, Pitch = { 0.5, 0.6 } },
+	GraveTake = { Asset = "rbxassetid://9120735973", Near = 10, Far = 80, Pitch = { 0.75, 0.85 }, Volume = 1.2 },
+	FogHiss = { Asset = "rbxassetid://9116496074", Near = 10, Far = 90, Pitch = { 0.8, 0.9 }, Volume = 0.9 },
 	GrappleFire = { Near = 8, Far = 200, Pitch = { 0.97, 1.03 } },
 	GrappleHit = { Sound = "CoverHit", Near = 10, Far = 200, Pitch = { 0.75, 0.85 }, Volume = 1.3 },
 	GrappleLoop = { Near = 8, Far = 120 }, -- while it pulls

@@ -748,6 +748,7 @@ local function unstick(brain: Brain, goal: Vector3, way: Vector3)
 	if
 		not BotMover.grounded(character)
 		or root:GetAttribute("Busy")
+		or root:GetAttribute("Trapped")
 		or workspace:GetServerTimeNow() < ((root:GetAttribute("SlowUntil") or 0) :: number)
 	then
 		return -- held, stunned or in the air: not stuck on anything
@@ -1255,7 +1256,7 @@ local function castAbility(brain: Brain, key: string, name: string, aim: Aimed)
 			return
 		end
 		local direction = aim.direction or Vector3.new(-math.sin(brain.yaw), 0, -math.cos(brain.yaw))
-		if name == "Crackers" then
+		if name == "Crackers" or name == "Shroud" then
 			AbilityService:cast(bot, key, "use", nil, aim.spots)
 		elseif name == "Scan" then
 			AbilityService:cast(bot, key, "use", head.Position, direction, 1.3)
@@ -1394,6 +1395,20 @@ local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
 		local aside = Vector3.new(rng:NextNumber(-5, 5), 0, rng:NextNumber(-5, 5))
 		return 1, { spots = { want.point, want.point + aside } }
 	end,
+	Shroud = function(brain, want) -- a smoke called down on the map
+		if not want.lines or #want.lines == 0 then
+			return 0, nil
+		end
+		local at, share = BotAim.smoke(brain.head.Position, want.lines, GrenadeConfig.SmokeRadius, 12, AbilityConfig.Shroud.Reach - 6)
+		if not at or share < BotConfig.AbilityRules.MinCut then
+			return 0, nil
+		end
+		return share, { spots = { at }, point = at }
+	end,
+	Fog = function(brain, want) -- stood on the floor beside it; it turns pink by itself when an enemy is in it (ReaperAbility)
+		local way = flat(want.point - brain.root.Position)
+		return 1, { direction = if way.Magnitude > 1 then way.Unit else brain.root.CFrame.LookVector }
+	end,
 	FlameArmor = function(brain)
 		return if brain.character:GetAttribute("FlameArmor") then 0 else 1, {}
 	end,
@@ -1416,7 +1431,7 @@ local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
 		return 0, nil
 	end,
 }
-local HIDES = { WaterWall = true, FlameWall = true, Smoke = true }
+local HIDES = { WaterWall = true, FlameWall = true, Smoke = true, Shroud = true }
 
 -- In one of the situations of BotConfig.Abilities, maybe uses something: what it has is weighed by how much it likes
 -- it there and how well it would work. Whether it did.
@@ -1727,6 +1742,31 @@ local function throwC4(brain: Brain, point: Vector3): boolean
 			AbilityService:gadget(bot, head.Position, BotAim.lob(point - head.Position, info.Speed, info.Lift, info.Gravity))
 		end
 		task.wait(0.3)
+		brain.busyUntil = 0
+		equipBest(brain)
+	end)
+	return true
+end
+
+-- Puts its bear trap down in front of it. Whether it did.
+local TRAP_REACH = 6
+local function layTrap(brain: Brain, point: Vector3): boolean
+	local bot = brain.bot
+	local tool = gadgetTool(bot, "BearTrap")
+	if not tool or os.clock() < brain.abilityAt or GrenadeService:isLocked() then
+		return false
+	end
+	brain.abilityAt = os.clock() + 4
+	brain.busyUntil = os.clock() + 0.4 + AbilityConfig.BearTrap.Open
+	task.spawn(function()
+		Held.equip(bot, tool)
+		task.wait(0.4)
+		local _, _, _, head = living(bot)
+		if head then
+			local way = flat(point - head.Position)
+			AbilityService:gadget(bot, head.Position, if way.Magnitude > 0.1 then way.Unit else Vector3.zAxis)
+		end
+		task.wait(AbilityConfig.BearTrap.Open)
 		brain.busyUntil = 0
 		equipBest(brain)
 	end)
@@ -3782,14 +3822,15 @@ local function layC4(brain: Brain, now: number): boolean
 	if not lay then
 		return false
 	end
-	if brain.target or now > lay.expires or not gadgetTool(brain.bot, "C4") then
+	local trap = gadgetTool(brain.bot, "BearTrap") ~= nil
+	if brain.target or now > lay.expires or not (trap or gadgetTool(brain.bot, "C4")) then
 		brain.lay = nil
 		return false
 	end
 	local eyes = brain.head.Position
 	local spot = lay.point + Vector3.yAxis
-	if flat(spot - eyes).Magnitude <= C4_REACH and not workspace:Raycast(eyes, spot - eyes, brain.params) then
-		if throwC4(brain, lay.point) then
+	if flat(spot - eyes).Magnitude <= (if trap then TRAP_REACH else C4_REACH) and not workspace:Raycast(eyes, spot - eyes, brain.params) then
+		if (if trap then layTrap(brain, lay.point) else throwC4(brain, lay.point)) then
 			brain.lay = nil
 		end
 		go(brain, nil)
@@ -4383,7 +4424,7 @@ local function step(brain: Brain, dt: number, now: number)
 		bind(brain, character)
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
-	if root and root:GetAttribute("Frozen") then
+	if root and root:GetAttribute("Frozen") and not root:GetAttribute("Trapped") then -- (in a bear trap it still fights)
 		return -- a deathmatch's countdown: no looking about, aiming or walking until it ends
 	end
 	if now >= brain.nextThink then

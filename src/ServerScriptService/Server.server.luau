@@ -38,15 +38,18 @@ if game.PlaceId ~= MENU_PLACE then
 	elseif type(teleport) == "table" and teleport.mode == "match" and teleport.ai == true then
 		-- the queue waited for people and nobody came: a normal match with bots in the empty places
 		game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS"):SetAttribute("AI_ENABLED", true)
-	elseif type(teleport) == "table" and teleport.mode == "tutorial" and game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0 then
+	elseif
+		(type(teleport) == "table" and teleport.mode == "tutorial" and game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0)
+		or (game:GetService("RunService"):IsStudio() and (require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")) :: any).TUTORIAL_TEST_MODE)
+	then
 		-- the tutorial (TutorialService sent them): a server of their own, on its map, with nothing else going on. Only
 		-- a reserved server can be one, so nobody can turn a public server into it by what their client says.
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
-		for _, name in { "TEAMS_ENABLED", "MATCHES_ENABLED", "RANDOM_SPAWNS_ENABLED", "RANDOM_GUNS_ENABLED", "GUNS_DROP", "GUN_THROWING", "AI_ENABLED" } do
+		for _, name in { "TEAMS_ENABLED", "MATCHES_ENABLED", "RANDOM_SPAWNS_ENABLED", "RANDOM_GUNS_ENABLED", "GUNS_DROP", "GUN_THROWING", "AI_ENABLED", "ABILITY_TEST_MODE" } do
 			flags:SetAttribute(name, false)
 		end
 		flags:SetAttribute("MODE", "tutorial")
-		flags:SetAttribute("MAP", "Tutorial")
+		flags:SetAttribute("MAP", "Nuked Town")
 	elseif type(teleport) == "table" and teleport.mode == "practice" then
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
 		flags:SetAttribute("TEAMS_ENABLED", false)

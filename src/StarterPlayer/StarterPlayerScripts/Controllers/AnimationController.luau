@@ -1,6 +1,7 @@
 -- Animates every player's and bot's body on this client, going by how it moves: nothing about animations is sent,
 -- and the server plays none (PoseService takes away what Roblox adds for that). The arms on a gun, knife swings, the
 -- tilt of the upper body and crouching come on top of this: see Shared/CharacterPose.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -149,7 +150,11 @@ end
 function AnimationController.start(_self)
 	RunService.PreAnimation:Connect(function()
 		local now = os.clock()
-		for _, character in Bots.allCharacters() do
+		local everyone = Bots.allCharacters()
+		for _, enemy in CollectionService:GetTagged("TutorialEnemy") do -- the tutorial's defenders
+			table.insert(everyone, enemy :: Model)
+		end
+		for _, character in everyone do
 			local humanoid = character:FindFirstChildOfClass("Humanoid")
 			local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not humanoid or not root or not character:IsDescendantOf(workspace) then

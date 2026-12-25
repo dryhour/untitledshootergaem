@@ -37,7 +37,7 @@ local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseCon
 
 local TILE = 96
 local GAP = 8
-local NEED = Vector2.new(1000, 630) -- the pixels it all takes, beside and under each other
+local NEED = Vector2.new(1104, 630) -- the pixels it all takes, beside and under each other
 local SHEER = 0.4 -- how see-through the black boxes are
 local PANEL = 0.3 -- and the kit panel, which has more to read on it
 local TINT = 0.3 -- how far the Character goes toward the agent's colour (BodyTintController's)
@@ -160,6 +160,8 @@ local EMOTES: { [string]: Emote } = {
 		},
 		Clear = function() end,
 	},
+	Anchor2 = { Shows = {}, Clear = function() end }, -- (nothing made for these two yet)
+	Smokes2 = { Shows = {}, Clear = function() end },
 }
 
 local player = Players.LocalPlayer
@@ -491,7 +493,7 @@ local function showKit(id: string)
 		if Keybinds.device() ~= "Touch" then
 			kind ..= "  ·  " .. Keybinds.label(({ "Slot4", "AbilityQ", "AbilityE" })[order])
 		end
-		row(10 + order, kind, thing.Name, UI.credits(thing.Price), Parts.White, nil, thing.Item)
+		row(10 + order, kind, thing.Name, if thing.Taken then "" else UI.credits(thing.Price), Parts.White, nil, thing.Item)
 	end
 end
 
@@ -643,7 +645,7 @@ local function arrange()
 	contentScale.Scale = size
 	content.Size = UDim2.fromScale(1 / size, 1 / size)
 
-	local columns, tile, gap = if small then 3 else 2, TILE, GAP
+	local columns, tile, gap = 3, TILE, GAP
 	local rows = math.ceil(#Agents.Order / columns)
 	local left, top, under, lockHeight = 40, 110, 34 + GAP, 52
 	local teamHeight, teamUp, teamScale = 50, 30, 1
