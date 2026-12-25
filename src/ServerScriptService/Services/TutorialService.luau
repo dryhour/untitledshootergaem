@@ -6,9 +6,10 @@
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
 -- the map stands well away from the one being played, and they are left out of the match or the mode going on (their
 -- InTutorial attribute). Each step waits until it is done; from the plant on, the bomb is the clock.
--- It shows rather than tells. What to show goes on the player as attributes (TutorialController, TutorialHud):
--- TutorialGo (a waypoint there), TutorialCue (the keys to press), TutorialStep of TutorialSteps, TutorialEnds (when the
--- bomb goes off, server time) and TutorialTitle (the result). TutorialFacing, on their body, is the way to look.
+-- It shows more than it tells. What to show goes on the player as attributes (TutorialController, TutorialHud):
+-- TutorialSay (a short line), TutorialGo (a waypoint there), TutorialCue (the keys to press), TutorialStep of
+-- TutorialSteps, TutorialEnds (when the bomb goes off, server time) and TutorialTheirs (the defenders). TutorialFacing,
+-- on their body, is the way to look.
 -- The defenders are dummies that don't shoot back, tagged TutorialEnemy for the clients to dress and move like players.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -60,6 +61,7 @@ local SECOND: Defender = { agent = "Anchor1", from = { 113, -296 }, to = { 113, 
 local THIRD: Defender = { agent = "Smokes1", from = { 55, -338 }, to = { 88, -346 } }
 local FOURTH: Defender = { agent = "Scanner1", from = { 104, -300 }, to = { 110, -338 } }
 local FIFTH: Defender = { agent = "Striker1", from = { 134, -352 }, to = { 122, -352 } }
+local ORDER = { FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
 local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
 
 type Session = {
@@ -83,6 +85,11 @@ local function isOwnServer(): boolean
 	return FLAGS.MODE == "tutorial"
 end
 local spawnAt: Vector3? = nil
+
+-- What to do, in a few words.
+local function say(player: Player, words: string?)
+	player:SetAttribute("TutorialSay", words)
+end
 
 -- Which keys to show (CUES in TutorialHud), or none.
 local function cue(player: Player, keys: string?)
@@ -324,6 +331,16 @@ local function dead(humanoid: Humanoid?): boolean
 	return not humanoid or humanoid.Health <= 0
 end
 
+-- The defenders' agents, for the bar at the top, with a minus after the dead.
+local function theirs(session: Session): string
+	local list = {}
+	for i, who in ORDER do
+		local body = session.defenders[i]
+		list[i] = who.agent .. (if body and dead(body:FindFirstChildOfClass("Humanoid")) then "-" else "")
+	end
+	return table.concat(list, " ")
+end
+
 local function toolOf(player: Player, test: (Tool) -> boolean): Tool?
 	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
 		for _, tool in if place then place:GetChildren() else {} do
@@ -367,20 +384,18 @@ end
 ---------------------------------------------------------------------
 -- The round, step by step: each sets itself up and returns what says it is done.
 ---------------------------------------------------------------------
-type Step = { name: string, set: (Session) -> (() -> boolean) } -- (the name is only for us)
+type Step = { say: string, set: (Session) -> (() -> boolean) }
 
 local STEPS: { Step } = {
 	{
-		name = "Move out",
+		say = "FOLLOW THE MARKERS TO B SITE",
 		set = function(session)
 			local index = 1
 			local at = placeOf(WAY[index])
 			go(session.player, at)
-			cue(session.player, "Move")
 			return function()
 				if near(session.player, at, 7) then
 					index += 1
-					cue(session.player, nil) -- they can walk
 					if index > #WAY then
 						session.back = standing(WAY[#WAY], LANE)
 						return true
@@ -393,7 +408,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		name = "Ping the lane",
+		say = "PING THE LANE FOR YOUR TEAM",
 		set = function(session)
 			session.pinged = false
 			go(session.player, placeOf(LANE))
@@ -409,7 +424,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		name = "Two defenders",
+		say = "TAKE OUT BOTH DEFENDERS",
 		set = function(session)
 			local first = defender(session, FIRST)
 			local second = defender(session, SECOND)
@@ -417,18 +432,15 @@ local STEPS: { Step } = {
 				local tool = rifle(session.player)
 				cue(
 					session.player,
-					if tool and tool:GetAttribute("Ammo") == 0
-						then "Reload"
-						elseif os.clock() - session.ranAt < 1.2 then "Stop"
-						elseif dead(first) or dead(second) then nil
-						else "Shoot"
+					if tool and tool:GetAttribute("Ammo") == 0 then "Reload" elseif dead(first) or dead(second) then nil else "Shoot"
 				)
+				say(session.player, if os.clock() - session.ranAt < 1.2 then "STAND STILL TO SHOOT" else "TAKE OUT BOTH DEFENDERS")
 				return dead(first) and dead(second)
 			end
 		end,
 	},
 	{
-		name = "Plant the bomb",
+		say = "PLANT THE BOMB ON B SITE",
 		set = function(session)
 			local player = session.player
 			local at = placeOf(SITE)
@@ -447,7 +459,6 @@ local STEPS: { Step } = {
 					session.ends = workspace:GetServerTimeNow() + FUSE
 					return true
 				end
-				cue(player, if near(player, at, 8) then "Plant" else nil)
 				-- they died with it, or threw it away: they get it back
 				if BombService:status() == "carried" or not living(player) then
 					lost = nil
@@ -464,7 +475,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		name = "Zap one",
+		say = "ZAP THE DEFENDER",
 		set = function(session)
 			local player = session.player
 			session.back = standing(SITE, THIRD.to)
@@ -483,8 +494,11 @@ local STEPS: { Step } = {
 				if dead(humanoid) then
 					return since > 3 -- long enough to see what it does
 				end
-				if not (root and root:GetAttribute("SlowUntil")) and since > 6.5 then -- it missed: another
+				if root and root:GetAttribute("SlowUntil") then
+					say(player, "FINISH THEM OFF")
+				elseif since > 6.5 then
 					thrown = nil
+					say(player, "MISSED  ·  TRY AGAIN")
 					giveAbility(player)
 				end
 				return false
@@ -492,7 +506,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		name = "Grenade one",
+		say = "THROW YOUR GRENADE AT THEM",
 		set = function(session)
 			local player = session.player
 			local humanoid = defender(session, FOURTH)
@@ -515,7 +529,8 @@ local STEPS: { Step } = {
 					if dead(humanoid) then
 						return true
 					end
-					thrown = nil -- it missed: another
+					thrown = nil
+					say(player, "MISSED  ·  TRY AGAIN")
 					giveGrenade(player)
 				end
 				return false
@@ -523,7 +538,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		name = "The last one, however they like",
+		say = "TAKE OUT THE LAST DEFENDER",
 		set = function(session)
 			defender(session, FIFTH)
 			giveGrenade(session.player)
@@ -550,11 +565,11 @@ local function count()
 	workspace:SetAttribute("TutorialOnly", only)
 end
 
-local function show(player: Player, step: number?, ends: number?, title: string?)
+local function show(player: Player, step: number?, ends: number?, words: string?)
 	player:SetAttribute("TutorialSteps", #STEPS)
 	player:SetAttribute("TutorialStep", step)
 	player:SetAttribute("TutorialEnds", ends)
-	player:SetAttribute("TutorialTitle", title)
+	say(player, words)
 	cue(player, nil)
 	go(player, nil)
 end
@@ -575,9 +590,10 @@ local function run(session: Session)
 		if session.stopped then
 			return
 		end
-		show(player, index, session.ends, nil)
+		show(player, index, session.ends, step.say)
 		local done = step.set(session)
 		while not session.stopped and not isOver() and not done() do
+			player:SetAttribute("TutorialTheirs", theirs(session))
 			local tool = rifle(player)
 			if tool and tool:GetAttribute("Reserve") == 0 then
 				tool:SetAttribute("Reserve", 60) -- nobody runs dry in here
@@ -587,6 +603,7 @@ local function run(session: Session)
 		if session.stopped then
 			return
 		end
+		player:SetAttribute("TutorialTheirs", theirs(session))
 		if isOver() then
 			break -- the bomb went off first, which wins it too
 		end
@@ -608,7 +625,7 @@ local function run(session: Session)
 		end
 		BombService:clear()
 	end
-	show(player, nil, nil, string.format("COMPLETE  %d:%02d", took // 60, took % 60))
+	show(player, nil, nil, string.format("TUTORIAL COMPLETE  ·  %d:%02d", took // 60, took % 60))
 	task.wait(5)
 	if not session.stopped then
 		TutorialService:leave(player)
@@ -720,6 +737,7 @@ function TutorialService.leave(_self, player: Player): boolean
 		clear(session)
 		clearDefenders(session)
 		BombService:clear()
+		player:SetAttribute("TutorialTheirs", nil)
 		show(player, nil, nil, nil)
 		LobbyService:send({ player })
 		return true
@@ -730,7 +748,7 @@ function TutorialService.leave(_self, player: Player): boolean
 	clear(session)
 	clearDefenders(session)
 	show(player, nil, nil, nil)
-	for _, name in { FLAG, "AbilityQ", "ChargesQ", "CooldownQ", "Alive" } do
+	for _, name in { FLAG, "TutorialTheirs", "AbilityQ", "ChargesQ", "CooldownQ", "Alive" } do
 		player:SetAttribute(name, nil)
 	end
 	if not player.Parent then

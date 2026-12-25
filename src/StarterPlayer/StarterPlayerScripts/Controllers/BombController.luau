@@ -649,7 +649,7 @@ local function update(dt: number)
 	-- the bomb's time left goes in the clock at the top (TopBar); the banner is for what just happened
 	local planted = now ~= nil and now.phase == "planted"
 	BombHud.left = if planted then math.max(endsAt - time, 0) else nil
-	-- (the tutorial shows things its own way: TutorialHud)
+	-- (the tutorial has its own line there: TutorialHud)
 	BombHud.banner(if time < noticeUntil and not player:GetAttribute("InTutorial") then notice else nil, noticeColor)
 
 	-- in the middle: what holding the button does, and how far along it is
@@ -664,7 +664,7 @@ local function update(dt: number)
 		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
 		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))
 	else
-		BombHud.prompt(if player:GetAttribute("InTutorial") then nil elseif kind == "plant" then `HOLD {Keybinds.label("Use")} TO PLANT THE BOMB` elseif kind then `HOLD {Keybinds.label("Use")} TO DEFUSE THE BOMB` else nil)
+		BombHud.prompt(if kind == "plant" then `HOLD {Keybinds.label("Use")} TO PLANT THE BOMB` elseif kind then `HOLD {Keybinds.label("Use")} TO DEFUSE THE BOMB` else nil)
 		BombHud.progress(nil)
 	end
 end

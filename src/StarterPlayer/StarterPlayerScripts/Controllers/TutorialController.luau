@@ -1,4 +1,4 @@
--- Hands what TutorialService puts on us (attributes) to TutorialHud, which shows it: waypoints and keys. It also turns
+-- Hands what TutorialService puts on us (attributes) to TutorialHud, which shows it: a line, waypoints and keys. It also turns
 -- our view the way to go whenever we appear.
 -- Its defenders (tagged TutorialEnemy) are plain dummies until they are dressed and posed here, as players' bodies are.
 local CollectionService = game:GetService("CollectionService")
@@ -88,7 +88,8 @@ function TutorialController.start(self)
 			step = player:GetAttribute("TutorialStep") :: number?,
 			steps = player:GetAttribute("TutorialSteps") :: number?,
 			left = if ends then math.max(ends - workspace:GetServerTimeNow(), 0) else nil,
-			title = player:GetAttribute("TutorialTitle") :: string?,
+			say = player:GetAttribute("TutorialSay") :: string?,
+			theirs = player:GetAttribute("TutorialTheirs") :: string?,
 			go = player:GetAttribute("TutorialGo") :: Vector3?,
 			cue = player:GetAttribute("TutorialCue") :: string?,
 			foes = foes,
