@@ -1,5 +1,5 @@
--- The tutorial's words on screen (TutorialService puts them on us as attributes): which exercise and how long it has
--- left, what to do, and how it is going. {Reload} and the like become the key of that binding.
+-- Hands what TutorialService puts on us (attributes) to TutorialHud, which shows it: waypoints and keys. It also turns
+-- our view the way to go whenever we appear.
 -- Its defenders (tagged TutorialEnemy) are plain dummies until they are dressed and posed here, as players' bodies are.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -12,21 +12,30 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AgentLooks = require(Shared:WaitForChild("AgentLooks"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
-local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local ContentController = require(script.Parent:WaitForChild("ContentController"))
 local Interface = script.Parent.Parent:WaitForChild("Interface")
-local Parts = require(Interface:WaitForChild("Components"):WaitForChild("Parts"))
-local Notice = require(Interface:WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("Notice"))
+local TutorialHud = require(Interface:WaitForChild("Game"):WaitForChild("TutorialHud"))
 
 local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 
 local TutorialController = {}
 
-local function words(name: string): string?
-	local text = player:GetAttribute(name) :: string?
-	return text and (string.gsub(text, "{(%w+)}", function(id)
-		return Keybinds.label(id)
-	end))
+-- Turns our view the way the server has turned our new body, which goes by the view and not the other way round.
+local function face(character: Model)
+	local deadline = os.clock() + 10
+	while player:GetAttribute("InTutorial") and player.Character == character and os.clock() < deadline do
+		local facing = character:GetAttribute("TutorialFacing") :: Vector3?
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if facing and humanoid and camera.CameraType == Enum.CameraType.Custom and camera.CameraSubject == humanoid then
+			for _ = 1, 10 do -- (Roblox's camera may still be settling)
+				camera.CFrame = CFrame.lookAlong(camera.CFrame.Position, facing)
+				RunService.Heartbeat:Wait()
+			end
+			return
+		end
+		RunService.Heartbeat:Wait()
+	end
 end
 
 local function dress(enemy: Instance)
@@ -56,41 +65,34 @@ function TutorialController.start(self)
 	for _, enemy in CollectionService:GetTagged("TutorialEnemy") do
 		task.spawn(dress, enemy)
 	end
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Tutorial"
-	gui.DisplayOrder = 30
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-	local function line(name: string, y: number, width: number): any
-		local notice = Notice.new(name, y)
-		local shape = notice.frame:FindFirstChildOfClass("UIAspectRatioConstraint") :: UIAspectRatioConstraint
-		Parts.onScreen(notice.frame, function()
-			-- on a phone they are higher for the screen, to be read, and between the minimap and the buttons
-			local small = Parts.compact()
-			local long = small and width > 0.5 -- the instructions: two lines, so higher
-			local lower = if long then 0.022 elseif y > 0.2 then 0.045 else 0
-			notice.frame.Size = if small then UDim2.fromScale(math.min(width * 1.1, 0.68), if long then 0.125 else 0.085) else UDim2.fromScale(width, 0.06)
-			notice.frame.Position = UDim2.fromScale(if small then 0.445 else 0.5, if small then 0.16 + (y - 0.08) * 1.25 + lower else y)
-			shape.AspectRatio = if long then 10.5 else 10
-		end)
-		notice.frame.Parent = gui
-		return notice
+	player.CharacterAdded:Connect(face)
+	if player.Character then
+		task.spawn(face, player.Character)
 	end
-	local title = line("Title", 0.08, 0.3)
-	local body = line("Body", 0.15, 0.6)
-	local note = line("Note", 0.22, 0.35)
-	gui.Parent = player:WaitForChild("PlayerGui")
-
-	RunService.Heartbeat:Connect(function()
-		local heading = words("TutorialTitle")
-		local ends = player:GetAttribute("TutorialEnds") :: number?
-		if heading and ends then
-			heading ..= `   {math.max(math.ceil(ends - workspace:GetServerTimeNow()), 0)}s`
+	TutorialHud.start()
+	-- once the view is where it will be drawn from
+	RunService:BindToRenderStep("TutorialHud", Enum.RenderPriority.Camera.Value + 3, function()
+		if not player:GetAttribute("InTutorial") then
+			TutorialHud.update(nil)
+			return
 		end
-		title.set(heading)
-		body.set(words("TutorialText"))
-		note.set(words("TutorialNote"))
+		local foes = {}
+		for _, enemy in CollectionService:GetTagged("TutorialEnemy") do
+			local humanoid = enemy:FindFirstChildOfClass("Humanoid")
+			if humanoid and humanoid.Health > 0 and enemy:IsDescendantOf(workspace) then
+				table.insert(foes, enemy)
+			end
+		end
+		local ends = player:GetAttribute("TutorialEnds") :: number?
+		TutorialHud.update({
+			step = player:GetAttribute("TutorialStep") :: number?,
+			steps = player:GetAttribute("TutorialSteps") :: number?,
+			left = if ends then math.max(ends - workspace:GetServerTimeNow(), 0) else nil,
+			title = player:GetAttribute("TutorialTitle") :: string?,
+			go = player:GetAttribute("TutorialGo") :: Vector3?,
+			cue = player:GetAttribute("TutorialCue") :: string?,
+			foes = foes,
+		})
 	end)
 
 	if FLAGS.MODE == "tutorial" then -- the tutorial's own server waits until we can see it

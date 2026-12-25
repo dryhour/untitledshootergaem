@@ -6,8 +6,9 @@
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
 -- the map stands well away from the one being played, and they are left out of the match or the mode going on (their
 -- InTutorial attribute). Each step waits until it is done; from the plant on, the bomb is the clock.
--- What to show goes on the player as attributes (TutorialController): TutorialTitle, TutorialText ({Reload} and the like
--- stand for the key of that binding), TutorialNote and TutorialEnds (server time).
+-- It shows rather than tells. What to show goes on the player as attributes (TutorialController, TutorialHud):
+-- TutorialGo (a waypoint there), TutorialCue (the keys to press), TutorialStep of TutorialSteps, TutorialEnds (when the
+-- bomb goes off, server time) and TutorialTitle (the result). TutorialFacing, on their body, is the way to look.
 -- The defenders are dummies that don't shoot back, tagged TutorialEnemy for the clients to dress and move like players.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -59,14 +60,12 @@ local SECOND: Defender = { agent = "Anchor1", from = { 113, -296 }, to = { 113, 
 local THIRD: Defender = { agent = "Smokes1", from = { 55, -338 }, to = { 88, -346 } }
 local FOURTH: Defender = { agent = "Scanner1", from = { 104, -300 }, to = { 110, -338 } }
 local FIFTH: Defender = { agent = "Striker1", from = { 134, -352 }, to = { 122, -352 } }
-local DEFENDERS = 5
 local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
 
 type Session = {
 	player: Player,
 	start: CFrame,
 	back: CFrame, -- where they come back if they die: further on as the round goes
-	made: { Instance }, -- this step's markers
 	defenders: { Model }, -- the ones that have come out, until the round is over
 	stopped: boolean, -- left, or started again
 	pinged: boolean,
@@ -85,8 +84,14 @@ local function isOwnServer(): boolean
 end
 local spawnAt: Vector3? = nil
 
-local function say(player: Player, note: string?)
-	player:SetAttribute("TutorialNote", note)
+-- Which keys to show (CUES in TutorialHud), or none.
+local function cue(player: Player, keys: string?)
+	player:SetAttribute("TutorialCue", keys)
+end
+
+-- Where the waypoint is, or none.
+local function go(player: Player, at: Vector3?)
+	player:SetAttribute("TutorialGo", at)
 end
 
 -- Puts up the barriers that close off the rest of the map, in place of the ones between the teams.
@@ -172,23 +177,6 @@ local function floorUnder(at: Vector3): Vector3?
 	return if hit and floor and hit.Instance:IsDescendantOf(floor) then hit.Position else nil
 end
 
--- Where they begin: on the attackers' spawn, facing the most open way.
-local function startingSpot(): CFrame
-	local at = spawnAt :: Vector3
-	local ground = floorUnder(at) or at
-	local from = ground + Vector3.yAxis * ROOT_HEIGHT
-	local best, far = Vector3.zAxis * -1, 0
-	for turn = 0, 345, 15 do
-		local way = CFrame.Angles(0, math.rad(turn), 0).LookVector
-		local hit = workspace:Raycast(from + Vector3.yAxis, way * 200, onMap())
-		local reach = if hit then hit.Distance else 200
-		if reach > far then
-			best, far = way, reach
-		end
-	end
-	return CFrame.lookAlong(from, best)
-end
-
 -- One of the round's places, on the floor of the map we are on.
 local function placeOf(spot: Spot): Vector3
 	local base = if isOwnServer() then Vector3.zero else OFFSET
@@ -201,41 +189,16 @@ local function standing(spot: Spot, toward: Spot): CFrame
 	return CFrame.lookAt(at, Vector3.new(to.X, at.Y, to.Z)) + Vector3.yAxis * ROOT_HEIGHT
 end
 
--- A glowing disc on the floor with a word over it.
-local function marker(session: Session, at: Vector3, text: string): Part
-	local disc = Instance.new("Part")
-	disc.Name = "TutorialMarker"
-	disc.Shape = Enum.PartType.Cylinder
-	disc.Size = Vector3.new(0.2, 5, 5)
-	disc.CFrame = CFrame.new(at + Vector3.yAxis * 0.1) * CFrame.Angles(0, 0, math.rad(90))
-	disc.Anchored, disc.CanCollide, disc.CanQuery, disc.CanTouch = true, false, false, false
-	disc.Material = Enum.Material.Neon
-	disc.Color = Color3.fromRGB(105, 225, 165)
-	disc.Transparency = 0.4
-	local board = Instance.new("BillboardGui")
-	board.Size = UDim2.fromOffset(160, 40)
-	board.StudsOffsetWorldSpace = Vector3.yAxis * 4
-	board.AlwaysOnTop = true
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.Text = text
-	label.TextScaled = true
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextStrokeTransparency = 0.3
-	label.Parent = board
-	board.Parent = disc
-	disc.Parent = workspace
-	table.insert(session.made, disc)
-	return disc
+-- Where they begin: on the attackers' spawn, facing the way to go.
+local function startingSpot(): CFrame
+	local at = spawnAt :: Vector3
+	local ground, to = floorUnder(at) or at, placeOf(WAY[1])
+	return CFrame.lookAt(ground, Vector3.new(to.X, ground.Y, to.Z)) + Vector3.yAxis * ROOT_HEIGHT
 end
 
 local function clear(session: Session)
-	for _, item in session.made do
-		item:Destroy()
-	end
-	table.clear(session.made)
+	cue(session.player, nil)
+	go(session.player, nil)
 end
 
 local function clearDefenders(session: Session)
@@ -361,16 +324,6 @@ local function dead(humanoid: Humanoid?): boolean
 	return not humanoid or humanoid.Health <= 0
 end
 
-local function left(session: Session): string
-	local alive = DEFENDERS
-	for _, body in session.defenders do
-		if dead(body:FindFirstChildOfClass("Humanoid")) then
-			alive -= 1
-		end
-	end
-	return `DEFENDERS LEFT  {alive}`
-end
-
 local function toolOf(player: Player, test: (Tool) -> boolean): Tool?
 	for _, place in { player.Character, player:FindFirstChildOfClass("Backpack") } :: { Instance? } do
 		for _, tool in if place then place:GetChildren() else {} do
@@ -414,75 +367,72 @@ end
 ---------------------------------------------------------------------
 -- The round, step by step: each sets itself up and returns what says it is done.
 ---------------------------------------------------------------------
-type Step = { title: string, text: string, set: (Session) -> (() -> boolean) }
+type Step = { name: string, set: (Session) -> (() -> boolean) } -- (the name is only for us)
 
 local STEPS: { Step } = {
 	{
-		title = "MOVE OUT",
-		text = "You are attacking B. Run with WASD and follow the markers up to B Main.",
+		name = "Move out",
 		set = function(session)
 			local index = 1
-			local function put(): (Part, Vector3)
-				local at = placeOf(WAY[index])
-				return marker(session, at, if index == #WAY then "B MAIN" else "THIS WAY"), at
-			end
-			local disc, at = put()
+			local at = placeOf(WAY[index])
+			go(session.player, at)
+			cue(session.player, "Move")
 			return function()
 				if near(session.player, at, 7) then
-					disc:Destroy()
 					index += 1
+					cue(session.player, nil) -- they can walk
 					if index > #WAY then
 						session.back = standing(WAY[#WAY], LANE)
 						return true
 					end
-					disc, at = put()
+					at = placeOf(WAY[index])
+					go(session.player, at)
 				end
 				return false
 			end
 		end,
 	},
 	{
-		title = "WAYPOINT",
-		text = "Look up the lane and press {Ping} to put a waypoint there. Your team sees it too.",
+		name = "Ping the lane",
 		set = function(session)
 			session.pinged = false
-			say(session.player, if isOwnServer() then "OR OPEN THE MAP WITH {Map} AND CLICK ON IT" else nil)
+			go(session.player, placeOf(LANE))
+			cue(session.player, "Ping")
 			local seen: number? = nil
 			return function()
 				if session.pinged and not seen then
 					seen = os.clock()
-					say(session.player, "WAYPOINT PLACED")
+					clear(session) -- theirs is there now
 				end
 				return seen ~= nil and os.clock() - seen > 1.5
 			end
 		end,
 	},
 	{
-		title = "TWO DEFENDERS",
-		text = "Two are holding the lane. Stop, aim for the head with {Aim} and shoot with {Fire}.",
+		name = "Two defenders",
 		set = function(session)
 			local first = defender(session, FIRST)
 			local second = defender(session, SECOND)
 			return function()
 				local tool = rifle(session.player)
-				say(
+				cue(
 					session.player,
 					if tool and tool:GetAttribute("Ammo") == 0
-						then "RELOAD: {Reload}"
-						elseif os.clock() - session.ranAt < 1.2 then "STOP MOVING BEFORE YOU SHOOT"
-						else left(session)
+						then "Reload"
+						elseif os.clock() - session.ranAt < 1.2 then "Stop"
+						elseif dead(first) or dead(second) then nil
+						else "Shoot"
 				)
 				return dead(first) and dead(second)
 			end
 		end,
 	},
 	{
-		title = "PLANT THE BOMB",
-		text = "The lane is clear. Get onto B, then stand still and hold {Use} until the bomb is planted.",
+		name = "Plant the bomb",
 		set = function(session)
 			local player = session.player
 			local at = placeOf(SITE)
-			marker(session, at, "PLANT HERE")
+			go(player, at)
 			session.back = standing(WAY[#WAY], LANE)
 			if not isOwnServer() then
 				return function() -- the bomb only knows the map this server is on, not our copy of it
@@ -497,6 +447,7 @@ local STEPS: { Step } = {
 					session.ends = workspace:GetServerTimeNow() + FUSE
 					return true
 				end
+				cue(player, if near(player, at, 8) then "Plant" else nil)
 				-- they died with it, or threw it away: they get it back
 				if BombService:status() == "carried" or not living(player) then
 					lost = nil
@@ -513,31 +464,27 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		title = "ZAP THEM",
-		text = "Three are coming for the bomb. Press {AbilityQ}, then {Fire} to throw the zap at this one.",
+		name = "Zap one",
 		set = function(session)
 			local player = session.player
 			session.back = standing(SITE, THIRD.to)
 			local humanoid, root = defender(session, THIRD)
 			giveAbility(player)
 			local thrown: number? = nil
-			local missed = false
 			return function()
 				if not thrown then
 					if ((player:GetAttribute("ChargesQ") or 0) :: number) < 1 then
 						thrown = os.clock()
 					end
-					say(player, if dead(humanoid) then "GOT THEM. THROW THE ZAP ANYWAY: {AbilityQ}" elseif missed then "MISSED. HERE IS ANOTHER, LAND IT BESIDE THEM" else left(session))
+					cue(player, if thrown then nil else "Zap")
 					return false
 				end
 				local since = os.clock() - thrown
 				if dead(humanoid) then
 					return since > 3 -- long enough to see what it does
 				end
-				if root and root:GetAttribute("SlowUntil") then
-					say(player, "ZAPPED! FINISH THEM OFF")
-				elseif since > 6.5 then
-					thrown, missed = nil, true
+				if not (root and root:GetAttribute("SlowUntil")) and since > 6.5 then -- it missed: another
+					thrown = nil
 					giveAbility(player)
 				end
 				return false
@@ -545,14 +492,12 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		title = "GRENADE",
-		text = "Another one. Press {Slot4} for your grenade, then {Fire} to throw it at them.",
+		name = "Grenade one",
 		set = function(session)
 			local player = session.player
 			local humanoid = defender(session, FOURTH)
 			giveGrenade(player)
 			local thrown: number? = nil
-			local missed = false
 			return function()
 				if not living(player) then
 					thrown = nil
@@ -562,7 +507,7 @@ local STEPS: { Step } = {
 					if not toolOf(player, grenade) then
 						thrown = os.clock()
 					end
-					say(player, if dead(humanoid) then "GOT THEM. THROW THE GRENADE ANYWAY: {Slot4}" elseif missed then "MISSED. HERE IS ANOTHER GRENADE" else left(session))
+					cue(player, if thrown then nil else "Grenade")
 					return false
 				end
 				local since = os.clock() - thrown
@@ -570,7 +515,7 @@ local STEPS: { Step } = {
 					if dead(humanoid) then
 						return true
 					end
-					thrown, missed = nil, true
+					thrown = nil -- it missed: another
 					giveGrenade(player)
 				end
 				return false
@@ -578,14 +523,12 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		title = "LAST ONE",
-		text = "One left, and the bomb is ticking. Use your gun, your grenade or the zap.",
+		name = "The last one, however they like",
 		set = function(session)
 			defender(session, FIFTH)
 			giveGrenade(session.player)
 			giveAbility(session.player)
 			return function()
-				say(session.player, left(session))
 				for _, body in session.defenders do
 					if not dead(body:FindFirstChildOfClass("Humanoid")) then
 						return false
@@ -607,11 +550,13 @@ local function count()
 	workspace:SetAttribute("TutorialOnly", only)
 end
 
-local function show(player: Player, title: string?, text: string?, ends: number?)
-	player:SetAttribute("TutorialTitle", title)
-	player:SetAttribute("TutorialText", text)
+local function show(player: Player, step: number?, ends: number?, title: string?)
+	player:SetAttribute("TutorialSteps", #STEPS)
+	player:SetAttribute("TutorialStep", step)
 	player:SetAttribute("TutorialEnds", ends)
-	say(player, nil)
+	player:SetAttribute("TutorialTitle", title)
+	cue(player, nil)
+	go(player, nil)
 end
 
 -- Whether the bomb has ended the round.
@@ -630,7 +575,7 @@ local function run(session: Session)
 		if session.stopped then
 			return
 		end
-		show(player, `{index}/{#STEPS}  {step.title}`, step.text, session.ends)
+		show(player, index, session.ends, nil)
 		local done = step.set(session)
 		while not session.stopped and not isOver() and not done() do
 			local tool = rifle(player)
@@ -663,7 +608,7 @@ local function run(session: Session)
 		end
 		BombService:clear()
 	end
-	show(player, "TUTORIAL COMPLETE", string.format("Round won in %d:%02d. You're ready.", took // 60, took % 60), nil)
+	show(player, nil, nil, string.format("COMPLETE  %d:%02d", took // 60, took % 60))
 	task.wait(5)
 	if not session.stopped then
 		TutorialService:leave(player)
@@ -687,6 +632,7 @@ local function place(session: Session, character: Model)
 		return
 	end
 	character:PivotTo(session.back)
+	character:SetAttribute("TutorialFacing", session.back.LookVector) -- their camera turns that way, and the body with it
 	character:SetAttribute("Shield", 0)
 	arm(session.player)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -728,7 +674,6 @@ function TutorialService.enter(_self, player: Player): string?
 		player = player,
 		start = start,
 		back = start,
-		made = {},
 		defenders = {},
 		stopped = false,
 		pinged = false,
