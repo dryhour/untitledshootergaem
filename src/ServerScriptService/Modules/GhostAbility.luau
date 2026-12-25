@@ -1,6 +1,6 @@
 -- Ghost's two abilities.
 -- Eye (E): a white orb floats off the way he looks for a second and hangs there a moment. As it gets to the end of its way
--- it scans, once: every enemy within reach, behind walls too, is highlighted for his team.
+-- it scans, once: every enemy within reach that it can see, not through walls or smoke, is highlighted for his team.
 -- Experience (Q): he leaves his body where it stands and goes on ahead as a ghost (AbilityService.haunt walks it, as it does a
 -- drone). Both can be shot.
 -- Every screen draws the orb and the ghost itself (GhostController).
@@ -11,6 +11,7 @@ local Aim = require(Shared.AbilityAim)
 local Config = require(Shared.AbilityConfig)
 local CoverBreak = require(Shared.CoverBreak)
 
+local GrenadeService = require(script.Parent.Parent:WaitForChild("Services").GrenadeService)
 local AgentAbilities = require(script.Parent.AgentAbilities)
 
 local MAX_ORIGIN_DISTANCE = 8
@@ -35,6 +36,11 @@ local function aimed(cast: AgentAbilities.Cast): (Vector3?, Vector3?)
 	return origin, direction
 end
 
+-- Whether it sees `to` from `from`.
+local function sees(from: Vector3, to: Vector3): boolean
+	return CoverBreak.raycast(from, to - from, Aim.params()) == nil and not GrenadeService:smokeBetween(from, to) and not kit.blocksSight(from, to)
+end
+
 local function eye(id: string, player: any, from: Vector3, to: Vector3, seconds: number)
 	local info = Config.Eye
 	local this = round
@@ -46,7 +52,12 @@ local function eye(id: string, player: any, from: Vector3, to: Vector3, seconds:
 		if time >= seconds and not scanned then
 			scanned = true
 			for _, target in AgentAbilities.bodies() do
-				if AgentAbilities.isFoe(player, target) and not target.character:GetAttribute("Phased") and (target.root.Position - to).Magnitude <= info.Reach then
+				local character, root = target.character, target.root
+				if not AgentAbilities.isFoe(player, target) or character:GetAttribute("Phased") or (root.Position - to).Magnitude > info.Reach then
+					continue
+				end
+				local head = character:FindFirstChild("Head")
+				if sees(to, root.Position) or (head and head:IsA("BasePart") and sees(to, head.Position)) then
 					AgentAbilities.reveal(player, target, info.Reveal, true)
 				end
 			end
