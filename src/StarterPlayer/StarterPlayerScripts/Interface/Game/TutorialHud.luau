@@ -23,7 +23,8 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local METRES = 0.28 -- in a stud
-local MAP_EVERY = 3 -- seconds between the rings on the map
+local MAP_TIME = 3 -- seconds a new waypoint is ringed on the map
+local PULSE = 1.3 -- seconds a new waypoint takes to spread, once
 local EDGE = 0.07 -- how far in from the sides the arrows are
 local BIG = 30 -- pixels, on a screen 1080 high: a waypoint's diamond
 
@@ -114,7 +115,8 @@ local function newMark(parent: Instance, color: Color3): Mark
 end
 
 -- Puts it over `at`, or at the side of the screen that is on, `row` places down. Whether `at` is on the screen.
-local function put(mark: Mark, at: Vector3, time: number, row: number): boolean
+-- `pulse` is how far its halo has spread, 0 to 1.
+local function put(mark: Mark, at: Vector3, time: number, row: number, pulse: number): boolean
 	local screen = camera.ViewportSize
 	local seen = camera:WorldToViewportPoint(at)
 	local x, y = seen.X / screen.X, seen.Y / screen.Y
@@ -128,7 +130,7 @@ local function put(mark: Mark, at: Vector3, time: number, row: number): boolean
 	end
 	mark.arrow.Visible = not on
 	mark.frame.Position = UDim2.fromScale(x, y)
-	local pulse = time % 1.3 / 1.3
+	mark.halo.Visible = pulse < 1
 	mark.halo.Size = UDim2.fromOffset(BIG + 26 * pulse, BIG + 26 * pulse);
 	(mark.halo:FindFirstChildOfClass("UIStroke") :: UIStroke).Transparency = 0.3 + 0.7 * pulse
 	return on
@@ -143,8 +145,10 @@ local bar: any = nil -- the HUD's own, which nothing else uses in the tutorial's
 local mark: Mark
 local foeMarks: { Mark } = {}
 local ground: { CylinderHandleAdornment } = {} -- the ring and the light over it
-local mapAt = 0
+local goAt = 0 -- os.clock() the waypoint came to where it is
 local lastGo: Vector3? = nil
+local sight = RaycastParams.new() -- from us to a defender
+sight.RespectCanCollide = true
 
 local function build()
 	notice = Notice.new("TutorialLine", 0.15)
@@ -213,17 +217,16 @@ local function setBar(state: State)
 	bar.setTeam(false, list)
 end
 
-local function setGround(go: Vector3?, time: number)
+local function setGround(go: Vector3?)
 	for _, part in ground do
 		part.Visible = go ~= nil
 	end
 	if go then
-		local pulse = time % 1.3 / 1.3
 		local ring, light = ground[1], ground[2]
 		local flat = CFrame.Angles(math.rad(90), 0, 0) -- they lie along Z
 		ring.CFrame = CFrame.new(go + Vector3.yAxis * 0.15) * flat
-		ring.Height, ring.Radius, ring.InnerRadius = 0.1, 1.4 + 1.8 * pulse, 1.2 + 1.8 * pulse
-		ring.Transparency = 0.1 + 0.9 * pulse
+		ring.Height, ring.Radius, ring.InnerRadius = 0.1, 2, 1.8
+		ring.Transparency = 0.35
 		light.CFrame = CFrame.new(go + Vector3.yAxis * 7) * flat
 		light.Height, light.Radius = 14, 0.08
 	end
@@ -232,7 +235,7 @@ end
 function TutorialHud.update(state: State?)
 	gui.Enabled = state ~= nil and not Hud.covered
 	if not state then
-		setGround(nil, 0)
+		setGround(nil)
 		return
 	end
 	local time = os.clock()
@@ -248,19 +251,20 @@ function TutorialHud.update(state: State?)
 	-- where to go
 	local go = state.go
 	mark.frame.Visible = go ~= nil
-	setGround(go, time)
+	setGround(go)
 	if go then
-		local away = (go - camera.CFrame.Position) * Vector3.new(1, 0, 1)
-		put(mark, go + Vector3.yAxis * (if state.cue == "Ping" then 1 else 5), time, 0)
-		mark.far.Text = `{math.floor(away.Magnitude * METRES + 0.5)}M`
-		if go ~= lastGo or time - mapAt > MAP_EVERY then
-			mapAt = time
-			Minimap.ping(go, MAP_EVERY)
+		if go ~= lastGo then
+			goAt = time
+			Minimap.ping(go, MAP_TIME)
 		end
+		local away = (go - camera.CFrame.Position) * Vector3.new(1, 0, 1)
+		put(mark, go + Vector3.yAxis * (if state.cue == "Ping" then 1 else 5), time, 0, math.min((time - goAt) / PULSE, 1))
+		mark.far.Text = `{math.floor(away.Magnitude * METRES + 0.5)}M`
 	end
 	lastGo = go
 
-	-- who is coming: an arrow while they are off the screen, a ring round the head while learning to shoot
+	-- who is coming: a mark while they are behind something, an arrow while they are off the screen, and a ring round the
+	-- head while learning to shoot
 	local row = 1
 	for i = 1, math.max(#state.foes, #foeMarks) do
 		local foe = state.foes[i]
@@ -276,9 +280,12 @@ function TutorialHud.update(state: State?)
 			foeMark = newMark(gui, UI.Theirs)
 			foeMarks[i] = foeMark
 		end
-		local on = put(foeMark, head.Position, time, row)
-		foeMark.frame.Visible = not on
-		foeMark.ring.Visible = on and state.cue == "Shoot"
+		local on = put(foeMark, head.Position, time, row, 1)
+		local eye = camera.CFrame.Position
+		sight.FilterDescendantsInstances = { player.Character :: any, foe :: any }
+		local clear = on and workspace:Raycast(eye, head.Position - eye, sight) == nil
+		foeMark.frame.Visible = not clear
+		foeMark.ring.Visible = clear and state.cue == "Shoot"
 		if on then
 			local seen = camera:WorldToViewportPoint(head.Position)
 			local across = math.max(2.2 * camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView / 2)) * seen.Z), 16)

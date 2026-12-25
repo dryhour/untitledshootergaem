@@ -51,21 +51,24 @@ local WON_TIME = 4 -- seconds the round's result has the screen
 
 -- The round, on the map as it stands in Assets.Maps (x and z; the floor is found)
 type Spot = { number }
-local TO_BOXES: { Spot } = { { 60, -148 }, { 95, -166 }, { 93, -184 } } -- from the spawn to the square with the boxes
+local TO_BOXES: { Spot } = { { 60, -148 }, { 95, -166 } } -- from the spawn to the square with the boxes
 local TO_LANE: { Spot } = { { 87, -228 }, { 110, -240 } } -- from there past them
 local PASSING = 6 -- studs before one of those that it counts as reached
 local LANE: Spot = { 110, -300 } -- further up it, for whoever comes back there to face
 local SITE: Spot = { 93, -372 }
--- the defenders: who each looks like, where it comes from (out of sight) and where it holds
-type Defender = { agent: string, from: Spot, to: Spot }
-local BOXES: Defender = { agent = "Scanner2", from = { 98, -222.5 }, to = { 84, -222.5 } } -- behind them, and out
-local FIRST: Defender = { agent = "Fragger2", from = { 104, -286 }, to = { 104, -286 } }
-local SECOND: Defender = { agent = "Anchor1", from = { 113, -296 }, to = { 113, -296 } }
-local THIRD: Defender = { agent = "Smokes1", from = { 55, -338 }, to = { 88, -346 } }
-local FOURTH: Defender = { agent = "Scanner1", from = { 104, -300 }, to = { 110, -338 } }
-local FIFTH: Defender = { agent = "Striker1", from = { 134, -352 }, to = { 122, -352 } }
+-- the defenders: who each looks like, and the ways it may come: from out of sight behind something, to where it holds
+type Defender = { agent: string, ways: { { Spot } } }
+local FROM_LINK: { Spot } = { { 57, -366 }, { 57, -340 }, { 88, -346 } }
+local FROM_BACK: { Spot } = { { 126, -400 }, { 126, -360 }, { 122, -352 } }
+local BOXES: Defender = { agent = "Scanner2", ways = { { { 98, -222.5 }, { 84, -222.5 } } } } -- behind them, and out
+local FIRST: Defender = { agent = "Fragger2", ways = { { { 88, -339 }, { 105, -337 }, { 104, -286 } } } } -- up the lane
+local SECOND: Defender = { agent = "Anchor1", ways = { { { 132, -348 }, { 115, -342 }, { 113, -296 } } } }
+local THIRD: Defender = { agent = "Smokes1", ways = { FROM_LINK, FROM_BACK } }
+local FOURTH: Defender = { agent = "Scanner1", ways = { FROM_BACK, FROM_LINK } }
+local FIFTH: Defender = { agent = "Striker1", ways = { FROM_LINK, FROM_BACK } }
 local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
 local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
+local HIDDEN, WATCHED = 1, 4 -- seconds one waits out of sight: at least (to be dressed), and at most for them to look its way
 
 type Session = {
 	player: Player,
@@ -74,6 +77,7 @@ type Session = {
 	defenders: { Model }, -- the ones that have come out, until the round is over
 	stopped: boolean, -- left, or started again
 	pinged: boolean,
+	held: BasePart?, -- their root, while they are kept where they stand
 	ranAt: number, -- os.clock() they last shot while running
 	ends: number?, -- when the bomb goes off (server time), once it is planted
 }
@@ -206,7 +210,27 @@ local function startingSpot(): CFrame
 	return CFrame.lookAt(ground, Vector3.new(to.X, ground.Y, to.Z)) + Vector3.yAxis * ROOT_HEIGHT
 end
 
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Keeps them where they stand (they can still look round), or lets them go.
+local function hold(session: Session, still: boolean)
+	local root = if still then rootOf(session.player) else nil
+	if session.held ~= root then
+		if session.held then
+			session.held:SetAttribute("Frozen", nil)
+		end
+		session.held = root
+		if root then
+			root:SetAttribute("Frozen", true) -- (MovementSimulation, SelfService)
+		end
+	end
+end
+
 local function clear(session: Session)
+	hold(session, false)
 	cue(session.player, nil)
 	go(session.player, nil)
 end
@@ -216,11 +240,6 @@ local function clearDefenders(session: Session)
 		body:Destroy()
 	end
 	table.clear(session.defenders)
-end
-
-local function rootOf(player: Player): BasePart?
-	local character = player.Character
-	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
 local function near(player: Player, at: Vector3, within: number): boolean
@@ -237,11 +256,42 @@ local function living(player: Player): boolean
 	return humanoid ~= nil and humanoid.Health > 0
 end
 
+-- Whether nothing of the map stands between them and someone at `at` (on the floor).
+local function sees(player: Player, at: Vector3): boolean
+	local root = rootOf(player)
+	if not root then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { (map :: any).Walls, (map :: any).Cover }
+	params.RespectCanCollide = true
+	local eye = root.Position + Vector3.yAxis * 2
+	for _, height in { 2, 5 } do
+		local to = at + Vector3.yAxis * height
+		if not workspace:Raycast(eye, to - eye, params) then
+			return true
+		end
+	end
+	return false
+end
+
 local rng = Random.new()
 local gun: Tool? = nil -- what the defenders hold copies of
 
--- What a defender does until it dies: runs to where it holds, then steps from side to side there, facing them.
-local function defend(session: Session, body: Model, humanoid: Humanoid, root: BasePart, to: Vector3)
+-- What a defender does until it dies: waits out of sight until they look where it will hold, runs its way there, then steps from side to side there, facing them.
+local function defend(session: Session, body: Model, humanoid: Humanoid, root: BasePart, way: { Vector3 })
+	local last, came = way[#way], os.clock()
+	while body.Parent and humanoid.Health > 0 and not session.stopped do
+		local waited, theirs = os.clock() - came, rootOf(session.player)
+		local off = if theirs then (last - theirs.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+		local looking = theirs and off.Magnitude > 1 and theirs.CFrame.LookVector:Dot(off.Unit) > 0.7 and sees(session.player, last)
+		if waited > WATCHED or (waited > HIDDEN and looking) then
+			break
+		end
+		task.wait(0.1)
+	end
+	local index, to = 2, way[2]
 	local flat = Vector3.new(1, 0, 1)
 	local hold = Instance.new("Attachment")
 	hold.Name = "Facing"
@@ -258,7 +308,11 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 	local arrived, side, turnAt = false, 1, 0
 	while body.Parent and humanoid.Health > 0 and not session.stopped do
 		local at = root.Position
-		arrived = arrived or ((to - at) * flat).Magnitude < 2
+		if not arrived and ((to - at) * flat).Magnitude < 2 then
+			arrived = index == #way
+			index = math.min(index + 1, #way)
+			to = way[index]
+		end
 		local theirs = rootOf(session.player)
 		local look = ((if arrived and theirs then theirs.Position else to) - at) * flat
 		if look.Magnitude > 1 then
@@ -274,7 +328,7 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 	end
 end
 
--- Brings one of the defenders out.
+-- Brings one of the defenders on, somewhere they can't see, to come out from there.
 local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	local stored = ServerStorage:FindFirstChild("Dummies")
 	local source = stored and stored:FindFirstChildWhichIsA("Model")
@@ -301,11 +355,22 @@ local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	root.Anchored = true
-	local from, to = placeOf(who.from), placeOf(who.to)
-	local theirs = rootOf(session.player)
-	local toward = if (to - from).Magnitude > 1 then to elseif theirs then theirs.Position else from + Vector3.zAxis
+	local spots = who.ways[1]
+	for _, other in who.ways do
+		local start = placeOf(other[1])
+		if not sees(session.player, start) and not near(session.player, start, 25) then
+			spots = other
+			break
+		end
+	end
+	local way = {}
+	for i, spot in spots do
+		way[i] = placeOf(spot)
+	end
+	local from, toward = way[1], way[2]
 	body:PivotTo(CFrame.lookAt(from, Vector3.new(toward.X, from.Y, toward.Z)) + Vector3.yAxis * (lift + 0.05))
-	local outline = Instance.new("Highlight") -- through walls too, so nobody is lost looking for one
+	local outline = Instance.new("Highlight") -- where it can be seen; TutorialHud marks the way it is coming from until then
+	outline.DepthMode = Enum.HighlightDepthMode.Occluded
 	outline.FillTransparency = 1
 	outline.OutlineColor = Color3.fromRGB(255, 80, 70)
 	outline.Parent = body
@@ -326,7 +391,7 @@ local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	end)
 	DeathService:prepare(body)
 	table.insert(session.defenders, body)
-	task.spawn(defend, session, body, humanoid, root, to)
+	task.spawn(defend, session, body, humanoid, root, way)
 	return humanoid, root
 end
 
@@ -433,13 +498,13 @@ local STEPS: { Step } = {
 	{
 		say = "FOLLOW THE MARKERS TO B SITE",
 		set = function(session)
-			return follow(session, TO_BOXES, BOXES.to)
+			return follow(session, TO_BOXES, BOXES.ways[1][2])
 		end,
 	},
 	{
 		say = "ENEMY AT THE BOXES  ·  SHOOT THEM",
 		set = function(session)
-			session.back = standing(TO_BOXES[#TO_BOXES], BOXES.to)
+			session.back = standing(TO_BOXES[#TO_BOXES], BOXES.ways[1][2])
 			return shoot(session, "ENEMY AT THE BOXES  ·  SHOOT THEM", { (defender(session, BOXES)) })
 		end,
 	},
@@ -460,9 +525,11 @@ local STEPS: { Step } = {
 			return function()
 				if session.pinged and not seen then
 					seen = os.clock()
-					clear(session) -- theirs is there now
+					clear(session) -- theirs is there now, and they can go on
+				elseif not seen then
+					hold(session, true) -- nothing else to do but ping
 				end
-				return seen ~= nil and os.clock() - seen > 1.5
+				return seen ~= nil and os.clock() - seen > 0.6
 			end
 		end,
 	},
@@ -510,7 +577,7 @@ local STEPS: { Step } = {
 		say = "ZAP THE DEFENDER",
 		set = function(session)
 			local player = session.player
-			session.back = standing(SITE, THIRD.to)
+			session.back = standing(SITE, FROM_LINK[#FROM_LINK])
 			local humanoid, root = defender(session, THIRD)
 			giveAbility(player)
 			local thrown: number? = nil
