@@ -9,10 +9,12 @@
 --     barrier on the way to the site they picked, defenders at the spot they will hold on theirs
 --   attacking: the team picks a site. The carrier takes the bomb there and plants it; the rest gather at a
 --     staging point on the way, go in together (with walls, smokes and the like) and stay by the carrier.
---     A dropped bomb is picked up by the nearest attacker. Sometimes one lurks at the other site. Once planted,
+--     A dropped bomb is picked up by the nearest attacker. Sometimes one lurks at the other site. Some rounds all of them,
+--     or a few, go through mid first and come onto the site from there (BotConfig.Mid). Once planted,
 --     they share out the bomb, their backs and the other ways in, or push out (afterPlant).
---   defending: spread over the sites, each holds an angle on the way attackers come in. When attackers are seen
---     or heard at another site, the others rotate there. Some (more on hard, and the last one alive) hide in a
+--   defending: spread over the sites, and most rounds one or two in mid, each holds an angle on the way attackers come in.
+--     When attackers are seen or there is a gunfight at another site, others rotate there after a moment, leaving someone
+--     behind (rotation, BotConfig.Rotate). Some (more on hard, and the last one alive) hide in a
 --     corner instead (rat tactics), or go round through another site to come up behind the attackers (a flank).
 --     Once the bomb is down they gather outside the site, go in together, and one defuses while the rest cover (retake);
 --     or run if there isn't time.
@@ -24,6 +26,7 @@
 --   pace: sneaks near enemies until it is found out, then runs (decidePace).
 --   in a losing fight: gets behind something to reload or when badly hurt, or draws its sidearm (survive).
 --   ears: shots and blasts (hear), and enemies running or landing near by (footsteps); walking is silent.
+--   ziplines: rides one when that is quicker, or as a sneaky way round (zipWorth, BotZip); it shoots from it like anyone.
 --   always: fights whoever it sees (not through smoke, not while flashed), turns to what shoots or hurts it,
 --     reloads, swaps to its sidearm when out of ammo and picks up a better gun than its own off the ground nearby.
 local CollectionService = game:GetService("CollectionService")
@@ -49,6 +52,7 @@ local GunStats = require(Shared.GunStats)
 local Aim = require(Shared.AbilityAim)
 local AbilityConfig = require(Shared.AbilityConfig)
 local StimBoost = require(Shared.StimBoost)
+local Passives = require(Shared.Passives)
 local MovementConfig = require(Shared.MovementConfig)
 local GrenadeConfig = require(Shared.GrenadeConfig)
 
@@ -73,6 +77,7 @@ local MatchService = require(script.Parent.MatchService)
 local PingService = require(script.Parent.PingService)
 local TeamService = require(script.Parent.TeamService)
 local BotMover = require(script.Parent.Parent.Modules.BotMover)
+local BotZip = require(script.Parent.Parent.Modules.BotZip)
 
 -- Times in seconds, angles in degrees unless said otherwise. What is meant to be tweaked is in Modules/BotConfig.
 local LEVELS = BotConfig.Levels
@@ -375,7 +380,7 @@ local function bind(brain: Brain, character: Model)
 	brain.pitch = 0
 	brain.aimPitch, brain.aimVelYaw, brain.aimVelPitch, brain.sweepOf = 0, 0, 0, nil
 	brain.facedFrom, brain.foughtAt = nil, nil
-	brain.goal, brain.pathGoal, brain.waypoints = nil, nil, nil
+	brain.goal, brain.pathGoal, brain.waypoints, brain.zip = nil, nil, nil, nil
 	brain.target, brain.lastSeen = nil, nil
 	brain.crouched = false
 	brain.stuckFrom, brain.stuckCheck = root.Position, os.clock() + STUCK_TIME
@@ -398,7 +403,11 @@ local function canSee(brain: Brain, from: Vector3, target: Model, point: Vector3
 	if hit and not hit.Instance:IsDescendantOf(target) then
 		return false
 	end
-	return not GrenadeService:smokeBetween(from, point) and not AbilityService:blocksSight(from, point)
+	local smoked = GrenadeService:smokeBetween(from, point)
+	if smoked and Passives.has(brain.bot, "SmokeSight") then
+		smoked = (point - from).Magnitude > AbilityConfig.SmokeSight.Bot
+	end
+	return not smoked and not AbilityService:blocksSight(from, point)
 end
 
 -- Looks for enemies; the nearest one in sight becomes its target (the one it already had, if still in sight).
@@ -467,7 +476,7 @@ end
 ---------------------------------------------------------------------
 -- Moving
 ---------------------------------------------------------------------
--- Going off ledges, and up onto things.
+-- Going off ledges, up onto things, and onto ziplines.
 local ledges = {}
 
 function ledges.feet(brain: Brain): number
@@ -584,6 +593,23 @@ function ledges.jump(brain: Brain, waypoint: any, way: Vector3)
 	end
 end
 
+-- How many times as long as walking to `goal` it would take a zipline for (BotConfig.Ziplines). It makes up its mind once
+-- for each place it goes.
+function ledges.zipWorth(brain: Brain, goal: Vector3): number
+	local cfg = BotConfig.Ziplines
+	local phase, _, carrier = BombService:status()
+	if phase == "planted" or carrier == brain.bot or brain.target or os.clock() < (brain.zipAgain or 0) then
+		return cfg.Quicker
+	end
+	local kind = if brain.lurk or brain.flank then "Sneaky" else "Others"
+	local mind = brain.zipMind
+	if not mind or mind.kind ~= kind or (mind.goal - goal).Magnitude > 30 then
+		mind = { kind = kind, goal = goal, yes = rng:NextNumber() < cfg[kind].Chance }
+		brain.zipMind = mind
+	end
+	return if mind.yes then cfg[kind].Longer else cfg.Quicker
+end
+
 local function requestPath(brain: Brain, goal: Vector3)
 	if brain.pathing then
 		return
@@ -598,8 +624,20 @@ local function requestPath(brain: Brain, goal: Vector3)
 	local from = brain.root.Position
 	task.spawn(function()
 		local ok, found = pcall(BotSpots.find, brain.paths, from, goal, os.clock() < (brain.walkUntil or 0))
+		-- or by zipline, when that is quicker
+		local zip = nil
+		if ok and brain.character == character and not GrenadeService:isLocked() then
+			local planned, plan = pcall(BotZip.plan, brain.paths, from, goal, found, ledges.zipWorth(brain, goal))
+			zip = if planned then plan else nil
+		end
 		brain.pathing = false
-		if brain.character ~= character then
+		if brain.character ~= character or BotZip.riding(character) then
+			return
+		end
+		brain.zip = zip
+		if zip then
+			brain.direct = false
+			brain.waypoints, brain.waypoint = zip.toStart, 2
 			return
 		end
 		-- next to something taller the pathfinder may start on top of that instead of where it is
@@ -770,9 +808,36 @@ local function unstick(brain: Brain, goal: Vector3, way: Vector3)
 	brain.detour = { way = (side - way * 0.3).Unit, ends = now + 0.35 + 0.1 * times }
 end
 
+-- On the way to a zipline: takes hold once it is under the start. Whether it is waiting there or has.
+function ledges.takeZip(brain: Brain): boolean
+	local zip, character = brain.zip, brain.character :: Model
+	if not zip or not brain.goal or (zip.goal - brain.goal).Magnitude > 12 then
+		return false
+	end
+	if not BotMover.grounded(character) or brain.root:GetAttribute("Busy") or not BotZip.atStart(brain.root, zip.cable) then
+		return false
+	end
+	local seconds = BotZip.ride(character, zip.cable)
+	if seconds then
+		brain.abilityAt = math.max(brain.abilityAt, os.clock() + seconds) -- its hands are full
+		-- and on from the other end
+		brain.zip, brain.waypoints, brain.waypoint, brain.repathAt = nil, zip.fromEnd, 1, 0
+		brain.detour = nil
+		brain.zipAgain = os.clock() + seconds + BotConfig.Ziplines.Again
+	end
+	return true
+end
+
 local function move(brain: Brain, dt: number)
 	local humanoid, root = brain.humanoid, brain.root
 	brain.moveDir = nil
+	if BotZip.riding(brain.character) then
+		rest(brain)
+		brain.progressAt = nil
+		brain.velocity = flat(root.AssemblyLinearVelocity)
+		brain.moveDir = if brain.velocity.Magnitude > 1 then brain.velocity.Unit else nil
+		return
+	end
 	if brain.strafe and not brain.halt then
 		rest(brain)
 		drive(brain, brain.strafe, dt)
@@ -790,6 +855,11 @@ local function move(brain: Brain, dt: number)
 	local apart = ledges.apart(brain, goal)
 	if distance <= brain.tolerance and not apart then
 		brain.arrived = true
+		rest(brain)
+		drive(brain, Vector3.zero, dt)
+		return
+	end
+	if ledges.takeZip(brain) then
 		rest(brain)
 		drive(brain, Vector3.zero, dt)
 		return
@@ -1956,6 +2026,23 @@ local function attackPlan(layout: BotSpots.Layout): { [string]: any }
 		delay = rng:NextNumber(level.executeDelay.Min, level.executeDelay.Max), -- after the walls drop
 		executing = false,
 	}
+	-- sometimes through mid, all of them or a few
+	local way, roll, mids = site.midWay, rng:NextNumber(), BotConfig.Mid
+	if way and roll < mids.AttackAll then
+		plan.site = way
+	elseif way and roll < mids.AttackAll + mids.AttackSome then
+		local _, _, carrier = BombService:status()
+		local group = {}
+		for bot, brain in brains do
+			if sideOf(bot) == "Attackers" and bot ~= carrier then
+				table.insert(group, brain)
+			end
+		end
+		rng:Shuffle(group)
+		for i = 1, math.min(#group, mids.Few) do
+			group[i].midWay = way
+		end
+	end
 	-- sometimes one of them lurks at another site, to catch defenders rotating
 	if #layout.sites > 1 and rng:NextNumber() < level.lurkChance then
 		local candidates = {}
@@ -1973,6 +2060,7 @@ local function attackPlan(layout: BotSpots.Layout): { [string]: any }
 				end
 			end
 			lurker.lurk = others[rng:NextInteger(1, #others)]
+			lurker.midWay = nil
 		end
 	end
 	info.plan = plan
@@ -2021,8 +2109,8 @@ end
 -- Every bot is given a job for the round, by its side (brain.job; BotJob on its character):
 --   Attackers: Planter (whoever has the bomb), Entry (first onto the site, ahead of the planter), Support
 --	 (covers the planter while it plants) and Lurker (watches another site; see attackPlan).
---   Defenders: Anchor (holds its site), Rotator (waits back, and goes where the attackers show up) and
---	 Scout (forward at the choke, sets up a camera and a drone for early information).
+--   Defenders: Anchor (holds its site), Mid (holds mid instead of a site), Rotator (waits back, and goes where the
+--	 attackers show up) and Scout (forward at the choke, sets up a camera and a drone for early information).
 -- Bots that turn up later in the round (replacements) just get the plainest job, Support or Anchor.
 local function bySlot(side: string): { Brain }
 	local list = {}
@@ -2072,7 +2160,24 @@ local function assignDefenders(layout: BotSpots.Layout)
 	local info = intel.Defenders
 	local sites = layout.sites
 	info.taken = {}
-	for index, brain in bySlot("Defenders") do
+	local list = bySlot("Defenders")
+	-- some rounds one or two of them hold mid, as long as there is still one for every site
+	local config = BotConfig.Mid
+	local inMid = if not layout.mid or rng:NextNumber() >= config.Defend then 0 elseif rng:NextNumber() < config.DefendSecond then 2 else 1
+	for _ = 1, math.min(inMid, #list - #sites) do
+		local options = {}
+		for index, brain in list do
+			if not brain.rat then -- (hiding is for sites)
+				table.insert(options, index)
+			end
+		end
+		if #options == 0 then
+			break
+		end
+		local brain = table.remove(list, options[rng:NextInteger(1, #options)]) :: Brain
+		brain.job, brain.site, brain.spot = "Mid", layout.mid, nil
+	end
+	for index, brain in list do
 		local job = "Anchor"
 		local site = chooseSite(layout, info.taken)
 		if index == #sites + 1 then
@@ -2552,6 +2657,7 @@ function teamwork.considerCallOff(now: number, layout: BotSpots.Layout, plan: { 
 		if sideOf(bot) == "Attackers" then
 			brain.left, brain.lead, brain.trade, brain.job, brain.cover = false, nil, nil, nil, nil
 			brain.rush = false
+			brain.midWay = nil
 			if brain.lurk and brain.lurk.name == plan.site.name then
 				brain.lurk = nil -- the others are coming to it
 			end
@@ -2591,6 +2697,25 @@ function teamwork.leave(brain: Brain, now: number, plan: { [string]: any }): boo
 	return true
 end
 
+-- An attacker whose way in is through mid goes there first: the shortest way to the site may be another one. Whether it is
+-- still on its way there.
+function teamwork.throughMid(brain: Brain, now: number, site: BotSpots.Site): boolean
+	local via = site.via
+	if not via or brain.pastMid or brain.lurk then
+		return false
+	end
+	local config, at = BotConfig.Mid, brain.root.Position
+	local late = liveAt + RoundConfig.RoundTime - now < config.TimeLeft
+	if late or flat(via - at).Magnitude < config.Reached or (site.center - at).Magnitude < (site.center - via).Magnitude * 0.6 then
+		brain.pastMid = true -- (or by the site already)
+		return false
+	end
+	go(brain, via, config.Reached * 0.7)
+	brain.mayMeet = via
+	brain.character:SetAttribute("BotJob", "ThroughMid")
+	return true
+end
+
 local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any })
 	local bot, level = brain.bot, brain.level
 	local plan = attackPlan(layout)
@@ -2616,7 +2741,10 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	end
 	local job = if bomb.carrier == bot then "Planter" else brain.job or "Support"
 	brain.character:SetAttribute("BotJob", job)
-	local site: BotSpots.Site = plan.site
+	if brain.midWay and (order or bomb.carrier == bot) then
+		brain.midWay = nil -- it has the bomb now, or they were told where to go: with the others
+	end
+	local site: BotSpots.Site = brain.midWay or plan.site
 	local root = brain.root
 	local _, _, carrierRoot = living(bomb.carrier)
 	if bomb.carrier and not Roster.isBot(bomb.carrier) and carrierRoot then
@@ -2624,7 +2752,7 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	end
 	if not plan.executing then
 		-- (not at once: some barriers are right by it)
-		local carrierClose = carrierRoot and now - liveAt > 5 and (carrierRoot.Position - site.staging).Magnitude < 18
+		local carrierClose = carrierRoot and not brain.midWay and now - liveAt > 5 and (carrierRoot.Position - site.staging).Magnitude < 18
 		local ready = now >= liveAt + plan.delay or carrierClose
 		if plan.regroupBy then -- they pulled out of an attack: this time all together
 			ready = now >= plan.regroupBy or teamwork.regrouped(plan)
@@ -2671,6 +2799,10 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	if teamwork.leave(brain, now, plan) then
 		return
 	end
+	local fetching = bomb.phase == "dropped" and nearestAttacker(bomb.position) == bot
+	if not order and not fetching and bomb.user ~= bot and teamwork.throughMid(brain, now, site) then
+		return
+	end
 
 	if bomb.carrier == bot then
 		local spot = Bomb.plantSpot(root.Position)
@@ -2714,7 +2846,7 @@ local function attack(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 		return
 	end
 
-	if bomb.phase == "dropped" and nearestAttacker(bomb.position) == bot then
+	if fetching then
 		go(brain, bomb.position, 1)
 		return
 	end
@@ -2959,7 +3091,7 @@ local function prepare(brain: Brain, now: number, layout: BotSpots.Layout, side:
 	local spot, gate: BotSpots.Gate? = nil, nil
 	if side == "Attackers" then
 		local plan, order = attackPlan(layout), intel.Attackers.order
-		local site = brain.lurk or plan.site
+		local site = brain.lurk or brain.midWay or plan.site
 		if order and order.site.name ~= plan.site.name then
 			site = order.site
 		end
@@ -2981,6 +3113,185 @@ local function prepare(brain: Brain, now: number, layout: BotSpots.Layout, side:
 	end
 	hold(brain, spot, false)
 	brain.walk = false -- nobody is near enough to hear
+end
+
+---------------------------------------------------------------------
+-- Rotating: defenders going to help where there is a gunfight (BotConfig.Rotate)
+---------------------------------------------------------------------
+local rotation = {}
+
+-- Something at `at` that sounds like a fight. It counts for the site it is at, unless it is nearer to mid.
+function rotation.add(at: Vector3, heat: number)
+	local layout = BotSpots.get()
+	if not layout or #layout.sites < 2 then
+		return
+	end
+	local config = BotConfig.Rotate
+	local best, nearest = nil, math.huge
+	for _, site in layout.sites do
+		local toCenter, toChoke = (site.center - at).Magnitude, (site.choke - at).Magnitude
+		if (toCenter < config.Near or toChoke < 30) and toCenter < nearest then
+			best, nearest = site, toCenter
+		end
+	end
+	if not best or (layout.mid and (layout.mid.center - at).Magnitude < nearest) then
+		return
+	end
+	local info, now = intel.Defenders, os.clock()
+	info.fights = info.fights or {}
+	info.fights[best] = { heat = math.min(rotation.heat(best, now) + heat, config.Most), time = now }
+end
+
+-- How hot the fighting at a site is by now.
+function rotation.heat(site: BotSpots.Site, now: number): number
+	local fights = intel.Defenders.fights
+	local fight = fights and fights[site]
+	return if fight then math.max(fight.heat - (now - fight.time) * BotConfig.Rotate.Cools, 0) else 0
+end
+
+-- Someone shot: the team knows if it was one of them, fighting, or if any of them can hear it.
+function rotation.shot(shooter: any, origin: Vector3)
+	local side = sideOf(shooter)
+	if side ~= "Attackers" and side ~= "Defenders" then
+		return
+	end
+	local info, now = intel.Defenders, os.clock()
+	info.shooters = info.shooters or {}
+	if now < (info.shooters[shooter] or 0) then
+		return
+	end
+	if side == "Defenders" then
+		local brain = brains[shooter]
+		if brain and not brain.target then
+			return -- shooting at nobody
+		end
+	else
+		local heard = false
+		for _, who in aliveOn("Defenders") do
+			local _, _, root = living(who)
+			if root and (root.Position - origin).Magnitude < HEARING then
+				heard = true
+				break
+			end
+		end
+		if not heard then
+			return
+		end
+	end
+	info.shooters[shooter] = now + BotConfig.Rotate.ShooterEvery
+	rotation.add(origin, BotConfig.Rotate.Shooter)
+end
+
+-- Someone died: the other sites hear of it when it was a defender, or a defender did it.
+function rotation.died(victim: any, killer: any, body: Model?)
+	local fell = body and body:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not fell or not victim then
+		return
+	end
+	if sideOf(victim) == "Defenders" then
+		rotation.add(fell.Position, BotConfig.Rotate.Death)
+	elseif killer and sideOf(killer) == "Defenders" then
+		rotation.add(fell.Position, BotConfig.Rotate.Kill)
+	end
+end
+
+-- How many living defenders are on a site, or holding it: people by where they are, bots by where they belong. Without
+-- `except`, and without any on their way round to flank.
+function rotation.holding(site: BotSpots.Site, except: any?): number
+	local count = 0
+	for _, who in aliveOn("Defenders") do
+		local brain = brains[who]
+		local _, _, root = living(who)
+		if who == except or not root then
+			continue
+		elseif brain then
+			count += if brain.site == site and not brain.flank then 1 else 0
+		elseif (root.Position - site.center).Magnitude < BotConfig.Rotate.Near then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Whether it can leave its site: someone stays, unless most of the attackers are known to be where the fight is.
+function rotation.canLeave(brain: Brain, layout: BotSpots.Layout, to: BotSpots.Site): boolean
+	local config = BotConfig.Rotate
+	if brain.site == layout.mid or rotation.holding(brain.site, brain.bot) >= config.Stay then
+		return true
+	end
+	local there = 0
+	for _, at in knownEnemies("Defenders", 6) do
+		if (at - to.center).Magnitude < config.Near then
+			there += 1
+		end
+	end
+	return there > 0 and there >= #aliveOn("Attackers") * config.AllIn
+end
+
+-- Where a defender should be: decides to go to a fight, sets off when it has taken that in, and goes back once it is over.
+-- `hot`: where attackers were seen or heard the most just now.
+function rotation.update(brain: Brain, now: number, layout: BotSpots.Layout, hot: BotSpots.Site?)
+	local config = BotConfig.Rotate
+	if brain.rat then
+		brain.rotate = nil
+		return
+	end
+	local fight, most = nil, config.Fight
+	for _, site in layout.sites do
+		local heat = rotation.heat(site, now)
+		if heat >= most then
+			fight, most = site, heat
+		end
+	end
+	if fight ~= brain.site and rotation.heat(brain.site, now) >= config.Fight then
+		fight = brain.site -- enough to do here
+	end
+	local trouble = fight or hot
+	if hot == brain.site then
+		trouble = hot -- (never away from attackers at its own site)
+	end
+	if trouble then
+		intel.Defenders.troubled = intel.Defenders.troubled or {}
+		intel.Defenders.troubled[trouble] = now
+	end
+	local rotate = brain.rotate
+	if rotate and now - rotate.last > config.Same then
+		brain.rotate, rotate = nil, nil -- that is over: the next one is decided anew
+	end
+	if trouble == brain.site then
+		brain.rotate = nil
+		return
+	end
+	local job = config.Jobs[brain.job] or config.Jobs.Anchor
+	if trouble and (trouble == fight or not job.FightOnly) then
+		if not rotate or rotate.site ~= trouble then
+			rotate = {
+				site = trouble,
+				goes = rng:NextNumber() < job.Chance,
+				at = now + brain.level.rotateDelay * job.Delay * rng:NextNumber(config.Vary.Min, config.Vary.Max),
+			}
+			brain.rotate = rotate
+		end
+		rotate.last = now
+	end
+	if rotate then
+		if rotate.goes and now >= rotate.at and not brain.target and rotation.canLeave(brain, layout, rotate.site) then
+			brain.home = brain.home or brain.site
+			brain.site, brain.spot = rotate.site, nil
+			brain.rotating, brain.rotate = true, nil
+		end
+		return
+	end
+	-- it went to help, and it has been quiet since
+	local home = brain.home
+	if not home or home == brain.site then
+		brain.home = nil
+	elseif not trouble and not brain.target and now - ((intel.Defenders.troubled or {})[brain.site] or 0) > config.Back then
+		if rotation.holding(home) < rotation.holding(brain.site, brain.bot) then
+			brain.site, brain.spot = home, nil
+		end
+		brain.home = nil
+	end
 end
 
 local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: { [string]: any })
@@ -3052,28 +3363,24 @@ local function defend(brain: Brain, now: number, layout: BotSpots.Layout, bomb: 
 	defendSpot(brain, layout)
 	local job = brain.job or "Anchor"
 	brain.character:SetAttribute("BotJob", job)
-	-- rotating to where the attackers are
 	local hot = hottestSite(layout, now)
 	considerFlank(brain, now, layout, hot)
 	if flank(brain, hot) then
 		return
 	end
-	if hot and hot ~= brain.site and not brain.rat then
-		-- the rotator is quick to go, an anchor stays unless it is clear the site is not where they come
-		local delay = level.rotateDelay * (if job == "Rotator" then 0.2 elseif job == "Anchor" then 2.5 else 1)
-		brain.rotateWhen = brain.rotateWhen or now + delay
-		if now >= brain.rotateWhen then
-			brain.site = hot
-			brain.spot = nil
-			brain.rotateWhen = nil
-		end
-	else
-		brain.rotateWhen = nil
-	end
+	rotation.update(brain, now, layout, hot)
 	local site: BotSpots.Site = brain.site
 	brain.mayMeet = if now - liveAt > 4 then site.choke else nil -- nobody can have got there before that
 	defendSpot(brain, layout) -- (another site, or time for another angle)
 	hold(brain, brain.spot, brain.rat or level.crouchHold)
+	if brain.rotating then
+		if brain.arrived or (site.center - root.Position).Magnitude < BotConfig.Sneak.Near then
+			brain.rotating = false
+		else
+			brain.rush, brain.walk = true, false -- no use being quiet until it is nearly there
+			brain.character:SetAttribute("BotJob", "Rotating")
+		end
+	end
 	-- after a long quiet hold, a better player moves to another angle
 	if level.reposition and brain.holdSince and now - brain.holdSince > 22 and now - (brain.lastSawEnemy or 0) > 22 then
 		brain.spot = nil
@@ -4164,9 +4471,12 @@ local function newRound()
 	guard.newRound()
 	for _, brain in brains do
 		brain.bought = false
+		brain.zip, brain.zipMind, brain.zipAgain = nil, nil, nil
 		brain.site, brain.spot, brain.spotFor = nil, nil, nil
 		brain.gate, brain.gateSpot = nil, nil
 		brain.lurk, brain.job, brain.cover, brain.coverFor = nil, nil, nil, nil
+		brain.midWay, brain.pastMid = nil, false
+		brain.rotate, brain.rotating, brain.home = nil, false, nil
 		brain.useAt, brain.tactic = {}, nil
 		brain.revealedAt, brain.wonAt, brain.sneakUntil, brain.sneakTime, brain.lead = nil, nil, nil, 0, nil
 		brain.droned, brain.rifted, brain.setUp, brain.postC4 = false, false, nil, false
@@ -4275,6 +4585,7 @@ function BotService.init(_self)
 			brain.revealedAt = os.clock()
 		end
 		hear(origin, HEARING, shooter, false)
+		rotation.shot(shooter, origin)
 	end
 	PingService.onPing = pinged
 	-- grenades, flashes and ability blasts
@@ -4291,6 +4602,7 @@ function BotService.init(_self)
 	KillFeedService:onKilled(function(victim: any, killer: any, body: Model)
 		teamwork.countDeath(victim, body)
 		teamwork.onKilled(victim, killer, body)
+		rotation.died(victim, killer, body)
 		local brain = if killer ~= nil and killer ~= victim then brains[killer] else nil
 		if brain then
 			brain.wonAt = os.clock()

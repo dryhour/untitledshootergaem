@@ -132,7 +132,8 @@ local function update(dt: number)
 		end
 	end
 	for body in pairs_ do
-		if not body:IsDescendantOf(workspace) then
+		-- (one that is only put away, by PuppetController, keeps its own: its eyes are still turned)
+		if not body:IsDescendantOf(game) then
 			pairs_[body] = nil
 		end
 	end

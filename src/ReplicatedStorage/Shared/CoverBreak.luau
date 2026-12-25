@@ -70,6 +70,11 @@ function CoverBreak.reset()
 	table.clear(holes)
 end
 
+-- Whether nothing has been blown out of `block` yet.
+function CoverBreak.isWhole(block: BasePart): boolean
+	return holes[block] == nil
+end
+
 -- Remembers that a blast at `position` went through `block`.
 function CoverBreak.open(block: BasePart, position: Vector3, radius: number?)
 	local list = holes[block]

@@ -14,6 +14,7 @@ local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local Controllers = script.Parent.Parent.Parent:WaitForChild("Controllers")
 local BombController = require(Controllers:WaitForChild("BombController"))
 local InventoryController = require(Controllers:WaitForChild("InventoryController"))
+local PassiveController = require(Controllers:WaitForChild("PassiveController"))
 local MatchController = require(Controllers:WaitForChild("MatchController"))
 local MouseController = require(Controllers:WaitForChild("MouseController"))
 local RoundController = require(Controllers:WaitForChild("RoundController"))
@@ -246,7 +247,7 @@ local function hideJump(touchGui: Instance)
 end
 
 -- Everything in the HUD has its place for the screen: what is bigger on a short one (Parts.boost) moves out of the way of
--- the rest, and on a touch screen the abilities, the ammo and the credits move out from under the buttons and the
+-- the rest, and on a touch screen the abilities, the ammo and the health bar move out from under the buttons and the
 -- thumbstick. For a mouse or a controller on a screen that isn't short, all of it is where it was made.
 local STICK = 110 -- pixels from the left that a phone's thumbstick takes
 local nameLimit = Instance.new("UITextSizeConstraint")
@@ -283,9 +284,6 @@ local function arrange()
 	put(parts.abilityBar.frame, function()
 		return UDim2.fromScale(x, 0.8 - rise)
 	end)
-	put(parts.status, function(at)
-		return UDim2.fromScale(x, at.Y.Scale - rise)
-	end)
 	put(parts.prompts, function(at)
 		return UDim2.fromScale(at.X.Scale, at.Y.Scale - rise)
 	end)
@@ -315,7 +313,7 @@ local function arrange()
 	nameLimit.MaxTextSize = 12
 	nameLimit.Parent = if small then label else nil
 	if not touch then
-		put(parts.credits, function(at)
+		put(parts.vitals.frame, function(at)
 			return at
 		end)
 	end
@@ -333,18 +331,18 @@ local function arrange()
 	end)
 end
 
--- On a touch screen the credits are under the minimap, out of the way of the thumbstick. (It is moved, and has a size
+-- On a touch screen the shield and the health bar are under the minimap, out of the way of the thumbstick. (The map is moved, and has a size
 -- they can set, so this looks every frame.)
-local function placeCredits()
+local function placeVitals()
 	local parts = Hud.parts()
 	local map = parts.minimap.frame :: GuiObject
 	if Keybinds.device() ~= "Touch" or Minimap.isOpen() then
 		return
 	end
 	local screen = map.Parent :: ScreenGui
-	local tall = 0.05 * 0.915 * Parts.boost() * screen.AbsoluteSize.Y
+	local tall = 0.068 * 0.915 * Parts.boost() * screen.AbsoluteSize.Y
 	local y = map.AbsolutePosition.Y + map.AbsoluteSize.Y - screen.AbsolutePosition.Y - 0.05 * screen.AbsoluteSize.Y + tall + 2
-	put(parts.credits, function()
+	put(parts.vitals.frame, function()
 		return UDim2.fromOffset(0, math.round(y))
 	end)
 end
@@ -370,12 +368,12 @@ local function update()
 		bar.button.Position = UDim2.fromOffset(at.X - gui.AbsolutePosition.X, at.Y - gui.AbsolutePosition.Y)
 		bar.button.Size = UDim2.fromOffset(size.X, size.Y)
 	end
-	placeCredits()
+	placeVitals()
 	-- the scoreboard is as wide as the screen, so the others are out of its way meanwhile (but not what is held down)
 	local scores = Keybinds.pressing("Leaderboard")
 	for _, item in items do
 		local clear = not scores or item.on or item.id == "Leaderboard"
-		local visible = show and clear and (alive or FOR_THE_DEAD[item.id] == true) and item.shown()
+		local visible = show and clear and (alive or FOR_THE_DEAD[item.id] == true or (item.id == "Fire" and PassiveController:primed())) and item.shown()
 		item.button.Visible = visible
 		if item.id == "Leaderboard" then -- beside the scoreboard while that is up
 			item.button.Position = UDim2.fromScale(if scores then 0.9 else 0.42, 0.2)

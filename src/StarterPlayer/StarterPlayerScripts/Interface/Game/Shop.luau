@@ -191,8 +191,14 @@ end
 -- be bought while we have it.
 local function fillThing(card: any, item: string, thing: any, has: boolean, fresh: boolean, again: boolean, me: any)
 	if thing.Taken then
-		card.state("FROM THE DEAD", { owned = false, bought = false, poor = false, off = true }) -- never bought (Graverobber's)
-		card.onBuy, card.onSell = nil, nil
+		-- never bought (Graverobber's): it comes from her other ability, and a click only says so
+		local agent = me.agent and Agents.All[me.agent]
+		local from = string.upper(if agent then agent.Expensive.Name else "ability")
+		card.state(`VIA {from}`, { owned = false, bought = false, poor = false, off = true })
+		card.onBuy = function()
+			MatchController:say(`YOU CAN'T BUY THIS: USE {from} ON DEAD ENEMIES`)
+		end
+		card.onSell = nil
 		return
 	end
 	card.state(
@@ -216,7 +222,7 @@ local function fillGoods(me: any)
 		local thing = agent and agent[THINGS[kind]]
 		items[kind].frame.Visible = thing ~= nil
 		if thing then
-			items[kind].set(thing.Item, thing.Name)
+			items[kind].set(thing.Item, if thing.Taken then "Stolen" else thing.Name) -- (short: where it comes from is beside it)
 			fillThing(items[kind], kind, thing, me[kind] == true, me[kind .. "Fresh"] == true, false, me)
 		end
 	end

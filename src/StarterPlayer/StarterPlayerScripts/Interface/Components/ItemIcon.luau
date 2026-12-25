@@ -36,6 +36,10 @@ local DRAWN: { [string]: { number } } = {
 	["rbxassetid://108414518793482"] = { 0.678, -0.004, 0.089 }, -- Flame Wall
 	["rbxassetid://134067342472271"] = { 0.789, 0.000, -0.012 }, -- Grapple
 	["rbxassetid://110193785055992"] = { 0.757, -0.002, 0.077 }, -- Airstrike
+	["rbxassetid://96360919963458"] = { 0.854, -0.001, 0.012 }, -- Bear Trap
+	["rbxassetid://140705156720775"] = { 0.850, -0.006, 0.022 }, -- Snatch
+	["rbxassetid://98089982344959"] = { 0.834, -0.002, -0.013 }, -- Smokescreen
+	["rbxassetid://138436114618369"] = { 0.852, -0.004, 0.097 }, -- Mist
 }
 
 -- "Flame Wall" is FW, "Scan" is SC, "C4" is C4.

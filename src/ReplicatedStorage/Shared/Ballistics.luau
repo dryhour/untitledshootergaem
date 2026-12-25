@@ -2,7 +2,9 @@
 local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"))
 local CoverBreak = require(script.Parent:WaitForChild("CoverBreak"))
 
-local Ballistics = {}
+local Ballistics = {
+	Armored = "ReinforcedCover", -- the tag of cover a Graverobber has armored (PassiveService): no bullet goes through it
+}
 
 -- Going through walls. A gun's Penetration is how many studs of ordinary wall it gets through
 -- straight on. A slanted shot has more wall to cross and also bites less, so it gets through less.
@@ -56,7 +58,7 @@ local function through(entry: RaycastResult, direction: Vector3, power: number, 
 	local solid = entry
 	local depth, exit = 0, nil :: RaycastResult?
 	for _ = 1, 8 do
-		if solid.Instance:IsA("Terrain") then
+		if solid.Instance:IsA("Terrain") or solid.Instance:HasTag(Ballistics.Armored) then
 			return nil, 0
 		end
 		-- look back from as deep as the bullet could get; from inside the part this finds nothing

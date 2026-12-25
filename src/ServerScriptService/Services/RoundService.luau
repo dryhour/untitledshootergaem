@@ -60,6 +60,17 @@ local function spawnPlayer(player: Player)
 	end
 	waitForTeam(player)
 	player.ReplicationFocus = nil
+	if player:GetAttribute("AFK") == "away" then -- they only watch (AfkService)
+		if player.Character then
+			player.Character:Destroy()
+			player.Character = nil
+		end
+		player:SetAttribute("Alive", false)
+		if player.Team then
+			fielded[player.Team.Name] = true -- a team of nobody else has lost
+		end
+		return
+	end
 	if not pcall(Spawner.spawn, player) then
 		return -- they are leaving
 	end

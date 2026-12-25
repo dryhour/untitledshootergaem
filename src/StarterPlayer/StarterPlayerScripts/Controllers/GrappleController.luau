@@ -1,6 +1,7 @@
 -- Firing the Grapple and being pulled by it. AbilityAim hands over the key (launch, cancel); here is what happens to us:
 -- the hook flies out, takes hold, and we are pulled to it (as Simulation.driver, in place of ordinary movement) until
--- we are there, let go (the key again, or jump), or something ends it. What it looks like is GrappleLooksController's
+-- we are there, let go (the key again, or jump), or something ends it. Holding left or right on the way swings us round
+-- the hook instead, like a weight on a string; letting go of the rope then flings us on. What it looks like is GrappleLooksController's
 -- and the arm in front of the camera GrappleArmController's; the server checks it (GrappleAbility).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,6 +23,8 @@ local GrenadeController = require(script.Parent:WaitForChild("GrenadeController"
 local CHECK_EVERY = 0.15 -- seconds between looking whether it still holds
 local STUCK = 0.4 -- seconds of getting no nearer
 local CUT = 0.35 -- seconds of something standing between us and the hook
+local SWING_EASE = 0.18 -- seconds from being pulled to swinging, and back
+local CLEAR = 5 -- studs under our middle that have to be free for our weight to hang on the rope
 
 type Rope = {
 	serial: number,
@@ -36,6 +39,9 @@ type Rope = {
 	nearest: number, -- to the goal, so far
 	gained: number, -- when we last got nearer
 	cutSince: number?,
+	swing: number, -- 0 pulled straight in, 1 swinging
+	swung: boolean, -- at all, on this rope
+	side: Vector3, -- which way right is, round the hook
 	nextCheck: number,
 }
 
@@ -61,7 +67,7 @@ end
 -- What the HUD says about it, if anything.
 function GrappleController.status(_self): string?
 	if rope and rope.pulling then
-		return "JUMP TO LET GO"
+		return "MOVE LEFT OR RIGHT TO SWING, JUMP TO LET GO"
 	elseif missed and os.clock() - missedAt < 1.2 then
 		return missed
 	end
@@ -121,12 +127,15 @@ function GrappleController.launch(_self, key: string, origin: Vector3, direction
 		shot = shot,
 		character = character,
 		started = start,
-		lands = start + Rules.flight((shot.at - origin).Magnitude),
+		lands = start + Rules.flight(shot),
 		pulling = nil,
 		goal = nil,
 		nearest = math.huge,
 		gained = start,
 		cutSince = nil,
+		swing = 0,
+		swung = false,
+		side = Vector3.zero,
 		nextCheck = 0,
 	}
 	context.Enabled = true
@@ -179,6 +188,41 @@ local function interrupted(current: Rope, root: BasePart, left: number): boolean
 	return false
 end
 
+-- What the rope makes of our `velocity` while we swing: `out` is the way to the hook, `left` studs off.
+local function swung(current: Rope, root: BasePart, velocity: Vector3, out: Vector3, left: number, pull: number, steer: number, dt: number): Vector3
+	-- right is the camera's, along the circle round the hook; looking along that circle, it stays what it was
+	local right = workspace.CurrentCamera.CFrame.RightVector
+	local side = right - out * right:Dot(out)
+	if side.Magnitude < 0.35 and current.side.Magnitude > 0 then
+		side = current.side - out * current.side:Dot(out)
+	end
+	if side.Magnitude > 0.01 then
+		current.side = side.Unit
+	end
+
+	local inward = velocity:Dot(out)
+	local around = velocity - out * inward
+	if steer ~= 0 then
+		local most = math.min(Config.SwingSpeed, 10 + left * 3) -- (not spinning round it, close up)
+		local missing = most - around:Dot(current.side * math.sign(steer))
+		if missing > 0 then
+			around += current.side * math.sign(steer) * math.min(Config.SwingPush * math.abs(steer) * dt, missing)
+		end
+		if workspace:Raycast(root.Position, -Vector3.yAxis * CLEAR, GrenadeFlight.params()) then
+			around += Vector3.yAxis * math.max(-around.Y, 0) -- skimming the floor, not dragged over it
+		else
+			local weight = -Vector3.yAxis * workspace.Gravity * Config.SwingWeight
+			around += (weight - out * weight:Dot(out)) * dt
+		end
+	else
+		around *= math.exp(-Config.SwingFade * dt)
+	end
+	inward += (pull + (Config.Reel - pull) * current.swing - inward) * (1 - math.exp(-Config.Response * dt))
+	inward += around:Dot(around) / math.max(left, 4) * dt -- what keeps us on the circle
+	local now = out * inward + around
+	return if now.Magnitude > Config.Pull * 1.15 then now.Unit * Config.Pull * 1.15 else now -- (what the server lets us do)
+end
+
 -- MovementSimulation asks this every step; true while it is the rope that moves us.
 local function drive(character: Model, humanoid: Humanoid, root: BasePart, dt: number): boolean
 	local current = rope
@@ -193,7 +237,16 @@ local function drive(character: Model, humanoid: Humanoid, root: BasePart, dt: n
 	local way = (current.goal :: Vector3) - root.Position
 	local left = way.Magnitude
 	local velocity = root.AssemblyLinearVelocity
-	local passed = left < 8 and os.clock() - since > 0.2 and velocity:Dot(way) < 0
+	local steer = Simulation.moveState(player).X
+	if math.abs(steer) < 0.2 then
+		steer = 0
+	end
+	current.swing = math.clamp(current.swing + (if steer ~= 0 then dt else -dt) / SWING_EASE, 0, 1)
+	if steer ~= 0 then
+		current.swung = true
+		current.nearest, current.gained = left, os.clock() -- getting no nearer is what it is for
+	end
+	local passed = steer == 0 and left < 8 and os.clock() - since > 0.2 and velocity:Dot(way) < 0
 	if left <= Config.Arrive or passed then
 		-- there: what speed went into the wall is gone (it would hold us against it), and a little hop leaves time to do something
 		local normal = current.shot.normal :: Vector3
@@ -210,7 +263,11 @@ local function drive(character: Model, humanoid: Humanoid, root: BasePart, dt: n
 	local ramp = math.min((os.clock() - since) / Config.PullEase, 1)
 	ramp = ramp * ramp * (3 - 2 * ramp)
 	local speed = math.min(8 + (Config.Pull - 8) * ramp, Config.ArriveSpeed + left * 6)
-	velocity = velocity:Lerp(way.Unit * speed, 1 - math.exp(-Config.Response * dt))
+	if current.swung then
+		velocity = swung(current, root, velocity, way.Unit, left, speed, steer, dt)
+	else
+		velocity = velocity:Lerp(way.Unit * speed, 1 - math.exp(-Config.Response * dt))
+	end
 	root.AssemblyLinearVelocity = velocity + Vector3.yAxis * workspace.Gravity * dt -- (the rope takes our weight)
 	local flat = Vector3.new(velocity.X, 0, velocity.Z)
 	root:SetAttribute("Velocity", flat)

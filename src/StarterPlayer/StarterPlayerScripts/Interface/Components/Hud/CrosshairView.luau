@@ -10,7 +10,7 @@ local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local New = require(script.Parent.Parent.New)
 
-local FOLLOW = 30 -- how quickly the lines go where they should
+local FOLLOW = 30 -- how quickly the lines go where they should, when they aren't put there at once (Aim.exact)
 local WAYS = { Vector2.new(0, -1), Vector2.new(0, 1), Vector2.new(-1, 0), Vector2.new(1, 0) } -- the first is the top one
 
 -- How far off bullets can go, in pixels from the middle.
@@ -22,6 +22,7 @@ export type Aim = {
 	heat: number, -- how far firing has taken it, 0 to 1
 	all: number, -- in all, with a shotgun's pellets
 	aiming: number, -- how far into aiming down the sights, 0 to 1
+	exact: boolean?, -- it is our own, right now: shown as it is, not eased toward
 }
 
 local CrosshairView = {}
@@ -149,9 +150,11 @@ function CrosshairView.update(self: any, look: CrosshairSettings.Look, aim: Aim,
 	local dt = math.clamp(now - self.at, 0, 0.1)
 	self.at = now
 	local follow = 1 - math.exp(-FOLLOW * dt)
-	self.move += (aim.move - self.move) * follow
-	self.fire += (aim.fire - self.fire) * follow
-	self.firing += ((if aim.heat > 0 then 1 else 0) - self.firing) * follow
+	local firing = if aim.heat > 0 then 1 else 0
+	self.move += (aim.move - self.move) * (if aim.exact then 1 else follow)
+	-- a shot opens them at once; they ease back when the spray is over
+	self.fire += (aim.fire - self.fire) * (if aim.exact and aim.fire > self.fire then 1 else follow)
+	self.firing += (firing - self.firing) * (if aim.exact and firing > self.firing then 1 else follow)
 
 	local on = if look.Hidden or scoped then 0 else 1
 	round = round and not look.ForAll

@@ -15,6 +15,16 @@ return {
 
 	EndTime = 10, -- showing who won, before going back to the lobby
 
+	RejoinGrace = 60, -- a team whose last player lost their connection isn't given up on for this long: they may be on their way back
+
+	-- Someone who does nothing for a whole round is AFK: they only watch, from the next round on, until they do something,
+	-- and play again the round after that (AfkService). Each time counts, in ranked modes (GameModes), toward a ban from the queue,
+	-- which starts as their match ends or they leave it.
+	Afk = {
+		Bans = { 0, 5 * 60, 15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60 }, -- seconds, for the first time, the second...; the last goes on
+		Forget = 7 * 24 * 60 * 60, -- after this long without another, it starts from none again
+	},
+
 	Credits = {
 		-- VALORANT's economy, scaled to our prices: their amounts × about 0.42, as their full buy (rifle, heavy
 		-- armor and 400 of abilities: 4,300) is about 1,800 here (a 900 rifle, the 500 shield, 400 of abilities).

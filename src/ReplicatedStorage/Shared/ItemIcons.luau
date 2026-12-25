@@ -23,4 +23,8 @@ return {
 	Dropcam = "rbxassetid://75949520017511",
 	Grapple = "rbxassetid://134067342472271",
 	Airstrike = "rbxassetid://110193785055992",
+	BearTrap = "rbxassetid://96360919963458",
+	Graverob = "rbxassetid://140705156720775", -- the hand with a skull (art/icons/Snatch.png)
+	Shroud = "rbxassetid://98089982344959", -- the cloud (art/icons/Smokescreen.png)
+	Fog = "rbxassetid://138436114618369", -- the canister (art/icons/Mist.png)
 } :: { [string]: string }

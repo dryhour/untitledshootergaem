@@ -22,6 +22,7 @@ local CurrentMap = require(Shared.CurrentMap)
 local AbilityLooks = require(Shared.AbilityLooks)
 local Ballistics = require(Shared.Ballistics)
 local StimBoost = require(Shared.StimBoost)
+local Passives = require(Shared.Passives)
 local AirstrikePath = require(Shared.AirstrikePath)
 local DeathmatchConfig = require(Shared.DeathmatchConfig)
 local GrenadeFlight = require(Shared.GrenadeFlight)
@@ -573,7 +574,7 @@ end
 local shocked: { [Player]: number } = {} -- until when each is slowed by one
 
 local function stun(player: Player, root: BasePart)
-	local info = Config.Shock
+	local info: any = if Passives.isMetal(player) then Config.Shock.OnMetal else Config.Shock -- harder on a machine
 	local ends = now() + info.SlowTime
 	shocked[player] = ends
 	root:SetAttribute("SlowScale", info.Slow) -- a refresh, never stronger
@@ -679,7 +680,8 @@ local function shock(player: Player, key: string, points: { Vector3 }, hit: Cove
 	for _, target in bodies() do
 		local distance = (target.root.Position - from).Magnitude
 		if distance <= info.Blast and isFoe(player, target) and clear(from, target.root.Position) then
-			hurt(target, info.Damage * (1 - 0.7 * distance / info.Blast), from, player, "SHOCK")
+			local times = if target.player and Passives.isMetal(target.player) then info.OnMetal.Damage else 1
+			hurt(target, info.Damage * times * (1 - 0.7 * distance / info.Blast), from, player, "SHOCK")
 		end
 	end
 end
@@ -791,6 +793,14 @@ local function orb(killer: Player, at: Vector3)
 		fx("orbOut", spot, true, FIREBALL_SIZE, killer.UserId) -- its fire dies down on every screen
 		if shooter ~= killer then
 			sound(spot, "FireWhoosh", 0.5, 1.7)
+			local _, humanoid, root = living(shooter)
+			if Passives.has(shooter, "OrbHeal") and humanoid and root then
+				local gained = math.min(info.OrbHeal, humanoid.MaxHealth - humanoid.Health)
+				if gained > 0 then
+					humanoid.Health += gained
+					fx("healNumber", root, math.ceil(gained), C.sootheRing)
+				end
+			end
 			return -- the other side put it out
 		end
 		local character = killer.Character
@@ -1903,7 +1913,7 @@ local function updatePuddle(puddle: Puddle)
 			-- slowed once, however many quakes they stand in, and their screen shakes
 			local ends = (root:GetAttribute("SlowUntil") or 0) :: number
 			local scale = if ends > now() then math.min((root:GetAttribute("SlowScale") or 1) :: number, info.Slow) else info.Slow
-			if scale == Config.Shock.Slow and not shocked[target.player] then
+			if scale <= Config.Shock.Slow and not shocked[target.player] then
 				scale = info.Slow -- a Shock's stun is over; standing in here doesn't stretch it
 			end
 			root:SetAttribute("SlowScale", scale)
@@ -2042,6 +2052,9 @@ local function scan(player: Player, root: BasePart, humanoid: Humanoid?, forward
 			end
 			if moving(target) then
 				reveal(player, target)
+				if Passives.has(player, "ScanSlow") then
+					StimBoost.hinder(target.root)
+				end
 			end
 		end
 		last = reach

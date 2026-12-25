@@ -12,6 +12,17 @@ return {
 	-- Taking back what was put down (Modules/PickUps): from at most Reach studs away. An ability taken back outside the buy
 	-- phase can be used again after Cooldown.
 	PickUp = { Reach = 9, Cooldown = 15 },
+	-- The agents' passives (Agents, their Passive; PassiveService for Reinforce and SelfDestruct)
+	-- Reinforce: holding the pick up key for Hold seconds at whole cover at most Reach studs away armors it. Bullets don't go
+	-- through it any more, it takes Health damage before it is ordinary cover again, and the first blast only takes the
+	-- armor off. At most Max a round.
+	Reinforce = { Hold = 1.2, Reach = 10, Health = 800, Max = 3 },
+	-- SelfDestruct: pressing fire within Time seconds of dying blows up where they fell, once it has charged up for Windup
+	-- seconds, with lightning running from the body to the ground (SelfDestructFx). Damage: share of a grenade's. A
+	-- bot does it with an enemy within Near studs.
+	SelfDestruct = { Time = 3, Windup = 1.1, Damage = 0.8, Near = 14 },
+	-- SmokeSight: how much there is to them of the puffs of a smoke cloud, and of the grey inside one. A bot sees Bot studs through one.
+	SmokeSight = { Puffs = 0.4, Fog = 0.3, Bot = 30 },
 	-- Fragger 1
 	-- Voltage Rift: Range from the feet to the landing, Rise = most it can go up or down (one tower level).
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
@@ -22,7 +33,10 @@ return {
 	-- anyone who comes within Radius in its sight (the thrower too; again after Again seconds): they are stunned,
 	-- slowed to Slow of their speed for SlowTime, their view swaying and blurred for Daze. Then it shorts out for
 	-- Fuse seconds and blows up: Damage to enemies right at it, falling to 0.3 of that at Blast studs.
-	Shock = { Throw = 110, Lift = 14, LobThrow = 17, LobLift = 34, Gravity = 60, Flight = 4, Radius = 12, Charge = 0.5, Time = 4, Again = 2, Slow = 0.25, SlowTime = 1.25, Daze = 2, Fuse = 0.8, Blast = 9, Damage = 30, Cooldown = 18 },
+	Shock = { Throw = 110, Lift = 14, LobThrow = 17, LobLift = 34, Gravity = 60, Flight = 4, Radius = 12, Charge = 0.5, Time = 4, Again = 2, Slow = 0.25, SlowTime = 1.25, Daze = 2, Fuse = 0.8, Blast = 9, Damage = 30, Cooldown = 18,
+		-- the same, for a machine (Agents, Metal)
+		OnMetal = { Slow = 0.15, SlowTime = 2.25, Daze = 3.2, Damage = 1.75 }, -- Damage: times as much
+	},
 	Breach = { Reach = 45, Delay = 0.9, Damage = 0.4 }, -- Damage: share of a grenade's
 	-- Fragger 2
 	Flash = { Fuse = 1.3, Reach = 90, Facing = 2.5, FacingDot = 0.3 }, -- seconds blind, and how far in front of you it has to be (1 is dead ahead, 0.3 is about 70 degrees off); looking away, nothing
@@ -34,7 +48,7 @@ return {
 	-- in it lose Damage a second (checked Every seconds); its caster, touching it, heals Heal over HealTime once
 	-- a cast. Teammates aren't hurt. The cooldown starts on the click.
 	FlameWall = { Length = 60, Speed = 35, Turn = 4, Piece = 1.5, Height = 14, Thickness = 2, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22, Toss = 0.8, TossSpeed = 14, TossUp = 3, Delay = 0.1 },
-	FlameArmor = { Time = 5, OrbHeight = 3, OrbSize = 2.5, OrbTime = 3 }, -- blocks one hit; each kill leaves an orb to shoot for it back
+	FlameArmor = { Time = 5, OrbHeight = 3, OrbSize = 2.5, OrbTime = 3, OrbHeal = 40 }, -- blocks one hit; each kill leaves an orb to shoot for it back; OrbHeal: what shooting out an enemy's gives a Recruit
 	-- Scanner 1
 	-- Drone: walks along the floor for Time seconds at Speed (WASD, any way), jumps at Jump studs a second
 	-- (falling at Gravity) once every JumpEvery seconds, and sees only Vision studs (fog for its pilot, and the
@@ -49,7 +63,9 @@ return {
 	-- Scan: a lane MinRange long on a tap, MaxRange after Charge seconds held; Width and Height around chest
 	-- height. The wave leaves Warn seconds after release at Speed; an enemy moving faster than Moving (or in the
 	-- air) as it passes is outlined for Reveal seconds.
-	Scan = { MinRange = 60, MaxRange = 210, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22 },
+	Scan = { MinRange = 60, MaxRange = 210, Charge = 1, Width = 16, Height = 12, Warn = 0.4, Speed = 90, Moving = 0.5, Reveal = 2, Cooldown = 22,
+		SlowTime = 3, SlowMove = 0.7, SlowFire = 0.7, -- Zemlya's passive: whoever hers catches, for that long, times as fast
+	},
 	-- Smokes 1
 	-- Supply = seconds it can stand raised on a full tank, from when it is all poured; lowered, an empty one fills again in Recharge seconds. Dry, it
 	-- lowers itself, and can be raised again from Least seconds of water. Toggle = least time between lowering and
@@ -123,21 +139,32 @@ return {
 		Shake = 190,
 		ShakeMost = 0.75,
 	},
-	-- Grapple: a hook thrown from the left hand Windup seconds after the press, up to Range studs, flying at HookSpeed. It
+	-- Grapple: a hook thrown from the left hand Windup seconds after the press, up to Range studs, flying at HookSpeed and
+	-- falling at HookDrop studs/second a second on the way, so a far hold has to be aimed over. It
 	-- takes hold of the first surface it meets (Shared/GrappleRules: not people, team walls or anything loose, nor closer
 	-- than Nearest) and pulls at up to Pull studs/second, taken up over PullEase seconds; Response: how sharply the pull
 	-- turns what speed they had. It lets go Arrive studs from the end, slowed to about ArriveSpeed, with a Hop up. Letting go
 	-- on the way keeps the speed (HopMost of it upwards), which fades over Tail seconds. SoftLanding: seconds after it in
 	-- which falling doesn't count. MissCooldown: when it takes hold of nothing.
+	-- Swinging (left and right held while it pulls): it reels in at only Reel studs/second and swings them round the hook,
+	-- pushed SwingPush studs/second faster each second up to SwingSpeed; SwingWeight: share of their weight that hangs on the
+	-- rope meanwhile. SwingFade: how fast the swing dies once let go of the keys. SwingTime: extra seconds it may all take.
 	Grapple = {
 		Signature = true,
 		Range = 90,
 		Nearest = 7,
 		Windup = 0.12,
-		HookSpeed = 190,
+		HookSpeed = 170,
+		HookDrop = 80,
 		Pull = 62,
 		PullEase = 0.22,
 		Response = 13,
+		Reel = 12,
+		SwingPush = 130,
+		SwingSpeed = 50,
+		SwingWeight = 0.6,
+		SwingFade = 2.5,
+		SwingTime = 2.5,
 		Arrive = 2.5,
 		ArriveSpeed = 16,
 		Hop = 27,

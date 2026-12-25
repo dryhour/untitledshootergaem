@@ -68,14 +68,37 @@ function RoundController.watchBomb(self)
 end
 
 -- The barriers hum while they are up (BarrierHum) and buzz as they go (BarrierEnd): each sound is a child of the
--- barrier part itself, so it is heard from wherever that part is. Their hexagons (the Textures on them) scroll upward.
+-- barrier part itself, so it is heard from wherever that part is. Their hexagons (the Textures on them) scroll upward,
+-- and glow in the color of whose barrier it is: a soft red for the attackers', the same shade of blue for the defenders'. So does the border
+-- around each barrier, which stays put.
 local LIST_EVERY = 0.5 -- seconds between looks for them: the map streams in and out around us
 local SCROLL = 1.6 -- studs a second the hexagons climb, unless the Texture has its own Scroll attribute
+local COLORS = { Attacker = Color3.fromRGB(255, 115, 115), Defender = Color3.fromRGB(115, 195, 255) } -- by the folder it is in
+local SOFTER = 0.45 -- times the glow: colors this light turn white at full strength
+-- The pictures, and which of them gives off light (EmissiveMaskContent), are saved on the Textures in the place: a running
+-- game can't set that. art/barriers/install.luau puts them on; run it again after adding a map.
+local GLOW = 4 -- how strongly they glow, unless the Texture has its own Glow attribute
+local PANE = 0.45 -- how bright the pane inside is next to them
 local walls: { BasePart } = {}
 local pictures: { [Texture]: number } = {} -- and how fast each climbs
 local listAt = 0
 local hums: { [BasePart]: AudioPlayer } = {}
 local humming = false
+
+local function paint(item: Instance)
+	local side = if item:FindFirstAncestor("Attacker") then "Attacker" elseif item:FindFirstAncestor("Defender") then "Defender" else nil
+	if not side then
+		return
+	end
+	local color = COLORS[side]
+	if item:IsA("Texture") then
+		item.Color3 = color
+		item.EmissiveTint = color
+		item.EmissiveStrength = ((item:GetAttribute("Glow") or GLOW) :: number) * SOFTER
+	elseif item:IsA("BasePart") then
+		item.Color = Color3.new(color.R * PANE, color.G * PANE, color.B * PANE)
+	end
+end
 
 local function listWalls()
 	if os.clock() < listAt then
@@ -86,6 +109,7 @@ local function listWalls()
 	local map = CurrentMap.get()
 	local folder = map and map:FindFirstChild("TeamWalls")
 	for _, item in if folder then folder:GetDescendants() else {} do
+		paint(item)
 		if item:IsA("Texture") then
 			pictures[item] = (item:GetAttribute("Scroll") or SCROLL) :: number
 		elseif item:IsA("BasePart") and not (item.Parent :: Instance):IsA("BasePart") then -- (not the pane inside one)

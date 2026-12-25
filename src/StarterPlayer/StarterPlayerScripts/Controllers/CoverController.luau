@@ -17,7 +17,7 @@ local byInstance = require(Shared:WaitForChild("Utils"):WaitForChild("byInstance
 local CLEAR_TIME = 0.2 -- a chunk passes through things for this long as it leaves
 
 type Cut = { piece: BasePart, block: BasePart, sites: { any }, results: { any } }
-type Blast = { id: number, position: Vector3, silent: boolean?, radius: number? }
+type Blast = { id: number, position: Vector3, silent: boolean?, radius: number?, spared: { Vector3 }? } -- spared: where the reinforced blocks are that it doesn't break
 type Loose = { piece: BasePart, out: Vector3, volume: number }
 
 local rng = Random.new()
@@ -69,6 +69,16 @@ local function piecesNear(position: Vector3, radius: number?): { BasePart }
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { cover }
 	return workspace:GetPartBoundsInRadius(position, radius or Config.BreakRadius, params) -- hidden blocks don't show up
+end
+
+-- Whether a block was reinforced when this went off (GrenadeService), so that it is still whole.
+local function isSpared(block: BasePart, blast: Blast): boolean
+	for _, position in blast.spared or {} do
+		if (block.Position - position).Magnitude < 0.05 then
+			return true
+		end
+	end
+	return false
 end
 
 -- Cuts a piece without changing it yet.
@@ -370,6 +380,11 @@ local function doBlast(blast: Blast, show: boolean)
 		task.wait()
 	end
 	local pieces = piecesNear(blast.position, blast.radius)
+	for i = #pieces, 1, -1 do
+		if isSpared(blockOf[pieces[i]] or pieces[i], blast) then
+			table.remove(pieces, i)
+		end
+	end
 	local cuts
 	if ahead and #ahead.cuts > 0 and ahead.position == blast.position and fits(ahead.cuts, pieces) then
 		cuts = ahead.cuts
@@ -431,14 +446,14 @@ function CoverController.prepare(_self, id: number, position: Vector3)
 end
 
 -- The cover near `position` has been blown out.
-function CoverController.blast(_self, id: number, position: Vector3, silent: boolean?, radius: number?)
+function CoverController.blast(_self, id: number, position: Vector3, silent: boolean?, radius: number?, spared: { Vector3 }?)
 	if held and ready then
-		table.insert(held, { id = id, position = position, silent = silent, radius = radius })
+		table.insert(held, { id = id, position = position, silent = silent, radius = radius, spared = spared })
 		return
 	end
 	if ready then -- or it is in the list that is on its way
 		queue(function()
-			doBlast({ id = id, position = position, silent = silent, radius = radius }, true)
+			doBlast({ id = id, position = position, silent = silent, radius = radius, spared = spared }, true)
 		end)
 	end
 end
@@ -464,7 +479,7 @@ local function streamedIn(block: Instance)
 	queue(function()
 		for _, blast in table.clone(blasts) do
 			local done = applied[block]
-			if (done and done[blast.id]) or not CoverBreak.touches(block, blast.position, blast.radius) then
+			if (done and done[blast.id]) or not CoverBreak.touches(block, blast.position, blast.radius) or isSpared(block, blast) then
 				continue
 			end
 			if not block:IsDescendantOf(cover) then

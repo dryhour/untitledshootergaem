@@ -1,11 +1,12 @@
 -- Client: how whatever we hold in first person moves with us: trailing behind the mouse, bobbing as we
--- walk, leaning into strafes, bouncing from jumps and landings, breathing, and coming up when drawn.
+-- walk, leaning into strafes, bouncing from jumps and landings, and coming up when drawn. Standing still it is still too, so
+-- that it needn't be posed again each frame (ViewmodelController); BREATH makes it breathe, and gives that up.
 -- The springs are set in GunConfig (Springs); throwables use the ones in its Base.
-local UserInputService = game:GetService("UserInputService")
-
+local Look = require(script.Parent:WaitForChild("Look"))
 local Movement = require(script.Parent:WaitForChild("MovementConfig"))
 local Springs = require(script.Parent:WaitForChild("Utils"):WaitForChild("Springs"))
 
+local BREATH = 0 -- how much it rises and falls while we do nothing (it used to be 1)
 local LANDING_SPEED = 8 -- studs per second of falling, from which landing jolts it
 -- How hard jumping and landing set it bouncing, per second: studs down, degrees of tipping, degrees of roll
 local JUMP_BOUNCE = Vector3.new(-1.8, -85, 50)
@@ -35,7 +36,7 @@ end
 -- holds still. Returns how far it is still lowered from being drawn, and then how it moves; put what
 -- is held at camera * its place * lowered * moved.
 function ViewmodelMotion.step(self: any, dt: number, root: BasePart?, aim: number): (CFrame, CFrame)
-	local mouse = UserInputService:GetMouseDelta() / (math.max(dt, 0.001) * 60) -- per 60th of a second, whatever the frame rate
+	local mouse = Look.mouse() / (math.max(dt, 0.001) * 60) -- per 60th of a second, whatever the frame rate
 	self.sway.target = Vector2.new(math.clamp(mouse.X, -40, 40), math.clamp(mouse.Y, -40, 40)) * 0.07
 	local speed, moving = 0, Vector3.zero
 	if root then
@@ -69,8 +70,8 @@ function ViewmodelMotion.step(self: any, dt: number, root: BasePart?, aim: numbe
 	local moved = CFrame.new(math.sin(self.bobTime) * 0.035 * bob, math.abs(math.cos(self.bobTime)) * -0.03 * bob, 0)
 		* CFrame.Angles(math.rad(-sway.Y * loose), math.rad(-sway.X * loose), math.rad(-sway.X * 0.6 * loose))
 		-- breathing
-		* CFrame.new(0, math.sin(now * 1.7) * 0.006 * loose, 0)
-		* CFrame.Angles(math.rad(math.sin(now * 0.85) * 0.3 * loose), math.rad(math.cos(now * 0.6) * 0.25 * loose), 0)
+		* CFrame.new(0, math.sin(now * 1.7) * 0.006 * loose * BREATH, 0)
+		* CFrame.Angles(math.rad(math.sin(now * 0.85) * 0.3 * loose * BREATH), math.rad(math.cos(now * 0.6) * 0.25 * loose * BREATH), 0)
 		-- lagging behind our own movement, and leaning into a strafe
 		* CFrame.new(move * Vector3.new(-0.05, -0.08, -0.04) * loose)
 		* CFrame.Angles(math.rad(-move.Y * 3 * loose), 0, math.rad(-move.X * 4 * loose))

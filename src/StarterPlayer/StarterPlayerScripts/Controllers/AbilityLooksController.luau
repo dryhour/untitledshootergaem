@@ -23,6 +23,7 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local AbilityFx = require(Shared:WaitForChild("AbilityFx"))
 local AbilityConfig = require(Shared:WaitForChild("AbilityConfig"))
+local Passives = require(Shared:WaitForChild("Passives"))
 local AbilityLooks = require(Shared:WaitForChild("AbilityLooks"))
 local EnemyFlames = require(Shared:WaitForChild("EnemyFlames"))
 local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
@@ -893,12 +894,14 @@ end
 
 -- Our own view while we are dazed by one: it sways, twitches, blurs and pales, clearing up.
 local dazeUntil = 0
+local dazeFor = AbilityConfig.Shock.Daze -- seconds it lasts in all
 local dazeShaken = Vector2.zero -- degrees it has the view turned by now
 local dazeBlur: BlurEffect? = nil
 local dazeTint: ColorCorrectionEffect? = nil
 
 local function daze()
-	dazeUntil = os.clock() + AbilityConfig.Shock.Daze
+	dazeFor = (if Passives.isMetal(Players.LocalPlayer) then AbilityConfig.Shock.OnMetal else AbilityConfig.Shock :: any).Daze
+	dazeUntil = os.clock() + dazeFor
 	if not dazeBlur then
 		local blur = Instance.new("BlurEffect")
 		blur.Name, blur.Size, blur.Parent = "ShockBlur", 0, Lighting
@@ -927,8 +930,8 @@ local function updateDaze()
 		end
 		return
 	end
-	local strength = math.clamp(left / AbilityConfig.Shock.Daze, 0, 1)
-	local gone = AbilityConfig.Shock.Daze - left
+	local strength = math.clamp(left / dazeFor, 0, 1)
+	local gone = dazeFor - left
 	local t = os.clock()
 	local sway = DAZE_SWAY * strength * math.min(gone / 0.25, 1)
 	local twitch = DAZE_JITTER * strength ^ 4

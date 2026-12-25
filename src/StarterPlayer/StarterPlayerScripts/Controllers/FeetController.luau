@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
+local SwingController = require(script.Parent.SwingController)
 
 local camera = workspace.CurrentCamera
 local player = Players.LocalPlayer
@@ -22,6 +23,7 @@ local COPIED = {
 	"RightFoot",
 }
 local TURN = CFrame.identity -- each fake part turned on the spot: CFrame.Angles(0, math.pi, 0) is half way round
+local BACK = 0.8 -- studs they are drawn behind where they are, so looking down doesn't show where the hips end
 local FIRST_PERSON = 4 -- studs: the camera is this close to the root part or nearer
 
 local BLEND = 0.12 -- seconds the legs take from the ground's pose to the air's, and back
@@ -90,6 +92,9 @@ local function build(character: Model)
 		end
 	end
 	skin = PlayerBody.legs(folder, character, limbs)
+	if skin then
+		SwingController.draw(skin)
+	end
 	shownBody = character:GetAttribute(PlayerBody.Attribute)
 	shownFor = character
 	shownLooks = character:GetAttribute("AgentLookOf")
@@ -148,7 +153,7 @@ local function update()
 				at = pair.from:Lerp(at, blend)
 			end
 			pair.shown = at
-			pair.fake.CFrame = root.CFrame * at * TURN
+			pair.fake.CFrame = root.CFrame * CFrame.new(0, 0, BACK) * at * TURN
 		end
 		pair.real.LocalTransparencyModifier = 1 -- the real ones stay hidden
 	end

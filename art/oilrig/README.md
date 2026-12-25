@@ -9,8 +9,12 @@ it is `ReplicatedStorage.Assets.Maps.Oilrig`, middle at (2500, 0, -310), 0.6 stu
   `look/export.py` writes `art/towers/roblox/rig.glb`, `look/look.py` takes quick pictures, `look/install.luau` puts the uploaded model over the solid parts.
   Materials: `MaterialService["Oil Rig"]`.
 
-The model is asset 137899474440793 (uploaded to the group; a personal account as creator is refused). About 98,000 triangles, 538 parts with the solid ones
-(Nuked Town has 724), 46 lamps without shadows. The sea is two copies of the waves that slide through each other (`StormController`).
+- `sea/`: the sea. `sea/tex.py` paints it, `sea/sea.py` models it in Blender, `sea/install.luau` puts it under the rig, in place of the sea in the rig's own
+  model: run it after `look/install.luau`, which brings that one back. Asset 104028939012328, 2,048 triangles.
+
+The model is asset 137899474440793 (uploaded to the group; a personal account as creator is refused). About 82,000 triangles with the sea, 536 parts with the solid ones
+(Nuked Town has 724), 46 lamps without shadows. The sea is one sheet; the storm lays it
+four times side by side and slides it with its waves (`StormController`): 8,192 triangles.
 `overview.jpg` is the map in Studio in the storm's light.
 
 ## Heights (studs over the lowest floor)

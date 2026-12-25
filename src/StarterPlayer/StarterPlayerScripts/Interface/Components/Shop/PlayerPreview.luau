@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
+local BodyGrips = require(Shared:WaitForChild("BodyGrips"))
+local HandPose = require(Shared:WaitForChild("HandPose"))
 local Held = require(Shared:WaitForChild("Held"))
 local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
@@ -200,6 +202,8 @@ function PlayerPreview.new()
 		copy:SetAttribute("Reloading", nil)
 		copy:SetAttribute("DrawnAt", workspace:GetServerTimeNow()) -- it pulls the slide back, as when a gun is taken out
 		-- what is drawn is a plain model of it, held by its grip
+		local fitted = BodyGrips.of(source)
+		local held = if fitted then grip.CFrame * HandPose.place(fitted.RightAt) else grip.CFrame
 		local drawn = Instance.new("Model")
 		for _, item in copy:GetDescendants() do
 			if item:IsA("BasePart") then
@@ -210,7 +214,7 @@ function PlayerPreview.new()
 					end
 				end
 				part.Parent = drawn
-				table.insert(toolPairs, { drawn = part, at = CFrame.new(palm.Position) * grip.CFrame:Inverse() * main.CFrame:ToObjectSpace(item.CFrame) })
+				table.insert(toolPairs, { drawn = part, at = CFrame.new(palm.Position) * held:Inverse() * main.CFrame:ToObjectSpace(item.CFrame) })
 			end
 		end
 		-- up there with the body, not in front of the camera

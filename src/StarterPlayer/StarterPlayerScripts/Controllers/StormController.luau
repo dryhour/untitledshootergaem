@@ -29,7 +29,8 @@ local BOLT_AWAY = { 620, 900 } -- studs
 local SOUND_SPEED = 420 -- studs/second: the thunder comes after the flash, though sooner than it really would
 local PERIOD = 512 -- studs after which the waves repeat
 local SWELL = 1.6 -- studs the sea rises and falls
-local COURSES = { Vector2.new(-15, 5), Vector2.new(9, 12) } -- studs/second: two seas slide through each other, so the waves change
+local COURSES = { Vector2.new(-15, 5), Vector2.new(9, 12) } -- studs/second, by a sea's attribute Course: the way its waves run
+local CORNERS = { Vector3.new(1, 0, 1), Vector3.new(1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(-1, 0, -1) }
 
 local rng = Random.new()
 
@@ -45,7 +46,7 @@ type Storm = {
 	drops: ParticleEmitter,
 	sheets: ParticleEmitter,
 	sounds: { [string]: AudioPlayer },
-	sea: { { part: BasePart, at: CFrame, course: Vector2 } },
+	sea: { { part: BasePart, at: CFrame, from: Vector3, course: number } },
 	covered: boolean,
 	nextBolt: number,
 }
@@ -163,7 +164,17 @@ local function begin(map: Instance, middle: Vector3)
 	local folder = map:FindFirstChild("Sea")
 	for _, part in if folder then folder:GetChildren() else {} do
 		if part:IsA("BasePart") and part:GetAttribute("Course") then
-			table.insert(s.sea, { part = part, at = part.CFrame, course = COURSES[part:GetAttribute("Course") :: number] or COURSES[1] })
+			-- four of it, side by side (the waves repeat, so they meet), or its edge would be seen to jump
+			local course = part:GetAttribute("Course") :: number
+			for i, corner in CORNERS do
+				local tile = part
+				if i > 1 then
+					tile = part:Clone()
+					tile.Parent = folder
+					table.insert(s.put, tile)
+				end
+				table.insert(s.sea, { part = tile, at = part.CFrame, from = corner * part.Size.X / 2, course = if COURSES[course] then course else 1 })
+			end
 		end
 	end
 end
@@ -278,9 +289,10 @@ local function step(dt: number)
 		sound.Volume += (wanted - sound.Volume) * ease
 	end
 	local t = workspace:GetServerTimeNow() % 86400
-	for i, sea in s.sea do
-		local x, z = (sea.course.X * t + PERIOD / 2) % PERIOD - PERIOD / 2, (sea.course.Y * t + PERIOD / 2) % PERIOD - PERIOD / 2
-		sea.part.CFrame = sea.at + Vector3.new(x, SWELL * math.sin(t * 0.45 + i * 2), z)
+	for _, sea in s.sea do
+		local course = COURSES[sea.course]
+		local x, z = (course.X * t + PERIOD / 2) % PERIOD - PERIOD / 2, (course.Y * t + PERIOD / 2) % PERIOD - PERIOD / 2
+		sea.part.CFrame = sea.at + sea.from + Vector3.new(x, SWELL * math.sin(t * 0.45 + sea.course * 2), z)
 	end
 end
 

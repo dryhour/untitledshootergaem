@@ -24,6 +24,12 @@
       "$ignoreUnknownInstances": true,
       "Arrive": {
         "$path": "src/ReplicatedFirst/Arrive.client.luau"
+      },
+      "TPGI_FE": {
+        "$path": "src/ReplicatedFirst/TPGI_FE"
+      },
+      "VolumetricFog": {
+        "$path": "src/ReplicatedFirst/VolumetricFog.luau"
       }
     },
     "ServerScriptService": {

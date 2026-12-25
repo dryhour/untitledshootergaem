@@ -7,6 +7,8 @@
 -- has no tags of its own, so nothing that sets up guns by tag mistakes it for one.
 local CollectionService = game:GetService("CollectionService")
 
+local BodyGrips = require(script.Parent:WaitForChild("BodyGrips"))
+
 local Held = {}
 
 Held.LOOK = "HeldLook"
@@ -181,7 +183,7 @@ function Held.dress(character: Model, tool: Tool?)
 		weld.Part0 = hand
 		weld.Part1 = handle
 		weld.C0 = if attachment then attachment.CFrame else CFrame.new(0, -1, 0)
-		weld.C1 = tool.Grip
+		weld.C1 = BodyGrips.weld(tool, weld.C0.Rotation)
 		weld.Parent = hand
 		look.Destroying:Connect(function()
 			weld:Destroy()

@@ -8,6 +8,9 @@
 --   gate:    the barrier attackers go through on their way to it, with places to wait before it
 --   ways:    the site again for each of the attackers' barriers they can come through, with that way's choke, staging, route,
 --            holds and gate (the shortest, which is the site itself, first)
+--   midWay:  the same for the way through mid (via: the point in mid they go by), if there is one
+-- and mid (layout.mid), read like a site so that defenders can hold it. Where it is: the part called "Mid" in the map's
+-- Callouts folder. Without one, halfway along the way between the spawns. Nil if that is no use (see findMid).
 -- TeamWalls get a PathfindingModifier so paths go through them (they are only up in the buy phase).
 local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,10 +42,13 @@ export type Site = {
 	entries: { Entry },
 	gate: Gate?,
 	ways: { any }, -- Sites
+	midWay: any?, -- a Site
+	via: Vector3?,
 }
 export type Layout = {
 	map: Instance,
 	sites: { Site },
+	mid: Site?, -- (not one of the sites: nobody can plant there)
 	attackerSpawn: Vector3,
 	defenderSpawn: Vector3,
 	spawnLook: Vector3?, -- the barrier defenders face from their spawn
@@ -53,6 +59,9 @@ local STAGING_DISTANCE = 55
 local EYE = 4.5 -- from the floor to a standing head
 local SAMPLES = 90
 local WAY_LONGEST = 1.7 -- times the shortest way in: attackers don't go round further than that
+local MID_LONGEST = 2 -- and through mid not further than this many times
+local MID_APART = 45 -- studs from every site and spawn that mid has to be: any closer and it is only part of that
+local MID_SIZE = Vector3.new(16, 1, 16) -- about how much of it to look over for places to stand
 local WATCH_SAMPLES = 260
 local WATCHES = 16 -- about how many are kept, shared between the ways in
 local CLIMB = 4.5 -- studs a jump gets a bot up (BotMover); the pathfinder thinks it can do more
@@ -329,6 +338,39 @@ local function long(route: { Vector3 }): number
 	return sum
 end
 
+-- If `way` comes into `site` somewhere else than its shortest way does: other places to watch it from.
+local function findHolds(map: Instance, params: RaycastParams, site: Site, way: Site)
+	if (way.choke - site.choke).Magnitude <= 10 then
+		return
+	end
+	local look = way.choke + Vector3.yAxis * 3.5
+	local found = {}
+	for i = 1, SAMPLES do
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local reach = rng:NextNumber(4, math.max(site.part.Size.X, site.part.Size.Z) / 2 + 20)
+		local at = floorAt(map, params, site.center + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach))
+		if i % 15 == 0 then
+			task.wait()
+		end
+		local away = if at then (way.choke - at).Magnitude else 0
+		if at and away > 14 and away < 75 and clear(params, at + Vector3.yAxis * EYE, look) then
+			local blocked = enclosure(params, at, 4)
+			local score = -(at - site.center).Magnitude * 0.5 + blocked * 3 - math.abs(away - 35) * 0.3
+			table.insert(found, { score = score, spot = { position = at, look = look } })
+		end
+	end
+	table.sort(found, function(a, b)
+		return a.score > b.score
+	end)
+	local holds = {}
+	for _, item in spread(found, 4, 8) do
+		table.insert(holds, item.spot)
+	end
+	if #holds > 0 then
+		way.holds = holds
+	end
+end
+
 -- The other ways attackers can come into `site`: through each of their barriers its shortest way doesn't go through.
 local function findWays(map: Instance, params: RaycastParams, site: Site, attackerSpawn: Vector3, known: { [string]: Gate })
 	local walls = map:FindFirstChild("TeamWalls")
@@ -357,36 +399,86 @@ local function findWays(map: Instance, params: RaycastParams, site: Site, attack
 		way.route, way.gate = route, gate
 		way.choke = backAlong(route, site.center, CHOKE_DISTANCE)
 		way.staging = backAlong(route, site.center, STAGING_DISTANCE)
-		if (way.choke - site.choke).Magnitude > 10 then -- comes in somewhere else: other places to watch it from
-			local look = way.choke + Vector3.yAxis * 3.5
-			local found = {}
-			for i = 1, SAMPLES do
-				local angle = rng:NextNumber(0, math.pi * 2)
-				local reach = rng:NextNumber(4, math.max(site.part.Size.X, site.part.Size.Z) / 2 + 20)
-				local at = floorAt(map, params, site.center + Vector3.new(math.cos(angle) * reach, 0, math.sin(angle) * reach))
-				if i % 15 == 0 then
-					task.wait()
-				end
-				local away = if at then (way.choke - at).Magnitude else 0
-				if at and away > 14 and away < 75 and clear(params, at + Vector3.yAxis * EYE, look) then
-					local blocked = enclosure(params, at, 4)
-					local score = -(at - site.center).Magnitude * 0.5 + blocked * 3 - math.abs(away - 35) * 0.3
-					table.insert(found, { score = score, spot = { position = at, look = look } })
-				end
-			end
-			table.sort(found, function(a, b)
-				return a.score > b.score
-			end)
-			local holds = {}
-			for _, item in spread(found, 4, 8) do
-				table.insert(holds, item.spot)
-			end
-			if #holds > 0 then
-				way.holds = holds
-			end
-		end
+		findHolds(map, params, site, way)
 		table.insert(site.ways, way)
 	end
+end
+
+-- Where mid is, on its floor, or nil on a map without one that is any use: with one site, too close to a site or a spawn,
+-- or somewhere that can't be walked to from both ends.
+local function findMid(map: Instance, params: RaycastParams, sites: { Site }, attackerSpawn: Vector3, defenderSpawn: Vector3): Vector3?
+	if #sites < 2 then
+		return nil
+	end
+	local callouts = map:FindFirstChild("Callouts")
+	local marked = callouts and callouts:FindFirstChild("Mid")
+	local about: Vector3? = if marked and marked:IsA("BasePart") then marked.Position else nil
+	if not about then
+		local between = BotSpots.route(attackerSpawn, defenderSpawn)
+		if not between then
+			return nil
+		end
+		local gone, half = 0, long(between) / 2
+		for i = 2, #between do
+			gone += (between[i] - between[i - 1]).Magnitude
+			if gone >= half then
+				about = between[i]
+				break
+			end
+		end
+	end
+	if not about then
+		return nil
+	end
+	-- (there may be something standing right on it)
+	local mid: Vector3? = floorAt(map, params, about, 6)
+	for _, reach in { 5, 9 } do
+		for i = 0, 7 do
+			local angle = i * math.pi / 4
+			mid = mid or floorAt(map, params, about + Vector3.new(math.cos(angle), 0, math.sin(angle)) * reach, 6)
+		end
+	end
+	if not mid then
+		return nil
+	end
+	local apart = { attackerSpawn, defenderSpawn }
+	for _, site in sites do
+		table.insert(apart, site.center)
+	end
+	for _, other in apart do
+		if (other - mid).Magnitude < MID_APART then
+			return nil
+		end
+	end
+	return if BotSpots.route(defenderSpawn, mid) then mid else nil
+end
+
+-- The way into `site` through mid (`toMid`: from the attackers' spawn), if it isn't too far round or across another site.
+local function findMidWay(map: Instance, params: RaycastParams, site: Site, sites: { Site }, mid: Vector3, toMid: { Vector3 }, known: { [string]: Gate })
+	local rest = BotSpots.route(mid, site.center)
+	if not rest then
+		return
+	end
+	local route = table.clone(toMid)
+	table.move(rest, 2, #rest, #route + 1, route)
+	if long(route) > long(site.route) * MID_LONGEST then
+		return
+	end
+	for _, other in sites do
+		for _, point in if other ~= site then route else {} do
+			if (point - other.center).Magnitude < CHOKE_DISTANCE then
+				return
+			end
+		end
+	end
+	local way = table.clone(site)
+	way.route, way.via = route, mid
+	way.gate = findGate(map, params, toMid, known, "Attacker")
+	-- (never back before mid: they would go there without passing it)
+	way.choke = backAlong(rest, site.center, CHOKE_DISTANCE)
+	way.staging = backAlong(rest, site.center, STAGING_DISTANCE)
+	findHolds(map, params, site, way)
+	site.midWay = way
 end
 
 -- Everywhere the attackers can come into `site` from: their own ways first, then through the other sites.
@@ -402,6 +494,9 @@ local function waysIn(site: Site): { Vector3 }
 	end
 	for _, way in site.ways do
 		add(way.choke)
+	end
+	if site.midWay then
+		add(site.midWay.choke)
 	end
 	for _, entry in site.entries do
 		if entry.from ~= "Defenders" then
@@ -574,18 +669,12 @@ local function study(map: Instance): Layout?
 	local params = mapParams(map)
 	local attackerSpawn = attackerPart.Position + Vector3.yAxis * (attackerPart.Size.Y / 2)
 	local defenderSpawn = defenderPart.Position + Vector3.yAxis * (defenderPart.Size.Y / 2)
-	local sites: { Site } = {}
-	for _, part in floor:GetChildren() do
-		local letter = part.Name:match("^(.-)%s*Site$")
-		if not part:IsA("BasePart") or not letter or letter == "" then
-			continue
-		end
-		local center = floorAt(map, params, part.Position, part.Size.Y / 2 + 6) or part.Position
-		local route = BotSpots.route(attackerSpawn, center) or { attackerSpawn, center }
+	-- `part` only needs a Size: mid has no part of its own that is as big as it is
+	local function read(name: string, part: any, center: Vector3, route: { Vector3 }): Site
 		local choke = backAlong(route, center, CHOKE_DISTANCE)
 		local staging = backAlong(route, center, STAGING_DISTANCE)
 		local site: Site = {
-			name = letter:upper(),
+			name = name,
 			part = part,
 			center = center,
 			choke = choke,
@@ -653,17 +742,38 @@ local function study(map: Instance): Layout?
 		if #site.corners == 0 then
 			site.corners = table.clone(site.holds)
 		end
-		table.insert(sites, site)
+		return site
+	end
+	local sites: { Site } = {}
+	for _, part in floor:GetChildren() do
+		local letter = part.Name:match("^(.-)%s*Site$")
+		if not part:IsA("BasePart") or not letter or letter == "" then
+			continue
+		end
+		local center = floorAt(map, params, part.Position, part.Size.Y / 2 + 6) or part.Position
+		table.insert(sites, read(letter:upper(), part, center, BotSpots.route(attackerSpawn, center) or { attackerSpawn, center }))
 	end
 	if #sites == 0 then
 		return nil
 	end
 	findEntries(map, params, sites, attackerSpawn, defenderSpawn)
 	local known: { [string]: Gate } = {}
-	for _, site in sites do
+	local at = findMid(map, params, sites, attackerSpawn, defenderSpawn)
+	local toMid = if at then BotSpots.route(attackerSpawn, at) else nil
+	local mid = if at and toMid then read("Mid", { Size = MID_SIZE }, at, toMid) else nil
+	local all = table.clone(sites)
+	if mid then
+		table.insert(all, mid)
+	end
+	for _, site in all do
 		site.gate = findGate(map, params, site.route, known)
 		table.insert(site.ways, site)
-		findWays(map, params, site, attackerSpawn, known)
+		if site ~= mid then
+			findWays(map, params, site, attackerSpawn, known)
+			if at and toMid then
+				findMidWay(map, params, site, sites, at, toMid, known)
+			end
+		end
 		local lists = { site.corners }
 		for _, way in site.ways do
 			if not table.find(lists, way.holds) then
@@ -677,8 +787,8 @@ local function study(map: Instance): Layout?
 			end
 		end
 	end
-	local reading = #sites -- all at once: most of it is waiting for paths
-	for _, site in sites do
+	local reading = #all -- all at once: most of it is waiting for paths
+	for _, site in all do
 		task.spawn(function()
 			local ok, problem = pcall(findWatches, map, params, site, defenderSpawn, known)
 			if not ok then
@@ -690,7 +800,7 @@ local function study(map: Instance): Layout?
 	while reading > 0 do
 		task.wait()
 	end
-	for _, site in sites do
+	for _, site in all do
 		local lists = { site.watches, site.corners }
 		for _, way in site.ways do
 			table.insert(lists, way.holds)
@@ -711,6 +821,7 @@ local function study(map: Instance): Layout?
 	return {
 		map = map,
 		sites = sites,
+		mid = mid,
 		attackerSpawn = attackerSpawn,
 		defenderSpawn = defenderSpawn,
 		spawnLook = barriersFrom(map, params, defenderSpawn)[1],

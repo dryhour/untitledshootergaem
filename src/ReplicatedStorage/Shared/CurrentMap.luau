@@ -22,6 +22,20 @@ function CurrentMap.wait(): Instance
 	return map
 end
 
+-- Every map that can be played, by name (the tutorial's isn't one).
+function CurrentMap.names(): { string }
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local maps = assets and assets:FindFirstChild("Maps")
+	local list = {}
+	for _, map in if maps then maps:GetChildren() else {} do
+		if map.Name ~= "Tutorial" then
+			table.insert(list, map.Name)
+		end
+	end
+	table.sort(list)
+	return list
+end
+
 -- Server only, once, before the services start: picks the map.
 function CurrentMap.load(): Instance?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")

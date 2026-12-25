@@ -1,12 +1,29 @@
 -- Nobody gets a character in the menu; MenuCamera (client) is all there is to see through. Each player's
--- avatar is built into ReplicatedStorage.MenuCharacters instead, for MenuCharacter (client) to show.
+-- avatar is built into ReplicatedStorage.MenuCharacters instead, with a gun in its hands, for MenuCharacter (client) to show.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local StarterPlayer = game:GetService("StarterPlayer")
+
+local GunBuilder = require(ServerScriptService:WaitForChild("Modules"):WaitForChild("GunBuilder"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Held = require(Shared:WaitForChild("Held"))
+
+local GUN = "Klobb M4-A1 TACTICAL" -- in Assets.Models.Guns
 
 local CharacterService = {}
 
 local characters: Folder
+
+-- Puts the gun in its right hand, the way bodies hold one in the game.
+local function arm(model: Model)
+	local gun = GunBuilder:build(GUN)
+	if gun then
+		GunBuilder:fitToHand(gun, model)
+		Held.dress(model, gun)
+		gun:Destroy()
+	end
+end
 
 local function build(player: Player)
 	local starter = StarterPlayer:FindFirstChild("StarterCharacter")
@@ -24,6 +41,10 @@ local function build(player: Player)
 			if object:IsA("BaseScript") then
 				object:Destroy()
 			end
+		end
+		local armed, problem = pcall(arm, model)
+		if not armed then
+			warn(`{player.Name}'s menu character has no gun: {problem}`)
 		end
 		model.Name = tostring(player.UserId)
 		model.Parent = characters

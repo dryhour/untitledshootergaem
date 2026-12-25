@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
+local Parties = require(script.Parent.Parent.Modules.Parties)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local SIDES = { -- in the order a tie is settled
@@ -15,7 +16,9 @@ local SIDES = { -- in the order a tie is settled
 
 local TEAM_SIZE = 5 -- people a party can fill a team up to
 
-local TeamService = {}
+local TeamService = {
+	sideFor = nil :: ((Player) -> string?)?, -- set by MatchService: the side someone who is coming back to the match was on
+}
 
 -- Everyone on a team, bots too (Team:GetPlayers() only knows players).
 local function onTeam(team: Team): { any }
@@ -31,14 +34,7 @@ TeamService.members = function(_self, team: Team): { any }
 	return onTeam(team)
 end
 
--- Which party they came in, or nil if they came alone.
-local function partyOf(player: Player): number?
-	local ok, data = pcall(player.GetJoinData, player)
-	local teleport = if ok and data then data.TeleportData else nil
-	local parties = if type(teleport) == "table" then teleport.parties else nil
-	local party = if type(parties) == "table" then parties[tostring(player.UserId)] else nil
-	return if type(party) == "number" then party else nil
-end
+local partyOf = Parties.cameIn
 
 -- The people on a team, without its bots.
 local function people(team: Team): { Player }
@@ -69,6 +65,13 @@ end
 local function assign(player: Player)
 	if Roster.isBot(player) and player.Team then
 		return -- BotService put it where a slot was free
+	end
+	local side = TeamService.sideFor and not Roster.isBot(player) and TeamService.sideFor(player)
+	local before = side and Teams:FindFirstChild(side) :: Team?
+	if before then
+		player.Neutral = false
+		player.Team = before
+		return
 	end
 	local friends = partyTeam(player)
 	if friends then

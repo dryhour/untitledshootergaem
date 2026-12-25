@@ -1,5 +1,5 @@
 -- The inventory's slots down the right (the first three always, 4 only with the bomb in it; gadgets go on the ability bar), the ability bar with
--- the abilities and the gadget, the line above it, the pickup prompt and the white of a flashbang. InventoryController
+-- the abilities and the gadget, the shield and health at the bottom left, the pickup prompt and the white of a flashbang. InventoryController
 -- and AbilityController fill it in.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,7 +35,7 @@ local faded = false
 local rests: { [Instance]: { [string]: number } } = {} -- how see-through each piece of it is, when it isn't faded
 local wantLoadout = false -- whether there is anything to show; it also waits for the agent to be picked
 local rows: { { frame: Frame, name: TextLabel, stroke: UIStroke, texture: ImageLabel, scale: UIScale, active: boolean?, shown: boolean?, gradient: UIGradient, icon: ViewportFrame?, iconOf: string? } } = {}
-local status: TextLabel
+local vitals: any -- the shield and the health (Vitals)
 local bar: any -- the AbilityBar
 local white: Frame
 
@@ -47,9 +47,10 @@ local function build()
 	end
 	built = true
 	local parts = Hud.parts()
-	loadout, status, bar = parts.loadout.frame, parts.status, parts.abilityBar
+	loadout, vitals, bar = parts.loadout.frame, parts.vitals, parts.abilityBar
 	rows = parts.loadout.slots
 	HudSway.add(loadout, 1)
+	HudSway.add(vitals.frame, 0.6)
 	Players.LocalPlayer:GetAttributeChangedSignal("Locked"):Connect(function()
 		loadout.Visible = wantLoadout and Hud.picked()
 	end)
@@ -224,7 +225,7 @@ function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup:
 	-- (the combat report is where it goes, and so are the buttons on a touch screen)
 	loadout.Visible = bar.frame.Visible and not CombatReport.top() and Keybinds.device() ~= "Touch"
 	bar.Gadget.set(gadgetState(slots))
-	status.Visible = bar.frame.Visible and status.Text ~= ""
+	vitals.frame.Visible = bar.frame.Visible
 	Hud.parts().pickupPrompt.set(pickup)
 	if not slots then
 		lastLook = "" -- it shows again when it is next there
@@ -273,17 +274,13 @@ function InventoryHud.set(slots: { { name: string, active: boolean } }?, pickup:
 	end
 end
 
--- The Q and E abilities (an AbilityBar State each; nil hides one), and the line above them: the shield, and what an
--- ability in use is doing.
-function InventoryHud.abilities(q: any, e: any, text: string)
+-- The Q and E abilities (an AbilityBar State each; nil hides one), and the lines at the bottom left: the shield, and what an
+-- ability in use is doing, with the health bar under it (nil health hides that).
+function InventoryHud.abilities(q: any, e: any, text: string, health: number?, most: number?)
 	build()
 	bar.Q.set(q)
 	bar.E.set(e)
-	if status.Text ~= text then
-		local lines = select(2, string.gsub(text, "\n", "")) + 1
-		status.Text = text
-		status.Size = UDim2.fromScale(0.4, 0.024 * lines) -- (as tall as Labels.status makes one line)
-	end
+	vitals.set(text, health, most)
 end
 
 -- Blinded: white for `seconds`, then it clears.

@@ -9,6 +9,14 @@
 local Springs = {}
 Springs.__index = Springs
 
+-- This near its target and this slow (units, and units per second), it is there: it stops, until it is kicked or its target
+-- moves. By itself it would only ever get closer.
+local NEAR, SLOW = 1e-4, 1e-3
+
+local function size(of: any): number
+	return if type(of) == "number" then math.abs(of) else of.Magnitude
+end
+
 -- `speed`: how fast it reacts (radians per second). `damping`: 0 swings forever, 1 settles without
 -- swinging past.
 function Springs.new(value: any, speed: number, damping: number): any
@@ -33,8 +41,12 @@ end
 
 -- Moves it `dt` seconds on and returns its new value.
 function Springs.step(self: any, dt: number): any
-	local w, d = self.speed, self.damping
 	local x, v = self.value - self.target, self.velocity
+	if size(x) < NEAR and size(v) < SLOW then
+		self.value, self.velocity = self.target, v * 0
+		return self.value
+	end
+	local w, d = self.speed, self.damping
 	local decay = math.exp(-d * w * dt)
 	if math.abs(d - 1) < 1e-3 then
 		local push = v + x * w

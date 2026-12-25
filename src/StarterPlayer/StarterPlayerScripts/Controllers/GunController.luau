@@ -78,6 +78,9 @@ local nextShot, lastShotTime, shotIndex = 0, 0, 0
 local burstLeft = 0 -- rounds still to come of a burst
 local aimAlpha = 0
 local viewApplied = Vector2.zero -- how far recoil has the camera turned now (degrees: X right, Y up)
+local pulled = Vector2.zero -- how far we have turned it back against that ourselves (the same way: down is negative)
+local viewLeft: CFrame? = nil -- the camera as the last frame left it, to tell what we turned since
+local PULL_AHEAD = 1 -- degrees of pulling that count before the kick they are for
 
 local GunController = { networker = nil :: any }
 
@@ -154,7 +157,7 @@ local function unequip(swapping: boolean?)
 		sentAim = false
 		GunController.networker:fire("aim", false)
 	end
-	viewApplied = Vector2.zero
+	viewApplied, pulled, viewLeft = Vector2.zero, Vector2.zero, nil
 	if not swapping then
 		refreshInput()
 	end
@@ -313,15 +316,37 @@ end
 -- Shooting
 ---------------------------------------------------------------------
 local lastAirTime = -math.huge -- os.clock() when last seen off the ground
+local AGREE, AGREE_FOR = 4, 0.2 -- studs/second, seconds
+local agreedAt = -math.huge -- when the body last went about as fast as our own movement says
+
+-- How fast we are going along the ground. Our movement (Shared/MovementSimulation) knows before the body does, which takes a
+-- moment to get to the speed it is given; so it is believed, unless the body hasn't followed for a while: up against a wall, or
+-- moved by something else (a zipline, a grapple). The server hears of it later still, and allows for that (SpreadCheck).
+local function groundSpeed(now: number): number
+	if not rootPart then
+		return 0
+	end
+	local velocity = rootPart.AssemblyLinearVelocity
+	local body = Vector3.new(velocity.X, 0, velocity.Z)
+	local ours = rootPart:GetAttribute("Velocity")
+	if typeof(ours) ~= "Vector3" then
+		return body.Magnitude
+	end
+	if (ours - body).Magnitude < AGREE then
+		agreedAt = now
+	end
+	return if now - agreedAt < AGREE_FOR then ours.Magnitude else body.Magnitude
+end
+
 local function currentStance(): GunSpread.Stance
 	local now = os.clock()
-	local velocity = if rootPart then rootPart.AssemblyLinearVelocity else Vector3.zero
-	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
+	-- (Airborne: from the moment we jump, before the body has left the floor)
+	if humanoid and humanoid.FloorMaterial == Enum.Material.Air or rootPart and rootPart:GetAttribute("Airborne") then
 		lastAirTime = now
 	end
 	return {
 		aim = aimAlpha,
-		speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
+		speed = groundSpeed(now),
 		landed = now - lastAirTime,
 		bloom = if now - lastShotTime <= gun.cfg.Recoil.ResetTime then shotIndex else 0, -- the bloom of firing wears off
 		crouched = MovementController:isCrouching(),
@@ -454,6 +479,32 @@ local function fireShot(now)
 	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
+-- What counts of `by`, turned by the player on one axis, against a `kick` there: only what goes against it, and hardly
+-- more than all of it.
+local function against(kick: number, by: number): number
+	return if kick >= 0 then math.clamp(by, -kick - PULL_AHEAD, 0) else math.clamp(by, 0, PULL_AHEAD - kick)
+end
+
+-- Notes what the player has turned the view since the last frame.
+local function notePull(kick: Vector2)
+	local turned = if viewLeft then viewLeft:VectorToObjectSpace(camera.CFrame.LookVector) else -Vector3.zAxis
+	local right, up = math.deg(math.atan2(turned.X, -turned.Z)), math.deg(math.asin(math.clamp(turned.Y, -1, 1)))
+	pulled = Vector2.new(against(kick.X, pulled.X + right), against(kick.Y, pulled.Y + up))
+end
+
+-- What the player pulled back stays as it is: the camera only has the rest of the kick to come back from.
+local function keepPulled(view: any)
+	local kick: Vector2 = view.target
+	local kept = Vector2.new(
+		math.sign(kick.X) * math.min(math.abs(pulled.X), math.abs(kick.X)),
+		math.sign(kick.Y) * math.min(math.abs(pulled.Y), math.abs(kick.Y))
+	)
+	view.target -= kept
+	view.value -= kept
+	viewApplied -= kept
+	pulled = Vector2.zero
+end
+
 ---------------------------------------------------------------------
 -- Every frame, right after the camera has moved
 ---------------------------------------------------------------------
@@ -462,6 +513,7 @@ local function onRenderStep(dt)
 		return
 	end
 	if BodyViewController.away then
+		viewLeft = nil
 		ViewmodelController:setVisible(gun.viewmodel, false)
 		return
 	end
@@ -494,8 +546,9 @@ local function onRenderStep(dt)
 		play("Rack")
 	end
 
-	-- automatic fire, independent of frame rate
-	if player:GetAttribute("UsingAbility") then
+	-- automatic fire, independent of frame rate. None before a deathmatch begins (Frozen), and the trigger has to be
+	-- pulled again once it has.
+	if player:GetAttribute("UsingAbility") or (rootPart and rootPart:GetAttribute("Frozen")) then
 		letGo()
 		burstLeft = 0
 	end
@@ -550,9 +603,13 @@ local function onRenderStep(dt)
 	CameraController:setFov(BASE_FOV + (cfg.AimFov - BASE_FOV) * aimAlpha)
 	Sensitivity.scale = Sensitivity.mouse(cfg.AimSensitivity, aimAlpha)
 
-	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops
+	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops, except for
+	-- as much of it as the player has pulled back
+	notePull(springs.view.target)
 	if now - lastShotTime > cfg.Recoil.RecoverDelay then
-		springs.view.target *= math.exp(-dt * cfg.Recoil.RecoverSpeed)
+		keepPulled(springs.view)
+		local left = springs.view.target * math.exp(-dt * cfg.Recoil.RecoverSpeed)
+		springs.view.target = if left.Magnitude > 1e-3 then left else Vector2.zero
 	end
 	-- plus a small jolt from each shot that settles by itself
 	local view = springs.view:step(dt) + springs.shake:step(dt)
@@ -561,6 +618,7 @@ local function onRenderStep(dt)
 	if delta.Magnitude > 1e-5 then
 		camera.CFrame *= CFrame.Angles(math.rad(delta.Y), -math.rad(delta.X), 0)
 	end
+	viewLeft = camera.CFrame
 
 	-- gun model: hip <-> sights, plus how it moves with us, recoil and reload
 	springs.aim.target = if wantAim then 1 else 0

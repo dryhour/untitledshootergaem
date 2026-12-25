@@ -3,7 +3,7 @@
 -- Replaces those already there. Bone `jaw` in `head` opens her mouth: jaw.Transform = CFrame.Angles(math.rad(-15),0,0) is wide, -20 the limit. (After ../agents/store_lite.luau.)
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
 local MOUTH="rbxassetid://126053922803350"
-local AGENT={name="Graverobber",model=97560643746855,pieces=109730773771511,base="Female",maps={113796456662391,103373081473565,97442526347260,72944245227761},eyes=75622823560190}
+local AGENT={name="Graverobber",model=113862338717501,pieces=109730773771511,base="Female",maps={113796456662391,103373081473565,97442526347260,72944245227761},eyes=75622823560190}
 local LIMB={PlayerBase_Head="Head",PlayerBase_Glow="Head",PlayerBase_Eye_L="Head",PlayerBase_Eye_R="Head",PlayerBase_Mouth="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local NEW={"jaw","lip_l","lip_r"} -- bones the base bodies do not have
 local out={}
@@ -30,6 +30,11 @@ local function build(a)
  end
  local head=made.Head:FindFirstChild("head",true)
  for _,name in NEW do local from=by[name] if from then local b=Instance.new("Bone") b.Name=name b.CFrame=by.head.WorldCFrame:ToObjectSpace(from.WorldCFrame) b.Parent=head end end
+ -- the bones that swing (swing.py): _a hangs from one of hers, _b from its _a, _c from that
+ local swing=0
+ for _,last in {"_a","_b","_c"} do for name,b in by do if name:match("^swing_") and name:sub(-2)==last then
+  local up=made:FindFirstChild(b.Parent.Name,true) assert(up and up:IsA("Bone"),name) local new=Instance.new("Bone") new.Name=name new.CFrame=b.Parent.WorldCFrame:ToObjectSpace(b.WorldCFrame) new.Parent=up swing+=1
+ end end end
  for _,p in x:GetChildren() do local limb=LIMB[p.Name] if limb then paint(a,p,kindOf(p.Name)) p:SetAttribute("At",made[limb]:GetAttribute("Rest"):ToObjectSpace(origin:ToObjectSpace(p.CFrame))) p.Parent=made[limb] end end
  m:Destroy()
  local m2=IS:LoadAsset(a.pieces) local y=m2:GetChildren()[1] local pcs=Instance.new("Folder") pcs.Name=a.name.."Pieces" local k=0
@@ -38,8 +43,8 @@ local function build(a)
   paint(a,p,kind) p.Size*=SCALE p:SetAttribute("At",pcs[limb]:GetAttribute("Rest"):ToObjectSpace(cf)) p.Name="PlayerBase_"..(kind=="Body" and "Piece" or kind=="Eye" and "Eyes" or kind) p.Parent=pcs[limb] k+=1 end end
  m2:Destroy()
  local parts=0 for _,p in made:GetDescendants() do if p:IsA("MeshPart") then parts+=1 end end
- out[#out+1]=("%s: bones %d, worst mismatch %.5f, meshes %d, pieces %d, jaw %s"):format(a.name,n,worst,parts,k,tostring(head:FindFirstChild("jaw")~=nil))
- assert(worst<0.02 and head:FindFirstChild("jaw") and k==16 and (not a.eyes or head:FindFirstChild("eye_l",true)) and parts==(a.eyes and 8 or 6),out[#out])
+ out[#out+1]=("%s: bones %d, worst mismatch %.5f, swinging %d, meshes %d, pieces %d, jaw %s"):format(a.name,n,worst,swing,parts,k,tostring(head:FindFirstChild("jaw")~=nil))
+ assert(worst<0.02 and head:FindFirstChild("jaw") and k==16 and (not a.eyes or head:FindFirstChild("eye_l",true)) and parts==(a.eyes and 8 or 6) and swing==9,out[#out])
  return {made,pcs}
 end
 local ready=build(AGENT) -- (if anything is wrong, nothing has been touched)

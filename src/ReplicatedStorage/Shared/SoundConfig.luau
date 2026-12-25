@@ -13,6 +13,7 @@
 --   Acoustics  false for what walls and rooms leave alone: signals meant for the player, not things in the world
 --   Skip       seconds left out at the start of the recording
 --   SkipIn     the same for some of its takes only, by name
+--   VolumeIn   times the volume of some of its takes only, by name
 return {
 	Default = { Group = "SFX", Near = 10, Far = 140, Volume = 1, Rolloff = "InverseTapered", Acoustics = true, Skip = 0 },
 
@@ -22,7 +23,16 @@ return {
 	Headshot = { Near = 50, Far = 1000, Pitch = { 0.9, 1.1 }, Rolloff = "Linear", Acoustics = false }, -- tells the shooter
 	GunDrop = { Sound = "GrenadeBounce", Near = 10, Far = 70, Pitch = { 0.9, 1.1 } },
 	NoAmmo = { Pitch = { 0.97, 1.03 } },
-	Whizz = { Sound = "BulletWhizz", Near = 6, Far = 40, Pitch = { 0.85, 1.15 }, Volume = 4, Skip = 0.15 }, -- a bullet passing by
+	Whizz = { -- a bullet passing by (Audio.flyBy)
+		Sound = "BulletWhizz",
+		Near = 5,
+		Far = 40,
+		Pitch = { 0.9, 1.1 },
+		Volume = 1.5,
+		Acoustics = false, -- it is right by your ear
+		SkipIn = { ["Bullet Miss 2"] = 0.16 }, -- silent until then
+		VolumeIn = { ["Bullet Miss 2"] = 2.5, ["SCP:CB Bullet Miss"] = 4 }, -- far quieter recordings than the rest
+	},
 	BulletHit = { Near = 8, Far = 90, Pitch = { 0.9, 1.1 }, Volume = 0.8 }, -- a bullet hitting a wall or floor; the recording goes by which
 	Casing = { Near = 8, Far = 70, Pitch = { 0.85, 1.15 } },
 	CoverShot = { Near = 20, Far = 130, Pitch = { 0.8, 1.2 } }, -- a bullet hitting cover
@@ -36,9 +46,16 @@ return {
 
 	-- People
 	-- jumps and landings too. (The robot's two steps start with this much silence)
-	Footstep = { Near = 8, Far = 150, Pitch = { 0.85, 1.15 }, SkipIn = { Walk = 0.15, Walk2 = 0.19 } },
+	Footstep = {
+		Near = 8,
+		Far = 150,
+		Pitch = { 0.85, 1.15 },
+		SkipIn = { Walk = 0.15, Walk2 = 0.19 },
+		VolumeIn = { Step1 = 2, Step2 = 2.4 }, -- the ones in water: as loud over all as Footsteps/Normal (they last longer, and overlap)
+	},
 	Flesh = { Near = 8, Far = 140, Pitch = { 0.9, 1.1 } }, -- the blood of someone hit
 	BodyHit = { Sound = "GunSounds/GunHits/Hit", Near = 8, Far = 120, Pitch = { 0.92, 1.08 } }, -- and the bullet going in
+	MetalHit = { Sound = "GunSounds/GunHits/HitMetal", Near = 8, Far = 120, Pitch = { 0.92, 1.08 } }, -- both of those, for a robot
 	Pain = { Sound = "PlayerSounds/Hurt/Hurt", Pitch = { 0.88, 1.12 } }, -- we were hit
 	Death = { Sound = "PlayerSounds/Death", Near = 12, Far = 110, Pitch = { 0.9, 1.1 } },
 	Exploded = { Sound = "GoreExplode", Near = 12, Far = 110, Pitch = { 0.9, 1.1 } },
@@ -76,6 +93,7 @@ return {
 	C4Press = { Sound = "NoAmmo", Pitch = { 1.15, 1.25 } }, -- the detonator's button
 	DroneHum = { Near = 6, Far = 80 },
 	TeslaLoop = { Near = 6, Far = 80 }, -- the Shock's buzz: a warning, so not Ambient
+	SelfDestructCharge = { Sound = "TeslaLoop", Near = 12, Far = 130, Volume = 1.6 }, -- Ace about to blow up; it climbs (SelfDestructFx)
 	CrackerFizz = { Near = 6, Far = 80 },
 	-- Graverobber's bear trap (BearTrapController) and the smoke out of a body (GraverobberController); Reaper's canister
 	TrapSet = { Sound = "GrenadeBounce", Pitch = { 0.5, 0.6 }, Volume = 0.8 }, -- ours on the floor
@@ -85,10 +103,10 @@ return {
 	TrapOff = { Sound = "GrenadeBounce", Near = 8, Far = 70, Pitch = { 0.5, 0.6 } },
 	GraveTake = { Asset = "rbxassetid://9120735973", Near = 10, Far = 80, Pitch = { 0.75, 0.85 }, Volume = 1.2 },
 	FogHiss = { Asset = "rbxassetid://9116496074", Near = 10, Far = 90, Pitch = { 0.8, 0.9 }, Volume = 0.9 },
-	GrappleFire = { Near = 8, Far = 90, Pitch = { 0.97, 1.03 } },
-	GrappleHit = { Sound = "CoverHit", Near = 10, Far = 130, Pitch = { 0.75, 0.85 }, Volume = 1.3 },
-	GrappleLoop = { Near = 8, Far = 90 }, -- while it pulls
-	GrappleOff = { Sound = "NoAmmo", Near = 6, Far = 60, Pitch = { 0.8, 0.9 } },
+	GrappleFire = { Near = 8, Far = 200, Pitch = { 0.97, 1.03 } },
+	GrappleHit = { Sound = "CoverHit", Near = 10, Far = 200, Pitch = { 0.75, 0.85 }, Volume = 1.3 },
+	GrappleLoop = { Near = 8, Far = 120 }, -- while it pulls
+	GrappleOff = { Sound = "NoAmmo", Near = 6, Far = 70, Pitch = { 0.8, 0.9 } },
 	-- the ziplines (ZiplineController)
 	ZipOn = { Sound = "CoverHit", Near = 8, Far = 90, Pitch = { 1.2, 1.3 }, Volume = 0.7 }, -- taking hold
 	ZipLoop = { Sound = "GrappleLoop", Near = 10, Far = 120, Pitch = { 1.15, 1.2 } }, -- the trolley running
@@ -104,9 +122,16 @@ return {
 	BarrierHum = { Sound = "TeslaLoop", Group = "Ambient", Near = 6, Far = 45, Volume = 0.25 }, -- only heard close up
 	BarrierEnd = { Sound = "TeslaEnd", Near = 10, Far = 90, Volume = 0.5 }, -- when they go
 
+	-- The parked cars, when landed on (CarController); both Pro Sound Effects
+	CarCreak = { Asset = "rbxassetid://9113969124", Near = 8, Far = 80, Pitch = { 0.95, 1.15 }, Volume = 0.8, Skip = 0.25 }, -- its springs
+	CarHorn = { Asset = "rbxassetid://9113019382", Near = 20, Far = 260, Pitch = { 0.72, 0.72 }, Volume = 1.2 }, -- lower than the car it was recorded from: a truck
+
 	-- The map itself (AmbienceController): quiet, so that footsteps are still heard over it
 	Wind = { Sound = "Enviroment/Ambientind", Group = "Ambient", Volume = 0.3 },
 	Birds = { Sound = "Enviroment/birds-chirping", Group = "Ambient", Near = 30, Far = 160, Pitch = { 0.92, 1.08 }, Volume = 0.4, Acoustics = false },
+	-- someone walking into a plant (WindController): a bush, and one with big leaves; both Pro Sound Effects
+	LeafShake = { Asset = "rbxassetid://9114518386", Near = 5, Far = 50, Pitch = { 0.88, 1.15 }, Volume = 0.9 },
+	LeafShakeBig = { Asset = "rbxassetid://9114576499", Near = 6, Far = 55, Pitch = { 0.9, 1.1 }, Volume = 0.8 },
 	-- a map in a storm (StormController); all Pro Sound Effects
 	StormRain = { Asset = "rbxassetid://9112853422", Group = "Ambient", Volume = 0.5 },
 	StormSea = { Asset = "rbxassetid://9126201825", Group = "Ambient", Volume = 0.35 },
@@ -123,6 +148,9 @@ return {
 	MultiKill = { Sound = "UI/Ping", Volume = 0.9 }, -- two kills in a round, or more
 	MultiKillBoom = { Sound = "Explosions", Pitch = { 0.5, 0.5 }, Volume = 0.6 },
 	MenuMusic = { Group = "Music" },
+	-- the dogfight over the menu (Interface/Lobby/Dogfight): far off, under the music
+	MenuJet = { Sound = "JetFlyby", Group = "Ambient", Near = 120, Far = 900, Pitch = { 0.85, 1 }, Volume = 0.5, Acoustics = false },
+	MenuCrash = { Sound = "Explosions", Group = "Ambient", Near = 120, Far = 1200, Pitch = { 0.6, 0.72 }, Volume = 0.5, Acoustics = false },
 	Ping = { Sound = "UI/Ping", Group = "UI", Near = 2000, Far = 4000, Acoustics = false },
 	CameraNoise = { Sound = "VHSNoise", Group = "Ambient" }, -- the hiss of a camera view
 	Aiming = { Group = "UI", Pitch = { 0.97, 1.03 } }, -- placing an ability

@@ -9,6 +9,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Held = require(Shared.Held)
 local Config = require(Shared.GrenadeConfig)
 local CharacterCollider = require(Shared.CharacterCollider)
+local Ballistics = require(Shared.Ballistics)
+local AbilityConfig = require(Shared.AbilityConfig)
 local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local GrenadeFlight = require(Shared.GrenadeFlight)
@@ -42,11 +44,13 @@ type Live = {
 local cooking: { [Player]: Live } = {} -- still in hand
 local thrown = 0
 local lockedUntil = 0 -- workspace:GetServerTimeNow() when throwables may be used
-local blasts: { { id: number, position: Vector3, radius: number? } } = {} -- that broke cover, for whoever joins later
+local blasts: { { id: number, position: Vector3, radius: number?, spared: { Vector3 }? } } = {} -- that broke cover, for whoever joins later
 
 local smokes: { [number]: { position: Vector3, ends: number, owner: Player } } = {} -- clouds still up
 
-local GrenadeService = { onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())?, blasted = nil :: ((Vector3) -> ())? } -- flashed: set by AbilityService, which knows who is blinded; blasted: by CoffinWall, which a blast breaks
+local armor: { [BasePart]: number } = {} -- what reinforced cover can still take (PassiveService)
+
+local GrenadeService = { onReset = nil :: (() -> ())?, onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())?, blasted = nil :: ((Vector3) -> ())? } -- flashed: set by AbilityService, which knows who is blinded; blasted: by CoffinWall, which a blast breaks
 
 local function build(smoke: boolean, flash: boolean?): Tool
 	local tool = Instance.new("Tool")
@@ -191,6 +195,45 @@ local function coverNear(position: Vector3, radius: number?): { BasePart }
 	return workspace:GetPartBoundsInRadius(position, radius or Config.BreakRadius, params)
 end
 
+local function disarm(block: BasePart)
+	armor[block] = nil
+	block:RemoveTag(Ballistics.Armored)
+end
+
+-- Armors a block of cover, until it has been shot enough or something blows up beside it.
+function GrenadeService.reinforce(_self, block: BasePart)
+	armor[block] = AbilityConfig.Reinforce.Health
+	block:AddTag(Ballistics.Armored)
+end
+
+-- Has a blast go through these blocks, here and for everyone. Reinforced ones only lose their armor (or with `keepArmor`
+-- not even that); clients work out what a blast reaches for themselves, so they are told where those are.
+local function blowOut(self, blocks: { BasePart }, id: number, position: Vector3, thrower: Player, radius: number?, keepArmor: boolean?)
+	local open: { BasePart } = {}
+	local spared: { Vector3 }? = nil
+	for _, block in blocks do
+		if armor[block] then
+			local list: { Vector3 } = spared or {}
+			table.insert(list, block.Position)
+			spared = list
+			if not keepArmor then
+				disarm(block)
+			end
+		else
+			table.insert(open, block)
+		end
+	end
+	if #open == 0 then
+		return
+	end
+	for _, block in open do
+		CoverBreak.open(block, position, radius)
+	end
+	ServerCover.blast(open, id, position, radius)
+	table.insert(blasts, { id = id, position = position, radius = radius, spared = spared })
+	self.networker:fireAll("breakCover", id, position, thrower, radius, spared)
+end
+
 -- Where a grenade is: in the air, or with whoever is still holding it. Not the hand, which can be
 -- through a wall.
 local function positionOf(grenade: Live): Vector3
@@ -287,15 +330,7 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 
 	local expected = grenade.expected or position
 	local center = if (position - expected).Magnitude < 2 then expected else position
-	local blocks = coverNear(center)
-	if #blocks > 0 then
-		for _, block in blocks do
-			CoverBreak.open(block, center)
-		end
-		ServerCover.blast(blocks, grenade.id, center)
-		table.insert(blasts, { id = grenade.id, position = center })
-		self.networker:fireAll("breakCover", grenade.id, center, grenade.player)
-	end
+	blowOut(self, coverNear(center), grenade.id, center, grenade.player)
 
 	task.wait(math.max(bang - os.clock(), 0))
 	flights[grenade.id] = nil
@@ -311,15 +346,7 @@ function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scal
 	thrown += 1
 	local id = thrown
 	self:damage(position, thrower, scale, weapon)
-	local blocks = coverNear(position)
-	if #blocks > 0 then
-		for _, block in blocks do
-			CoverBreak.open(block, position)
-		end
-		ServerCover.blast(blocks, id, position)
-		table.insert(blasts, { id = id, position = position })
-		self.networker:fireAll("breakCover", id, position, thrower)
-	end
+	blowOut(self, coverNear(position), id, position, thrower)
 	self:blowAwaySmokes(position)
 	self.networker:fireAll("exploded", id, position, thrower)
 	if GrenadeService.onBang then
@@ -329,19 +356,13 @@ end
 
 -- Blows out the cover around `position` with no blast of its own, for abilities (Fire Crackers): everyone sees
 -- the hole, like a grenade's.
-function GrenadeService.breakAt(self, position: Vector3, thrower: Player, radius: number?)
+function GrenadeService.breakAt(self, position: Vector3, thrower: Player, radius: number?, keepArmor: boolean?)
 	local blocks = coverNear(position, radius)
 	if #blocks == 0 then
 		return
 	end
 	thrown += 1
-	local id = thrown
-	for _, block in blocks do
-		CoverBreak.open(block, position, radius)
-	end
-	ServerCover.blast(blocks, id, position, radius)
-	table.insert(blasts, { id = id, position = position, radius = radius })
-	self.networker:fireAll("breakCover", id, position, thrower, radius)
+	blowOut(self, blocks, thrown, position, thrower, radius, keepArmor)
 end
 
 -- What a bullet hitting cover sounds like, by its material (Assets.Sounds.GunSounds.GunHits): as walls and floors do
@@ -379,7 +400,16 @@ function GrenadeService.shootCover(self, part: Instance, position: Vector3, dama
 		return
 	end
 	-- every shot at cover is heard, whatever it is made of
-	self.networker:fireAll("coverShot", position, COVER_SOUNDS[part.Material] or "HitConcrete")
+	local armored = armor[part]
+	self.networker:fireAll("coverShot", position, if armored then "HitMetal" else COVER_SOUNDS[part.Material] or "HitConcrete")
+	if armored then -- that wears off first
+		if armored > damage then
+			armor[part] = armored - damage
+		else
+			disarm(part)
+		end
+		return
+	end
 	if table.find(Config.UnshootableMaterials, part.Material) then
 		return
 	end
@@ -390,7 +420,7 @@ function GrenadeService.shootCover(self, part: Instance, position: Vector3, dama
 		return
 	end
 	coverHealth[part] = nil
-	self:breakAt(position, shooter, Config.ShotBreakRadius)
+	self:breakAt(position, shooter, Config.ShotBreakRadius, true)
 end
 
 -- A smoke grenade's cloud goes up at `position` with no grenade thrown (Reaper's Shroud).
@@ -444,10 +474,16 @@ function GrenadeService.reset(self)
 	CoverBreak.reset()
 	ServerCover.reset()
 	table.clear(coverHealth)
+	for block in table.clone(armor) do
+		disarm(block)
+	end
 	table.clear(blasts)
 	table.clear(smokes)
 	table.clear(flights)
 	self.networker:fireAll("reset")
+	if GrenadeService.onReset then
+		GrenadeService.onReset()
+	end
 end
 
 -- Whether it is still too early in the round to throw or use anything.

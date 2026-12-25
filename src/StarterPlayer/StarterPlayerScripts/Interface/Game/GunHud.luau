@@ -295,7 +295,9 @@ end
 
 -- Called every frame while a gun is out. `pellets` is how wide a shotgun's fan out, in degrees; `sight`: it has a holosight.
 function GunHud.update(_self, spread: Spread, pellets: number, aimAlpha: number, ammo: number, reserve: number, lowAmmo: boolean, status: string, sight: boolean)
-	crosshair:update(CrosshairSettings.current(), CrosshairView.aim(spread, aimAlpha, pellets), round, scope.Visible, sight)
+	local aim = CrosshairView.aim(spread, aimAlpha, pellets)
+	aim.exact = true -- our own, known as it happens: the lines show where a shot would go right now
+	crosshair:update(CrosshairSettings.current(), aim, round, scope.Visible, sight)
 	ammoLabel.Text = `{ammo} / {reserve}`
 	ammoLabel.TextColor3 = lowAmmo and Color3.fromRGB(255, 90, 80) or WHITE
 	statusLabel.Text = if status ~= "" then status else gunName

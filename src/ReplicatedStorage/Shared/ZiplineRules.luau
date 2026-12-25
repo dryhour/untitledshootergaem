@@ -1,7 +1,5 @@
--- The ziplines of a map and who may ride them, for the server (ZiplineService) and the player on one (ZiplineController).
+-- The ziplines of a map, which anyone may ride, for the server (ZiplineService) and the player on one (ZiplineController).
 -- A map's are in its Ziplines folder: one folder each, with a part at either end of the cable, From and To. They go one way.
-local Teams = game:GetService("Teams")
-
 local CurrentMap = require(script.Parent:WaitForChild("CurrentMap"))
 
 export type Cable = { name: string, from: Vector3, to: Vector3 }
@@ -39,11 +37,6 @@ function Rules.named(name: any): Cable?
 		end
 	end
 	return nil
-end
-
--- Only the attackers may, where there are sides.
-function Rules.allowed(player: Player): boolean
-	return Teams:FindFirstChild("Attackers") == nil or (player.Team ~= nil and player.Team.Name == "Attackers")
 end
 
 function Rules.length(cable: Cable): number

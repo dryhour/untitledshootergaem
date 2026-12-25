@@ -1,5 +1,6 @@
-"""Graverobber_Game.fbx: the whole woman, eyes and mouth too, on the skeleton with its jaw. Graverobber_Pieces.fbx: the same woman, eyes and all, cut into the 15 limbs, for explosions."""
-import bpy,bmesh,sys,os,json,math,numpy as np; from mathutils import Vector as V; H=os.path.dirname(os.path.abspath(__file__)); F=json.load(open(H+"/../character/game_fit.json"))["limb_of"]; F.update(jaw="Head",lip_l="Head",lip_r="Head"); FT=json.load(open(H+"/../character/r15.json"))["joints"]; S=3.483333
+"""Graverobber_Game.fbx: the whole woman, eyes and mouth too, on the skeleton with its jaw. Graverobber_Pieces.fbx: the same woman, eyes and all, cut into the 15 limbs, for explosions.
+With "game" after --, only the first."""
+import bpy,bmesh,sys,os,json,math,numpy as np; from mathutils import Vector as V; H=os.path.dirname(os.path.abspath(__file__)); F=json.load(open(H+"/../character/game_fit.json"))["limb_of"]; F.update(jaw="Head",lip_l="Head",lip_r="Head",**{f"swing_{n}_{q}":l for n,l in(("tail_back","Head"),("chain_wrist","LeftLowerArm"),("chain_ankle","RightLowerLeg")) for q in "abc"}); FT=json.load(open(H+"/../character/r15.json"))["joints"]; S=3.483333
 sys.path.insert(0,H+"/../agents"); import lite,agents,mouth; ao=bpy.data.objects["Armature"]; ME=[o for o in bpy.data.objects if o.type=="MESH"]; mat=bpy.data.materials.new("Graverobber"); glow=bpy.data.materials.new("Eyes"); inner=bpy.data.materials.new("Inside")
 MAT={o.name:([m for m in o.data.materials],[p.material_index for p in o.data.polygons]) for o in ME}
 for o in ME:
@@ -9,7 +10,9 @@ for o in ME:
 KW=dict(use_selection=True,apply_unit_scale=True,apply_scale_options="FBX_SCALE_UNITS",axis_forward="-Z",axis_up="Y",mesh_smooth_type="OFF",use_mesh_modifiers=False,bake_anim=False,path_mode="STRIP")
 def sel(L): bpy.ops.object.select_all(action="DESELECT"); [x.select_set(True) for x in L]; bpy.context.view_layer.objects.active=L[0]
 sel([ao]+ME); bpy.ops.export_scene.fbx(filepath=H+"/out/Graverobber_Game.fbx",object_types={"ARMATURE","MESH"},add_leaf_bones=False,primary_bone_axis="Y",secondary_bone_axis="X",use_armature_deform_only=False,**KW)
-T=lambda o:sum(len(p.vertices)-2 for p in o.data.polygons); print("EXP game",sum(map(T,ME)),{o.name[11:]:T(o) for o in ME}); m=bpy.data.objects["PlayerBase_Mouth"]; ME.remove(m); bpy.data.objects.remove(m)      # (a cut-up body keeps its mouth shut)
+T=lambda o:sum(len(p.vertices)-2 for p in o.data.polygons); print("EXP game",sum(map(T,ME)),{o.name[11:]:T(o) for o in ME});
+if "game" in sys.argv: sys.stdout.flush(); sys.exit()      # only the whole woman
+m=bpy.data.objects["PlayerBase_Mouth"]; ME.remove(m); bpy.data.objects.remove(m)      # (a cut-up body keeps its mouth shut)
 for o in ME:      # what the cuts add in lids is saved beforehand: hands and small gear lose most
     R=mouth.rows(o)
     for w in R: x=sum(w.pop(k,0) for k in("jaw","lip_l","lip_r")); w["head"]=w.get("head",0)+x

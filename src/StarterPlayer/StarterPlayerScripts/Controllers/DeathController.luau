@@ -23,7 +23,7 @@ local LAUNCH_SHARE = 0.25 -- how much of the speed a body had, and of the hit th
 local MAX_CARRIED = 11 -- studs/second at most from the speed it had
 local MAX_KNOCK = 9 -- and from the hit
 
-local fallen: { [Model]: boolean } = byInstance() -- the dead whose limp copy is there already
+local fallen: { [Model]: Model } = byInstance() -- the limp copy of each of the dead whose copy is there already
 
 local function limited(velocity: Vector3, most: number): Vector3
 	return if velocity.Magnitude > most then velocity.Unit * most else velocity
@@ -99,6 +99,23 @@ end
 
 type Blown = { limbs: { string }, from: Vector3, speed: number }
 
+-- Takes the limbs off a limp body and throws them.
+local function tearApart(body: Model, blown: Blown)
+	PlayerBody.cut(body)
+	for _, name in blown.limbs do
+		local off = Ragdoll.sever(body, name)
+		local first = off[1]
+		if first then
+			local away = first.Position - blown.from
+			away = if away.Magnitude > 1e-3 then away.Unit else Vector3.zero
+			local velocityOff = (away + Vector3.yAxis + Random.new():NextUnitVector() * 0.5).Unit * blown.speed
+			for _, limb in off do
+				limb.AssemblyLinearVelocity = velocityOff
+			end
+		end
+	end
+end
+
 -- Lets `body` (from copyBody) fall in `parent`, with the speed it had and what hit it.
 local function fall(body: Model, parent: Instance, velocity: Vector3, partName: string?, knock: Vector3?, blown: Blown?)
 	Ragdoll.start(body)
@@ -110,19 +127,7 @@ local function fall(body: Model, parent: Instance, velocity: Vector3, partName: 
 		Ragdoll.push(body, partName and body:FindFirstChild(partName) :: BasePart?, limited(knock * LAUNCH_SHARE, MAX_KNOCK))
 	end
 	if blown then
-		PlayerBody.cut(body)
-		for _, name in blown.limbs do
-			local off = Ragdoll.sever(body, name)
-			local first = off[1]
-			if first then
-				local away = first.Position - blown.from
-				away = if away.Magnitude > 1e-3 then away.Unit else Vector3.zero
-				local velocityOff = (away + Vector3.yAxis + Random.new():NextUnitVector() * 0.5).Unit * blown.speed
-				for _, limb in off do
-					limb.AssemblyLinearVelocity = velocityOff
-				end
-			end
-		end
+		tearApart(body, blown)
 	end
 end
 
@@ -143,7 +148,8 @@ local function drop(character: Model, velocity: Vector3, partName: string?, knoc
 	if not body then
 		return nil
 	end
-	fallen[character] = true
+	fallen[character] = body
+	character:SetAttribute("Fallen", true) -- not to be used again (PuppetController)
 	hide(character)
 	fall(body, workspace, velocity, partName, knock, blown)
 	local watching
@@ -154,6 +160,21 @@ local function drop(character: Model, velocity: Vector3, partName: string?, knoc
 		end
 	end)
 	return body
+end
+
+-- The limp body lying there of `who` (as in died), if we have it.
+function DeathController.bodyOf(_self, who: any): Model?
+	local character = Bodies.of(who)
+	local body = character and fallen[character]
+	return if body and body.Parent then body else nil
+end
+
+-- A body that is already lying there blows up (PassiveController): `who` as in died.
+function DeathController.burst(_self, who: any, blown: Blown)
+	local body = DeathController:bodyOf(who)
+	if body then
+		tearApart(body, blown)
+	end
 end
 
 -- Called by DeathService.

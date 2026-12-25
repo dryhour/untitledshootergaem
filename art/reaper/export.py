@@ -1,5 +1,6 @@
-"""Reaper_Game.fbx: the whole man on the skeleton. Reaper_Pieces.fbx: the same man cut into the 15 limbs, for explosions (mouth shut, the cloak torn along the limbs)."""
-import bpy,bmesh,os,json,math,numpy as np; from mathutils import Vector as V; H=os.path.dirname(os.path.abspath(__file__)); F=json.load(open(H+"/../character/game_fit.json"))["limb_of"]; FT=json.load(open(H+"/../character/r15.json"))["joints"]; S=3.483333; F={**F,"jaw":"Head","lip_l":"Head","lip_r":"Head"}
+"""Reaper_Game.fbx: the whole man on the skeleton. Reaper_Pieces.fbx: the same man cut into the 15 limbs, for explosions (mouth shut, the cloak torn along the limbs).
+With "game" after --, only the first."""
+import bpy,bmesh,os,json,math,numpy as np; from mathutils import Vector as V; H=os.path.dirname(os.path.abspath(__file__)); F=json.load(open(H+"/../character/game_fit.json"))["limb_of"]; FT=json.load(open(H+"/../character/r15.json"))["joints"]; S=3.483333; F={**F,"jaw":"Head","lip_l":"Head","lip_r":"Head"}; F={**F,**{b.name:"Head" if "loc" in b.name else "LeftUpperLeg" if "_l_" in b.name else "RightUpperLeg" for b in bpy.data.objects["Armature"].data.bones if b.name.startswith("swing_")}}
 ao=bpy.data.objects["Armature"]; ME=[o for o in bpy.data.objects if o.type=="MESH"]; mat=bpy.data.materials.new("Reaper"); eye=bpy.data.materials.new("ReaperEye"); mth=bpy.data.materials.new("ReaperMouth")
 for o in ME:
     o.data.materials.clear(); o.data.materials.append(eye if "Eye" in o.name else mth if "Mouth" in o.name else mat); [setattr(p,"material_index",0) for p in o.data.polygons]
@@ -8,6 +9,8 @@ for o in ME:
 KW=dict(use_selection=True,apply_unit_scale=True,apply_scale_options="FBX_SCALE_UNITS",axis_forward="-Z",axis_up="Y",mesh_smooth_type="OFF",use_mesh_modifiers=False,bake_anim=False,path_mode="STRIP")
 def sel(L): bpy.ops.object.select_all(action="DESELECT"); [x.select_set(True) for x in L]; bpy.context.view_layer.objects.active=L[0]
 print("EXP body",sum(len(p.vertices)-2 for o in ME for p in o.data.polygons),{o.name[11:]:len(o.data.polygons) for o in ME}); sel([ao]+ME); bpy.ops.export_scene.fbx(filepath=H+"/out/Reaper_Game.fbx",object_types={"ARMATURE","MESH"},add_leaf_bones=False,primary_bone_axis="Y",secondary_bone_axis="X",use_armature_deform_only=False,**KW)
+import sys
+if "game" in sys.argv: sys.exit()      # only the whole man
 # ------------------------------------------------------------------ the pieces (the cuts are ../character/refit.py's)
 rb=lambda p:V((-p[0],p[2],p[1]))/S; SIDES=(("Left",1),("Right",-1)); CUT={}; WAIST=V((0,0,3.93/S)); B=ao.data.bones
 for n,k in SIDES:

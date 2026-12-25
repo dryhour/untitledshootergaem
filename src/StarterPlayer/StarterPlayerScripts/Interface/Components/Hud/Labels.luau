@@ -7,22 +7,6 @@ local GREY = Color3.fromRGB(98, 98, 98)
 
 local Labels = {}
 
-function Labels.credits(): TextLabel
-	return New "TextLabel" {
-		Name = "Credits",
-		FontFace = Parts.MediumItalic,
-		Text = "",
-		TextScaled = true,
-		TextTransparency = 0.45,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Bottom,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = scale(0, 1),
-		Size = scale(0.3, 0.05),
-		Visible = false,
-	}
-end
-
 function Labels.ammo(): TextLabel
 	return New "TextLabel" {
 		Name = "AmmoCounter",
@@ -82,21 +66,6 @@ function Labels.spectateHint(): TextLabel
 		Visible = false,
 		New "UIGradient" { Offset = Vector2.new(0, 0.2), Rotation = 90, Transparency = Parts.fade(0, 0, 1, 1) },
 		Parts.textGlow(GREY, 0, 1.71),
-	}
-end
-
--- Just above the ability bar: your shield, and what an ability in use is doing.
-function Labels.status(): TextLabel
-	return New "TextLabel" {
-		Name = "AbilitiesStatus",
-		FontFace = Parts.Roboto,
-		Text = "",
-		TextScaled = true,
-		TextTransparency = 0.2,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = scale(0.5, 0.79),
-		Size = scale(0.4, 0.024),
-		Visible = false,
 	}
 end
 

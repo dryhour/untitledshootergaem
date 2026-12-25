@@ -83,7 +83,7 @@ function GrappleAbility.handle(phase: string, cast: any)
 		return
 	end
 	local distance = (shot.at - origin).Magnitude
-	local seconds = Rules.flight(distance) + Rules.longest(distance)
+	local seconds = Rules.flight(shot) + Rules.longest(distance)
 	ropes[player] = { serial = serial, character = character, root = root, humanoid = humanoid, ends = now() + seconds + 0.5 }
 	SelfService:boost(player, Config.Pull, seconds + 0.5)
 	root:SetAttribute("NoFallUntil", now() + seconds + Config.SoftLanding)

@@ -4,6 +4,7 @@
 --   Character = their model in Assets.Characters, for what they wear (AgentLooks)
 --   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
+--   Passive = what they can do without buying anything (Shared/Passives), if there is something
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
 --     Item says what each one is (AbilityService does them). Buying one gives one use. Taken: it can't be bought.
 return {
@@ -31,6 +32,7 @@ return {
 			Short = "RC",
 			Icon = "rbxassetid://87855454844472",
 			Kit = "Fire",
+			Passive = { Id = "OrbHeal", Name = "Feed the Fire", Text = "Shooting out an enemy's flame armor ball heals you" },
 			Role = "Duelist",
 			Color = Color3.fromRGB(240, 140, 60),
 			Guns = {
@@ -48,6 +50,7 @@ return {
 			Short = "ZM",
 			Icon = "rbxassetid://88806590525101",
 			Kit = "Earth",
+			Passive = { Id = "ScanSlow", Name = "Aftershock", Text = "Whoever your scan catches moves and shoots slower" },
 			Role = "Initiator",
 			Color = Color3.fromRGB(60, 175, 120),
 			Guns = {
@@ -94,9 +97,11 @@ return {
 		Striker1 = { -- a robot, with a body of its own instead of a Character (PlayerBody)
 			Name = "Ace",
 			Steps = "Robot", -- its own footsteps and jump (FootstepConfig.Own); without them, everyone's
+			Metal = true, -- shot, it sparks and rings instead of bleeding (EffectsController.wound)
 			Short = "AC",
 			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",
+			Passive = { Id = "SelfDestruct", Name = "Self-Destruct", Text = "Press fire just after you die to blow up. Electricity hurts you more" },
 			Role = "Initiator",
 			Color = Color3.fromRGB(150, 165, 75),
 			Guns = {
@@ -114,32 +119,34 @@ return {
 			Short = "GR",
 			Icon = "rbxassetid://132840917945610",
 			Kit = "Theft",
+			Passive = { Id = "Reinforce", Name = "Reinforce", Text = "Hold the pick up key at cover to armor it" },
 			Role = "Sentinel",
 			Color = Color3.fromRGB(225, 105, 35),
 			Guns = {
 				{ Gun = "Makarova", Kind = "Pistol" },
-				{ Gun = "1887", Kind = "Shotgun", Price = 500 },
+				{ Gun = "Charlie and Satina UMP-45 LW", Kind = "SMG", Price = 550 },
 				{ Gun = "FAL", Kind = "Battle Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Bear Trap", Item = "BearTrap", Price = 200 },
 			Ability = { Name = "Coffin", Item = "Coffin", Price = 150 }, -- Q
-			Expensive = { Name = "Graverob", Item = "Graverob", Price = 300 }, -- E
+			Expensive = { Name = "Snatch", Item = "Graverob", Price = 300 }, -- E
 		},
 		Smokes2 = {
 			Name = "Reaper", -- a beggar in a cloth cloak, with a body of his own (PlayerBody)
 			Short = "RP",
 			Icon = "rbxassetid://71330798144681",
 			Kit = "Smoke",
+			Passive = { Id = "SmokeSight", Name = "Smoke Sight", Text = "You see much further through smoke" },
 			Role = "Controller",
 			Color = Color3.fromRGB(150, 140, 120),
 			Guns = {
 				{ Gun = "L35", Kind = "Pistol" },
-				{ Gun = "Charlie and Satina UMP-45 LW", Kind = "SMG", Price = 550 },
+				{ Gun = "1887", Kind = "Shotgun", Price = 500 },
 				{ Gun = "Forge Tac SCAR L", Kind = "Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
-			Ability = { Name = "Ground Fog", Item = "Fog", Price = 150 }, -- Q
-			Expensive = { Name = "Shroud", Item = "Shroud", Price = 300 }, -- E
+			Ability = { Name = "Mist", Item = "Fog", Price = 150 }, -- Q
+			Expensive = { Name = "Smokescreen", Item = "Shroud", Price = 300 }, -- E
 		},
 		Scanner2 = {
 			Name = "Ghost", -- a French soldier in a white tank top, with a body of his own (PlayerBody)

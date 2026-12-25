@@ -1,6 +1,6 @@
 -- The bar at the top of the screen during a match: both teams' agents (faded when dead, with their health),
 -- the score, and the phase it is in with its timer. Your team is blue and on the left. It fills in the
--- TopBar component (see Hud), and the credits you have.
+-- TopBar component (see Hud).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,21 +12,14 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Audio = require(Shared:WaitForChild("Audio"))
-local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local BombHud = require(script.Parent.BombHud)
 local RollingText = require(script.Parent.RollingText)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 local Hud = require(script.Parent.Hud)
-local HudSway = require(script.Parent.HudSway)
 
 local WHITE = Color3.new(1, 1, 1)
 
 local TopBar = {}
-
-local shownReceipt = 0 -- the last round whose pay has been shown
-local gain: TextLabel? -- "+1,900" under the credits, for a few seconds after a round
-local gainId = 0
-local showGain: (number) -> ()
 
 local FINAL_SECONDS = 5 -- the last of these seconds of any timer have the sharper tick
 local lastSecond = 0 -- the whole second the timer last showed, for ticking as it changes
@@ -48,7 +41,6 @@ end
 local bar: Frame
 local ourScore: TextLabel, theirScore: TextLabel, roundLabel: TextLabel, timer: TextLabel
 local planted: Frame -- the banner under the clock
-local credits: TextLabel
 local opened = false -- whether it has opened out for this game
 local OPEN_DELAY = 0 -- seconds before it opens (its glitch, Glitch, plays over it as it does)
 local OPEN_TIME = 0.6
@@ -126,23 +118,12 @@ local function update()
 		end)
 		opening:Play()
 	end
-	credits.Visible = shown
 	if not shown or not state then
 		return
 	end
 	local mine = MatchController:squad()
 	ourScore.Text = tostring(state.scores[mine])
 	theirScore.Text = tostring(state.scores[3 - mine])
-	credits.Text = UI.credits(if state.me then state.me.credits else 0)
-	local receipt = state.me and state.me.receipt
-	if receipt and state.phase == "playing" then
-		if receipt.id ~= shownReceipt then
-			shownReceipt = receipt.id
-			showGain(receipt.gained or receipt.amount)
-		end
-	elseif state.phase ~= "playing" then
-		shownReceipt = 0
-	end
 	local now = workspace:GetServerTimeNow()
 	timer.TextColor3 = WHITE
 	planted.Visible = state.phase == "playing" and state.planted == true and not state.roundOver
@@ -185,41 +166,6 @@ local function build()
 	ourScore, theirScore = top.ourScore, top.theirScore
 	ourScore.TextColor3, theirScore.TextColor3 = UI.Ours, UI.Theirs
 	RollingText.attach(timer) -- its characters roll in from the top as they change
-	credits = parts.credits
-	HudSway.add(credits, 0.6)
-end
-
--- Puts "+amount" under the credits for a few seconds.
-showGain = function(amount: number)
-	if amount <= 0 then
-		return
-	end
-	if not gain then
-		local label = Instance.new("TextLabel")
-		label.Name = "Gain"
-		label.BackgroundTransparency = 1
-		label.Size = UDim2.fromScale(1, 1)
-		label.Font = credits.Font
-		label.TextSize = credits.TextSize
-		label.TextScaled = credits.TextScaled
-		label.TextXAlignment = credits.TextXAlignment
-		label.TextColor3 = UI.Good
-		label.Parent = credits
-		gain = label
-	end
-	local label = gain :: TextLabel
-	gainId += 1
-	local id = gainId
-	label.Text = `+{UI.credits(amount)}`
-	local beside = Keybinds.device() == "Touch" -- there the minimap is right above them
-	label.AnchorPoint = Vector2.new(0, if beside then 0 else 1)
-	label.Position = if beside then UDim2.fromScale(0.3, 0) else UDim2.new(0, 0, 0, -2)
-	label.Visible = true
-	task.delay(5, function()
-		if gainId == id then
-			label.Visible = false
-		end
-	end)
 end
 
 function TopBar.start(_self)

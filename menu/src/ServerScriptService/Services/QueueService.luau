@@ -2,6 +2,9 @@
 -- Practice (deathmatch) waits PRACTICE_WAIT seconds for others, then joins a deathmatch that is running and has room,
 -- or starts one. Teleporting doesn't work in Studio.
 -- The leader of a party (PartyService) queues everyone in it together, so they go to the same server. The others' buttons do nothing while they are in one.
+-- Whoever has sat out rounds of matches (the game's AfkService) can't queue for one until their ban is over, nor can their party.
+-- Someone who lost their connection in the middle of a match goes straight back to it as they join (the game's RejoinService).
+local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MemoryStoreService = game:GetService("MemoryStoreService")
@@ -33,6 +36,8 @@ local CLAIM_TTL = 20 -- a claim older than this is stale (that server went away)
 local SOLO_WAIT = 15 -- seconds alone in the match queue before a match is made with bots
 local PRACTICE_WAIT = 10 -- seconds the deathmatch queue waits for others
 local OPEN_TTL = 60 -- a new deathmatch server's listing, until the server keeps it up itself (DeathmatchService)
+local MATCH_TTL = 3 * 60 * 60 -- how long after it began a match can be gone back to at most
+local BAN_STORE, BAN_KEY = "QueueBans", "User_" -- the game's
 local TICK = 2
 local FADE = 1 -- seconds the map's screen gets to fade in (Interface/Lobby/MatchFound) before anyone is teleported
 
@@ -41,10 +46,13 @@ local queue: { [Entry]: boolean } = {}
 local queuedBy: { [Player]: Entry } = {}
 local counts: { [string]: number } = {}
 local sending: { [Player]: boolean } = {} -- on their way: their buttons do nothing
+local checking: { [Player]: boolean } = {} -- being looked up in the bans
 
 local entries = MemoryStoreService:GetSortedMap("Queue")
 local tickets = MemoryStoreService:GetSortedMap("Tickets")
 local deathmatches = MemoryStoreService:GetSortedMap("Deathmatches") -- running ones, by PrivateServerId
+local matches = MemoryStoreService:GetHashMap("Matches") -- the same for matches: { code, map, ai }, for the server itself (RejoinService)
+local rejoin = MemoryStoreService:GetHashMap("Rejoin") -- by UserId, the match they are in: the server's entry in Matches
 
 local function say(self, player: Player, text: string)
 	self.networker:fire(player, "message", text)
@@ -109,6 +117,41 @@ local function teleport(self, everyone: { Player }, mode: string, code: string?,
 			failed(self, player)
 		end
 	end
+end
+
+-- Has the server of a new match know how it can be gone back to.
+local function listMatch(serverId: string, code: string, map: string, ai: boolean?)
+	local ok, err = pcall(matches.SetAsync, matches, serverId, { code = code, map = map, ai = ai }, MATCH_TTL)
+	if not ok then
+		warn(`Couldn't list the match: {err}`)
+	end
+end
+
+-- "4 MIN", "2 H 10 MIN"
+local function howLong(seconds: number): string
+	local minutes = math.ceil(seconds / 60)
+	if minutes < 60 then
+		return `{minutes} min`
+	end
+	return if minutes % 60 == 0 then `{minutes // 60} h` else `{minutes // 60} h {minutes % 60} min`
+end
+
+-- Whether one of these can't queue for a match yet, and if so everyone in the group is told why. Yields.
+local function banned(self, users: { Player }): boolean
+	for _, user in users do
+		local ok, data = pcall(function()
+			return DataStoreService:GetDataStore(BAN_STORE):GetAsync(BAN_KEY .. user.UserId)
+		end)
+		local left = if ok and type(data) == "table" and type(data.ends) == "number" then data.ends - os.time() else 0
+		if left > 0 then
+			for _, other in users do
+				local who = if other == user then "You are" else `{user.DisplayName} is`
+				say(self, other, `{who} banned from matches for {howLong(left)} for being AFK`)
+			end
+			return true
+		end
+	end
+	return false
 end
 
 -- Takes whoever's group is queued out of the queue; whether it was in.
@@ -262,6 +305,8 @@ local function matchmake(self, mode: string, list: { any })
 		if mode == "practice" then
 			local listing = { code = code, map = map, players = people }
 			pcall(deathmatches.SetAsync, deathmatches, serverId, listing, OPEN_TTL)
+		elseif mode == "match" then
+			listMatch(serverId, code :: string, map :: string)
 		end
 	end
 	for _, item in claimed do
@@ -317,7 +362,7 @@ local function soloFill(self, list: { any })
 		if not own or others > 0 or not claim(own, if game.JobId ~= "" then game.JobId else "studio") then
 			continue
 		end
-		local ok, code = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
+		local ok, code, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
 		if not ok then
 			warn(`Couldn't reserve a server: {code}`)
 			release(own, if game.JobId ~= "" then game.JobId else "studio")
@@ -325,7 +370,9 @@ local function soloFill(self, list: { any })
 		end
 		local players = table.clone(entry.users)
 		leaveQueue(self, players[1]) -- out of the queue, here and in the MemoryStore
-		task.spawn(teleport, self, players, "match", code, true)
+		local map = pickMap("match")
+		task.spawn(listMatch, serverId, code, map, true)
+		task.spawn(teleport, self, players, "match", code, true, map)
 	end
 end
 
@@ -372,7 +419,32 @@ function QueueService.toggle(self, player: Player)
 			return -- it was the match queue: that press is just leaving it
 		end
 	end
+	if checking[player] then
+		return
+	end
+	checking[player] = true
+	local stopped = banned(self, PartyService:members(player))
+	checking[player] = nil
+	-- (things may have changed while that was looked up)
+	if stopped or not player.Parent or sending[player] or queuedBy[player] or PartyService:isFollower(player) then
+		return
+	end
 	enter(self, PartyService:members(player), "match")
+end
+
+-- Someone has joined: if they lost their connection in a match that is still going on, back they go. Not if they came from the
+-- game: then they left it themselves, or it is over.
+local function backToMatch(self, player: Player)
+	local known, data = pcall(player.GetJoinData, player)
+	if known and data and data.SourcePlaceId == Config.GamePlaceId then
+		return
+	end
+	local ok, found = pcall(rejoin.GetAsync, rejoin, tostring(player.UserId))
+	if not ok or type(found) ~= "table" or type(found.code) ~= "string" or not player.Parent or sending[player] then
+		return
+	end
+	leaveQueue(self, player)
+	teleport(self, { player }, "match", found.code, found.ai, found.map)
 end
 
 -- The 1v1 button: a party of two goes straight to a server of their own; alone, you wait in the global queue for
@@ -456,9 +528,16 @@ function QueueService.init(self)
 	TeleportService.TeleportInitFailed:Connect(function(player)
 		failed(self, player)
 	end)
+	Players.PlayerAdded:Connect(function(player)
+		backToMatch(self, player)
+	end)
+	for _, player in Players:GetPlayers() do
+		task.spawn(backToMatch, self, player)
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		leaveQueue(self, player)
 		sending[player] = nil
+		checking[player] = nil
 	end)
 end
 

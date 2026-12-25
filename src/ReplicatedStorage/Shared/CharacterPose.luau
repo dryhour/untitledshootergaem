@@ -1,6 +1,6 @@
 -- How everyone's character is posed for other people: the upper body tilts up and down with the
 -- player's camera, both hands hold the gun at its RightGrip and LeftGrip attachments, the left hand
--- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm swings the knife, and the knees
+-- pulls its slide or bolt back when it is drawn and reloads it (the magazine it carries is ReloadController's), the right arm holds the knife ready and swings it, and the knees
 -- bend when crouching so that the feet stay on the floor. On slopes and steps each foot goes where the ground under it is and
 -- lies flat on it (poseGround). Planting and defusing the bomb, they lean over it with their
 -- hands at work on it. A bullet that hurts them makes the body jerk (flinch).
@@ -14,6 +14,8 @@ local Shared = script.Parent
 local LimbIK = require(Shared:WaitForChild("Utils"):WaitForChild("LimbIK"))
 local Ragdoll = require(Shared:WaitForChild("Utils"):WaitForChild("Ragdoll"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
+local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
+local BodyGrips = require(Shared:WaitForChild("BodyGrips"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
@@ -45,6 +47,8 @@ local AIM_SHIFT = Vector3.new(-0.5, 0.35, 0.1) -- how the gun moves then, in stu
 local KNIFE_FROM = Vector3.new(0.2, 0.95, 0.1) -- where that is seen from, next to the middle of the upper torso
 local KNIFE_SCALE = Vector3.new(0.8, 1, 0.75) -- brought in to where this arm can reach
 local KNIFE_ELBOW = Vector3.new(0.8, -1, 0.3)
+-- Between swings it is held lower than that, clear of the face, the blade tipped ahead.
+local KNIFE_LOW, KNIFE_TIP = Vector3.new(0.08, -0.4, 0.05), CFrame.Angles(math.rad(-22), 0, 0)
 local KNIFE_TWIST, KNIFE_MIDDLE = math.rad(20), 0.25 -- the body turns this much for each stud the knife is off here
 local KNIFE_IN, KNIFE_OUT = 0.07, 0.3 -- seconds the arm takes to go into a swing and back out
 
@@ -150,6 +154,8 @@ type Hold = {
 	shells: ReloadPose.Poses?,
 	rack: RackPose.Poses?,
 	rackTurn: CFrame,
+	loadNear: Vector3, -- how much closer the gun comes for the left hand to reach what it does in a reload
+	rackNear: Vector3, -- and in drawing it
 	rackAt: Attachment?,
 }
 -- Springs, all as seen from the root part. The turns are an axis times an angle.
@@ -174,7 +180,8 @@ type Rig = {
 	shellCycle: number, -- and how far through the current one, 0 to 1
 	shellAlpha: number, -- how far the left hand is into loading shells
 	knife: KnifeSwing.Swinger?, -- once they have swung one
-	swinging: number, -- 0 arm as animated, 1 following the swing
+	ready: number, -- 0 arm as animated, 1 holding the knife up before them
+	swinging: number, -- 0 body as it is, 1 following the swing
 	stance: number,
 	drop: number, -- how far crouching has lowered the body, studs
 	flinch: Flinch?, -- while they jerk from being shot
@@ -192,6 +199,8 @@ type Rig = {
 	keptHold: Hold?,
 	keptRaised: number?,
 	keptAim: number?,
+	keptReady: number?,
+	keptKnife: KnifeSwing.Swinger?,
 	keptLegs: boolean?,
 	keptDrop: number?,
 	keptPace: number?,
@@ -286,6 +295,7 @@ local function buildRig(character: Model): Rig?
 		shellAlpha = 0,
 		shellCycle = 0,
 		knife = nil,
+		ready = 0,
 		swinging = 0,
 		stance = 0,
 		drop = 0,
@@ -315,6 +325,30 @@ local function armOf(rig: Rig, side: string): LimbIK.Limb
 	return limbOf(rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"])
 end
 
+-- How far the left hand at `hand` is past what its arm reaches, as the way it would have to come back.
+local function tooFar(rig: Rig, arm: LimbIK.Limb, hand: CFrame): Vector3
+	local away = hand * arm.wristC - rig.joints.LeftShoulder.c0.Position
+	return away.Unit * math.max(away.Magnitude - (arm.upperLength + arm.lowerLength) * 0.99, 0)
+end
+
+-- `gun` turned by `turn` about the right hand.
+local function turnedGun(hold: Hold, turn: CFrame): CFrame
+	local pivot = CFrame.new(hold.right.Position)
+	return hold.gun * pivot * turn * pivot:Inverse()
+end
+
+-- How far the gun has to come in, turned by `turn`, for the left hand to get to all of `places` on it.
+local function bringIn(rig: Rig, hold: Hold, turn: CFrame, places: { CFrame }): Vector3
+	local gun = turnedGun(hold, turn)
+	local moved = Vector3.zero
+	for _ = 1, 4 do
+		for _, place in places do
+			moved -= tooFar(rig, hold.arms.Left, (gun + moved) * place * CFrame.new(-rig.gripL))
+		end
+	end
+	return moved
+end
+
 -- The arm joints that put the hands on a gun at `gun`, the left one at `left` on it.
 local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [string]: CFrame }
 	local joints: { [string]: CFrame } = {}
@@ -324,6 +358,9 @@ local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [st
 			Left = gun * left * CFrame.new(-rig.gripL),
 		}
 	do
+		if side == "Left" then
+			hand -= tooFar(rig, hold.arms.Left, hand) -- rather than the arm coming off the shoulder
+		end
 		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
 		local upper, lower = LimbIK.solve(hold.arms[side], hand, shoulder.c0.Position, hold.poles[side])
 		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
@@ -366,22 +403,35 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		end
 	end
 
+	-- and both lie on the gun itself, a little off those points
+	local held = right.CFrame
+	local fitted = BodyGrips.of(tool)
+	if fitted then
+		held *= HandPose.place(fitted.RightAt)
+		grip *= HandPose.place(fitted.LeftAt)
+	end
+
 	local mag = tool:FindFirstChild("Mag") :: BasePart?
 	local rack = body:FindFirstChild("Rack") :: Attachment?
 	local result: Hold = {
 		cfg = cfg,
 		joints = {},
 		gun = gun,
-		right = right.CFrame,
+		right = held,
 		left = grip,
 		arms = { Right = armR, Left = armL },
 		poles = { Right = aim:VectorToWorldSpace(hold.RightElbow), Left = aim:VectorToWorldSpace(hold.LeftElbow) },
 		magazine = if mag and not cfg.ShellTime then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame)) else nil,
-		shells = if cfg.ShellTime then ReloadPose.shells(grip, right.CFrame) else nil,
-		rack = RackPose.poses(grip, rack, right.CFrame),
+		shells = if cfg.ShellTime then ReloadPose.shells(grip, held) else nil,
+		rack = RackPose.poses(grip, rack, held),
 		rackTurn = RackPose.turned(rack),
 		rackAt = rack,
+		loadNear = Vector3.zero,
+		rackNear = Vector3.zero,
 	}
+	local loading = if result.magazine then { result.magazine.grab, result.magazine.slap } elseif result.shells then { result.shells.push } else {}
+	result.loadNear = bringIn(rig, result, cfg.ReloadTilt.Rotation, loading)
+	result.rackNear = bringIn(rig, result, result.rackTurn.Rotation, { result.rack.grab, result.rack.back })
 	result.joints = armJoints(rig, result, gun, grip)
 	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
 	result.aimJoints = armJoints(rig, result, CFrame.new(shift) * gun, grip)
@@ -440,10 +490,11 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 			rig.reloadStart = nil
 		end
 	end
-	local turned = cfg.ReloadTilt.Rotation
+	local turned, near = cfg.ReloadTilt.Rotation, hold.loadNear
 	local drawing = if hold.rack and not left then RackPose.progress(rig.tool) else nil
 	if hold.rack and drawing then
 		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing), hold.rackTurn.Rotation
+		near = hold.rackNear
 		-- (the right hand stays put as a lever swings: the gun is welded to it, and would swing along)
 		fingers = grip and RackPose.fingers(hold.rackAt, grip, drawing)
 	end
@@ -453,23 +504,23 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 	if not left then
 		return steady(rig, hold)
 	end
-	-- the gun turns about the right hand
-	local turn = CFrame.identity:Lerp(turned, tilt)
-	local pivot = CFrame.new(hold.right.Position)
-	return armJoints(rig, hold, hold.gun * pivot * turn * pivot:Inverse(), left)
+	-- the gun turns about the right hand, and comes in as far as the left one needs
+	return armJoints(rig, hold, turnedGun(hold, CFrame.identity:Lerp(turned, tilt)) + near * tilt, left)
 end
 
--- The right arm's joints with the knife where the swing has it, and how far that turns the body (radians, to the left).
+-- The right arm's joints with the knife where the swing has it (at rest: held ready), and how far that turns the body
+-- (radians, to the left).
 local function knifeJoints(rig: Rig, knife: KnifeSwing.Swinger): ({ [string]: CFrame }?, number)
 	local grip = rig.hand:FindFirstChild("RightGrip") -- what Roblox holds the tool in the hand with
 	if not grip or not grip:IsA("JointInstance") then
 		return nil, 0
 	end
 	local pose = KnifeSwing.step(knife, false)
-	local seen = KnifeSwing.blade(pose)
+	local seen = KnifeSwing.blade(pose, knife.style)
 	local arm = armOf(rig, "Right")
 	local scale = (arm.upperLength + arm.lowerLength) / ARM_LENGTH
-	local at = CFrame.new((KNIFE_FROM + seen.Position * KNIFE_SCALE) * scale) * seen.Rotation
+	local low = 1 - rig.swinging * rig.swinging * (3 - 2 * rig.swinging)
+	local at = CFrame.new((KNIFE_FROM + seen.Position * KNIFE_SCALE + KNIFE_LOW * low) * scale) * CFrame.identity:Lerp(KNIFE_TIP, low) * seen.Rotation
 	local hand = at * grip.C1 * grip.C0:Inverse()
 	local shoulder, elbow, wrist = rig.joints.RightShoulder, rig.joints.RightElbow, rig.joints.RightWrist
 	local upper, lower = LimbIK.solve(arm, hand, shoulder.c0.Position, KNIFE_ELBOW)
@@ -934,11 +985,21 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	rig.raised = math.clamp(rig.raised + (if holding then dt else -dt) / RAISE_TIME, 0, 1)
 	local raised = rig.raised
 
+	local skin = tool and tool:GetAttribute(KnifeConfig.SkinAttribute)
+	local armed = skin ~= nil
+	if armed then
+		local style = KnifeConfig.skin(skin).Style
+		if not rig.knife or rig.knife.style ~= KnifeSwing.style(style) then
+			rig.knife = KnifeSwing.new(style)
+		end
+	end
 	local knife = rig.knife
-	local slashing = knife ~= nil and Held.isA(tool, "Knife") and os.clock() - knife.swungAt < knife.style.Low
+	rig.ready = math.clamp(rig.ready + (if armed then dt else -dt) / RAISE_TIME, 0, 1)
+	local ready = rig.ready * rig.ready * (3 - 2 * rig.ready)
+	local slashing = knife ~= nil and armed and os.clock() - knife.swungAt < knife.style.Low
 	rig.swinging = math.clamp(rig.swinging + (if slashing then dt / KNIFE_IN else -dt / KNIFE_OUT), 0, 1)
 	local slash: { [string]: CFrame }?, twist = nil, 0
-	if knife and rig.swinging > 0 then
+	if knife and (rig.swinging > 0 or rig.ready > 0) then
 		slash, twist = knifeJoints(rig, knife)
 	end
 	local swinging = if slash then rig.swinging * rig.swinging * (3 - 2 * rig.swinging) else 0
@@ -993,11 +1054,12 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	pitch += ((if kit > 0 then KIT_LEAN else WORK_LEAN) - pitch) * working
 
 	-- which parts of the pose are still there from last time
-	local settled = KEEPS and not slash and not throw and not rig.reach and not rig.work and not rig.flinch
+	local settled = KEEPS and rig.swinging <= 0 and not throw and not rig.reach and not rig.work and not rig.flinch
 	local still = settled
 		and (raised == 0 or (raised == 1 and not handling(rig)))
 		and (rig.aimAlpha == 0 or rig.aimAlpha == 1)
-	local sameArms = still and rig.keptArms and rig.keptHold == rig.hold and rig.keptRaised == raised and rig.keptAim == rig.aimAlpha
+		and (rig.ready == 0 or (rig.ready == 1 and rig.keptKnife == knife))
+	local sameArms = still and rig.keptArms and rig.keptHold == rig.hold and rig.keptRaised == raised and rig.keptAim == rig.aimAlpha and rig.keptReady == rig.ready
 	local sameTilt = sameArms and rig.keptPitch ~= nil and math.abs(pitch - rig.keptPitch) < SAME_PITCH
 	local planted = settled and rig.trailing <= 0.01
 	local going = paceOf(rig)
@@ -1050,7 +1112,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 				base = if raised == 1 then hold[name] else base:Lerp(hold[name], raised)
 			end
 			if slash and slash[name] then
-				base = base:Lerp(slash[name], swinging)
+				base = base:Lerp(slash[name], math.max(swinging, ready))
 			end
 			if thrown and thrown[name] then
 				base = base:Lerp(thrown[name], throwing)
@@ -1064,6 +1126,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 			set(joint, base)
 		end
 		rig.keptArms, rig.keptHold, rig.keptRaised, rig.keptAim = still, rig.hold, raised, rig.aimAlpha
+		rig.keptReady, rig.keptKnife = rig.ready, knife
 	end
 
 	if not sameLegs then

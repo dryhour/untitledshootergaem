@@ -42,12 +42,18 @@ local function stick(): Vector2
 	return Vector2.zero
 end
 
+-- How far the mouse moved this frame, in pixels. MouseDeltaSensitivity is our own sensitivity (SensitivityController), and
+-- Roblox has it in what it reports: it is taken out again here, for what has a sensitivity of its own or none.
+function Look.mouse(): Vector2
+	return UserInputService:GetMouseDelta() / math.max(UserInputService.MouseDeltaSensitivity, 1e-3)
+end
+
 -- This frame's turning, in pixels of mouse.
 function Look.delta(): Vector2
 	if Keybinds.device() == "Touch" then
 		return (worldNow + buttonNow) * TOUCH
 	end
-	return UserInputService:GetMouseDelta() + stick() * STICK * frame
+	return Look.mouse() + stick() * STICK * frame
 end
 
 -- How far a cursor of our own moves this frame, in pixels; `speed` is how fast the mouse moves it.
@@ -55,7 +61,7 @@ function Look.cursor(speed: number): Vector2
 	if Keybinds.device() == "Touch" then
 		return Vector2.zero -- it is put where they tap (Look.onTap)
 	end
-	return UserInputService:GetMouseDelta() * speed + stick() * CURSOR * frame
+	return Look.mouse() * speed + stick() * CURSOR * frame
 end
 
 -- This frame's turning by fingers that are holding one of our buttons, in pixels of mouse.

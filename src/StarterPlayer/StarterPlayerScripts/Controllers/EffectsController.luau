@@ -8,9 +8,11 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Agents = require(Shared:WaitForChild("Agents"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ground = require(Shared:WaitForChild("Ground"))
 local GrenadeConfig = require(Shared:WaitForChild("GrenadeConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
@@ -56,6 +58,14 @@ local COVER_DUST_EVERY = 0.03 -- seconds between full puffs of that: the other p
 local KICK_POOL = 6 -- puffs off the floor under a muzzle at once (kickDust)
 local KICK_REACH = 7 -- studs below the muzzle that it still blows dust up from
 local LAND_POOL = 4 -- people landing on sand at once (landDust)
+-- A foot in the thin water on a wet floor (splash). The pictures: art/vfx/splash.py
+local SPLASH_POOL = 24 -- at once: everyone running near by, each splash lasting about half a second
+local SPLASH_RANGE = 110 -- studs from the camera: further off they are too small to see
+local SPLASH_WIDE = 2.5 -- studs across the picture of a running step's; the water itself goes about two thirds as far
+local SPLASH_FLOOR = 0.147 -- of its height, how far under its middle the floor is in it
+local CROWN_TEXTURES = { "rbxassetid://110791199495475", "rbxassetid://89323476226075" }
+local RIPPLE_TEXTURE = "rbxassetid://126937524690213"
+local DROP_TEXTURE = "rbxassetid://138866702022649"
 local KICK_EVERY = 0.05 -- seconds between them, for everyone's shots together
 local MAX_SLASHES = 14 -- cuts from knives at once
 local CUT_STEPS = 12 -- places along a cut where the wall is looked for
@@ -110,6 +120,8 @@ local loose = {} -- casings and magazines falling or lying on the floor
 -- { decals, discs, offsets = where the discs sit on the part, cframe = where the part was, width = of the smallest image }
 local holes: { any } = {}
 local holeLayer = 10 -- ZIndex of the newest hole, so it is drawn over older ones
+local FLASH_RANGE, FLASH_BRIGHTNESS = 10, 2 -- a muzzle flash's light
+local LIT_RANGE, LIT_BRIGHTNESS = 24, 2.5 -- and with the Muzzle flash lighting setting on, when it casts shadows too
 local lights = {} -- [PointLight] = when to switch it off
 local hotMuzzles = {} -- [muzzle fx] = true while the barrel still smokes
 local impactPool = {}
@@ -117,6 +129,9 @@ local kickPool: { ParticleEmitter } = {}
 local nextKick, kickedAt = 0, 0
 local landPool: { ParticleEmitter } = {}
 local nextLand = 0
+type Splash = { up: Attachment, down: Attachment, crowns: { ParticleEmitter }, ripple: ParticleEmitter, drops: ParticleEmitter, mist: ParticleEmitter }
+local splashPool: { Splash } = {}
+local nextSplash = 0
 local kickParams = RaycastParams.new()
 kickParams.FilterType = Enum.RaycastFilterType.Exclude
 local slashes: { { on: Instance, pieces: { BasePart } } } = {} -- cuts on walls, oldest first
@@ -352,6 +367,76 @@ local function newKick(thick: boolean?): ParticleEmitter
 end
 
 -- One flat disc of a bullet hole, `lift` studs off the surface frame `base`.
+-- Water thrown up by a foot (splash): the sheet of it that breaks into drops, a few drops that go further, a breath of
+-- spray, and the ripple that runs out over the floor.
+local function newSplash(): Splash
+	local up, down = Instance.new("Attachment"), Instance.new("Attachment")
+	up.Name, down.Name = "SplashFx", "SplashFloorFx"
+	local crowns = {}
+	for _, texture in CROWN_TEXTURES do
+		local crown = emitter({
+			Name = "Crown",
+			Texture = texture,
+			FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4,
+			FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
+			Lifetime = NumberRange.new(0.34, 0.38),
+			Speed = NumberRange.new(0),
+			Transparency = keypoints(0, 0.22, 0.6, 0.2, 1, 0.5),
+			LightInfluence = 1,
+			Brightness = 1.3,
+			ZOffset = 1.1, -- in front of the floor, which would cut its near side off
+		})
+		crown.Parent = up
+		table.insert(crowns, crown)
+	end
+	local ripple = emitter({
+		Name = "Ripple",
+		Texture = RIPPLE_TEXTURE,
+		FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4,
+		FlipbookMode = Enum.ParticleFlipbookMode.OneShot,
+		Orientation = Enum.ParticleOrientation.VelocityPerpendicular, -- flat on the floor
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.5, 0.6),
+		Speed = NumberRange.new(0.01),
+		Rotation = NumberRange.new(0, 360),
+		LightInfluence = 1,
+	})
+	ripple.Parent = down
+	local drops = emitter({
+		Name = "Drops",
+		Texture = DROP_TEXTURE,
+		Orientation = Enum.ParticleOrientation.VelocityParallel,
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.22, 0.42),
+		Speed = NumberRange.new(4, 8.5),
+		SpreadAngle = Vector2.one * 58,
+		Rotation = NumberRange.new(90), -- (the picture stands upright; along the way they go is across)
+		Acceleration = Vector3.new(0, -35, 0),
+		Size = keypoints(0, 0.17, 1, 0.1),
+		Transparency = keypoints(0, 0.1, 0.8, 0.2, 1, 1),
+		LightInfluence = 1,
+		Brightness = 1.3,
+	})
+	drops.Parent = down
+	local mist = emitter({
+		Name = "Mist",
+		Texture = SMOKE_TEXTURE,
+		Color = ColorSequence.new(Color3.fromRGB(214, 222, 230)),
+		EmissionDirection = Enum.NormalId.Top,
+		Lifetime = NumberRange.new(0.25, 0.45),
+		Speed = NumberRange.new(1.5, 3),
+		SpreadAngle = Vector2.one * 70,
+		Drag = 5,
+		Rotation = NumberRange.new(0, 360),
+		Size = keypoints(0, 0.35, 1, 1.3),
+		Transparency = keypoints(0, 0.86, 0.4, 0.9, 1, 1),
+		LightInfluence = 1,
+	})
+	mist.Parent = down
+	up.Parent, down.Parent = workspace.Terrain, workspace.Terrain
+	return { up = up, down = down, crowns = crowns, ripple = ripple, drops = drops, mist = mist }
+end
+
 local function disc(base: CFrame, color: Color3, diameter: number, lift: number): Part
 	local part = Instance.new("Part")
 	part.Name = "BulletHole"
@@ -903,8 +988,8 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 	fx.haze.Enabled = true
 	fx.light.Name = "MuzzleLight"
 	fx.light.Color = Color3.fromRGB(255, 190, 110)
-	fx.light.Range = 10
-	fx.light.Brightness = 2
+	fx.light.Range = FLASH_RANGE
+	fx.light.Brightness = FLASH_BRIGHTNESS
 	fx.light.Shadows = false
 	fx.light.Enabled = false
 	fx.light.Parent = attachment
@@ -934,6 +1019,10 @@ function EffectsController.muzzleFlash(_self, fx, cfg, action: Vector3?)
 		fx.gas:Emit(rng:NextInteger(2, 3))
 	end
 	if flash then
+		local lit = ComfortSettings.muzzlelight == true
+		fx.light.Range = if lit then LIT_RANGE else FLASH_RANGE
+		fx.light.Brightness = if lit then LIT_BRIGHTNESS else FLASH_BRIGHTNESS
+		fx.light.Shadows = lit
 		fx.light.Enabled = true
 		lights[fx.light] = os.clock() + 0.03
 	end
@@ -1038,12 +1127,43 @@ local function flesh(result: RaycastResult): boolean
 	return true
 end
 
--- Blood on `part` where a bullet did damage to a person (GunService says where).
-function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3)
+-- Whether `part` is on an agent made of metal (Agents.All[id].Metal).
+local function isMetal(part: BasePart): boolean
+	local owner = Bodies.ownerOf(part.Parent)
+	local info = Agents.All[(owner and owner:GetAttribute("Agent") or "") :: string]
+	return info ~= nil and info.Metal == true
+end
+
+local metalHeardAt = 0
+
+-- Sparks and a ring, where a bullet hit a robot.
+local function clang(position: Vector3, normal: Vector3)
+	nextImpact = nextImpact % #impactPool + 1
+	local fx = impactPool[nextImpact]
+	fx.attachment.WorldCFrame = facing(position, normal)
+	fx.sparks:Emit(rng:NextInteger(8, 14))
+	if os.clock() - metalHeardAt < HIT_EVERY then
+		return
+	end
+	metalHeardAt = os.clock()
+	local sound = Audio.play("MetalHit", position)
+	if sound then
+		ReplayLog.sound(sound, position)
+	end
+end
+
+-- Blood on `part` where a bullet did damage to a person (GunService says where), or sparks if they are made of metal.
+-- `metal`: whether they are, for the kill cam, whose bodies are nobody's.
+function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3, metal: boolean?)
 	if ReplayLog.ignoring() then
 		return
 	end
-	ReplayLog.event("wound", nil, { position = position, normal = normal })
+	local robot = if metal == nil then isMetal(part) else metal
+	ReplayLog.event("wound", nil, { position = position, normal = normal, metal = robot })
+	if robot then
+		clang(position, normal)
+		return
+	end
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
@@ -1201,6 +1321,26 @@ function EffectsController.landDust(_self, floor: RaycastResult, hard: number, r
 	local dust = landPool[nextLand]
 	;(dust.Parent :: Attachment).WorldCFrame = facing(sand + up * 0.1, up)
 	dust:Emit(math.clamp(math.round(16 * hard), 10, 32))
+end
+
+-- The water a foot throws up off a wet floor, at `position` on it. `hard`: 1 for a step at a run, more for a landing;
+-- `replay`: in the kill cam.
+function EffectsController.splash(_self, position: Vector3, normal: Vector3, hard: number, replay: boolean?)
+	if (EffectsController.muted and not replay) or (position - camera.CFrame.Position).Magnitude > SPLASH_RANGE then
+		return
+	end
+	nextSplash = nextSplash % #splashPool + 1
+	local fx = splashPool[nextSplash]
+	local wide = SPLASH_WIDE * (0.45 + 0.55 * hard) * rng:NextNumber(0.88, 1.12)
+	fx.down.WorldCFrame = facing(position + normal * 0.04, normal)
+	fx.up.WorldPosition = position + Vector3.yAxis * wide * SPLASH_FLOOR
+	local crown = fx.crowns[rng:NextInteger(1, #fx.crowns)]
+	crown.Size = NumberSequence.new(wide)
+	crown:Emit(1)
+	fx.ripple.Size = NumberSequence.new(wide * 1.15)
+	fx.ripple:Emit(1)
+	fx.drops:Emit(math.clamp(math.round(rng:NextNumber(4, 8) * hard), 2, 16))
+	fx.mist:Emit(if hard > 1.2 then 4 else 2)
 end
 
 local cutTemplate: Decal? = nil
@@ -1413,7 +1553,7 @@ local function hitUs(character: Model, finish: Vector3): boolean
 	return false
 end
 
--- The whizz of a shot going past us: the closest of its bullets, once, as it passes.
+-- The whizz of a shot going past us, on the side it does and the way it flies: the closest of its bullets, once.
 local function whizz(from: Vector3, shots: { { Vector3 } })
 	local character = Players.LocalPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1421,7 +1561,8 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 		return
 	end
 	local ear = camera.CFrame.Position
-	local closest, nearest, travelled = nil, WHIZZ_DISTANCE, 0
+	local closest: Vector3?, way = nil, Vector3.zAxis
+	local nearest, travelled = WHIZZ_DISTANCE, 0
 	for _, shot in shots do
 		local finish = shot[1]
 		local path = finish - from
@@ -1439,11 +1580,11 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 		local distance = (point - ear).Magnitude
 		-- one that ends in a wall beside us counts too, but not somebody beside us firing away
 		if distance < nearest and along > WHIZZ_FROM then
-			closest, nearest, travelled = point, distance, along
+			closest, way, nearest, travelled = point, path / length, distance, along
 		end
 	end
 	if closest then
-		task.delay(travelled / TRACER_SPEED, GunSounds.playWhizz, closest)
+		GunSounds.playWhizz(closest, way, travelled / TRACER_SPEED)
 	end
 end
 
@@ -1526,6 +1667,9 @@ function EffectsController.init(_self)
 		dust.Color = ColorSequence.new(Ground.SandColor:Lerp(WHITE, 0.25)) -- to show against the sand
 		table.insert(landPool, dust)
 	end
+	for _ = 1, SPLASH_POOL do
+		table.insert(splashPool, newSplash())
+	end
 end
 
 function EffectsController.start(_self)
@@ -1533,6 +1677,7 @@ function EffectsController.start(_self)
 	RunService:BindToRenderStep("EffectsController", Enum.RenderPriority.Camera.Value + 3, update)
 	task.spawn(function()
 		ContentProvider:PreloadAsync({ FIREBALL_TEXTURE, SMOKE_TEXTURE, HOLE_TEXTURE, GLOW_TEXTURE })
+		ContentProvider:PreloadAsync({ CROWN_TEXTURES[1], CROWN_TEXTURES[2], RIPPLE_TEXTURE, DROP_TEXTURE })
 	end)
 end
 
