@@ -1,5 +1,5 @@
 -- Ghost's two abilities, as they look: the Eye, a small white ghost that floats off and hangs in the air; and Experience, a
--- white, see-through copy of whoever used it running ahead of the body they left behind. And for them, how the world looks
+-- phantom of whoever used it, white and see-through, with mist for legs, flying ahead of the body they left behind. And for them, how the world looks
 -- from in there (`view`, called by AbilityController, which has the camera meanwhile).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -19,12 +19,14 @@ local ControlHints = require(script.Parent.Parent:WaitForChild("Interface"):Wait
 local TAG = "GhostWalk"
 local PUFF = "rbxassetid://404342776" -- SmokeVFX's
 local PALE, COLD = Color3.fromRGB(255, 255, 255), Color3.fromRGB(196, 214, 232)
+local HOLLOW = Color3.fromRGB(20, 26, 34) -- its eyes and mouth
 local SEE = 0.45 -- how see-through a ghost is
-local LEAN = math.rad(-12)
+local LEAN = math.rad(-20)
+local TAIL = 9 -- puffs of mist down its tail, after the first
 
 local player = Players.LocalPlayer
 
-type Ghost = { mark: BasePart, body: Model, up: number, at: CFrame }
+type Ghost = { mark: BasePart, body: Model, up: number, at: CFrame, tail: { Attachment } }
 
 local GhostController = {}
 
@@ -60,10 +62,101 @@ local function home(): Instance
 end
 
 ---------------------------------------------------------------------
--- Experience: the copy that runs
+-- Experience: the phantom
 ---------------------------------------------------------------------
--- Someone's body as it stands now, all in white, only there to be seen.
-local function pale(character: Model): Model?
+-- Mist `at` a place on it, `see` see-through at its thickest: `stays` with it, or is left behind it in the air.
+local function mist(at: Attachment, size: number, rate: number, life: number, see: number, stays: boolean)
+	local new = wisps(at, size, rate)
+	new.LightEmission, new.LightInfluence = 0.15, 0.4
+	new.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, size * 0.8), NumberSequenceKeypoint.new(0.4, size), NumberSequenceKeypoint.new(1, size * 0.7) })
+	new.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.25, see),
+		NumberSequenceKeypoint.new(0.6, see + (1 - see) * 0.3),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	new.Lifetime = NumberRange.new(life * 0.7, life)
+	new.Speed = NumberRange.new(0.05, 0.3)
+	new.LockedToPart = stays
+end
+
+local function spot(part: Instance, at: Vector3): Attachment
+	local new = Instance.new("Attachment")
+	new.Position = at
+	new.Parent = part
+	return new
+end
+
+-- Turns the arm on `side` about its shoulder, and bends its elbow by `bend`.
+local function swing(body: Model, side: string, turn: CFrame, bend: number)
+	local upper, lower, hand = body:FindFirstChild(side .. "UpperArm"), body:FindFirstChild(side .. "LowerArm"), body:FindFirstChild(side .. "Hand")
+	if not (upper and lower and hand and upper:IsA("BasePart") and lower:IsA("BasePart") and hand:IsA("BasePart")) then
+		return
+	end
+	local shoulder = upper.CFrame * CFrame.new(0, upper.Size.Y * 0.4, 0)
+	local moved = shoulder * turn * shoulder:Inverse()
+	upper.CFrame = moved * upper.CFrame
+	local elbow = moved * lower.CFrame * CFrame.new(0, lower.Size.Y * 0.45, 0)
+	moved = elbow * CFrame.Angles(bend, 0, 0) * elbow:Inverse() * moved
+	lower.CFrame, hand.CFrame = moved * lower.CFrame, moved * hand.CFrame
+end
+
+-- Where its tail is thickest (0) to where it ends (TAIL), from its middle; it sways, more and more toward the end.
+local function tailAt(index: number, time: number): Vector3
+	local sway = index / TAIL
+	return Vector3.new(math.sin(time * 5 - index * 0.6) * 0.28 * sway, -0.35 - index * 0.36, 0.022 * index * index - 0.1 + math.sin(time * 3.3 - index * 0.5) * 0.12 * sway)
+end
+
+-- Makes a phantom of a white body: no legs but a tail of mist, arms out, hollow eyes and a gaping mouth, and mist left in
+-- the air behind it. Returns the places its tail comes from.
+local function phantom(body: Model, root: BasePart, pose: () -> ()): { Attachment }
+	swing(body, "Left", CFrame.Angles(math.rad(12), 0, math.rad(-20)), math.rad(30))
+	swing(body, "Right", CFrame.Angles(math.rad(-4), 0, math.rad(20)), math.rad(30))
+	pose()
+	for _, item in body:GetChildren() do
+		if not item:IsA("BasePart") then
+			continue
+		end
+		local name = item.Name
+		if name:find("Leg$") or name:find("Foot$") or name == "LowerTorso" or name == "PlayerBase_Trousers" or name == "PlayerBase_Boots" then
+			item:Destroy() -- (with whatever is worn on it)
+		elseif name:find("^PlayerBase_Eye") then
+			item.Size *= 1.5
+			item.Color, item.Transparency = HOLLOW, 0
+		elseif name == "PlayerBase_Mouth" then
+			local gape = Instance.new("Part")
+			gape.Name = "Gape"
+			gape.Anchored, gape.CanCollide, gape.CanQuery, gape.CanTouch, gape.CastShadow = true, false, false, false, false
+			gape.Color, gape.Material = HOLLOW, Enum.Material.SmoothPlastic
+			gape.Size = Vector3.new(0.17, 0.3, 0.12)
+			local ball = Instance.new("SpecialMesh")
+			ball.MeshType = Enum.MeshType.Sphere
+			ball.Parent = gape
+			gape.CFrame = item.CFrame * CFrame.new(0, -0.05, 0.025 - item.Size.Z / 2)
+			gape.Parent = body
+			item:Destroy()
+		end
+	end
+	local tail = {}
+	for index = 0, TAIL do
+		local part = index / TAIL
+		local at = spot(root, tailAt(index, 0))
+		mist(at, 1.15 * (1 - part) ^ 0.85 + 0.16, 14, 0.8, 0.4 + 0.25 * part, true)
+		table.insert(tail, at)
+	end
+	for _, side in { "LeftHand", "RightHand" } do
+		local hand = body:FindFirstChild(side)
+		if hand then
+			mist(spot(hand, Vector3.zero), 0.7, 10, 0.5, 0.7, true)
+		end
+	end
+	mist(spot(root, Vector3.zero), 1.1, 45, 0.9, 0.72, false)
+	mist(spot(root, Vector3.new(0, 1.6, 0.3)), 0.7, 26, 0.6, 0.78, false)
+	return tail
+end
+
+-- The phantom of someone, as they stand now, only there to be seen; and its tail (phantom).
+local function pale(character: Model): (Model?, { Attachment })
 	local was = character.Archivable
 	character.Archivable = true
 	local body = character:Clone()
@@ -113,12 +206,15 @@ local function pale(character: Model): Model?
 			item:Destroy()
 		end
 	end
-	local rim = Instance.new("Highlight") -- (never through walls)
-	rim.DepthMode = Enum.HighlightDepthMode.Occluded
-	rim.FillColor, rim.FillTransparency = PALE, 0.6
-	rim.OutlineColor, rim.OutlineTransparency = COLD, 0.1
-	rim.Parent = body
-	return body
+	local root = body:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return nil, {}
+	end
+	return body, phantom(body, root, function()
+		if drawing then
+			PlayerBody.pose(drawing)
+		end
+	end)
 end
 
 local function where(ghost: Ghost): CFrame
@@ -140,14 +236,13 @@ local function add(mark: Instance)
 	if not character or not root or not root:IsA("BasePart") then
 		return
 	end
-	local body = pale(character)
+	local body, tail = pale(character)
 	local middle = body and body:FindFirstChild("HumanoidRootPart")
 	if not body or not middle or not middle:IsA("BasePart") then
 		return
 	end
 	body.PrimaryPart = middle
-	local ghost: Ghost = { mark = mark, body = body, up = AbilityAim.rootHeight(root, character:FindFirstChildOfClass("Humanoid")), at = root.CFrame }
-	wisps(middle, 2.2, 34)
+	local ghost: Ghost = { mark = mark, body = body, up = AbilityAim.rootHeight(root, character:FindFirstChildOfClass("Humanoid")), at = root.CFrame, tail = tail }
 	ghosts[mark] = ghost
 	body.Parent = home()
 end
@@ -164,10 +259,8 @@ local function drop(mark: Instance)
 		if item:IsA("BasePart") and item.Transparency < 1 then
 			TweenService:Create(item, TweenInfo.new(0.35), { Transparency = 1 }):Play()
 		elseif item:IsA("ParticleEmitter") then
-			item:Emit(20)
+			item:Emit(5)
 			item.Enabled = false
-		elseif item:IsA("Highlight") then
-			item:Destroy()
 		end
 	end
 	if middle then
@@ -181,6 +274,9 @@ local function update(dt: number)
 		if ghost.body.Parent and mark.Parent then
 			ghost.at = ghost.at:Lerp(where(ghost), 1 - math.exp(-dt * 16))
 			ghost.body:PivotTo(ghost.at + Vector3.yAxis * math.sin(os.clock() * 4) * 0.15) -- (bobbing in the air)
+			for index, at in ghost.tail do
+				at.Position = tailAt(index - 1, os.clock())
+			end
 		end
 	end
 end
