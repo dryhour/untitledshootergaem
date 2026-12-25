@@ -37,16 +37,24 @@ function AbilityTest.start(_self)
 	local gui = UI.gui("AbilityTest", 4, player:WaitForChild("PlayerGui"))
 	gui.Enabled = false
 	local open = Vector2.new(250, TOP + (#entries + 2) * ROW + 8)
-	local panel = UI.panel(gui, { Position = UDim2.fromOffset(16, 300), Size = UDim2.fromOffset(open.X, open.Y) })
+	local full = UDim2.new(0, open.X, 1, -316) -- as far down as the screen goes: the rest of the list scrolls
+	local panel = UI.panel(gui, { Position = UDim2.fromOffset(16, 300), Size = full })
+	local limit = Instance.new("UISizeConstraint")
+	limit.MaxSize = open
+	limit.Parent = panel
 	local title = UI.button(panel, "ABILITY TEST  (hide)", 13, {
 		Position = UDim2.fromOffset(8, 6),
 		Size = UDim2.new(1, -16, 0, 22),
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
-	local rows = Instance.new("Frame")
+	local rows = Instance.new("ScrollingFrame")
 	rows.BackgroundTransparency = 1
+	rows.BorderSizePixel = 0
+	rows.ScrollBarThickness = 4
+	rows.ScrollBarImageColor3 = UI.Text
 	rows.Position = UDim2.fromOffset(8, TOP)
-	rows.Size = UDim2.new(1, -16, 0, (#entries + 2) * ROW)
+	rows.Size = UDim2.new(1, -16, 1, -TOP - 8)
+	rows.CanvasSize = UDim2.fromOffset(0, (#entries + 2) * ROW)
 	rows.Parent = panel
 	UI.list(rows, false, 0)
 
@@ -99,7 +107,7 @@ function AbilityTest.start(_self)
 	title.Activated:Connect(function()
 		folded = not folded
 		rows.Visible = not folded
-		panel.Size = if folded then UDim2.fromOffset(open.X, TOP) else UDim2.fromOffset(open.X, open.Y)
+		panel.Size = if folded then UDim2.fromOffset(open.X, TOP) else full
 		title.Text = if folded then "ABILITY TEST  (show)" else "ABILITY TEST  (hide)"
 	end)
 
