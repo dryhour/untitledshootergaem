@@ -122,6 +122,10 @@ return {
 	BarrierHum = { Sound = "TeslaLoop", Group = "Ambient", Near = 6, Far = 45, Volume = 0.25 }, -- only heard close up
 	BarrierEnd = { Sound = "TeslaEnd", Near = 10, Far = 90, Volume = 0.5 }, -- when they go
 
+	-- The parked cars, when landed on (CarController); both Pro Sound Effects
+	CarCreak = { Asset = "rbxassetid://9113969124", Near = 8, Far = 80, Pitch = { 0.95, 1.15 }, Volume = 0.8, Skip = 0.25 }, -- its springs
+	CarHorn = { Asset = "rbxassetid://9113019382", Near = 20, Far = 260, Pitch = { 0.72, 0.72 }, Volume = 1.2 }, -- lower than the car it was recorded from: a truck
+
 	-- The map itself (AmbienceController): quiet, so that footsteps are still heard over it
 	Wind = { Sound = "Enviroment/Ambientind", Group = "Ambient", Volume = 0.3 },
 	Birds = { Sound = "Enviroment/birds-chirping", Group = "Ambient", Near = 30, Far = 160, Pitch = { 0.92, 1.08 }, Volume = 0.4, Acoustics = false },
