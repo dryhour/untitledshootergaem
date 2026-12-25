@@ -82,8 +82,8 @@ local function ribbon(sheet: MeshPart, from: Bone, to: Bone)
 	new.Attachment0, new.Attachment1 = from, to
 	new.Texture, new.TextureMode = WISP, Enum.TextureMode.Stretch
 	new.Color = ColorSequence.new(BRIGHT, DEEP)
-	new.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.55), NumberSequenceKeypoint.new(1, 1) })
-	new.LightEmission, new.LightInfluence = 0.4, 0.2
+	new.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.3), NumberSequenceKeypoint.new(1, 1) })
+	new.LightEmission, new.LightInfluence = 0.2, 0.2
 	new.Lifetime = 0.45
 	new.MinLength = 0.15
 	new.FaceCamera = false
@@ -108,9 +108,9 @@ local function sheetOf(): (MeshPart?, { Joint })
 			ends[chain] = bone
 		end
 	end
-	smoke(sheet, 2.2, 8, 0.9, 0.82) -- (about 25 puffs at a time, all told)
+	smoke(sheet, 2.2, 8, 0.9, 0.72) -- (about 25 puffs at a time, all told)
 	for _, chain in { 2, 4, 6 } do
-		smoke(ends[chain], 1.6, 8, 1, 0.74)
+		smoke(ends[chain], 1.7, 8, 1, 0.5)
 	end
 	ribbon(sheet, ends[2], ends[3])
 	ribbon(sheet, ends[3], ends[4])

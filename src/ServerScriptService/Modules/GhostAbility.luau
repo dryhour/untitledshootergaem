@@ -1,6 +1,6 @@
 -- Ghost's two abilities.
--- Eye (E): a white orb floats off the way he looks for a second and hangs there a moment. Whichever enemy it comes within
--- reach of, behind walls too, is highlighted for his team, once each.
+-- Eye (E): a white orb floats off the way he looks for a second and hangs there a moment. As it gets to the end of its way
+-- it scans, once: every enemy within reach, behind walls too, is highlighted for his team.
 -- Experience (Q): he leaves his body where it stands and goes on ahead as a ghost (AbilityService.haunt walks it, as it does a
 -- drone). Both can be shot.
 -- Every screen draws the orb and the ghost itself (GhostController).
@@ -38,20 +38,20 @@ end
 local function eye(id: string, player: any, from: Vector3, to: Vector3, seconds: number)
 	local info = Config.Eye
 	local this = round
-	local caught: { [Model]: boolean } = {}
+	local scanned = false
 	local began = os.clock()
 	while round == this and os.clock() - began < seconds + info.Stay do
-		local at = from:Lerp(to, math.clamp((os.clock() - began) / math.max(seconds, 0.01), 0, 1))
-		eyes[id] = { owner = player, position = at }
-		for _, target in AgentAbilities.bodies() do
-			local character, root = target.character, target.root
-			if caught[character] or not AgentAbilities.isFoe(player, target) or character:GetAttribute("Phased") or (root.Position - at).Magnitude > info.Reach then
-				continue
+		local time = os.clock() - began
+		eyes[id] = { owner = player, position = from:Lerp(to, math.clamp(time / math.max(seconds, 0.01), 0, 1)) }
+		if time >= seconds and not scanned then
+			scanned = true
+			for _, target in AgentAbilities.bodies() do
+				if AgentAbilities.isFoe(player, target) and not target.character:GetAttribute("Phased") and (target.root.Position - to).Magnitude <= info.Reach then
+					AgentAbilities.reveal(player, target, info.Reveal, true)
+				end
 			end
-			caught[character] = true
-			AgentAbilities.reveal(player, target, info.Reveal, true)
 		end
-		task.wait(LOOK_EVERY)
+		task.wait(if scanned then LOOK_EVERY else math.clamp(seconds - time, 0, LOOK_EVERY))
 	end
 	eyes[id] = nil
 end

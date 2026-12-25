@@ -168,7 +168,7 @@ return {
 	Coffin = { Reach = 14, Near = 4.5, Wide = 20, High = 7.7, Deep = 1.8, Least = 3, Rise = 0.7, Health = 350, Blast = 9 },
 	-- Initiator 3 (Ghost)
 	-- Eye: a white orb that floats off the way they look for Time seconds at Speed studs a second, hangs there Stay seconds and
-	-- is gone. Every enemy within Reach studs of it, behind walls too, is highlighted, through walls, for Reveal seconds.
+	-- is gone. At the end of its way it scans once: every enemy within Reach studs, behind walls too, is highlighted for Reveal seconds.
 	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 90, Reveal = 0.5, Cooldown = 35 },
 	-- Experience: they leave their body where it stands for Time seconds and look round as a ghost, which only goes forward, at
 	-- Speed (running is 25), and comes round to where they look a little late (Lag: how quickly it takes up a turn) and no faster than (at most
