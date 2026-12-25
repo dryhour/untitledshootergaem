@@ -1,59 +1,20 @@
 -- A picture of each map, for the loading screen (Interface/Components/MapScreen) where the map itself isn't there: in the
--- menu, once a match is found, and on the way between the servers. Made in Studio from Assets.Maps in the game place: only
--- what is in front of the camera, and only blocks and wedges. When a map changes a lot, or there is a new one, export it again;
--- a map that isn't here has only its name on the screen.
---   camera: the view, as CFrame components. parts: one a line: kind (B block, W wedge), position, size, orientation in
---   degrees, colour, material, transparency.
+-- menu, once a match is found, and on the way between the servers. When a map changes a lot, or there is a new one, take it
+-- again; a map that isn't here has only its name on the screen.
+--   camera: the view, as CFrame components: the map's LoadingCamera, so the picture fades into the map itself.
+--   image: the picture, taken in Studio from there (field of view 70, 16:9).
+--   parts: for a map without an image, blocks and wedges to draw instead, one a line: kind (B block, W wedge), position,
+--   size, orientation in degrees, colour, material, transparency.
 local MapViews = {}
 
-type View = { camera: { number }, parts: string }
+type View = { camera: { number }, image: string?, parts: string? }
 MapViews.All = {} :: { [string]: View }
+-- Maps the menu doesn't pick by itself (its QueueService picks from All for a mode that names no maps).
+MapViews.Unlisted = {} :: { [string]: View }
 
 MapViews.All.Scrims = {
-	camera = { -248.83717, 21.4, -357, 0.5, 0.26849, -0.82336, 0, 0.95073, 0.31002, 0.86603, -0.15501, 0.47536 },
-	parts = [[
-B -304 0.5 -309.5 320 1 379 0 0 0 5f6166 SmoothPlastic 0
-B -209 2.2 -380 40 2.4 40 0 0 0 5686bc SmoothPlastic 0
-B -154 13 -270 20 24 300 0 0 0 96989e SmoothPlastic 0
-B -219 13 -258 30 24 36 0 0 0 96989e SmoothPlastic 0
-B -227.5 13 -287.5 19 24 23 0 0 0 96989e SmoothPlastic 0
-B -211.5 2 -287.5 13 2 23 0 0 0 96989e SmoothPlastic 0
-B -174 13 -256 20 24 168 0 0 0 96989e SmoothPlastic 0
-B -204.5 13 -213 65 24 184 0 0 0 96989e SmoothPlastic 0
-B -265 13 -507.5 242 24 21 0 0 0 96989e SmoothPlastic 0
-B -223 -0.8 -394 28 15.6 18 0 0 0 96989e SmoothPlastic 0
-B -284 13 -415 20 24 30 0 0 0 96989e SmoothPlastic 0
-B -264 13 -387.5 20 24 25 0 0 0 96989e SmoothPlastic 0
-B -239 13 -425 30 24 10 0 0 0 96989e SmoothPlastic 0
-B -169 13 -470.5 50 24 101 0 0 0 96989e SmoothPlastic 0
-B -369.5 13 -483 189 24 46 0 0 0 96989e SmoothPlastic 0
-B -264 13 -354.5 20 24 9 0 0 0 96989e SmoothPlastic 0
-B -208.5 11 -425 5 20 10 0 0 0 96989e SmoothPlastic 0
-B -209 23 -425 30 4 10 0 0 0 96989e SmoothPlastic 0
-B -214.5 13 -331 27 24 10 0 0 0 96989e SmoothPlastic 0
-B -197.5 5.1 -401.5 23 8.2 3 0 0 0 c4c6cb SmoothPlastic 0
-B -187.5 5.1 -386 3 8.2 28 0 0 0 c4c6cb SmoothPlastic 0
-B -167 4 -376 6 6 6 0 0 0 6c584b Wood 0
-B -199 6.4 -371 6 6 6 0 0 0 6c584b Wood 0
-B -237 4 -455 6 6 6 0 0 0 6c584b Wood 0
-B -237 10 -455 6 6 6 0 0 0 6c584b Wood 0
-B -243 10 -455 6 6 6 0 0 0 6c584b Wood 0
-B -243 4 -455 6 6 6 0 0 0 6c584b Wood 0
-B -237 10 -461 6 6 6 0 0 0 6c584b Wood 0
-B -237 4 -461 6 6 6 0 0 0 6c584b Wood 0
-B -243 10 -461 6 6 6 0 0 0 6c584b Wood 0
-B -243 4 -461 6 6 6 0 0 0 6c584b Wood 0
-B -225 10 -467 6 6 6 0 0 0 6c584b Wood 0
-B -225 4 -467 6 6 6 0 0 0 6c584b Wood 0
-B -231 4 -467 6 6 6 0 0 0 6c584b Wood 0
-B -231 10 -467 6 6 6 0 0 0 6c584b Wood 0
-B -225 4 -473 6 6 6 0 0 0 6c584b Wood 0
-B -231 4 -473 6 6 6 0 0 0 6c584b Wood 0
-B -231 10 -473 6 6 6 0 0 0 6c584b Wood 0
-B -225 10 -473 6 6 6 0 0 0 6c584b Wood 0
-W -214 2.2 -355 30 2.4 10 0 180 0 7a7d84 SmoothPlastic 0
-B -238 1.1 -440 14 0.2 14 0 180 0 6eaa78 SmoothPlastic 0
-]],
+	camera = { -209, 21.4, -340, 1, 0, 0, 0, 0.95073, 0.31002, 0, -0.31002, 0.95073 },
+	image = "rbxassetid://94797540239853",
 }
 
 MapViews.All.Chorus = {
@@ -165,123 +126,8 @@ B 438 1.1 -475 14 0.2 14 0 180 0 6eaa78 SmoothPlastic 0
 }
 
 MapViews.All["Nuked Town"] = {
-	camera = { -133, 15.1, -399.98077, -0.86603, 0.17213, -0.46944, 0, 0.93888, 0.34425, 0.5, 0.29813, -0.81309 },
-	parts = [[
-B -118 1.05 -374 44 0.1 44 0 0 0 c48454 SmoothPlastic 0
-B 95 2.2 -380 40 2.4 40 0 0 0 5686bc SmoothPlastic 0
-B 0 0.5 -309.5 320 1 379 0 0 0 5f6166 Concrete 0
-B 40 13 -387.5 20 24 25 0 0 0 96989e Concrete 0
-B 30 13 -415 40 24 30 0 0 0 96989e Concrete 0
-B 65 13 -425 30 24 10 0 0 0 96989e Concrete 0
-B 83.5 17.12 -314.5 33 32.24 31 0 0 0 96989e Concrete 0
-B -78.07 23.5 -401.34 10 3 19 0 20 0 96989e Concrete 0
-B -60.5 13 -342 19 24 24 0 0 0 96989e Concrete 0
-B -40 13 -390 20 24 20 0 0 0 96989e Concrete 0
-B 25 13 -256 10 24 52 0 0 0 96989e Concrete 0
-B -37 13 -415.5 26 24 25 0 0 0 96989e Concrete 0
-B -33.8 13 -428.67 61 24 9 0 -25 0 96989e Concrete 0
-B 76.5 13 -287.5 19 24 23 0 0 0 96989e Concrete 0
-B 28.5 13 -281.5 3 24 37 0 0 0 96989e Concrete 0
-B 92.5 2 -287.5 13 2 23 0 0 0 96989e Concrete 0
-B -63.5 13 -357 25 24 6 0 0 0 96989e Concrete 0
-B -21 13 -284 18 24 12 0 0 0 96989e Concrete 0
-B 55 13 -165 10 24 10 0 0 0 96989e Concrete 0
-B -72.94 17.5 -387.24 10 15 11 0 20 0 96989e Concrete 0
-B 39 13 -507.5 242 24 21 0 0 0 96989e Concrete 0
-B -65.5 13 -309.5 29 24 63 0 0 0 96989e Concrete 0
-B -71 13 -372 10 24 24 0 0 0 96989e Concrete 0
-B 85.56 13 -460.77 71 24 10 0 -25 0 96989e Concrete 0
-B 11.5 13 -194.5 41 24 31 0 0 0 96989e Concrete 0
-B -119.5 13 -315 41 24 30 0 0 0 96989e Concrete 0
-B 60 13 -260 20 24 60 0 0 0 96989e Concrete 0
-B -112 13 -356 18 24 8 0 0 0 96989e Concrete 0
-B -78.93 5.5 -403.69 10 9 46 0 20 0 96989e Concrete 0
-B -20 13 -410.5 60 24 21 0 0 0 96989e Concrete 0
-B 80 13 -130 60 24 20 0 0 0 96989e Concrete 0
-B -150 13 -270 20 24 300 0 0 0 96989e Concrete 0
-B 0 13 -125 100 24 10 0 0 0 96989e Concrete 0
-B 81 -0.8 -394 28 15.6 18 0 0 0 9fa1ac Concrete 0
-B 40 13 -260 20 24 60 0 0 0 96989e Concrete 0
-B -84.06 17.5 -417.78 10 15 16 0 20 0 96989e Concrete 0
-B -99.5 13 -364 7 24 24 0 0 0 96989e Concrete 0
-B 85 16.96 -258 30 31.92 36 0 0 0 96989e Concrete 0
-B 70 13 -170 20 24 20 0 0 0 96989e Concrete 0
-B 17.5 13 -345 19 24 10 0 0 0 96989e Concrete 0
-B -91 13 -483 138 24 46 0 0 0 96989e Concrete 0
-B -90 13 -130 80 24 20 0 0 0 96989e Concrete 0
-B 135 13 -440 50 24 40 0 0 0 96989e Concrete 0
-B 125 13 -150 30 24 60 0 0 0 96989e Concrete 0
-B -92 13 -241 50 24 32 0 0 0 96989e Concrete 0
-B 95.11 11 -425 5.78 20 10 0 0 0 96989e Concrete 0
-B -40.5 13 -319 21 24 82 0 0 0 96989e Concrete 0
-B -46.5 13 -213.5 41 24 87 0 0 0 96989e Concrete 0
-B 93 13 -479 134 24 50 0 0 0 96989e Concrete 0
-B 95 23 -425 30 4 10 0 0 0 96989e Concrete 0
-B 38.5 13 -335 23 24 30 0 0 0 96989e Concrete 0
-B 46 13 -190 28 24 40 0 0 0 96989e Concrete 0
-B -135 13 -151.5 10 24 63 0 0 0 96989e Concrete 0
-W -112 13.1 -367.59 24 18 15.19 0 0 90 96989e Concrete 0
-B 130 13 -289.5 20 24 101 0 0 0 96989e Concrete 0
-B 150 13 -270 20 24 300 0 0 0 96989e Concrete 0
-B -46 13 -418.5 20 24 31 0 0 0 96989e Concrete 0
-B 71 13 -367 8 24 36 0 0 0 96989e Concrete 0
-B -107 13 -423.5 6 24 7 0 0 0 96989e Concrete 0
-B -87 13 -423.5 10 24 7 0 0 0 96989e Concrete 0
-B -54.77 13 -413.01 13.79 24 65 0 20 0 96989e Concrete 0
-W -22.5 5 -327.33 15 25.34 8 90 0 0 7a7d84 DiamondPlate 0
-W 17.46 13 -329.93 24 20.13 19.08 0 90 90 96989e Concrete 0
-W 23.48 13 -290.59 24 7 17.19 0 0 90 96989e Concrete 0
-B 11 4 -353 6 6 6 0 0 0 6c584b Wood 0
-B 11 4 -359 6 6 6 0 0 0 6c584b Wood 0
-B 100 4 -210 6 6 6 0 0 0 6c584b Wood 0
-B 11 10 -353 6 6 6 0 0 0 6c584b Wood 0
-B 94 10 -210 6 6 6 0 0 0 6c584b Wood 0
-B 28.5 12.6 -310.01 3 23.2 20.03 0 0 0 c4c6cb Concrete 0
-B 100 10 -210 6 6 6 0 0 0 6c584b Wood 0
-B 105 6.4 -371 6 6 6 0 0 0 6c584b Wood 0
-B 112 10 -204 6 6 6 0 0 0 6c584b Wood 0
-B -119 4 -405 6 6 6 0 0 0 6c584b Wood 0
-B 106 4 -204 6 6 6 0 0 0 6c584b Wood 0
-B -119 10 -405 6 6 6 0 0 0 6c584b Wood 0
-B 94 10 -215 6 6 6 0 0 0 6c584b Wood 0
-B -3 4 -287 6 6 6 0 0 0 6c584b Wood 0
-B -137 4 -297 6 6 6 0 0 0 6c584b Wood 0
-B -3 10 -287 6 6 6 0 0 0 6c584b Wood 0
-B -9 10 -287 6 6 6 0 0 0 6c584b Wood 0
-B -119 10 -399 6 6 6 0 0 0 6c584b Wood 0
-B 106.5 5.1 -401.5 23 8.2 3 0 0 0 c4c6cb Concrete 0
-B -9 4 -287 6 6 6 0 0 0 6c584b Wood 0
-B -9 4 -281 6 6 6 0 0 0 6c584b Wood 0
-B -96 4 -310 6 6 6 0 0 0 6c584b Wood 0
-B 106 10 -204 6 6 6 0 0 0 6c584b Wood 0
-B -3 4 -281 6 6 6 0 0 0 6c584b Wood 0
-B -9 8.5 -281 6 3 6 0 0 0 6c584b Wood 0
-B 106 10 -209 6 6 6 0 0 0 6c584b Wood 0
-B 100 4 -215 6 6 6 0 0 0 6c584b Wood 0
-B 112 4 -209 6 6 6 0 0 0 6c584b Wood 0
-B 112 4 -204 6 6 6 0 0 0 6c584b Wood 0
-B 3 2.5 -281 6 3 6 0 0 0 6c584b Wood 0
-B 116.5 5.1 -386 3 8.2 28 0 0 0 c4c6cb Concrete 0
-B -99 4.1 -379 6 6 6 0 0 0 6c584b Wood 0
-B -99 10.1 -379 6 6 6 0 0 0 6c584b Wood 0
-B -60 1 -275 6 6 6 0 0 0 6c584b Wood 0
-B 94 4 -210 6 6 6 0 0 0 6c584b Wood 0
-B 100 10 -215 6 6 6 0 0 0 6c584b Wood 0
-B 137 4 -376 6 6 6 0 0 0 6c584b Wood 0
-B 106 4 -209 6 6 6 0 0 0 6c584b Wood 0
-B 94 4 -215 6 6 6 0 0 0 6c584b Wood 0
-B 112 10 -209 6 6 6 0 0 0 6c584b Wood 0
-B -119 4 -399 6 6 6 0 0 0 6c584b Wood 0
-B -40 5 -370 20 8 20 0 0 0 7a7d84 DiamondPlate 0
-W -71.54 5 -422.87 17 8 14 0 20 0 7a7d84 DiamondPlate 0
-B -22.5 5 -365 15 8 50 0 0 0 7a7d84 DiamondPlate 0
-W 90 2.2 -355 30 2.4 10 0 -180 0 7a7d84 Concrete 0
-B -64.32 5 -390.64 39.14 8 61.29 0 0 0 7a7d84 DiamondPlate 0
-B -29.9 17.5 -350 18 7 0.2 0 -90 0 c48454 SmoothPlastic 0
-B 130 15.5 -419.9 14 7 0.2 0 -180 0 5686bc SmoothPlastic 0
-B 0 1.1 -147 14 0.2 14 0 0 0 6eaa78 SmoothPlastic 0
-B 3 1.1 -475 14 0.2 14 0 180 0 6eaa78 SmoothPlastic 0
-]],
+	camera = { 95, 21.4, -334, 1, 0, 0, 0, 0.95073, 0.31002, 0, -0.31002, 0.95073 },
+	image = "rbxassetid://81581563611677",
 }
 
 MapViews.All.WIP = {
@@ -380,16 +226,36 @@ B 2889.73 1.1 -147 14 0.2 14 0 0 0 6eaa78 SmoothPlastic 0
 ]],
 }
 
+MapViews.Unlisted.Oilrig = {
+	camera = { 2310, 150, -95, 0.77396, 0.29553, -0.56004, 0, 0.88441, 0.4667, 0.63324, -0.36121, 0.6845 },
+	image = "rbxassetid://77959926442204",
+}
+
+MapViews.Unlisted["La Vida"] = {
+	camera = { 1730, 62, -94.5, 0.84805, 0.14607, -0.50939, 0, 0.96126, 0.27564, 0.52992, -0.23375, 0.8152 },
+	image = "rbxassetid://139071736463035",
+}
+
+local function find(name: string): View?
+	return MapViews.All[name] or MapViews.Unlisted[name]
+end
+
 -- Where the camera is in the picture of that map, if there is one.
 function MapViews.camera(name: string): CFrame?
-	local view = MapViews.All[name]
+	local view = find(name)
 	return if view then CFrame.new(table.unpack(view.camera)) else nil
 end
 
--- The parts of the picture of that map, or nil without one.
+-- The picture of that map, if there is one.
+function MapViews.image(name: string): string?
+	local view = find(name)
+	return if view then view.image else nil
+end
+
+-- The parts to draw that map with, or nil without any.
 function MapViews.build(name: string): Model?
-	local view = MapViews.All[name]
-	if not view then
+	local view = find(name)
+	if not view or not view.parts then
 		return nil
 	end
 	local model = Instance.new("Model")

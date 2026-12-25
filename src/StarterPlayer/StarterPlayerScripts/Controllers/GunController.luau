@@ -313,15 +313,37 @@ end
 -- Shooting
 ---------------------------------------------------------------------
 local lastAirTime = -math.huge -- os.clock() when last seen off the ground
+local AGREE, AGREE_FOR = 4, 0.2 -- studs/second, seconds
+local agreedAt = -math.huge -- when the body last went about as fast as our own movement says
+
+-- How fast we are going along the ground. Our movement (Shared/MovementSimulation) knows before the body does, which takes a
+-- moment to get to the speed it is given; so it is believed, unless the body hasn't followed for a while: up against a wall, or
+-- moved by something else (a zipline, a grapple). The server hears of it later still, and allows for that (SpreadCheck).
+local function groundSpeed(now: number): number
+	if not rootPart then
+		return 0
+	end
+	local velocity = rootPart.AssemblyLinearVelocity
+	local body = Vector3.new(velocity.X, 0, velocity.Z)
+	local ours = rootPart:GetAttribute("Velocity")
+	if typeof(ours) ~= "Vector3" then
+		return body.Magnitude
+	end
+	if (ours - body).Magnitude < AGREE then
+		agreedAt = now
+	end
+	return if now - agreedAt < AGREE_FOR then ours.Magnitude else body.Magnitude
+end
+
 local function currentStance(): GunSpread.Stance
 	local now = os.clock()
-	local velocity = if rootPart then rootPart.AssemblyLinearVelocity else Vector3.zero
-	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
+	-- (Airborne: from the moment we jump, before the body has left the floor)
+	if humanoid and humanoid.FloorMaterial == Enum.Material.Air or rootPart and rootPart:GetAttribute("Airborne") then
 		lastAirTime = now
 	end
 	return {
 		aim = aimAlpha,
-		speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude,
+		speed = groundSpeed(now),
 		landed = now - lastAirTime,
 		bloom = if now - lastShotTime <= gun.cfg.Recoil.ResetTime then shotIndex else 0, -- the bloom of firing wears off
 		crouched = MovementController:isCrouching(),
@@ -494,8 +516,9 @@ local function onRenderStep(dt)
 		play("Rack")
 	end
 
-	-- automatic fire, independent of frame rate
-	if player:GetAttribute("UsingAbility") then
+	-- automatic fire, independent of frame rate. None before a deathmatch begins (Frozen), and the trigger has to be
+	-- pulled again once it has.
+	if player:GetAttribute("UsingAbility") or (rootPart and rootPart:GetAttribute("Frozen")) then
 		letGo()
 		burstLeft = 0
 	end
@@ -552,7 +575,8 @@ local function onRenderStep(dt)
 
 	-- recoil: the camera springs to where the shots have kicked it, which eases back once firing stops
 	if now - lastShotTime > cfg.Recoil.RecoverDelay then
-		springs.view.target *= math.exp(-dt * cfg.Recoil.RecoverSpeed)
+		local left = springs.view.target * math.exp(-dt * cfg.Recoil.RecoverSpeed)
+		springs.view.target = if left.Magnitude > 1e-3 then left else Vector2.zero
 	end
 	-- plus a small jolt from each shot that settles by itself
 	local view = springs.view:step(dt) + springs.shake:step(dt)

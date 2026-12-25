@@ -54,6 +54,9 @@
         "Keybinds": {
           "$path": "src/ReplicatedStorage/Shared/Keybinds.luau"
         },
+        "SettingState": {
+          "$path": "src/ReplicatedStorage/Shared/SettingState.luau"
+        },
         "Sensitivity": {
           "$path": "src/ReplicatedStorage/Shared/Sensitivity.luau"
         },
@@ -69,6 +72,60 @@
         "ComfortSettings": {
           "$path": "src/ReplicatedStorage/Shared/ComfortSettings.luau"
         },
+        "GunModels": {
+          "$path": "src/ReplicatedStorage/Shared/GunModels.luau"
+        },
+        "GunConfig": {
+          "$path": "src/ReplicatedStorage/Shared/GunConfig.luau"
+        },
+        "Attachments": {
+          "$path": "src/ReplicatedStorage/Shared/Attachments.luau"
+        },
+        "RackPose": {
+          "$path": "src/ReplicatedStorage/Shared/RackPose.luau"
+        },
+        "ReloadPose": {
+          "$path": "src/ReplicatedStorage/Shared/ReloadPose.luau"
+        },
+        "HandPose": {
+          "$path": "src/ReplicatedStorage/Shared/HandPose.luau"
+        },
+        "BodyGrips": {
+          "$path": "src/ReplicatedStorage/Shared/BodyGrips.luau"
+        },
+        "KnifeConfig": {
+          "$path": "src/ReplicatedStorage/Shared/KnifeConfig.luau"
+        },
+        "KnifeSwing": {
+          "$path": "src/ReplicatedStorage/Shared/KnifeSwing.luau"
+        },
+        "DefusePose": {
+          "$path": "src/ReplicatedStorage/Shared/DefusePose.luau"
+        },
+        "MovementConfig": {
+          "$path": "src/ReplicatedStorage/Shared/MovementConfig.luau"
+        },
+        "Held": {
+          "$path": "src/ReplicatedStorage/Shared/Held.luau"
+        },
+        "Bodies": {
+          "$path": "src/ReplicatedStorage/Shared/Bodies.luau"
+        },
+        "Bots": {
+          "$path": "src/ReplicatedStorage/Shared/Bots.luau"
+        },
+        "Agents": {
+          "$path": "src/ReplicatedStorage/Shared/Agents.luau"
+        },
+        "FLAGS": {
+          "$path": "src/ReplicatedStorage/Shared/FLAGS.luau"
+        },
+        "PlayerBody": {
+          "$path": "src/ReplicatedStorage/Shared/PlayerBody.luau"
+        },
+        "CharacterPose": {
+          "$path": "src/ReplicatedStorage/Shared/CharacterPose.luau"
+        },
         "UI": {
           "$path": "src/ReplicatedStorage/Shared/UI"
         },
@@ -77,6 +134,18 @@
           "$ignoreUnknownInstances": true,
           "Springs": {
             "$path": "src/ReplicatedStorage/Shared/Utils/Springs.luau"
+          },
+          "LimbIK": {
+            "$path": "src/ReplicatedStorage/Shared/Utils/LimbIK.luau"
+          },
+          "Ragdoll": {
+            "$path": "src/ReplicatedStorage/Shared/Utils/Ragdoll.luau"
+          },
+          "byInstance": {
+            "$path": "src/ReplicatedStorage/Shared/Utils/byInstance.luau"
+          },
+          "merge": {
+            "$path": "src/ReplicatedStorage/Shared/Utils/merge.luau"
           }
         }
       }
@@ -101,6 +170,16 @@
         },
         "SettingsService": {
           "$path": "src/ServerScriptService/Services/SettingsService.luau"
+        }
+      },
+      "Modules": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "GunBuilder": {
+          "$path": "src/ServerScriptService/Modules/GunBuilder.luau"
+        },
+        "SkinLook": {
+          "$path": "src/ServerScriptService/Modules/SkinLook.luau"
         }
       },
       "MenuCommands": {

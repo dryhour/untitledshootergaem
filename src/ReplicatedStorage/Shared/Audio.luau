@@ -6,6 +6,7 @@
 -- that is all there is to cleaning up. Those that end do it themselves. The recordings are the Sounds in Assets.Sounds: they are only read for
 -- their asset, volume, speed and region, and never played.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -15,6 +16,14 @@ local Acoustics = require(script.Parent:WaitForChild("Acoustics"))
 
 local CHECK = 10 -- seconds between looks at whether one that hasn't ended is still going (it may never have loaded)
 local FADE = 1.1 -- seconds one that is too long takes to fade (Longest)
+
+-- Audio.flyBy. A real bullet is past in a hundredth of a second, too soon to hear it move, so its sound goes slower.
+local FLY_AHEAD, FLY_BEYOND = 14, 18 -- studs from where it passes that it starts and ends
+local FLY_BEFORE, FLY_AFTER = 0.11, 0.2 -- seconds from its start until it passes, and from then to its end
+local FLY_SIDE = 4 -- studs to the side it passes at least, so that it is clear which ear it was
+local FLY_PITCH = 0.14 -- how much higher it is as it comes, and lower as it goes
+-- Headphones pan left and right, but what is in front and what is behind sound alike: behind you it is duller too.
+local FLY_BRIGHT, FLY_DULL = 20000, 2200 -- Hz
 
 -- What a caller can say about one sound, over what SoundConfig says
 export type Options = {
@@ -243,7 +252,8 @@ function Audio.new(name: string, at: Place?, options: Options?): AudioPlayer?
 	local player = make({
 		Name = recording.Name,
 		Asset = recording.SoundId,
-		Volume = given.Level or recording.Volume * (entry.Volume or 1) * (given.Volume or 1),
+		Volume = given.Level
+			or recording.Volume * (entry.Volume or 1) * (given.Volume or 1) * (entry.VolumeIn and entry.VolumeIn[recording.Name] or 1),
 		PlaybackSpeed = speed * between(setting("Pitch")),
 		TimePosition = math.max(region.Min, skip),
 		PlaybackRegion = region,
@@ -277,6 +287,65 @@ function Audio.play(name: string, at: Place?, options: Options?): AudioPlayer?
 		end)
 	end
 	return player
+end
+
+Audio.FlyBefore = FLY_BEFORE
+
+-- Something that shoots past the camera, on its way along `direction` (a unit vector), at `closest` when it is nearest:
+-- heard going by on the side it passed. It is nearest FlyBefore seconds from now.
+function Audio.flyBy(name: string, closest: Vector3, direction: Vector3)
+	local camera = workspace.CurrentCamera
+	local offset = closest - camera.CFrame.Position
+	offset -= direction * offset:Dot(direction)
+	-- the side, as we face; one that crosses in front of us or behind has none
+	local sideways = camera.CFrame.RightVector
+	sideways -= direction * sideways:Dot(direction)
+	if sideways.Magnitude > 0.3 then
+		sideways = sideways.Unit
+		local side = offset:Dot(sideways)
+		if math.abs(side) < FLY_SIDE then
+			offset += sideways * ((if side < 0 then -FLY_SIDE else FLY_SIDE) - side)
+		end
+	end
+
+	local player = Audio.new(name, camera.CFrame.Position + offset - direction * FLY_AHEAD)
+	local wire = player and player:FindFirstChildOfClass("Wire")
+	local emitter = wire and wire.TargetInstance
+	if not player or not wire or not emitter then
+		return
+	end
+	local spot = emitter.Parent :: Attachment
+	local filter = Instance.new("AudioFilter")
+	filter.FilterType = Enum.AudioFilterType.Lowpass12dB
+	filter.Parent = player
+	wire.TargetInstance = filter
+	local second = Instance.new("Wire")
+	second.SourceInstance = filter
+	second.TargetInstance = emitter
+	second.Parent = player
+
+	local speed = player.PlaybackSpeed
+	local began = os.clock()
+	local function move(): boolean
+		local t = os.clock() - began - FLY_BEFORE -- 0: as it passes
+		local along = if t < 0 then t / FLY_BEFORE * FLY_AHEAD else math.min(t / FLY_AFTER, 1) * FLY_BEYOND
+		local view = workspace.CurrentCamera.CFrame
+		local from = offset + direction * along
+		spot.Position = view.Position + from
+		player.PlaybackSpeed = speed * (1 - FLY_PITCH * math.clamp(along / FLY_SIDE, -1, 1))
+		local behind = math.clamp(-from.Unit:Dot(view.LookVector), 0, 1)
+		filter.Frequency = FLY_BRIGHT * (FLY_DULL / FLY_BRIGHT) ^ behind
+		return t < FLY_AFTER
+	end
+	move()
+	player:Play()
+	cleanUp(player)
+	local moving: RBXScriptConnection
+	moving = RunService.PreRender:Connect(function()
+		if not player.Parent or not move() then
+			moving:Disconnect()
+		end
+	end)
 end
 
 -- One from Audio.new, from its start, with a new pitch within `pitch`.

@@ -18,6 +18,56 @@ BotConfig.Sneak = {
 	QuietAttack = 0.35, -- chance that attackers sneak onto the site together instead of running (until one is found out)
 }
 
+-- Mid: the middle of the map, on maps that have one (BotSpots finds it: the part called "Mid" in the map's Callouts folder).
+BotConfig.Mid = {
+	-- attackers, each round. What is left over is the usual: straight to the site
+	AttackAll = 0.2, -- chance that they all go through mid, and from there onto the site
+	AttackSome = 0.4, -- chance that only a few do, while the rest come in the usual way
+	Few = 2, -- how many a few is, at most (never the one with the bomb)
+	Reached = 12, -- studs from the middle of it that counts as having been through
+	TimeLeft = 40, -- with less than this left in the round they go straight to the site
+	-- defenders, each round, as long as that leaves one of them for every site
+	Defend = 0.75, -- chance that one of them holds mid
+	DefendSecond = 0.25, -- and then, that another does too
+}
+
+-- Defenders going to help at another site, when there is a gunfight there. They know of one from what they hear and from what
+-- the team tells them: teammates shooting at someone, enemy shots any of them can hear, and people dying. All of that adds up
+-- as heat, which cools down again, so a stray shot or a short burst moves nobody.
+BotConfig.Rotate = {
+	Near = 60, -- studs from a site (or 30 from the way in) that shots count as being there
+	Shooter = 1, -- heat from someone shooting...
+	ShooterEvery = 0.5, -- ...counted this often for each of them, however fast their gun is
+	Death = 5, -- heat from a defender dying there
+	Kill = 2.5, -- and from an attacker dying there
+	Cools = 1, -- heat lost each second
+	Most = 12, -- it never gets hotter than this
+	Fight = 5, -- from this much on, it is a gunfight
+	-- by job: Delay is times the level's rotateDelay before it sets off, Chance is of going at all, decided once for each fight.
+	-- FightOnly: not for attackers merely seen or heard there, as the others do
+	Jobs = {
+		Rotator = { Delay = 0.4, Chance = 1 },
+		Mid = { Delay = 0.5, Chance = 0.9 },
+		Scout = { Delay = 1, Chance = 0.8 },
+		Anchor = { Delay = 1.6, Chance = 0.7, FightOnly = true },
+	},
+	Vary = NumberRange.new(0.8, 1.4), -- and times something from this, so they don't all turn at once
+	Same = 8, -- seconds without a sign of anyone there before the next one counts as a new fight
+	Stay = 1, -- how many stay behind on a site, whatever happens elsewhere...
+	AllIn = 0.6, -- ...unless at least this share of the attackers still alive has been seen or heard where the fight is
+	Back = 12, -- seconds without a sign of anyone before they go back, if fewer are left where they came from
+}
+
+-- Ziplines. A bot rides one whenever that is quicker than walking. Getting to it is often a long way round though, so for
+-- each place it sets off to it may also fancy one that takes longer: up to so many times as long as walking there. Never with
+-- the bomb, once that is planted, or in a fight.
+BotConfig.Ziplines = {
+	Quicker = 0.9, -- of the time walking takes: what counts as quicker
+	Sneaky = { Chance = 0.7, Longer = 3 }, -- lurking at the other site, or flanking: they come from where nobody looks
+	Others = { Chance = 0.3, Longer = 1.7 },
+	Again = 40, -- seconds after a ride before it fancies another
+}
+
 -- In a gunfight at range, the chance that a bot whose level has `crouchSpray` crouches and stays put for it, instead of
 -- stepping from side to side.
 BotConfig.CrouchFight = 0.25
@@ -283,7 +333,7 @@ BotConfig.Levels = {
 		teamRetake = 0.25, -- chance, each time the bomb is planted, that the defenders wait for each other
 		trade = 0.3, -- of going for whoever just killed a teammate close by
 		callOff = 0.2, -- that attackers pull out of an attack that is going badly
-		rotateDelay = 7, -- before rotating to the site where attackers were seen
+		rotateDelay = 7, -- before rotating to where the attackers are (times what is in Rotate.Jobs)
 		executeDelay = NumberRange.new(14, 28), -- attackers wait this long at the staging point, at most
 		reposition = false, -- moves to another angle after a long quiet hold
 		crouchHold = false,

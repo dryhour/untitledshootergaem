@@ -1,12 +1,14 @@
 -- The map's potentially visible set: which spots on it could see which. The floor is cut into cells CELL studs across
 -- (on every level something can stand: the floor, ramps, the tops of cover), and two cells see each other if a line
 -- between them, at any of a few heights a body has, passes no wall, floor or ramp. Cover, team walls and smokes don't
--- count: they can be shot through or go away. Each cell also counts as seeing what the cells next to it see, so
--- what is seen is never less than what could be. One bit per pair, worked out once for the map over many frames. Seeing
+-- count: they can be shot through or go away. Nor does what is see-through, like glass and grates. Each cell also counts as seeing what the cells around it see, so
+-- what is seen is never less than what could be: the ones next to it, and on a bigger map further out (ALLOWANCE), where
+-- people come into view from further away and there is more ground to be late over. One bit per pair, worked out once for the map over many frames. Seeing
 -- goes both ways, so each pair is kept once.
 --
 -- VisibilityService asks it which enemies a side could see. Anywhere with no cell (the top of a wall, out of the
--- map) is answered "yes": it never hides what might be there.
+-- map) is answered "yes": it never hides what might be there. The cells can still miss a view (through a narrow gap, or
+-- from higher up than someone standing), so there is `clear` for whether one spot really sees another.
 local RunService = game:GetService("RunService")
 
 local CurrentMap = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").CurrentMap)
@@ -17,6 +19,11 @@ local HEADROOM = 4.5 -- studs above a floor for it to be somewhere to stand
 local STAND = 3.7 -- from the floor to the middle of a root part
 -- heights above the floor that lines are drawn between, one pair at a time: high over low walls, and low under
 local RAYS = { { 5.8, 5.8 }, { 3.2, 3.2 }, { 5.8, 1.5 }, { 1.5, 5.8 } }
+-- how many cells out that is: one on a map up to SMALL studs long, and one more for each ALLOWANCE studs past that, at most
+-- MOST_OUT (Nuked Town, 380 studs: 1; La Vida, 440: 2; Oilrig, 490: 3)
+local SMALL = 380
+local ALLOWANCE = 60
+local MOST_OUT = 4
 local BUDGET = 0.012 -- seconds of each frame spent on it while it is being worked out
 
 local Pvs = {}
@@ -27,9 +34,10 @@ local FIRST_BYTES = 5
 local columnCount = 0
 local width = 0 -- columns along x
 local origin = Vector3.zero
-local seen: buffer? = nil -- a bit for each pair of cells (pairAt), grown by one cell
+local seen: buffer? = nil -- a bit for each pair of cells (pairAt), grown (cellsOut)
 local ready = false
 local building = false
+local sightParams: RaycastParams? = nil -- hits only what can't be seen through
 
 local function columnIndex(x: number, z: number): number?
 	local cx = math.floor((x - origin.X) / CELL)
@@ -108,6 +116,35 @@ local function folders(map: Instance, names: { string }): { Instance }
 	return list
 end
 
+-- What can't be seen through: the walls, floors and ramps, but for parts that are partly see-through. (Ones that don't
+-- show at all count: they are what is hit in place of the map's Look.)
+local function solids(map: Instance): { Instance }
+	local list = {}
+	for _, folder in folders(map, { "Walls", "Floor", "Ramps" }) do
+		local parts, all = {}, true
+		for _, item in folder:GetDescendants() do
+			if item:IsA("BasePart") then
+				if item.Transparency > 0.05 and item.Transparency < 0.95 then
+					all = false
+				else
+					table.insert(parts, item)
+				end
+			end
+		end
+		if all then
+			table.insert(list, folder)
+		else
+			table.move(parts, 1, #parts, #list + 1, list)
+		end
+	end
+	return list
+end
+
+-- Whether nothing solid of the map is between two spots.
+function Pvs.clear(from: Vector3, to: Vector3): boolean
+	return not sightParams or not workspace:Raycast(from, to - from, sightParams)
+end
+
 local function findCells(map: Instance)
 	local mapParts = {}
 	for _, folder in folders(map, { "Floor", "Walls", "Ramps", "Cover" }) do
@@ -162,16 +199,28 @@ local function findCells(map: Instance)
 	end
 end
 
--- The cells next to one (the columns around it, on about its level), itself included.
-local function neighbours(index: number, column: number): { number }
+-- How many cells out each one's sight is grown, for a map this size: how far apart its furthest cells are, along x or z.
+local function cellsOut(): number
+	local low, high = Vector3.one * math.huge, -Vector3.one * math.huge
+	for _, cell in cells do
+		low, high = low:Min(cell), high:Max(cell)
+	end
+	local long = if #cells > 0 then math.max(high.X - low.X, high.Z - low.Z) + CELL else 0
+	return math.clamp(1 + math.round((long - SMALL) / ALLOWANCE), 1, MOST_OUT)
+end
+
+-- The cells around one (the columns up to `out` from it, on about its level), itself included. Past those right next to it,
+-- only the ones `open` says it sees: somewhere it could go straight to, not the far side of a wall.
+local function neighbours(index: number, column: number, out: number, open: (number, number) -> boolean): { number }
 	local around = {}
 	local cx, cz = column % width, column // width
-	for dz = -1, 1 do
-		for dx = -1, 1 do
+	for dz = -out, out do
+		for dx = -out, out do
+			local beside = math.abs(dx) <= 1 and math.abs(dz) <= 1
 			if cx + dx >= 0 and cx + dx < width then
 				local first, count = cellsIn((cz + dz) * width + cx + dx)
 				for other = first, first + count - 1 do
-					if math.abs(cells[other].Y - cells[index].Y) < 10 then
+					if math.abs(cells[other].Y - cells[index].Y) < 10 and (beside or open(index, other)) then
 						table.insert(around, other)
 					end
 				end
@@ -189,7 +238,8 @@ local function work(map: Instance)
 	local raw = buffer.create(rowBytes * count)
 	local blockParams = RaycastParams.new()
 	blockParams.FilterType = Enum.RaycastFilterType.Include
-	blockParams.FilterDescendantsInstances = folders(map, { "Walls", "Floor", "Ramps" })
+	blockParams.FilterDescendantsInstances = solids(map)
+	sightParams = blockParams
 
 	local function set(row: number, column: number)
 		local at = (row - 1) * rowBytes + (column - 1) // 8
@@ -219,7 +269,11 @@ local function work(map: Instance)
 		end
 	end
 
-	-- grown by one cell: a cell sees what the ones next to it see. A pair counts if either sees the other.
+	-- grown: a cell sees what the ones around it see. A pair counts if either sees the other.
+	local out = cellsOut()
+	local function open(a: number, b: number): boolean
+		return bit32.btest(buffer.readu8(raw, (a - 1) * rowBytes + (b - 1) // 8), bit32.lshift(1, (b - 1) % 8))
+	end
 	local grown = buffer.create(math.ceil(count * (count + 1) / 2 / 8))
 	local row = buffer.create(rowBytes) -- one cell's
 	local words = rowBytes // 4
@@ -227,7 +281,7 @@ local function work(map: Instance)
 		local first, floors = cellsIn(column)
 		for index = first, first + floors - 1 do
 			buffer.fill(row, 0, 0)
-			for _, other in neighbours(index, column) do
+			for _, other in neighbours(index, column, out, open) do
 				local from = (other - 1) * rowBytes
 				for w = 0, words - 1 do
 					buffer.writeu32(row, w * 4, bit32.bor(buffer.readu32(row, w * 4), buffer.readu32(raw, from + w * 4)))
@@ -250,7 +304,7 @@ local function work(map: Instance)
 	end
 	seen = grown
 	ready = true
-	print(string.format("Pvs: %d cells, %d rays, %.1f KB, %.1fs", count, rays, buffer.len(grown) / 1024, os.clock() - started))
+	print(string.format("Pvs: %d cells, allowance %d, %d rays, %.1f KB, %.1fs", count, out * CELL, rays, buffer.len(grown) / 1024, os.clock() - started))
 end
 
 -- Works it out for the current map, over the frames to come. Until it is done, everyone sees everyone.

@@ -141,7 +141,8 @@ local function watchGunGame()
 		table.clear(stats)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		if over or ending() or next(stats) == nil then -- (before anyone has been killed there is no game to lose)
+		-- (before anyone has been killed there is no game to lose, and an admin restarting it isn't losing: RestartService)
+		if over or ending() or next(stats) == nil or workspace:GetAttribute("Restarting") then
 			return
 		end
 		local players = { player }

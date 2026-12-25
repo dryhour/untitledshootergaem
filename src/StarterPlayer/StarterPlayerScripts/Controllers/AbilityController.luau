@@ -462,7 +462,7 @@ local function theirs(source: Instance, key: string): any
 	return { item = name, name = string.gsub(name, "(%l)(%u)", "%1 %2"), key = key, ready = ready }
 end
 
--- The ability bar, and the lines above it: the shield and what an ability in use is doing, and the health under them.
+-- The ability bar, and over it the shield and what an ability in use is doing, with the health bar under them.
 local function showAbilities(flying: string?)
 	-- watching a teammate: their abilities and shield, not ours
 	local watching = SpectateController:watching()
@@ -483,12 +483,9 @@ local function showAbilities(flying: string?)
 	if type(shield) == "number" and shield > 0 then
 		table.insert(words, `SHIELD {math.ceil(shield)}`)
 	end
-	local text = table.concat(words, "  ·  ")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health > 0 then
-		text ..= `{if text ~= "" then "\n" else ""}HEALTH {math.ceil(humanoid.Health)}`
-	end
-	InventoryHud.abilities(states.Q, states.E, text)
+	local health = if humanoid and humanoid.Health > 0 then humanoid.Health else nil
+	InventoryHud.abilities(states.Q, states.E, table.concat(words, "  ·  "), health, if humanoid then humanoid.MaxHealth else nil)
 end
 
 local function update(dt: number)

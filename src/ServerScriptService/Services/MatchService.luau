@@ -1324,7 +1324,7 @@ end
 
 -- Called by MatchController when someone types the start word in chat, and by the lobby once everyone is in.
 function MatchService.start(self, _player: Player?)
-	if phase ~= "lobby" or returning or workspace:GetAttribute("TutorialOnly") then
+	if phase ~= "lobby" or returning or workspace:GetAttribute("TutorialOnly") or workspace:GetAttribute("Restarting") then
 		return
 	end
 	phase = "select" -- right away, so a second "start" does nothing

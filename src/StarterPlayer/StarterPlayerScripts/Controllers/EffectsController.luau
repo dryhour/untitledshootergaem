@@ -8,9 +8,11 @@ local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Agents = require(Shared:WaitForChild("Agents"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
+local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ground = require(Shared:WaitForChild("Ground"))
 local GrenadeConfig = require(Shared:WaitForChild("GrenadeConfig"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
@@ -110,6 +112,8 @@ local loose = {} -- casings and magazines falling or lying on the floor
 -- { decals, discs, offsets = where the discs sit on the part, cframe = where the part was, width = of the smallest image }
 local holes: { any } = {}
 local holeLayer = 10 -- ZIndex of the newest hole, so it is drawn over older ones
+local FLASH_RANGE, FLASH_BRIGHTNESS = 10, 2 -- a muzzle flash's light
+local LIT_RANGE, LIT_BRIGHTNESS = 24, 2.5 -- and with the Muzzle flash lighting setting on, when it casts shadows too
 local lights = {} -- [PointLight] = when to switch it off
 local hotMuzzles = {} -- [muzzle fx] = true while the barrel still smokes
 local impactPool = {}
@@ -903,8 +907,8 @@ function EffectsController.muzzle(_self, attachment: Attachment)
 	fx.haze.Enabled = true
 	fx.light.Name = "MuzzleLight"
 	fx.light.Color = Color3.fromRGB(255, 190, 110)
-	fx.light.Range = 10
-	fx.light.Brightness = 2
+	fx.light.Range = FLASH_RANGE
+	fx.light.Brightness = FLASH_BRIGHTNESS
 	fx.light.Shadows = false
 	fx.light.Enabled = false
 	fx.light.Parent = attachment
@@ -934,6 +938,10 @@ function EffectsController.muzzleFlash(_self, fx, cfg, action: Vector3?)
 		fx.gas:Emit(rng:NextInteger(2, 3))
 	end
 	if flash then
+		local lit = ComfortSettings.muzzlelight == true
+		fx.light.Range = if lit then LIT_RANGE else FLASH_RANGE
+		fx.light.Brightness = if lit then LIT_BRIGHTNESS else FLASH_BRIGHTNESS
+		fx.light.Shadows = lit
 		fx.light.Enabled = true
 		lights[fx.light] = os.clock() + 0.03
 	end
@@ -1038,12 +1046,43 @@ local function flesh(result: RaycastResult): boolean
 	return true
 end
 
--- Blood on `part` where a bullet did damage to a person (GunService says where).
-function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3)
+-- Whether `part` is on an agent made of metal (Agents.All[id].Metal).
+local function isMetal(part: BasePart): boolean
+	local owner = Bodies.ownerOf(part.Parent)
+	local info = Agents.All[(owner and owner:GetAttribute("Agent") or "") :: string]
+	return info ~= nil and info.Metal == true
+end
+
+local metalHeardAt = 0
+
+-- Sparks and a ring, where a bullet hit a robot.
+local function clang(position: Vector3, normal: Vector3)
+	nextImpact = nextImpact % #impactPool + 1
+	local fx = impactPool[nextImpact]
+	fx.attachment.WorldCFrame = facing(position, normal)
+	fx.sparks:Emit(rng:NextInteger(8, 14))
+	if os.clock() - metalHeardAt < HIT_EVERY then
+		return
+	end
+	metalHeardAt = os.clock()
+	local sound = Audio.play("MetalHit", position)
+	if sound then
+		ReplayLog.sound(sound, position)
+	end
+end
+
+-- Blood on `part` where a bullet did damage to a person (GunService says where), or sparks if they are made of metal.
+-- `metal`: whether they are, for the kill cam, whose bodies are nobody's.
+function EffectsController.wound(_self, part: BasePart, position: Vector3, normal: Vector3, metal: boolean?)
 	if ReplayLog.ignoring() then
 		return
 	end
-	ReplayLog.event("wound", nil, { position = position, normal = normal })
+	local robot = if metal == nil then isMetal(part) else metal
+	ReplayLog.event("wound", nil, { position = position, normal = normal, metal = robot })
+	if robot then
+		clang(position, normal)
+		return
+	end
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
@@ -1413,7 +1452,7 @@ local function hitUs(character: Model, finish: Vector3): boolean
 	return false
 end
 
--- The whizz of a shot going past us: the closest of its bullets, once, as it passes.
+-- The whizz of a shot going past us, on the side it does and the way it flies: the closest of its bullets, once.
 local function whizz(from: Vector3, shots: { { Vector3 } })
 	local character = Players.LocalPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1421,7 +1460,8 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 		return
 	end
 	local ear = camera.CFrame.Position
-	local closest, nearest, travelled = nil, WHIZZ_DISTANCE, 0
+	local closest: Vector3?, way = nil, Vector3.zAxis
+	local nearest, travelled = WHIZZ_DISTANCE, 0
 	for _, shot in shots do
 		local finish = shot[1]
 		local path = finish - from
@@ -1439,11 +1479,11 @@ local function whizz(from: Vector3, shots: { { Vector3 } })
 		local distance = (point - ear).Magnitude
 		-- one that ends in a wall beside us counts too, but not somebody beside us firing away
 		if distance < nearest and along > WHIZZ_FROM then
-			closest, nearest, travelled = point, distance, along
+			closest, way, nearest, travelled = point, path / length, distance, along
 		end
 	end
 	if closest then
-		task.delay(travelled / TRACER_SPEED, GunSounds.playWhizz, closest)
+		GunSounds.playWhizz(closest, way, travelled / TRACER_SPEED)
 	end
 end
 

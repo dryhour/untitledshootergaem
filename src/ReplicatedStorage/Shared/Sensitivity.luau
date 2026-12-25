@@ -2,7 +2,9 @@
 -- sensitivity (Settings > Camera Mouse Sensitivity), it doesn't replace it. `hip` multiplies turning all
 -- the time; `aim` multiplies it again while aiming down sights, on top of the slower turning each gun already
 -- has there (GunConfig.AimSensitivity). `map` is how fast the cursor crosses a placement map (Fire Crackers).
--- `scale` is what turning is multiplied by right now; SensitivityController applies it to the camera.
+-- `scale` is what turning is multiplied by right now; SensitivityController applies it to the camera when it changes.
+local SettingState = require(script.Parent:WaitForChild("SettingState"))
+
 local Sensitivity = {
 	MinHip = 0.05,
 	MaxHip = 5,
@@ -25,7 +27,7 @@ function Sensitivity.mouse(gunAim: number, alpha: number): number
 	return Sensitivity.hip * (1 + (gunAim * Sensitivity.aim - 1) * alpha)
 end
 
--- Turning for a drone or a camera we steer ourselves with UserInputService:GetMouseDelta(), as the normal camera. That
+-- Turning for a drone or a camera we steer ourselves with Look.delta(), as the normal camera. That
 -- has Roblox's own mouse sensitivity in it already, so only ours is added: with both, it counted twice.
 function Sensitivity.look(): number
 	return Sensitivity.hip
@@ -35,5 +37,7 @@ end
 function Sensitivity.apply()
 	Sensitivity.scale = Sensitivity.hip
 end
+
+Sensitivity = SettingState.new(Sensitivity) -- (the functions above use it too)
 
 return Sensitivity

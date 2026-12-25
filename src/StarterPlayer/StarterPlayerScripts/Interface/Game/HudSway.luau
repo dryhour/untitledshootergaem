@@ -1,6 +1,6 @@
 -- Parts of the HUD that drift when the camera turns, then ease back where they were once it stops. They lag behind the
 -- turn: look right and they slide left, a little, then settle. One spring is shared and each part takes a share of it
--- (its `strength`), so the loadout, the ammo and the credits drift by different amounts.
+-- (its `strength`), so the loadout, the ammo and the health bar drift by different amounts.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 

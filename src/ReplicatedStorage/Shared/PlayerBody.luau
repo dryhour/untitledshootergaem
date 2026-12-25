@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Agents = require(script.Parent:WaitForChild("Agents"))
+local BodyGrips = require(script.Parent:WaitForChild("BodyGrips"))
 local FLAGS = require(script.Parent:WaitForChild("FLAGS"))
 local GunConfig = require(script.Parent:WaitForChild("GunConfig"))
 local HandPose = require(script.Parent:WaitForChild("HandPose"))
@@ -31,8 +32,8 @@ local TINT = 0.35 -- how far the uniform goes toward the agent's color
 local TINTED = { PlayerBase_Shirt = true, PlayerBase_Trousers = true }
 local SAME = 0.05 -- studs: a limb this much another size is not the StarterCharacter's
 
--- How each hand closes on a "Long" gun, a "Pistol", a "Knife" or another "Item", for everyone else's bodies and whatever
--- Shared/HandGrips says nothing about.
+-- How each hand closes on a "Long" gun, a "Pistol", a "Knife" or another "Item", for whatever Shared/BodyGrips (everyone
+-- else's bodies) and Shared/HandGrips (first person) say nothing about.
 local V = Vector3.new
 -- (all four fingers alike, but the index one `first` as much)
 local function grip(fingers: { number }, first: number, thumb: number, move: Vector3): HandPose.Pose
@@ -163,8 +164,10 @@ local function follow(body: Model, bones: { [string]: Bone })
 	end
 	handsOf[body] = hands
 	local function close()
-		local kind = kindOf(Held.look(body))
-		hands.Right.own, hands.Left.own = RIGHT[kind] or OPEN, LEFT[kind] or OPEN
+		local held = Held.look(body)
+		local kind, fitted = kindOf(held), BodyGrips.of(held)
+		hands.Right.own = fitted and fitted.Right or RIGHT[kind] or OPEN
+		hands.Left.own = fitted and fitted.Left or LEFT[kind] or OPEN
 		show(hands.Right, hands.Right.own)
 		show(hands.Left, hands.Left.own)
 	end
@@ -409,6 +412,11 @@ function PlayerBody.hold(drawing: Drawing, held: Instance?)
 	if drawing.shoulders then
 		right = if kind == "Long" or kind == "Pistol" then TIGHT else right
 		left = if kind == "Item" then LEFT.Long else left
+	else -- a whole body
+		local fitted = BodyGrips.of(held)
+		if fitted then
+			right, left = fitted.Right, fitted.Left or left
+		end
 	end
 	PlayerBody.fingers(drawing, "Right", right or OPEN)
 	PlayerBody.fingers(drawing, "Left", left or OPEN)

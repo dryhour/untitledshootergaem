@@ -144,6 +144,7 @@ local function drop(character: Model, velocity: Vector3, partName: string?, knoc
 		return nil
 	end
 	fallen[character] = true
+	character:SetAttribute("Fallen", true) -- not to be used again (PuppetController)
 	hide(character)
 	fall(body, workspace, velocity, partName, knock, blown)
 	local watching

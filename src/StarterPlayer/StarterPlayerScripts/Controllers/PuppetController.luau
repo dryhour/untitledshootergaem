@@ -2,8 +2,13 @@
 -- StarterCharacter, with the same attributes, health and what it holds, and moved by MotionController. The rest of
 -- the client finds them through Shared/Bodies (and Bots.allCharacters). Any real body of someone else this client
 -- is still sent is hidden: nothing here draws, hits or bumps into it.
+--
+-- Someone we are no longer shown (VisibilityService) isn't destroyed but put away, in a folder in ReplicatedFirst, where
+-- nothing draws or poses them, and brought back when they are shown again: making a body anew is slow enough to be felt.
+-- We are told nothing about them meanwhile, so everything the server says of them is set again as they come back.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
 
@@ -14,6 +19,12 @@ local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
 local CharacterCollider = require(Shared:WaitForChild("CharacterCollider"))
 local Held = require(Shared:WaitForChild("Held"))
+local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
+
+local KEEP = 120 -- seconds one that is put away is kept
+-- attributes of a puppet that are ours, not the server's: whose it is, and what it wears (Shared/AgentLooks)
+local OURS = { [Bodies.Attribute] = true, [PlayerBody.Attribute] = true, AgentLookOf = true }
+local WORN = "AgentLook" -- AgentLooks' mark on what it puts on a body
 
 type Snapshot = {
 	name: string,
@@ -31,6 +42,123 @@ local PuppetController = {}
 
 local puppets: { [number]: Model } = {}
 local template: Model? = nil
+
+-- What a puppet was made with: its parts, and the tool in its hand.
+type Made = { own: { [Instance]: true }, tool: Tool? }
+local made: { [Model]: Made } = {}
+local away: { [number]: Model } = {} -- those put away, by id
+local shelf = Instance.new("Folder")
+shelf.Name = "PuppetsAway"
+shelf.Parent = ReplicatedFirst
+
+local function destroy(puppet: Model)
+	made[puppet] = nil
+	puppet:Destroy()
+end
+
+-- What it has in hand; the same tool as before is left as it is.
+local function hold(puppet: Model, tool: Tool?)
+	local known = made[puppet]
+	if known and known.tool == tool and (Held.look(puppet) ~= nil) == (tool ~= nil) then
+		return
+	end
+	Held.dress(puppet, tool)
+	if known then
+		known.tool = tool
+	end
+end
+
+-- Takes off what others have put on it since it was made (sparks, sounds, an outline), which went with it when it was
+-- destroyed. Not its looks, its gun or its animations.
+local function clean(puppet: Model, own: { [Instance]: true })
+	local function look(parent: Instance)
+		for _, item in parent:GetChildren() do
+			if own[item] then
+				look(item)
+			elseif not (item:IsA("Animator") or item.Name == Held.LOOK or item.Name == "RightGrip" or item:GetAttribute(WORN)) then
+				item:Destroy()
+			end
+		end
+	end
+	look(puppet)
+end
+
+-- Puts one away, if it can be used again: not the dead, which are hidden or lie about.
+local function putAway(id: number, puppet: Model)
+	local known = made[puppet]
+	local humanoid = puppet:FindFirstChildOfClass("Humanoid")
+	if not known or not humanoid or humanoid.Health <= 0 or puppet:GetAttribute("Fallen") or puppet:GetAttribute("Ragdolled") then
+		destroy(puppet)
+		return
+	end
+	-- (what is drawn by its tags goes, and comes back with them)
+	for _, tag in puppet:GetTags() do
+		puppet:RemoveTag(tag)
+	end
+	clean(puppet, known.own)
+	local old = away[id]
+	if old and old ~= puppet then
+		destroy(old)
+	end
+	away[id] = puppet
+	puppet.Parent = shelf
+	local since = os.clock()
+	puppet:SetAttribute("AwaySince", since)
+	task.delay(KEEP, function()
+		if away[id] == puppet and puppet:GetAttribute("AwaySince") == since then
+			away[id] = nil
+			destroy(puppet)
+		end
+	end)
+end
+
+local function setAttributes(instance: Instance, values: { [string]: any }, keep: { [string]: boolean })
+	for name in instance:GetAttributes() do
+		if values[name] == nil and not keep[name] then
+			instance:SetAttribute(name, nil)
+		end
+	end
+	for name, value in values do
+		if instance:GetAttribute(name) ~= value then
+			instance:SetAttribute(name, value)
+		end
+	end
+end
+
+local function addTags(puppet: Model, snapshot: Snapshot)
+	if snapshot.bot then
+		CollectionService:AddTag(puppet, Bots.CharacterTag)
+	end
+	for _, tag in snapshot.tags do
+		puppet:AddTag(tag)
+	end
+end
+
+-- Brings back the one that was put away for `id`, as the server says they are now. Nil if there is none.
+local function bringBack(id: number, snapshot: Snapshot): Model?
+	local puppet = away[id]
+	if not puppet then
+		return nil
+	end
+	away[id] = nil
+	local humanoid = puppet:FindFirstChildOfClass("Humanoid")
+	local root = puppet:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root then
+		destroy(puppet)
+		return nil
+	end
+	puppet.Name = snapshot.name
+	humanoid.MaxHealth = snapshot.maxHealth
+	humanoid.Health = snapshot.health
+	puppet:PivotTo(snapshot.at)
+	setAttributes(puppet, snapshot.attrs, OURS)
+	setAttributes(root, snapshot.rootAttrs, {})
+	AgentLooks.dress(puppet, AgentLooks.agentOf(id)) -- (nothing to do for the same agent)
+	hold(puppet, snapshot.held)
+	puppet.Parent = workspace
+	addTags(puppet, snapshot)
+	return puppet
+end
 
 local function build(id: number, snapshot: Snapshot): Model?
 	local source = template
@@ -68,15 +196,22 @@ local function build(id: number, snapshot: Snapshot): Model?
 	end
 	puppet:SetAttribute(Bodies.Attribute, id)
 	AgentLooks.dress(puppet, AgentLooks.agentOf(id))
-	if snapshot.bot then
-		CollectionService:AddTag(puppet, Bots.CharacterTag)
+	addTags(puppet, snapshot)
+	local own: { [Instance]: true } = {}
+	for _, item in puppet:GetDescendants() do
+		own[item] = true
 	end
-	for _, tag in snapshot.tags do
-		puppet:AddTag(tag)
-	end
+	made[puppet] = { own = own, tool = nil }
 	puppet.Parent = workspace
 	CharacterCollider.fit(puppet)
-	Held.dress(puppet, snapshot.held)
+	local collider = CharacterCollider.of(puppet)
+	if collider then
+		own[collider] = true
+		for _, item in collider:GetDescendants() do
+			own[item] = true
+		end
+	end
+	hold(puppet, snapshot.held)
 	return puppet
 end
 
@@ -85,11 +220,11 @@ function PuppetController.show(_self, id: number, snapshot: Snapshot)
 		return
 	end
 	local old = puppets[id]
-	local puppet = build(id, snapshot)
+	local puppet = bringBack(id, snapshot) or build(id, snapshot)
 	puppets[id] = puppet
 	Bodies.register(id, puppet)
 	if old then
-		old:Destroy()
+		destroy(old)
 	end
 end
 
@@ -98,7 +233,7 @@ function PuppetController.hide(_self, id: number)
 	puppets[id] = nil
 	Bodies.register(id, nil)
 	if puppet then
-		puppet:Destroy()
+		putAway(id, puppet)
 	end
 end
 
@@ -132,7 +267,7 @@ end
 function PuppetController.held(_self, id: number, tool: Tool?)
 	local puppet = puppets[id]
 	if puppet then
-		Held.dress(puppet, tool)
+		hold(puppet, tool)
 	end
 end
 
@@ -176,6 +311,13 @@ function PuppetController.start(self)
 		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
+	Players.PlayerRemoving:Connect(function(player)
+		local puppet = away[player.UserId]
+		if puppet then
+			away[player.UserId] = nil
+			destroy(puppet)
+		end
+	end)
 	for _, player in Players:GetPlayers() do
 		onPlayer(player)
 	end

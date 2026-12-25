@@ -69,7 +69,7 @@ local function build(skin: any): Tool?
 	local tool = Instance.new("Tool")
 	tool.Name = "Knife"
 	tool.CanBeDropped = false
-	tool.Grip = CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.rad(30), 0, 0) -- upright in the fist, leaning forward
+	tool.Grip = CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.rad(30), 0, 0) -- upright in the fist, leaning forward (one Shared/BodyGrips has is held as that says)
 	tool:SetAttribute(Config.SkinAttribute, skin.Name)
 	table.insert(parts, handle)
 	for _, part in parts do

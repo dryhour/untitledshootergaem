@@ -51,7 +51,6 @@ function ZiplineService.ride(self, player: Player, name: any)
 		or rides[player]
 		or humanoid.Health <= 0
 		or now() - (last[player] or 0) < AGAIN
-		or not Rules.allowed(player)
 		or root:GetAttribute("Busy")
 		or root:GetAttribute("Frozen")
 		or character:GetAttribute("Phased")

@@ -751,7 +751,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			end
 			EffectsController:tracer(from, data.to)
 		elseif entry.kind == "wound" then
-			EffectsController:wound(bodyAt(data.position), data.position, data.normal)
+			EffectsController:wound(bodyAt(data.position), data.position, data.normal, data.metal)
 		elseif entry.kind == "died" then
 			dies(entry.by or "", data, entry.at)
 		else

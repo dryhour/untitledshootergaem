@@ -59,10 +59,11 @@ if game.PlaceId ~= MENU_PLACE then
 		flags:SetAttribute("AI_DIFFICULTY", 2)
 		flags:SetAttribute("MODE", "practice")
 	end
-	-- the map the menu chose, which they saw on their way here; FLAGS.MAP goes first when it names one
+	-- the map the menu chose, which they saw on their way here; FLAGS.MAP goes first when it names one, but not over a map
+	-- an admin restarted the game on (mapChosen, RestartService)
 	if type(teleport) == "table" and type(teleport.map) == "string" then
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
-		if (require(flags) :: any).MAP == "" then
+		if teleport.mapChosen == true or (require(flags) :: any).MAP == "" then
 			flags:SetAttribute("MAP", teleport.map)
 		end
 	end

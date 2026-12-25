@@ -4,10 +4,12 @@
 -- "gun" part in Studio to change the hold: an attachment's rotation is the hand's
 -- rotation (+Y toward the wrist, -Z toward the thumb).
 -- During a reload the left hand leaves its grip to swap the magazine (the tool's "Mag" part).
--- It is drawn in a full-screen ViewportFrame, so walls never cut into it.
+-- What hasn't changed isn't done again: the fingers while they lie still on the gun, and all of it while we stand still and
+-- look at one spot with nothing going on (isStill).
+-- It is drawn in a full-screen ViewportFrame, so walls never cut into it, and lit to match
+-- the world by ViewmodelLightController.
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
-local Lighting = game:GetService("Lighting")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -22,6 +24,7 @@ local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local CameraController = require(script.Parent.CameraController)
+local ViewmodelLightController = require(script.Parent.ViewmodelLightController)
 
 local camera = workspace.CurrentCamera
 
@@ -155,14 +158,7 @@ local function buildScreen()
 	local frame = Instance.new("ViewportFrame")
 	frame.Size = UDim2.fromScale(1, 1)
 	frame.BackgroundTransparency = 1
-	-- matched by eye to the world: a soft sky fill plus a warm sun from the same side
-	frame.Ambient = Color3.fromRGB(150, 155, 165)
-	frame.LightColor = Color3.fromRGB(255, 244, 225)
-	frame.LightDirection = -Lighting:GetSunDirection()
-	local sky = Lighting:FindFirstChildOfClass("Sky")
-	if sky then
-		sky:Clone().Parent = frame -- metal reflects it, instead of going flat and dark
-	end
+	ViewmodelLightController:attach(frame) -- the world's light, shadows and sky
 	frame.Parent = gui
 
 	local viewCamera = Instance.new("Camera")
@@ -345,6 +341,8 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		offTrigger = 0, -- 0 the index finger on the trigger, 1 off it
 		idle = false, -- the gun isn't ready to fire: off it goes
 		posedAt = os.clock(),
+		bent = {}, -- what the fingers were last bent for (poseFingers)
+		posed = nil, -- and all of it posed for (isStill); nil: to be posed whatever it is
 	}
 	local hinge = body:FindFirstChild("Rack")
 	for _, part in gunModel:GetChildren() do
@@ -483,25 +481,51 @@ function ViewmodelController.toWorld(_self, cframe: CFrame): CFrame
 	return cframe.Rotation + camera.CFrame:PointToWorldSpace(Vector3.new(at.X, at.Y, at.Z * ratio))
 end
 
+local STILL = 1e-4 -- studs (and as far for the ways it points): less than can be seen
 local LOWERED = CFrame.new(0.15, -1.9, 0.3) * CFrame.Angles(math.rad(-35), 0, 0) -- where what is held goes, put down
 
--- Bends the fingers of the new hands: on the gun, or doing whatever they are busy with.
-local function poseFingers(viewmodel)
+-- Bends the fingers of the new hands: on the gun, or doing whatever they are busy with. Returns whether they are still:
+-- they stay like this until something else changes.
+local function poseFingers(viewmodel): boolean
 	local grips = viewmodel.grips
 	if not viewmodel.skin or not grips then
-		return -- (PlayerBody.hold closed them once and for all)
+		return true -- (PlayerBody.hold closed them once and for all)
 	end
 	local now = os.clock()
 	local dt = now - viewmodel.posedAt
 	viewmodel.posedAt = now
 	local right = viewmodel.fingers.Right
+	local onTrigger = not right and grips.Left ~= nil -- a gun
+	local still, pulled = true, 0
+	if onTrigger then
+		local busy = viewmodel.idle or viewmodel.racking or viewmodel.fingers.Left ~= nil
+		local wanted = if busy then 1 else 0
+		viewmodel.offTrigger += (wanted - viewmodel.offTrigger) * (1 - math.exp(-OFF_SPEED * dt))
+		if math.abs(wanted - viewmodel.offTrigger) < 1e-3 then
+			viewmodel.offTrigger = wanted
+		end
+		local since = now - viewmodel.shotAt
+		pulled = if since < PULL_TIME then since / PULL_TIME else 1 - math.clamp((since - PULL_TIME) / PULL_BACK, 0, 1)
+		still = viewmodel.offTrigger == wanted and since >= PULL_TIME + PULL_BACK
+	end
+	local open = math.max(viewmodel.letGo, ViewmodelController.leftAway)
+	local bent = viewmodel.bent
+	if
+		bent.grips == grips
+		and bent.right == right
+		and bent.left == viewmodel.fingers.Left
+		and bent.offTrigger == viewmodel.offTrigger
+		and bent.pulled == pulled
+		and bent.thumb == viewmodel.thumb
+		and bent.open == open
+	then
+		return still
+	end
+	bent.grips, bent.right, bent.left = grips, right, viewmodel.fingers.Left
+	bent.offTrigger, bent.pulled, bent.thumb, bent.open = viewmodel.offTrigger, pulled, viewmodel.thumb, open
 	if not right then
 		right = grips.Right
-		if grips.Left then -- a gun
-			local busy = viewmodel.idle or viewmodel.racking or viewmodel.fingers.Left ~= nil
-			viewmodel.offTrigger += ((if busy then 1 else 0) - viewmodel.offTrigger) * (1 - math.exp(-OFF_SPEED * dt))
-			local since = now - viewmodel.shotAt
-			local pulled = if since < PULL_TIME then since / PULL_TIME else 1 - math.clamp((since - PULL_TIME) / PULL_BACK, 0, 1)
+		if onTrigger then
 			local index = { 0, 0, 0, right[4] }
 			for joint = 1, 3 do
 				index[joint] = math.max(right[joint] + WAITING[joint] + (PULLING[joint] - WAITING[joint]) * pulled, math.min(right[joint], 0))
@@ -516,8 +540,52 @@ local function poseFingers(viewmodel)
 	PlayerBody.fingers(viewmodel.skin, "Right", right)
 	if grips.Left then
 		local left = viewmodel.fingers.Left or grips.Left
-		PlayerBody.fingers(viewmodel.skin, "Left", HandPose.roll(left, HandPose.Poses.Relaxed, math.max(viewmodel.letGo, ViewmodelController.leftAway), true))
+		PlayerBody.fingers(viewmodel.skin, "Left", HandPose.roll(left, HandPose.Poses.Relaxed, open, true))
 	end
+	return still
+end
+
+local function near(a: CFrame, b: CFrame): boolean
+	return (a.Position - b.Position).Magnitude < STILL
+		and (a.LookVector - b.LookVector).Magnitude < STILL
+		and (a.UpVector - b.UpVector).Magnitude < STILL
+end
+
+-- Whether it would be posed just as it is: `seen` is where it goes in camera space, `view` the camera. It is measured from
+-- when it was last posed, so that it can't creep away.
+local function isStill(viewmodel, seen: CFrame, view: CFrame, side: CFrame): boolean
+	local posed = viewmodel.posed
+	for _, arm in viewmodel.arms do
+		if arm.gripped ~= arm.grip.CFrame then
+			return false -- the place for the hand was moved (KnifeController)
+		end
+	end
+	return posed ~= nil
+		and posed.still
+		and near(posed.seen, seen)
+		and near(posed.view, view)
+		and near(screenCamera.CFrame, view) -- (something else that is held may have moved it)
+		and posed.side == side
+		and posed.left == viewmodel.left
+		and posed.right == viewmodel.right
+		and posed.magPose == viewmodel.magPose
+		and posed.slide == viewmodel.slide
+		and posed.pulled == viewmodel.pulled
+		and posed.turned == viewmodel.turned
+		and posed.letGo == math.max(viewmodel.letGo, ViewmodelController.leftAway)
+		and posed.noReticle == viewmodel.noReticle
+		-- the fingers
+		and posed.grips == viewmodel.grips
+		and posed.rightFingers == viewmodel.fingers.Right
+		and posed.leftFingers == viewmodel.fingers.Left
+		and posed.thumb == viewmodel.thumb
+		and posed.shotAt == viewmodel.shotAt
+		and posed.idle == viewmodel.idle
+		and posed.racking == viewmodel.racking
+		-- the screen
+		and posed.fov == CameraController:viewmodelFov()
+		and posed.worldFov == camera.FieldOfView
+		and posed.size == screen.AbsoluteSize
 end
 
 -- Puts the gun's rear sight at `cframe`, then poses the magazine and the arms onto it. `viewmodel.aim`, if set, is how far
@@ -536,6 +604,11 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 			seen = CFrame.identity:Lerp(LOWERED, down) * seen
 		end
 		cframe = view * seen
+	end
+	local seen = view:ToObjectSpace(cframe)
+	if isStill(viewmodel, seen, view, side) then
+		viewmodel.posedAt = os.clock()
+		return
 	end
 	viewmodel.gun:PivotTo(cframe)
 	local body = viewmodel.body.CFrame
@@ -562,12 +635,13 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		if arm.side == "Left" and letGo > 0 then
 			target = target:Lerp(view * LET_GO * view:ToObjectSpace(target).Rotation, letGo)
 		end
+		arm.gripped = arm.grip.CFrame
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		arm.upper.CFrame, arm.lower.CFrame =
 			LimbIK.solve(arm, arm.hand.CFrame, view * side * arm.shoulder, view:VectorToWorldSpace(arm.pole))
 	end
+	local still = poseFingers(viewmodel)
 	if viewmodel.skin then
-		poseFingers(viewmodel)
 		PlayerBody.pose(viewmodel.skin, view)
 	end
 	if viewmodel.muzzle then
@@ -576,6 +650,15 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	if viewmodel.reticles then
 		placeReticles(viewmodel)
 	end
+	local posed = viewmodel.posed or {}
+	viewmodel.posed = posed
+	posed.still, posed.seen, posed.view, posed.side = still, seen, view, side
+	posed.left, posed.right, posed.magPose = viewmodel.left, viewmodel.right, viewmodel.magPose
+	posed.slide, posed.pulled, posed.turned = viewmodel.slide, viewmodel.pulled, viewmodel.turned
+	posed.letGo, posed.noReticle = math.max(viewmodel.letGo, ViewmodelController.leftAway), viewmodel.noReticle
+	posed.grips, posed.rightFingers, posed.leftFingers = viewmodel.grips, viewmodel.fingers.Right, viewmodel.fingers.Left
+	posed.thumb, posed.shotAt, posed.idle, posed.racking = viewmodel.thumb, viewmodel.shotAt, viewmodel.idle, viewmodel.racking
+	posed.fov, posed.worldFov, posed.size = CameraController:viewmodelFov(), camera.FieldOfView, screen.AbsoluteSize
 end
 
 -- Puts a grenade or gadget where `frame` (Shared/GadgetPose) has it, the hands and fingers on it, `sway` on top. Once it
@@ -721,7 +804,12 @@ function ViewmodelController.setSlide(_self, viewmodel, amount: number)
 end
 
 function ViewmodelController.setVisible(_self, viewmodel, visible: boolean)
-	viewmodel.model.Parent = if visible then screenWorld else nil
+	local parent = if visible then screenWorld else nil
+	if viewmodel.model.Parent == parent then
+		return
+	end
+	viewmodel.model.Parent = parent
+	viewmodel.posed = nil
 	for _, reticle in viewmodel.reticles or {} do
 		reticle.label.Visible = reticle.label.Visible and visible
 	end

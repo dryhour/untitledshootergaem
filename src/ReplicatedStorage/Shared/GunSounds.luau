@@ -79,9 +79,9 @@ function GunSounds.playDrop(part: BasePart)
 	end
 end
 
--- A bullet has just gone past, closest at `position`.
-function GunSounds.playWhizz(position: Vector3)
-	Audio.play("Whizz", position)
+-- A bullet flying along `direction` goes past us in `seconds`, closest at `position`.
+function GunSounds.playWhizz(position: Vector3, direction: Vector3, seconds: number)
+	task.delay(math.max(seconds - Audio.FlyBefore, 0), Audio.flyBy, "Whizz", position, direction)
 end
 
 -- Somebody has died, heard from `part` of their body.

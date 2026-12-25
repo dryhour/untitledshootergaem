@@ -26,7 +26,20 @@ function MapScreen.new(map: string, picture: boolean?): ScreenGui
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}
 	gui:SetAttribute("Map", map)
-	if picture then
+	local image = if picture then MapViews.image(map) else nil
+	if image then
+		New "ImageLabel" {
+			Name = "Picture",
+			Active = true, -- nothing behind it can be clicked
+			BackgroundColor3 = Parts.Black,
+			BackgroundTransparency = 0,
+			Image = image,
+			ScaleType = Enum.ScaleType.Crop,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 1,
+			Parent = gui,
+		}
+	elseif picture then
 		local model = MapViews.build(map)
 		local camera = New "Camera" { FieldOfView = FOV, CFrame = MapViews.camera(map) or CFrame.identity }
 		New "ViewportFrame" {
@@ -67,9 +80,6 @@ function MapScreen.new(map: string, picture: boolean?): ScreenGui
 		TextStrokeTransparency = 0.6,
 		ZIndex = 3,
 		Parent = gui,
-		Parts.fit(function()
-			return math.max(workspace.CurrentCamera.ViewportSize.Y / 1080, 0.7)
-		end),
 	})
 	return gui
 end

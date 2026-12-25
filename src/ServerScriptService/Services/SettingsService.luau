@@ -27,6 +27,7 @@ local LIMITS = {
 	mapzoom = { MinimapSettings.MinZoom, MinimapSettings.MaxZoom },
 	mapsize = { MinimapSettings.MinSize, MinimapSettings.MaxSize },
 	viewside = { ViewmodelSettings.MinSide, ViewmodelSettings.MaxSide },
+	gi = { 1, 3 }, -- the GI quality (Shared/GlobalIllumSettings): low, medium, high
 }
 -- The ones that are only on or off
 local SWITCHES = { "mapmode", "vignette" } -- mapmode: on is zoomed in on you, off the whole map

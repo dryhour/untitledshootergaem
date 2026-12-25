@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams = game:GetService("Teams")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared").FLAGS)
+local Parties = require(script.Parent.Parent.Modules.Parties)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 
 local SIDES = { -- in the order a tie is settled
@@ -31,14 +32,7 @@ TeamService.members = function(_self, team: Team): { any }
 	return onTeam(team)
 end
 
--- Which party they came in, or nil if they came alone.
-local function partyOf(player: Player): number?
-	local ok, data = pcall(player.GetJoinData, player)
-	local teleport = if ok and data then data.TeleportData else nil
-	local parties = if type(teleport) == "table" then teleport.parties else nil
-	local party = if type(parties) == "table" then parties[tostring(player.UserId)] else nil
-	return if type(party) == "number" then party else nil
-end
+local partyOf = Parties.cameIn
 
 -- The people on a team, without its bots.
 local function people(team: Team): { Player }

@@ -58,10 +58,12 @@ local SHADES = {
 }
 local SITE = Color3.fromRGB(112, 108, 82)
 -- Every name on the map (sites, spawns, named areas, signs) is written the same way: light grey with a dark edge so
--- it reads over any floor, NAME_HEIGHT of the map's height.
+-- it reads over any floor, NAME_HEIGHT of the whole map's height: they are part of the map, so they grow as it is zoomed in.
 local NAME_COLOR = Color3.fromRGB(190, 191, 195)
 local NAME_HEIGHT = 0.032
-local NAME_HEIGHT_CORNER = 0.048 -- on the small minimap, bigger so it can still be read
+-- on the small minimap, the least and the most of its height: zoomed far out they can still be read, and zoomed far in they don't fill it
+local NAME_LEAST, NAME_MOST = 0.036, 0.13
+local NAME_WIDE = 4 -- how wide a name's box is, in minimaps: more than any needs, so only its height sizes it
 local NAME_FADE = 0.1
 local NAME_EDGE = 0.45 -- how see-through the dark edge round each letter is
 local SCAN_TIME = 3 -- seconds for the scan line to go from the top to the bottom
@@ -973,7 +975,7 @@ local function writeNames(model: Model)
 		label:SetAttribute("NoGlitch", true) -- it is moved and sized each frame, so Glitch must not wrap it
 		label.BackgroundTransparency = 1
 		label.AnchorPoint = Vector2.new(0.5, 0.5)
-		label.Size = UDim2.fromScale(0.8, NAME_HEIGHT)
+		label.Size = UDim2.fromScale(NAME_WIDE, NAME_HEIGHT)
 		label.ZIndex = 2 -- under the dots
 		label.Text = item.text
 		label.TextScaled = true
@@ -1564,9 +1566,13 @@ local function placeNames()
 		made.frame.Position = place(made.position)
 		made.scale.Scale = markScale()
 	end
+	local tall = NAME_HEIGHT * mapSpan / ZOOM -- as big on the map at any zoom
+	if not opened then
+		tall = math.clamp(tall, NAME_LEAST, NAME_MOST)
+	end
 	for _, name in names do
 		name.label.Position = place(name.position)
-		name.label.Size = UDim2.fromScale(0.8, if opened then NAME_HEIGHT else NAME_HEIGHT_CORNER)
+		name.label.Size = UDim2.fromScale(NAME_WIDE, tall)
 	end
 	local image = plan
 	if image then

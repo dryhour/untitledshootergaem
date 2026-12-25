@@ -122,6 +122,11 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 		refused(player)
 		return
 	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:GetAttribute("Frozen") then -- before a deathmatch begins (DeathmatchService)
+		refused(player)
+		return
+	end
 	local nth: number?, pulledAt = nil, 0
 	if not bot then
 		nth, pulledAt = TriggerCheck.shot(player, cfg, pull)

@@ -6,6 +6,7 @@
 -- the copies Roblox makes of them for the player are removed.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 
 local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local Components = script.Parent.Parent:WaitForChild("Components")
@@ -20,6 +21,7 @@ local Notice = require(Pieces:WaitForChild("Notice"))
 local ProgressBar = require(Pieces:WaitForChild("ProgressBar"))
 local Prompt = require(Pieces:WaitForChild("Prompt"))
 local TopBar = require(Pieces:WaitForChild("TopBar"))
+local Vitals = require(Pieces:WaitForChild("Vitals"))
 
 local DESIGNS = { MainHud = true, Shop = true, Backup = true } -- in StarterGui
 local SLOTS = { "MAIN", "SIDEARM", "KNIFE", "GADGET", "GADGET", "GADGET", "GADGET" }
@@ -35,8 +37,7 @@ local function make(): (ScreenGui, any)
 		minimap = Minimap.new(),
 		loadout = Loadout.new(SLOTS),
 		abilityBar = AbilityBar.new(),
-		status = Labels.status(),
-		credits = Labels.credits(),
+		vitals = Vitals.new(),
 		ammo = Labels.ammo(),
 		gunStatus = Labels.gunStatus(),
 		spectateName = Labels.spectateName(),
@@ -65,10 +66,10 @@ local function make(): (ScreenGui, any)
 		},
 	}
 	-- on a short screen these are bigger than their share of it (TouchControls makes the room for that)
-	for _, part in { parts.status, parts.credits, parts.gunStatus, parts.spectateName, parts.spectateHint } do
+	for _, part in { parts.gunStatus, parts.spectateName, parts.spectateHint } do
 		Parts.fit(Parts.boost).Parent = part
 	end
-	for _, part in { parts.abilityBar, parts.buyTime, parts.bombNotice, parts.mouseHint } do
+	for _, part in { parts.abilityBar, parts.vitals, parts.buyTime, parts.bombNotice, parts.mouseHint } do
 		Parts.fit(Parts.boost).Parent = part.frame
 	end
 	Parts.fit(function()
@@ -102,12 +103,11 @@ local function make(): (ScreenGui, any)
 		parts.minimap,
 		parts.killFeed,
 		parts.loadout,
-		parts.credits,
 		parts.spectateName,
 		parts.spectateHint,
 		parts.gunStatus,
 		parts.ammo,
-		parts.status,
+		parts.vitals,
 		parts.abilityBar,
 		parts.topBar,
 		parts.prompts,
@@ -116,6 +116,7 @@ local function make(): (ScreenGui, any)
 		parts.bombNotice,
 	}
 
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false) -- Roblox's bar at the top right: ours is in Vitals
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	screen.Parent = playerGui
 	local function drop(child: Instance)

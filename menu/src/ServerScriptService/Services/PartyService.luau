@@ -3,6 +3,7 @@
 -- party to the same match, where TeamService puts it on one team.
 -- Everyone in a party is in the same server of the menu. A friend who isn't in this one can be invited too: the invite
 -- waits in the MemoryStore, every other server is told to look, and accepting it brings them here first.
+-- A party that comes back from a match together is put together again (the game's LobbyService says who was in it).
 local MemoryStoreService = game:GetService("MemoryStoreService")
 local MessagingService = game:GetService("MessagingService")
 local Players = game:GetService("Players")
@@ -37,6 +38,7 @@ local partyOf: { [Player]: Player } = {} -- member -> leader
 local invites: { [Player]: { [number]: Invite } } = {} -- invited -> inviter's id
 local sent: { [Player]: { [number]: number } } = {} -- inviter -> invited's id -> when (os.clock())
 local travelling: { [Player]: boolean } = {} -- off to another server
+local cameBack: { [Player]: { [string]: number } } = {} -- from a match in a party: by UserId, whose party each was in
 
 local far = MemoryStoreService:GetHashMap("PartyInvites") -- by the invited's id: their Invites, by the inviter's id
 
@@ -145,6 +147,7 @@ function PartyService.leave(self, player: Player)
 		return
 	end
 	local leader = party[1]
+	cameBack[player] = nil -- so the rest of it, still arriving, doesn't bring them back in
 	if PartyService.changing then
 		PartyService.changing(player)
 	end
@@ -200,8 +203,48 @@ local function join(self, player: Player, inviter: Player)
 	end
 	table.insert(party :: { Player }, player)
 	partyOf[player] = inviter
+	cameBack[player] = nil
 	for _, member in party :: { Player } do
 		say(member, `{player.DisplayName} joined the party`)
+		tellParty(self, member)
+	end
+end
+
+-- Puts someone who has come back from a match with their party in it again, with those of it who are here already.
+local function reunite(self, player: Player)
+	local ok, data = pcall(player.GetJoinData, player)
+	local teleport = if ok and data and data.SourcePlaceId == Config.GamePlaceId then data.TeleportData else nil
+	local list = if type(teleport) == "table" then teleport.parties else nil
+	local id = tostring(player.UserId)
+	local leader = if type(list) == "table" then list[id] else nil
+	if not leader or groupOf(player) then
+		return
+	end
+	cameBack[player] = list
+	local mate: Player? = nil
+	for other, theirs in cameBack do
+		if other ~= player and theirs[id] == leader and theirs[tostring(other.UserId)] == leader then
+			mate = other
+			break
+		end
+	end
+	if not mate then
+		return -- the first of them
+	end
+	local party = groupOf(mate) or { mate }
+	if #party >= Config.MaxPlayers then
+		return
+	end
+	if PartyService.changing then
+		PartyService.changing(mate)
+	end
+	parties[party[1]] = nil
+	table.insert(party, if player.UserId == leader then 1 else #party + 1, player)
+	parties[party[1]] = party
+	for _, member in party do
+		partyOf[member] = if member == party[1] then nil else party[1]
+	end
+	for _, member in party do
 		tellParty(self, member)
 	end
 end
@@ -442,6 +485,7 @@ function PartyService.init(self)
 		player.Chatted:Connect(function(text)
 			command(self, player, text)
 		end)
+		reunite(self, player)
 		collect(self, player)
 	end
 	Players.PlayerAdded:Connect(arrive)
@@ -450,7 +494,7 @@ function PartyService.init(self)
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		self:leave(player)
-		invites[player], sent[player], travelling[player] = nil, nil, nil
+		invites[player], sent[player], travelling[player], cameBack[player] = nil, nil, nil, nil
 		for other, list in invites do
 			local invite = list[player.UserId]
 			if invite and not invite.job then

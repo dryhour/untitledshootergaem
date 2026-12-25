@@ -1,9 +1,9 @@
--- Settings: a button at the top right that opens a panel in the middle of the screen, over a darkened game as
+-- Settings: a button at the right of Roblox's top bar (TopbarPlus, as the door is) that opens a panel in the middle of the screen, over a darkened game as
 -- the shop is, with sliders for the volumes (Shared/Volume), the mouse sensitivity (looking, aiming down sights, and the cursor on a
 -- placement map) and the minimap, switches for what is only on or off, and the way to the crosshair editor
 -- (CrosshairEditor) and the keybind editor (KeybindEditor), each of which takes the panel's place. A slider's value can also be typed in exactly: click the number. They are saved (SettingsService) and come back next time.
 -- The mouse has to be free (V) to click it; locking it again, or clicking outside the panel, closes it. It grows
--- out sideways as it opens (Pop).
+-- out sideways as it opens (Pop). Admins also get buttons at the bottom that restart the game, on this map or another (RestartService).
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,18 +14,21 @@ local UserInputService = game:GetService("UserInputService")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
-local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Icon = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("TopbarPlus")) :: any
+local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CurrentMap"))
 local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Volume = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Volume"))
 local Sensitivity = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Sensitivity"))
 local CrosshairSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrosshairSettings"))
 local VignetteSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("VignetteSettings"))
 local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
+local GlobalIllumSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GlobalIllumSettings"))
 local MinimapSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MinimapSettings"))
 local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
 local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 local Pop = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Pop"))
+local Confirm = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Confirm"))
 local Style = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Crates"):WaitForChild("Style"))
 local Hud = require(script.Parent.Hud)
 local CrosshairEditor = require(script.Parent:WaitForChild("CrosshairEditor"))
@@ -33,7 +36,7 @@ local KeybindEditor = require(script.Parent:WaitForChild("KeybindEditor"))
 
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
-local SHEER = 0.4 -- how see-through the black boxes are (the panel, and the Settings button)
+local SHEER = 0.4 -- how see-through the black boxes are (the panel)
 local SAVE_AFTER = 1 -- seconds without a change before they are sent to be saved
 local WIDTH = 420 -- of the panel
 local SLIDER_ROW, TOGGLE_ROW = 52, 34 -- how tall each is
@@ -50,7 +53,9 @@ local panel: ScrollingFrame
 local content = 0 -- how tall everything in the panel is; while it is built, where the next thing goes
 local shade: ScreenGui
 local gui: ScreenGui
-local button: TextButton
+local icon: any -- the button in the top bar (TopbarPlus)
+local button: Frame -- nothing to see: it is always where the icon is
+local prompt: Frame -- asks first, in the panel's place, before something is turned on (askFirst)
 
 type Slider = {
 	key: string, -- what it is called when saved
@@ -306,7 +311,8 @@ local function setToggle(toggle: Toggle, on: boolean)
 end
 
 -- A switch, for what is only ever on or off. Clicking anywhere along its row flips it.
-local function addToggle(name: string, key: string, read: () -> boolean, write: (boolean) -> ())
+-- `ask`, if given, is called instead of turning it on, with what turns it on; what was saved comes back without asking.
+local function addToggle(name: string, key: string, read: () -> boolean, write: (boolean) -> (), ask: ((() -> ()) -> ())?)
 	local row = Instance.new("TextButton")
 	row.Name = name .. "Toggle"
 	row.Position = UDim2.fromOffset(0, content)
@@ -354,20 +360,92 @@ local function addToggle(name: string, key: string, read: () -> boolean, write: 
 	table.insert(toggles, toggle)
 	toggle.show(read())
 	row.Activated:Connect(function()
-		setToggle(toggle, not toggle.read())
+		if ask and not toggle.read() then
+			ask(function()
+				setToggle(toggle, true)
+			end)
+		else
+			setToggle(toggle, not toggle.read())
+		end
 	end)
 	content += TOGGLE_ROW
 end
 
 -- A switch for one of ComfortSettings.
-local function addComfort(name: string, key: string)
+local function addComfort(name: string, key: string, ask: ((() -> ()) -> ())?)
 	local values = ComfortSettings :: { [string]: boolean }
 	addToggle(name, key, function()
 		return values[key]
 	end, function(on)
 		values[key] = on
 		applyMute() -- one of them is about the sound
-	end)
+	end, ask)
+end
+
+-- Asks in the panel's place (Components/Confirm). Either answer brings the panel back; `accept` is called only for a yes.
+-- `button`: what the yes says, if not TURN ON.
+local function askFirst(title: string, text: string, accept: () -> (), button: string?)
+	dragging = nil
+	Pop.close(panel)
+	Confirm.show(prompt, {
+		Title = title,
+		Text = text,
+		Yes = button or "TURN ON",
+		Answered = function(yes)
+			if yes then
+				accept()
+			end
+			Pop.close(prompt)
+			Settings:setOpen(true)
+		end,
+	})
+end
+
+-- For admins, under everything else: restarting the game, on this map or another. Made the first time one opens the panel, as
+-- we may only be told that we are one after it was built. The server asks again whether we are.
+local restarter: any = nil
+local adminMade = false
+local function addAdmin()
+	adminMade = true
+	addHeader("ADMIN")
+	local note = label("RestartNote", "These restart the game for everyone.", 13, Enum.Font.Gotham)
+	note.TextColor3 = Style.Soft
+	note.TextWrapped = true
+	note.Position = UDim2.fromOffset(12, content)
+	note.Size = UDim2.new(1, -24, 0, 34)
+	content += 38
+	local waiting = false
+	local function add(text: string, question: string, yes: string, map: string?)
+		Style.button(text, map == nil, {
+			Name = text,
+			Position = UDim2.fromOffset(12, content),
+			Size = UDim2.new(1, -24, 0, 34),
+			Parent = panel,
+		}).Activated:Connect(function()
+			if waiting then
+				return
+			end
+			askFirst(question, "Everyone in this server starts again from the beginning. The game going on now is lost.", function()
+				waiting = true
+				note.Text = "Restarting..."
+				task.spawn(function()
+					local ok, said = pcall(function()
+						restarter = restarter or Networker.client.new("RestartService", {})
+						return restarter:fetch("ask", map)
+					end)
+					note.Text = if ok and type(said) == "string" then said else "That didn't work, try again."
+					waiting = false
+				end)
+			end, yes)
+		end)
+		content += 42
+	end
+	add("RELOAD GAME", "Reload the game?", "RELOAD", nil)
+	for _, name in CurrentMap.names() do
+		add(`CHANGE MAP: {string.upper(name)}`, `Change the map to {name}?`, "CHANGE MAP", name)
+	end
+	content += 8
+	panel.CanvasSize = UDim2.fromOffset(0, content)
 end
 
 function Settings.init(_self)
@@ -377,39 +455,23 @@ function Settings.init(_self)
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 20 -- over the HUD and the mouse hint
 
-	button = Instance.new("TextButton")
+	icon = Icon.new():setName("Settings"):setLabel("Settings"):setRight():oneClick()
+	icon:modifyTheme({ "IconLabel", "TextSize", 16 })
+	-- where it is, for what goes by it (the kill feed, the frame rate)
+	button = Instance.new("Frame")
 	button.Name = "SettingsButton"
-	button.AnchorPoint = Vector2.new(1, 0)
-	button.BackgroundColor3 = BLACK -- a see-through black box, as the kill feed's rows under it
-	button.BackgroundTransparency = SHEER
-	button.BorderSizePixel = 0
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 16
-	button.TextColor3 = WHITE
-	button.Text = "Settings"
-	local function placeButton()
-		-- on a phone it is up beside Roblox's own buttons, big enough for a finger, with the kill feed's room for ours
-		local above = Parts.compact() and Keybinds.device() == "Touch"
-		local inset = GuiService:GetGuiInset().Y
-		-- (sized here rather than with a UIScale, which Button.animate would take for its own)
-		local big = Parts.pixels()
-		button.Size = if above then UDim2.fromOffset(96, 42) else UDim2.fromOffset(100 * big, 34 * big)
-		button.TextSize = 16 * big
-		-- (Button.animate moves its anchor to the middle, so this goes by wherever the anchor is)
-		local top = if above then math.min(6 - inset, 10) else 10
-		local anchor = button.AnchorPoint
-		button.Position = UDim2.new(
-			1,
-			-10 - (1 - anchor.X) * button.Size.X.Offset,
-			0,
-			top + anchor.Y * button.Size.Y.Offset
-		)
-	end
-	Parts.onScreen(gui, placeButton)
-	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeButton)
-	Keybinds.onChanged(placeButton)
+	button.BackgroundTransparency = 1
 	button.Parent = gui
-	Button.animate(button)
+	local widget = icon.widget :: GuiObject
+	local function placeButton() -- (both GUIs give where things are on the same screen)
+		local at = widget.AbsolutePosition - gui.AbsolutePosition
+		button.Position = UDim2.fromOffset(at.X, at.Y)
+		button.Size = UDim2.fromOffset(widget.AbsoluteSize.X, widget.AbsoluteSize.Y)
+	end
+	for _, thing in { widget, gui } :: { GuiBase2d } do
+		thing:GetPropertyChangedSignal("AbsolutePosition"):Connect(placeButton)
+		thing:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeButton)
+	end
 	placeButton()
 
 	panel = Instance.new("ScrollingFrame")
@@ -427,6 +489,9 @@ function Settings.init(_self)
 	panel.Visible = false
 	Parts.fit().Parent = panel
 	panel.Parent = gui
+
+	prompt = Confirm.box()
+	prompt.Parent = gui
 
 	local title = label("Title", "Settings", 18, Enum.Font.GothamBold)
 	title.Position = UDim2.fromOffset(12, 8)
@@ -544,6 +609,39 @@ function Settings.init(_self)
 	addComfort("HUD moves with the camera", "hudsway")
 	addComfort("HUD glitch effect", "hudglitch")
 	addComfort("Show FPS and ping", "performance")
+	addHeader("LIGHTING (HIGH-END DEVICES)")
+	addComfort("Muzzle flash lighting", "muzzlelight")
+	addComfort("Lamp lighting and shadows", "lamplight")
+	addComfort("Rich colors", "richcolors")
+	addComfort("Distance blur", "farblur")
+	addComfort("Volumetric fog", "volumetricfog", function(accept)
+		askFirst(
+			"Turn on volumetric fog?",
+			"Are you sure you want to turn this on? It can lower your frame rate, and makes it harder to see far away.",
+			accept
+		)
+	end)
+	addComfort("GI (Experimental)", "globalillum", function(accept)
+		askFirst(
+			"Turn on Global Illumination?",
+			"Are you sure you want to turn this on? It's very experimental and can tank performance.",
+			accept
+		)
+	end)
+	addSlider("GI quality", {
+		key = "gi",
+		min = 1,
+		max = 3,
+		read = function()
+			return GlobalIllumSettings.quality
+		end,
+		write = function(value)
+			GlobalIllumSettings.quality = value
+		end,
+		show = function(value)
+			return ({ "Low", "Medium", "High" })[math.round(value)]
+		end,
+	})
 	addHeader("SCREEN EFFECTS")
 	addToggle("Vignette", "vignette", function()
 		return VignetteSettings.enabled
@@ -615,11 +713,15 @@ function Settings.setOpen(_self, open: boolean)
 	dragging = nil
 	shade.Enabled = open
 	if open then
+		if not adminMade and Players.LocalPlayer:GetAttribute("Admin") == true then
+			addAdmin()
+		end
 		-- all of it, or as much as the screen has room for, and it scrolls
 		local room = workspace.CurrentCamera.ViewportSize.Y * ROOM / Parts.pixels()
 		Pop.open(panel, UDim2.fromOffset(WIDTH, math.clamp(room, math.min(content, 150), content)))
 	else
 		Pop.close(panel)
+		Pop.close(prompt)
 		CrosshairEditor:setOpen(false)
 		KeybindEditor:setOpen(false)
 	end
@@ -679,7 +781,7 @@ function Settings.start(self)
 		networker = Networker.client.new("SettingsService", self)
 		networker:fire("ready")
 	end)
-	button.Activated:Connect(function()
+	icon.selected:Connect(function()
 		self:setOpen(not shade.Enabled)
 	end)
 	-- on a controller, the d-pad moves the slider that is selected

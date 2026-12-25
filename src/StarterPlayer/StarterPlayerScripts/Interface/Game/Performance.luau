@@ -1,15 +1,14 @@
 -- The frame rate and the ping, small, beside the Settings button. Settings turns it on (ComfortSettings).
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local ComfortSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ComfortSettings"))
-local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 local Hud = require(script.Parent.Hud)
 
-local EVERY = 0.5 -- seconds between new numbers
+local OVER = 0.25 -- seconds: the frame rate is worked out anew every frame, from the frames of the last this long
+local EVERY = 0.5 -- seconds between looking at the ping, and at where the Settings button is
 
 local Performance = {}
 
@@ -30,28 +29,40 @@ function Performance.start(_self)
 	label.TextXAlignment = Enum.TextXAlignment.Right
 	label.Text = ""
 	label.Parent = gui
+	local playerGui = player:WaitForChild("PlayerGui")
 	local function place() -- left of the Settings button, wherever that is
-		local above = Parts.compact() and Keybinds.device() == "Touch"
-		local big = Parts.pixels()
-		label.TextSize = 12 * big
-		label.Size = if above then UDim2.fromOffset(70, 42) else UDim2.fromOffset(70 * big, 34 * big)
-		label.Position = if above
-			then UDim2.new(1, -114, 0, math.min(6 - GuiService:GetGuiInset().Y, 10))
-			else UDim2.new(1, -10 - 108 * big, 0, 10)
-	end
-	Parts.onScreen(label, place)
-	Keybinds.onChanged(place)
-	gui.Parent = player:WaitForChild("PlayerGui")
-
-	local frames, since = 0, os.clock()
-	RunService.PreRender:Connect(function()
-		gui.Enabled = ComfortSettings.performance and not Hud.covered
-		frames += 1
-		local passed = os.clock() - since
-		if passed >= EVERY then
-			label.Text = `{math.round(frames / passed)} FPS\n{math.round(player:GetNetworkPing() * 1000)} MS`
-			frames, since = 0, os.clock()
+		local settings = playerGui:FindFirstChild("SettingsGui")
+		local button = settings and settings:FindFirstChild("SettingsButton") :: GuiObject?
+		if button then
+			local at = button.AbsolutePosition - gui.AbsolutePosition
+			label.TextSize = 12 * math.min(Parts.pixels(), button.AbsoluteSize.Y / 30)
+			label.Size = UDim2.fromOffset(90, button.AbsoluteSize.Y)
+			label.Position = UDim2.fromOffset(at.X - 8, at.Y)
 		end
+	end
+	gui.Parent = playerGui
+
+	local times: { number } = {} -- how long each of the last frames took, oldest first
+	local total = 0 -- all of those together
+	local ping, slowAt = 0, -math.huge
+	RunService.PreRender:Connect(function(dt: number)
+		-- counted even while hidden, so it is right from the first frame it shows
+		table.insert(times, dt)
+		total += dt
+		while #times > 1 and total - times[1] >= OVER do
+			total -= table.remove(times, 1) :: number
+		end
+		gui.Enabled = ComfortSettings.performance and not Hud.covered
+		if not gui.Enabled then
+			return
+		end
+		local now = os.clock()
+		if now - slowAt >= EVERY then
+			slowAt = now
+			ping = math.round(player:GetNetworkPing() * 1000)
+			place()
+		end
+		label.Text = `{math.round(#times / math.max(total, 1e-4))} FPS\n{ping} MS`
 	end)
 end
 

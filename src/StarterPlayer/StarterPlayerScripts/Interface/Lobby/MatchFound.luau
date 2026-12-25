@@ -1,8 +1,12 @@
 -- When a match is found (Queue hears it from QueueService), the loading screen of its map fades in over the menu. Roblox
 -- keeps a copy of it up while the game loads, and the game takes it from there (ReplicatedFirst/Arrive, Interface/Game/
 -- LoadingScreen), so the map is on the screen all the way.
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
+
+local MapViews = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MapViews"))
 
 local MapScreen = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("MapScreen"))
 
@@ -12,6 +16,19 @@ local FADE_OUT = 0.4 -- when the teleport didn't work
 local MatchFound = {}
 
 local gui: ScreenGui? = nil
+
+-- The pictures are fetched ahead, so the map is there the moment a match is found.
+task.spawn(function()
+	local images = {}
+	for _, views in { MapViews.All, MapViews.Unlisted } do
+		for _, view in views do
+			if view.image then
+				table.insert(images, view.image)
+			end
+		end
+	end
+	ContentProvider:PreloadAsync(images)
+end)
 
 function MatchFound.show(map: string)
 	if gui then

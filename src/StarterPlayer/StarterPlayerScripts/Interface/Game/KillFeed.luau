@@ -1,7 +1,7 @@
 -- The kill feed at the top right, under the Settings button: killer, weapon, victim, newest at the bottom.
 -- Rows about you are outlined. It keeps to the room between the Settings button, the top bar and the loadout: no wider
 -- than the gap beside the top bar, and when the rows reach the loadout the oldest goes. On a phone the buttons are there, so
--- it is on the left, under the credits.
+-- it is on the left, under the health bar.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -179,9 +179,9 @@ local function place()
 	local left = Parts.compact() and Keybinds.device() == "Touch"
 	layout.HorizontalAlignment = if left then Enum.HorizontalAlignment.Left else Enum.HorizontalAlignment.Right
 	if left then
-		local credits = parts.credits :: GuiObject
+		local vitals = parts.vitals.frame :: GuiObject
 		local screen = list.Parent :: ScreenGui
-		local corner = credits.AbsolutePosition + Vector2.new(0, credits.AbsoluteSize.Y + GAP)
+		local corner = vitals.AbsolutePosition + Vector2.new(0, vitals.AbsoluteSize.Y + GAP)
 		local shift = corner - list.AbsolutePosition
 		list.AnchorPoint = Vector2.new(0, 0)
 		list.Position += UDim2.fromOffset(math.round(shift.X), math.round(shift.Y))

@@ -101,6 +101,11 @@ function CharacterCollider.fit(character: Model)
 	collider.Parent = character
 end
 
+-- A character's cylinder, if it has one.
+function CharacterCollider.of(character: Model): BasePart?
+	return character:FindFirstChild(NAME) :: BasePart?
+end
+
 -- Lets a flier through the map's RoofBarriers (MovementSimulation), or, once they aren't inside one, makes them solid to
 -- them again: any sooner and they would be thrown out of it.
 function CharacterCollider.passBarriers(character: Model, pass: boolean)

@@ -70,7 +70,7 @@ function ZiplineController.offering(_self): string?
 		nextLook = os.clock() + LOOK_EVERY
 		local character, root = living()
 		offered = nil
-		if character and root and Rules.allowed(player) and not root:GetAttribute("Busy") and not root:GetAttribute("Frozen") then
+		if character and root and not root:GetAttribute("Busy") and not root:GetAttribute("Frozen") then
 			offered = Rules.near(root.Position, Rules.Reach)
 		end
 	end
