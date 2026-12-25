@@ -520,7 +520,7 @@ end
 
 -- A gadget's own model (the Dropcam, the canister), all in the preview's white, copied each time.
 local ghosts: { [string]: MeshPart } = {}
-local function gadgetGhost(name: string, frame: CFrame, size: Vector3?)
+local function gadgetGhost(name: string, frame: CFrame, size: Vector3?, which: number?)
 	if not ghosts[name] then
 		local model = GadgetLooks.model(name)
 		if not model then
@@ -535,7 +535,7 @@ local function gadgetGhost(name: string, frame: CFrame, size: Vector3?)
 	end
 	local copy = ghosts[name]:Clone()
 	if size then
-		GadgetLooks.coffin(copy, frame, size)
+		GadgetLooks.coffin(copy, frame, size, which or 1)
 	else
 		copy:PivotTo(frame)
 	end
@@ -708,7 +708,9 @@ local function drawPreview(name: string)
 	elseif name == "Coffin" then
 		local foot, size = Aim.coffinSpot(origin, direction, root.CFrame.LookVector)
 		if foot then
-			gadgetGhost("CoffinWall", foot, size)
+			for which = 1, GadgetLooks.COFFINS do
+				gadgetGhost("CoffinWall", foot, size, which)
+			end
 			local half = foot.RightVector * size.X / 2
 			Minimap.preview(foot.Position - half, foot.Position + half, GUIDE)
 			target = { origin, direction }
@@ -721,6 +723,7 @@ local function drawPreview(name: string)
 		line(origin + direction * 2 - Vector3.yAxis * 0.6, far, 0.08)
 		gadgetGhost("GhostOrb", CFrame.lookAlong(far, direction))
 		Minimap.preview(feet, far, GUIDE)
+		Minimap.previewRing(far, Config.Eye.Reach, GUIDE)
 		target = { origin, direction }
 	elseif name == "Dropcam" then
 		local hit = Aim.wall(origin, direction, Config.Dropcam.Reach)

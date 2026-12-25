@@ -20,7 +20,7 @@ local PIECES = { "CoffinChunkA", "CoffinChunkB", "CoffinChunkC", "CoffinChunkA",
 
 local CoffinController = {}
 
-local looks: { [Instance]: Instance } = {} -- the wall over each of the server's blocks
+local looks: { [Instance]: { MeshPart } } = {} -- the wall over each of the server's blocks
 local rng = Random.new()
 
 local function home(): Folder
@@ -80,62 +80,84 @@ local function dust(parent: Instance, size: number, life: number): ParticleEmitt
 	return new
 end
 
+-- The wall's models, and where they go in one of `size` with its foot at `foot`.
+local function models(): { MeshPart }
+	local made = {}
+	for which = 1, GadgetLooks.COFFINS do
+		local model = GadgetLooks.model("CoffinWall")
+		if model then
+			model.Anchored = true
+			made[which] = model
+		end
+	end
+	return made
+end
+
+local function put(wall: { MeshPart }, foot: CFrame, size: Vector3)
+	for which, model in wall do
+		GadgetLooks.coffin(model, foot, size, which)
+		if not model.Parent then
+			model.Parent = home()
+		end
+	end
+end
+
 local function add(mark: Instance)
 	if not mark:IsA("BasePart") or looks[mark] or not mark:IsDescendantOf(workspace) then
 		return
 	end
-	local model = GadgetLooks.model("CoffinWall")
-	if not model then
+	local wall = models()
+	if #wall == 0 then
 		return
 	end
 	local size = mark.Size
 	local foot = mark.CFrame * CFrame.new(0, -size.Y / 2, 0)
 	local since = math.max(workspace:GetServerTimeNow() - ((mark:GetAttribute("RisenAt") or 0) :: number), 0)
-	model.Anchored = true
-	looks[mark] = model
+	looks[mark] = wall
 	-- crumbs that keep running down it, and a little dust
-	local crumbs = clods(model)
-	crumbs.Speed, crumbs.Rate = NumberRange.new(0, 0.6), 5
-	crumbs.Size = NumberSequence.new(0.14, 0.08)
-	crumbs.Shape = Enum.ParticleEmitterShape.Box
+	for _, model in wall do
+		local crumbs = clods(model)
+		crumbs.Speed, crumbs.Rate = NumberRange.new(0, 0.6), 5
+		crumbs.Size = NumberSequence.new(0.14, 0.08)
+		crumbs.Shape = Enum.ParticleEmitterShape.Box
+	end
 	if since > 1 then
-		GadgetLooks.coffin(model, foot, size) -- (it only came near us)
-		model.Parent = home()
+		put(wall, foot, size) -- (it only came near us)
 		return
 	end
 	local down = size.Y + 0.9
-	GadgetLooks.coffin(model, foot * CFrame.new(0, -down, 0), size)
-	model.Parent = home()
+	put(wall, foot * CFrame.new(0, -down, 0), size)
 	local seam = source(foot * CFrame.new(0, 0.1, 0), Vector3.new(size.X, 0.2, size.Z + 0.8))
 	local up, cloud = clods(seam), dust(seam, 3.2, 1.3)
-	up:Emit(30)
-	up.Rate, cloud.Rate = 130, 26
+	up:Emit(50)
+	up.Rate, cloud.Rate = 210, 44
 	AbilityFx.sound(foot.Position, "RockBreak", 0.9, 0.7, 110)
 	local began = os.clock() - math.min(since, 0.15)
 	local running: RBXScriptConnection
 	running = RunService.Heartbeat:Connect(function()
 		local time = (os.clock() - began) / Config.Rise
-		if not model.Parent or time >= 1 then
+		local there = looks[mark] == wall
+		if not there or time >= 1 then
 			running:Disconnect()
-			if model.Parent then
-				GadgetLooks.coffin(model, foot, size)
+			if there then
+				put(wall, foot, size)
 			end
 			up.Rate, cloud.Rate = 0, 0
-			up:Emit(14)
+			up:Emit(24)
 			task.delay(1.6, seam.Destroy, seam)
 			return
 		end
 		-- by heaves: it sticks, and shoves on; shaking less and less
 		local risen = 1 - (1 - time) ^ 2.4 + math.sin(time * math.pi * 5) * 0.025 * (1 - time)
 		local shake = (1 - time) * 0.05
-		GadgetLooks.coffin(model, foot * CFrame.new(math.noise(os.clock() * 30, 3) * shake * 2, -down * (1 - risen), 0) * CFrame.Angles(0, 0, math.noise(5, os.clock() * 30) * shake), size)
+		put(wall, foot * CFrame.new(math.noise(os.clock() * 30, 3) * shake * 2, -down * (1 - risen), 0) * CFrame.Angles(0, 0, math.noise(5, os.clock() * 30) * shake), size)
 	end)
 end
 
 local function drop(mark: Instance)
-	local model = looks[mark]
+	local wall = looks[mark]
 	looks[mark] = nil
-	if model then
+	for _, model in wall or {} do
 		model:Destroy()
 	end
 end
@@ -146,13 +168,13 @@ local function coffinBreak(frame: CFrame, size: Vector3)
 	local box = source(frame, size)
 	local up, cloud = clods(box), dust(box, 5, 1.8)
 	up.Shape, cloud.Shape = Enum.ParticleEmitterShape.Box, Enum.ParticleEmitterShape.Box
-	up:Emit(70)
-	cloud:Emit(24)
+	up:Emit(110)
+	cloud:Emit(40)
 	task.delay(2.2, box.Destroy, box)
 	AbilityFx.sound(frame.Position, "RockBreak", 1.2, 0.9, 130)
 	local pieces = {}
-	for _, name in PIECES do
-		local piece = GadgetLooks.model(name)
+	for i = 1, #PIECES * GadgetLooks.COFFINS do
+		local piece = GadgetLooks.model(PIECES[(i - 1) % #PIECES + 1])
 		if piece then
 			local at = frame * Vector3.new(rng:NextNumber(-0.45, 0.45) * size.X, rng:NextNumber(-0.4, 0.45) * size.Y, rng:NextNumber(-0.3, 0.3) * size.Z)
 			piece.Anchored = true
@@ -199,21 +221,18 @@ end
 
 -- Taken up again: back into the ground.
 local function coffinSink(frame: CFrame, size: Vector3)
-	local model = GadgetLooks.model("CoffinWall")
-	if not model then
-		return
-	end
+	local wall = models()
 	local foot = frame * CFrame.new(0, -size.Y / 2, 0)
-	model.Anchored = true
-	GadgetLooks.coffin(model, foot, size)
-	model.Parent = home()
+	put(wall, foot, size)
 	local seam = source(foot * CFrame.new(0, 0.1, 0), Vector3.new(size.X, 0.2, size.Z + 0.8))
 	local up, cloud = clods(seam), dust(seam, 2.6, 1.1)
-	up.Rate, cloud.Rate = 60, 16
+	up.Rate, cloud.Rate = 100, 28
 	AbilityFx.sound(foot.Position, "RockBreak", 0.6, 0.6, 80)
-	TweenService:Create(model, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = model.CFrame - Vector3.yAxis * (size.Y + 1) }):Play()
+	for _, model in wall do
+		TweenService:Create(model, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = model.CFrame - Vector3.yAxis * (size.Y + 1) }):Play()
+		task.delay(0.6, model.Destroy, model)
+	end
 	task.delay(0.6, function()
-		model:Destroy()
 		up.Rate, cloud.Rate = 0, 0
 		task.delay(1.4, seam.Destroy, seam)
 	end)

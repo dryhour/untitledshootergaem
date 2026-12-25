@@ -29,11 +29,11 @@ return {
 	-- Flame Wall: the left button rolls the ball out underhand (TossSpeed forward, TossUp up, for at most Toss
 	-- seconds; it bounces off walls) and where it lands it runs on along the floor at Speed, turning at most
 	-- Turn radians a second toward where its caster looks while the button is held, for Length studs of path
-	-- or until it hits a wall, saved every Piece studs. Delay seconds later the wall rises from the near end at
-	-- Rise studs a second, Height tall and Thickness thick, and burns Time seconds from the first flame: enemies
+	-- or until it hits a wall, saved every Piece studs. The wall rises behind it as it goes, Delay seconds after each
+	-- piece is laid, Height tall and Thickness thick, and burns Time seconds more once the ball has stopped: enemies
 	-- in it lose Damage a second (checked Every seconds); its caster, touching it, heals Heal over HealTime once
 	-- a cast. Teammates aren't hurt. The cooldown starts on the click.
-	FlameWall = { Length = 60, Speed = 35, Turn = 4, Piece = 1.5, Height = 14, Thickness = 2, Rise = 150, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22, Toss = 0.8, TossSpeed = 14, TossUp = 3, Delay = 0.1 },
+	FlameWall = { Length = 60, Speed = 35, Turn = 4, Piece = 1.5, Height = 14, Thickness = 2, Time = 8, Damage = 30, Every = 0.2, Heal = 50, HealTime = 8, Cooldown = 22, Toss = 0.8, TossSpeed = 14, TossUp = 3, Delay = 0.1 },
 	FlameArmor = { Time = 5, OrbHeight = 3, OrbSize = 2.5, OrbTime = 3 }, -- blocks one hit; each kill leaves an orb to shoot for it back
 	-- Scanner 1
 	-- Drone: walks along the floor for Time seconds at Speed (WASD, any way), jumps at Jump studs a second
@@ -162,18 +162,18 @@ return {
 	-- nobody it lies there Fade seconds more.
 	BearTrap = { Open = 1.1, Wide = 1.7, Deep = 1.4, High = 1.3, Damage = 25, Pry = 2, Fade = 4 },
 	-- Coffin: a wall of grave dirt that comes up out of the floor in Rise seconds, at most Reach studs away and no nearer than
-	-- Near: Wide, High and Deep studs (lower under a ceiling, but not under Least). Enemies' bullets take its Health; a blast
+	-- Near: Wide, High and Deep studs (lower under a ceiling, but not under Least; it goes on into walls beside it). Enemies' bullets take its Health; a blast
 	-- within Blast studs breaks it.
-	Coffin = { Reach = 14, Near = 4.5, Wide = 10, High = 8, Deep = 1.8, Least = 3, Rise = 0.7, Health = 350, Blast = 9 },
+	Coffin = { Reach = 14, Near = 4.5, Wide = 20, High = 7.7, Deep = 1.8, Least = 3, Rise = 0.7, Health = 350, Blast = 9 },
 	-- Initiator 3 (Ghost)
 	-- Eye: a white orb that floats off the way they look for Time seconds at Speed studs a second, hangs there Stay seconds and
-	-- is gone. Every enemy it can see within Reach studs is outlined for Reveal seconds.
-	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 75, Reveal = 3, Cooldown = 35 },
+	-- is gone. Every enemy it can see within Reach studs, all round it, is pinged and outlined for Reveal seconds.
+	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 50, Reveal = 3, Cooldown = 35 },
 	-- Experience: they leave their body where it stands for Time seconds and look round as a ghost, which only goes forward, at
-	-- Speed (running is 25), and comes round to where they look late (Lag: how quickly it takes up a turn) and slowly (at most
+	-- Speed (running is 25), and comes round to where they look a little late (Lag: how quickly it takes up a turn) and no faster than (at most
 	-- Turn radians a second). Shooting the ghost hurts them, as shooting their body does. Size: what is shot at; Up: its middle and Eyes: its eyes, over
 	-- where it walks.
-	Experience = { Time = 4, Speed = 38, Turn = 1.9, Lag = 3, Look = 1, Size = Vector3.new(2.2, 5, 1.6), Up = 2.4, Eyes = 4.2 },
+	Experience = { Time = 4, Speed = 38, Turn = 3.8, Lag = 10, Look = 1, Size = Vector3.new(2.2, 5, 1.6), Up = 2.4, Eyes = 4.2 },
 	-- Controller 2 (Reaper)
 	-- Shroud: one smoke grenade's cloud (GrenadeConfig), marked on the map as Fire Crackers are; it goes up Delay seconds after.
 	-- Anywhere: only the middle of it needs room, however narrow it is round that.

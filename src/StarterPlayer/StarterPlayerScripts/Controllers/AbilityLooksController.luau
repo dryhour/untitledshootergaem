@@ -262,7 +262,7 @@ type Wall = {
 	height: number,
 	level: number?, -- the Water Wall's top
 	ball: { look: BasePart, marker: BasePart?, spin: CFrame, at: Vector3 }?,
-	ignite: { at: number, rise: number }?,
+	delay: number?, -- the Flame Wall's: seconds after a span is begun that its flames rise
 	gone: number, -- by when it is cleared away whatever happens (a lost message)
 	lowered: boolean?, -- a Water Wall laid lowered: nothing of it is seen until it is raised, but for a blue line on the floor
 	marked: boolean?, -- ours or a teammate's: that line is shown to us (the other side is not told where it lies)
@@ -465,7 +465,7 @@ local function newBall(): BasePart
 	return ember
 end
 
--- The server's ball (an invisible part, `marker`) runs and the flame stretches out after it.
+-- The server's ball (an invisible part, `marker`) runs and the wall of flame stretches out after it, rising as it goes.
 local function flameWallStart(id: string, marker: BasePart?, owner: number?)
 	local template = AbilityLooks.get("FlameWall", "FireWallSegment")
 	local info = require(Shared:WaitForChild("AbilityConfig")).FlameWall
@@ -475,6 +475,7 @@ local function flameWallStart(id: string, marker: BasePart?, owner: number?)
 		spans = {},
 		template = if template and template:IsA("BasePart") then template else nil,
 		height = info.Height,
+		delay = info.Delay,
 		gone = os.clock() + info.Toss + info.Length / info.Speed + info.Delay + info.Time + 10,
 	}
 	walls[id] = wall
@@ -500,27 +501,12 @@ local function flamePiece(id: string, from: Vector3, to: Vector3, seconds: numbe
 	local last = wall.spans[#wall.spans]
 	local previous = last and last.keys[#last.keys]
 	-- (one that fell off an edge starts again below)
-	if last and previous and not last.lit and (previous.point - from).Magnitude < 1 and straight(last, to) then
+	if last and previous and (previous.point - from).Magnitude < 1 and straight(last, to) then
 		table.insert(last.keys, { at = math.max(now, previous.at) + seconds, point = to })
 		last.done = false
 		return
 	end
 	newSpan(wall, from, now, { at = now + seconds, point = to }, nil)
-end
-
--- It catches fire `delay` from now, rising from the near end to the far end at `rise` studs a second.
-local function flameIgnite(id: string, delay: number, rise: number)
-	local wall = walls[id]
-	if wall then
-		wall.ignite = { at = os.clock() + delay, rise = rise }
-		task.delay(delay, function()
-			for i, span in wall.spans do -- it burns as it stands, heard close up
-				if walls[id] == wall and i % 2 == 1 and span.look and not span.flow then
-					span.flow = loopSound(span.look.base, "FireBurn", 0.6, 1, 90)
-				end
-			end
-		end)
-	end
 end
 
 local function flameDrop(id: string)
@@ -748,18 +734,20 @@ local function updateWalls(dt: number)
 			continue
 		end
 		updateBall(wall, dt)
-		for _, span in wall.spans do
+		for i, span in wall.spans do
 			if not span.done then
 				drawSpan(wall, span, t)
 				if span.done and wall.lowered then
 					markSpan(wall, span, true) -- laid lowered: its line comes up behind the drone
 				end
 			end
-			local ignite = wall.ignite
-			if ignite and not span.lit and t >= ignite.at + span.along / ignite.rise then
+			if wall.delay and not span.lit and t >= span.keys[1].at + wall.delay then
 				span.lit = true
 				if span.look then
 					fadeLook(span.look)
+					if i % 2 == 1 then -- it burns as it stands, heard close up
+						span.flow = loopSound(span.look.base, "FireBurn", 0.6, 1, 90)
+					end
 				elseif span.plain then
 					drawSpan(wall, span, t)
 				end
@@ -1860,7 +1848,6 @@ function AbilityLooksController.init(_self)
 	local fx = AbilityFx :: any
 	fx.flameWallStart = flameWallStart
 	fx.flamePiece = flamePiece
-	fx.flameIgnite = flameIgnite
 	fx.flameDrop = flameDrop
 	fx.waterWall = waterWall
 	fx.waterWallState = waterWallState

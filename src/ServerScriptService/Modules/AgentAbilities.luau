@@ -2071,14 +2071,14 @@ end
 ---------------------------------------------------------------------
 -- The left button tosses the ball underhand out of the hand; it bounces off walls, and where it lands it runs
 -- on along the floor, stopping at the first wall. While the button is held it turns toward where its caster
--- looks (AgentAbilities.drive); let go and it runs on straight, to Length along its path. A short Delay later
--- the wall rises from the near end to the far end and burns: it hurts enemies in it, heals its caster once a
+-- looks (AgentAbilities.drive); let go and it runs on straight, to Length along its path. The wall rises behind
+-- it as it goes, a short Delay after each piece is laid, and burns: it hurts enemies in it, heals its caster once a
 -- cast, and blocks sight (kit.walls) from both sides. Anyone can still walk and shoot through.
--- Until it rises, the other side can shoot the ball, which puts it all out: there is no wall.
+-- While the ball still rolls, the other side can shoot it, which puts it all out, what is burning too.
 -- The look is the one made in Studio when there is one (Shared/AbilityLooks, FlameWall): the Ball, and a
--- FireWallSegment for each piece, its beams running from its A0 up to its EndPart's A1. While the ball runs,
--- each piece shows only its Bottom beam, stretching out after the ball; as the wall rises the other beams come
--- on and fade in from the floor up to the transparency they were made with.
+-- FireWallSegment for each piece, its beams running from its A0 up to its EndPart's A1. A piece begins with only
+-- its Bottom beam, stretching out after the ball; as it rises the other beams come on and fade in from the floor
+-- up to the transparency they were made with.
 type Section = { from: Vector3, to: Vector3, frame: CFrame, length: number, glow: Part, starts: number, lit: boolean }
 
 local SHOT_WIDE = 2.2 -- studs across what can be shot of the ball
@@ -2267,14 +2267,98 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	-- that height smoothed over its neighbours (never higher than the floor there, so it never floats): it goes
 	-- up and down steps and ramps in a curve rather than in corners
 	local trail = { start }
+	-- each piece laid catches fire a moment later (burn, below). Here a section is only an invisible part, there to hide
+	-- what is behind it once it is burning.
+	local sections: { Section } = {}
+	local function kindle(from: Vector3, to: Vector3)
+		local way = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+		if way.Magnitude < 0.05 then
+			return
+		end
+		local mid = (from + to) / 2
+		local frame = CFrame.lookAlong(Vector3.new(mid.X, math.min(from.Y, to.Y), mid.Z), way)
+		local glow = part({ Size = Vector3.new(info.Thickness, 0.1, way.Magnitude + 0.6), CFrame = frame, Transparency = 1 })
+		table.insert(sections, { from = from, to = to, frame = frame, length = way.Magnitude, glow = glow, starts = os.clock() + info.Delay, lit = false })
+	end
 	local function lay(to: Vector3)
 		local from = points[#points]
 		local way = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
 		if way.Magnitude > 0.05 then
 			fx("flamePiece", id, from, to, way.Magnitude / info.Speed)
+			kindle(from, to)
 		end
 		table.insert(points, to)
 	end
+	-- it is out: the damage and the hiding end together
+	local burning = true
+	local function quench()
+		burning = false
+		for _, section in sections do
+			local index = table.find(kit.walls, section.glow)
+			if index then
+				table.remove(kit.walls, index)
+			end
+			CollectionService:RemoveTag(section.glow, "SightWall")
+			CollectionService:RemoveTag(section.glow, "FlameWallFire")
+			section.lit = false
+			section.glow:Destroy()
+		end
+		table.clear(sections)
+	end
+	-- what burns hurts, and heals its caster, from while the ball still rolls until it is quenched
+	local function burn()
+		local healed = false
+		local nextTick = 0
+		while burning and round == this do
+			local clock = os.clock()
+			for _, section in sections do
+				if not section.lit and clock >= section.starts then
+					rise(section, player.UserId)
+				end
+			end
+			if clock >= nextTick then
+				nextTick = clock + info.Every
+				for _, target in bodies() do
+					local distance, floorY, point = nearestFlame(sections, target.root.Position)
+					local y = target.root.Position.Y
+					if not floorY or not point or distance > info.Thickness / 2 + 1 or y < floorY - 1 or y > floorY + info.Height + 2 then
+						continue
+					end
+					if target.player == player then
+						if not healed then
+							healed = true -- once a cast, and it goes on after they step out
+							task.spawn(healOverTime, player, info.Heal, info.HealTime)
+						end
+					elseif isFoe(player, target) then
+						hurt(target, info.Damage * info.Every, point, player, "FLAME WALL")
+					end
+				end
+			end
+			task.wait()
+		end
+	end
+	task.spawn(burn)
+	local mark: MapMark
+	mark = {
+		id = "flame" .. id,
+		kind = "FlameWall",
+		owner = player,
+		position = start,
+		points = points,
+		alive = function()
+			return round == this and burning
+		end,
+		where = function() -- (it grows while the ball rolls)
+			mark.points = thin(points, 12)
+			return points[math.ceil(#points / 2)]
+		end,
+	}
+	mapMarks[mark.id] = mark
+	task.delay(info.Delay, function()
+		if burning and round == this then
+			sound(start, "FireWhoosh", 1.5, 0.8, 140) -- the roar; it keeps burning on each screen (AbilityLooksController)
+		end
+	end)
 	local function smoothed(i: number): Vector3
 		local here = trail[i]
 		local sum, weights = 0, 0
@@ -2327,6 +2411,7 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 			-- (from under the edge, so the two walls of fire meet)
 			local under = Vector3.new(position.X, ahead.Y, position.Z)
 			fx("flamePiece", id, under, ahead, step / info.Speed)
+			kindle(under, ahead)
 			table.insert(points, under)
 			table.insert(points, ahead)
 			trail = { ahead }
@@ -2354,93 +2439,18 @@ local function flameWall(player: Player, hand: Vector3, heading: Vector3)
 	local last = ball.Position
 	ball:Destroy() -- each screen's ball flares and goes
 	if shot and round == this then
-		fx("orbOut", last, true, FIREBALL_SIZE, player.UserId) -- it bursts, and the line it laid dies down
+		fx("orbOut", last, true, FIREBALL_SIZE, player.UserId) -- it bursts, and the wall behind it dies down
 		sound(last, "FireWhoosh", 0.9, 1.6)
 	end
-	if shot or round ~= this then
-		fx("flameDrop", id)
-		return
-	end
-
-	-- a moment later it ignites: fire rises from the near end to the far end. Here each section is only an
-	-- invisible part, there to hide what is behind it once it is burning.
-	local lit = os.clock() + info.Delay
-	local sections: { Section } = {}
-	local along = 0
-	for i = 1, #points - 1 do
-		local from, to = points[i], points[i + 1]
-		local way = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
-		if way.Magnitude < 0.05 then
-			continue
-		end
-		local mid = (from + to) / 2
-		local frame = CFrame.lookAlong(Vector3.new(mid.X, math.min(from.Y, to.Y), mid.Z), way)
-		local glow = part({ Size = Vector3.new(info.Thickness, 0.1, way.Magnitude + 0.6), CFrame = frame, Transparency = 1 })
-		table.insert(sections, { from = from, to = to, frame = frame, length = way.Magnitude, glow = glow, starts = lit + along / info.Rise, lit = false })
-		along += way.Magnitude
-	end
-	fx("flameIgnite", id, info.Delay, info.Rise)
-	local middle = points[math.max(math.ceil(#points / 2), 1)]
-	local burning = lit + info.Time
-	mapMarks["flame" .. id] = {
-		id = "flame" .. id,
-		kind = "FlameWall",
-		owner = player,
-		position = middle,
-		points = thin(points, 12),
-		alive = function()
-			return round == this and os.clock() < burning
-		end,
-	}
-	task.delay(info.Delay, function()
-		if round == this then
-			sound(middle, "FireWhoosh", 1.5, 0.8, 140) -- the roar; it keeps burning on each screen (AbilityLooksController)
-		end
-	end)
-	local healed = false
-	local nextTick = 0
-	while round == this and os.clock() < lit + info.Time do
-		local clock = os.clock()
-		for _, section in sections do
-			if not section.lit and clock >= section.starts then
-				rise(section, player.UserId)
-			end
-		end
-		if clock >= nextTick then
-			nextTick = clock + info.Every
-			for _, target in bodies() do
-				local distance, floorY, point = nearestFlame(sections, target.root.Position)
-				local y = target.root.Position.Y
-				if not floorY or not point or distance > info.Thickness / 2 + 1 or y < floorY - 1 or y > floorY + info.Height + 2 then
-					continue
-				end
-				if target.player == player then
-					if not healed then
-						healed = true -- once a cast, and it goes on after they step out
-						task.spawn(healOverTime, player, info.Heal, info.HealTime)
-					end
-				elseif isFoe(player, target) then
-					hurt(target, info.Damage * info.Every, point, player, "FLAME WALL")
-				end
-			end
-		end
+	-- the whole of it stands Time seconds more, and drops: the roar fades to a hiss
+	local ends = os.clock() + info.Delay + info.Time
+	while not shot and round == this and os.clock() < ends do
 		task.wait()
 	end
-
-	-- it drops: damage and the hiding end together, and the roar fades to a hiss
-	for _, section in sections do
-		local index = table.find(kit.walls, section.glow)
-		if index then
-			table.remove(kit.walls, index)
-		end
-		CollectionService:RemoveTag(section.glow, "SightWall")
-		CollectionService:RemoveTag(section.glow, "FlameWallFire")
-		section.lit = false
-		section.glow:Destroy()
-	end
+	quench()
 	fx("flameDrop", id)
-	if round == this then
-		sound(middle, "FireWhoosh", 0.5, 0.7, 100)
+	if not shot and round == this then
+		sound(points[math.ceil(#points / 2)], "FireWhoosh", 0.5, 0.7, 100)
 	end
 end
 

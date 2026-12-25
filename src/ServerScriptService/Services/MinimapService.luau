@@ -130,10 +130,23 @@ local function inView(eyes: { CFrame }, point: Vector3, params: RaycastParams, r
 	return false
 end
 
--- Deathmatch (no teams): everyone is on their own, so each player sees themselves and whoever they have in view
--- (or a scan has caught), bots too.
+-- One of AbilityService's markers as the map wants it.
+local function marked(found: any): any
+	return {
+		id = found.id or `{found.owner.UserId}{found.kind}`,
+		kind = found.kind,
+		position = found.position,
+		ally = true,
+		radius = found.radius,
+		points = found.points,
+	}
+end
+
+-- Deathmatch (no teams): everyone is on their own, so each player sees themselves, what they have thrown or put down, and
+-- whoever they have in view (or a scan has caught), bots too.
 local function tellEach(self: any)
 	local params = GrenadeFlight.params()
+	local markers = AbilityService:markers()
 	for _, player in Players:GetPlayers() do
 		local from, root = eye(player)
 		local allies, enemies = {}, {}
@@ -157,7 +170,13 @@ local function tellEach(self: any)
 				end
 			end
 		end
-		self.networker:fire(player, "seen", allies, enemies, nil, {}, crosses)
+		local abilities = {}
+		for _, found in markers do
+			if found.owner == player then
+				table.insert(abilities, marked(found))
+			end
+		end
+		self.networker:fire(player, "seen", allies, enemies, nil, abilities, crosses)
 	end
 end
 
@@ -209,14 +228,7 @@ local function tell(self: any)
 		local abilities = {}
 		for _, found in AbilityService:markers() do
 			if found.team == team then
-				table.insert(abilities, {
-					id = found.id or `{found.owner.UserId}{found.kind}`,
-					kind = found.kind,
-					position = found.position,
-					ally = true,
-					radius = found.radius,
-					points = found.points,
-				})
+				table.insert(abilities, marked(found))
 			end
 		end
 		local shown: Vector3? = nil

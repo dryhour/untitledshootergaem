@@ -244,8 +244,8 @@ function AbilityAim.standSpot(origin: Vector3, direction: Vector3, reach: number
 	return floor and floor.Position
 end
 
--- Where the coffin wall comes up: the middle of its foot, across the way they look, and its size: no wider than there is room
--- for between the walls beside it, nor higher than the ceiling. Nil where it can't.
+-- Where the coffin wall comes up: the middle of its foot, across the way they look, and its size: always as wide (it goes on
+-- into the walls beside it), but no higher than the ceiling. Nil where it can't.
 function AbilityAim.coffinSpot(origin: Vector3, direction: Vector3, forward: Vector3): (CFrame?, Vector3)
 	local info = Config.Coffin
 	local way = flat(direction) or flat(forward) or Vector3.zAxis
@@ -262,16 +262,10 @@ function AbilityAim.coffinSpot(origin: Vector3, direction: Vector3, forward: Vec
 	local spot = (floor :: Hit).Position
 	local roof = CoverBreak.raycast(spot + Vector3.yAxis * 0.2, Vector3.yAxis * info.High, GrenadeFlight.params())
 	local high = if roof then roof.Distance + 0.2 else info.High
-	local side = way:Cross(Vector3.yAxis).Unit
-	local function room(toward: Vector3): number
-		local wall = CoverBreak.raycast(spot + Vector3.yAxis * high * 0.7, toward * info.Wide / 2, GrenadeFlight.params())
-		return if wall then wall.Distance + 0.15 else info.Wide / 2
-	end
-	local right, left = room(side), room(-side)
-	if high < info.Least or right + left < info.Least then
+	if high < info.Least then
 		return nil, Vector3.zero
 	end
-	return CFrame.lookAlong(spot + side * (right - left) / 2, way), Vector3.new(right + left, high, info.Deep)
+	return CFrame.lookAlong(spot, way), Vector3.new(info.Wide, high, info.Deep)
 end
 
 ---------------------------------------------------------------------

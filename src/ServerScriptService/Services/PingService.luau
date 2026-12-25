@@ -75,6 +75,15 @@ function PingService.ping(self, player: Player, position: Vector3)
 	end
 end
 
+-- An ability of `player` found something at `position` (GhostAbility): pinged for them and their side.
+function PingService.mark(self, player: Player, position: Vector3)
+	for _, other in Players:GetPlayers() do
+		if other == player or TeamService:areTeammates(player, other) then
+			self.networker:fire(other, "pinged", position)
+		end
+	end
+end
+
 function PingService.init(self)
 	self.networker = Networker.server.new("PingService", self, {
 		self.ping,

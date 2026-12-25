@@ -311,6 +311,7 @@ local function haunt(self: any, player: Player, root: BasePart, direction: Vecto
 		end,
 	}
 	ghost:SetAttribute("DroneOwner", player.UserId)
+	ghost:SetAttribute("MapMark", "Ghost") -- (MinimapService)
 	CollectionService:AddTag(ghost, "GhostWalk")
 	player.ReplicationFocus = ghost
 	self.networker:fire(player, "pilot", ghost, info.Time, info.Speed, true)
@@ -887,6 +888,7 @@ function AbilityService.markers(_self): { { kind: string, position: Vector3, tea
 	end
 	local marks = AgentAbilities.mapMarks()
 	ReaperAbility.mapMarks(marks)
+	GhostAbility.mapMarks(marks)
 	for _, found in marks do
 		local owner = found.owner
 		table.insert(list, { id = found.id, kind = found.kind, position = found.position, team = owner.Team, owner = owner, radius = found.radius, points = found.points })

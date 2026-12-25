@@ -544,18 +544,19 @@ local ZONE_LOOKS = { -- colour, and how see-through
 	FogPink = { Color3.fromRGB(255, 96, 178), 0.35 },
 	Crackers = { Color3.fromRGB(255, 125, 60), 0.55 },
 	Airstrike = { Color3.fromRGB(255, 60, 50), 0.45 },
+	Eye = { Color3.fromRGB(235, 242, 250), 0.85 },
 	FlameWall = { Color3.fromRGB(255, 125, 40), 0 },
 	WaterWall = { Color3.fromRGB(70, 165, 255), 0 },
 	WaterWallDown = { Color3.fromRGB(70, 165, 255), 0.6 },
 }
-type Zone = { ring: Frame?, lines: { Frame }, color: Color3, fade: number, position: Vector3, radius: number?, points: { Vector3 }? }
+type Zone = { ring: Frame?, lines: { Frame }, color: Color3, fade: number, position: Vector3, shown: Vector3, radius: number?, points: { Vector3 }? }
 local zones: { [string]: Zone } = {}
 
 local function zoneFor(key: string, thing: any)
 	local look = ZONE_LOOKS[thing.kind] or { Color3.new(1, 1, 1), 0.5 }
 	local zone = zones[key]
 	if not zone then
-		zone = { lines = {}, color = look[1], fade = look[2], position = thing.position }
+		zone = { lines = {}, color = look[1], fade = look[2], position = thing.position, shown = thing.position }
 		zones[key] = zone
 	end
 	local made = zone :: Zone
@@ -599,7 +600,8 @@ local function drawZones()
 	for _, zone in zones do
 		local ring = zone.ring
 		if ring and zone.radius then
-			ring.Position = place(zone.position)
+			zone.shown = zone.shown:Lerp(zone.position, 0.2) -- (the Eye's moves)
+			ring.Position = place(zone.shown)
 			ring.Size = UDim2.fromScale(zone.radius * 2 / ZOOM, zone.radius * 2 / ZOOM)
 		end
 		local points = zone.points or {}
@@ -730,8 +732,9 @@ function Minimap.set(allies: { any }, enemies: { any }, bomb: Vector3?, abilitie
 		if thing.radius or thing.points then
 			zoned["z" .. thing.id] = true
 			zoneFor("z" .. thing.id, thing)
-		else
-			local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" elseif thing.kind == "Rift" then "R" elseif thing.kind == "BearTrap" then "T" elseif thing.kind == "FogCanister" then "F" else "X"
+		end
+		if thing.kind == "Eye" or not (thing.radius or thing.points) then
+			local letter = if thing.kind == "Dropcam" then "C" elseif thing.kind == "Drone" then "D" elseif thing.kind == "Rift" then "R" elseif thing.kind == "BearTrap" then "T" elseif thing.kind == "FogCanister" then "F" elseif thing.kind == "Ghost" then "G" elseif thing.kind == "Eye" then "E" else "X"
 			add("m" .. thing.id, thing.position, if thing.ally then UI.Ours else UI.Theirs, 11, true, letter)
 		end
 	end
@@ -776,6 +779,16 @@ local function updateFlip()
 	end
 end
 
+-- Our own ghost, while we are out as one (AbilityConfig.Experience).
+local function ourGhost(): BasePart?
+	for _, ghost in game:GetService("CollectionService"):GetTagged("GhostWalk") do
+		if ghost:IsA("BasePart") and ghost:GetAttribute("DroneOwner") == player.UserId and ghost:IsDescendantOf(workspace) then
+			return ghost
+		end
+	end
+	return nil
+end
+
 -- Every frame: the dots glide to where they were last said to be (we are always exactly where we are), and the
 -- view cone follows where we look.
 local function glide(dt: number)
@@ -783,6 +796,8 @@ local function glide(dt: number)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ours = "a" .. player.UserId
 	local mine = marks[ours]
+	local ghost, ghostKey = ourGhost(), `m{player.UserId}Ghost`
+	local eyesAt = if ghost then marks[ghostKey] or mine else mine -- our view cone goes with our eyes
 	local ease = 1 - math.exp(-dt * GLIDE)
 	local now = os.clock()
 	local scale = markScale()
@@ -790,6 +805,9 @@ local function glide(dt: number)
 		if key == ours and root then
 			mark.target = root.Position
 			mark.position = root.Position
+		elseif key == ghostKey and ghost then
+			mark.target = ghost.Position
+			mark.position = ghost.Position
 		else
 			mark.position = mark.from:Lerp(mark.target, math.min((now - mark.since) / newsGap, 1))
 		end
@@ -824,9 +842,9 @@ local function glide(dt: number)
 	local shown = cone
 	if shown then
 		local camera = workspace.CurrentCamera
-		shown.Visible = conesShown and mine ~= nil and mine.frame.Visible and camera ~= nil
+		shown.Visible = conesShown and eyesAt ~= nil and eyesAt.frame.Visible and camera ~= nil
 		if shown.Visible and camera then
-			shown.Position = mine.frame.Position
+			shown.Position = eyesAt.frame.Position
 			local look = camera.CFrame.LookVector
 			local flat = Vector2.new(look.X, look.Z)
 			if flat.Magnitude > 0.01 then
@@ -1590,7 +1608,7 @@ local function drawSight()
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local camera = workspace.CurrentCamera
 	if root and camera then
-		march(OWN_FAN, root.Position, camera.CFrame.LookVector)
+		march(OWN_FAN, (ourGhost() or root).Position, camera.CFrame.LookVector)
 	else
 		fans[OWN_FAN] = nil
 	end
@@ -1737,7 +1755,8 @@ function Minimap.start(_self)
 			-- zoomed: around us, as far as they set it; fixed: all of the map, held still
 			if MinimapSettings.zoomed and root and not opened then
 				ZOOM = MinimapSettings.zoom
-				focus = Vector3.new(root.Position.X, mapMiddle.Y, root.Position.Z)
+				local at = (ourGhost() or root).Position
+				focus = Vector3.new(at.X, mapMiddle.Y, at.Z)
 			else
 				ZOOM = mapSpan
 				focus = mapMiddle
