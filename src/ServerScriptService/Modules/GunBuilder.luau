@@ -308,6 +308,19 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		return extent
 	end
 
+	-- Puts a block `riser` studs high on the gun at `base` for a sight to stand on. Returns where its top is.
+	local function raise(base: Vector3, riser: number): Vector3
+		if riser > 0 then
+			local block = newPart("Piece", Vector3.new(0.11, riser, 0.26))
+			block.Transparency = 0
+			blacken(block)
+			block:SetAttribute(SkinLook.Fitted, true)
+			block.CFrame = body.CFrame * CFrame.new(base + Vector3.new(0, riser / 2, 0))
+			attach(block)
+		end
+		return base + Vector3.new(0, riser, 0)
+	end
+
 	-- Puts a red dot on the gun with its underside at `base`, `riser` studs up on a block, on whatever mount it stands
 	-- on, with its reticle over the middle of the gun. Returns the height of the reticle, where the sight line goes
 	-- (nil without one).
@@ -318,15 +331,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 			warn(`No optic called "{attachment.Optic}" in Assets.Models.Optics`)
 			return nil
 		end
-		if riser > 0 then
-			local block = newPart("Piece", Vector3.new(0.11, riser, 0.26))
-			block.Transparency = 0
-			blacken(block)
-			block:SetAttribute(SkinLook.Fitted, true)
-			block.CFrame = body.CFrame * CFrame.new(base + Vector3.new(0, riser / 2, 0))
-			attach(block)
-			base += Vector3.new(0, riser, 0)
-		end
+		base = raise(base, riser)
 		local riserSource = attachment.Mount and optics:FindFirstChild("Mounts")
 		riserSource = riserSource and riserSource:FindFirstChild(attachment.Mount)
 		if riserSource then
@@ -377,12 +382,14 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		local eye = mountOptic(sightOn, base, riser)
 		sight = CFrame.new(base.X, eye or base.Y + riser, sight.Z)
 	elseif sightOn then
-		local eye = base
+		-- its tube over the middle of the gun, and the eye in the middle of that
+		local tube = (sightOn.Tube or Vector2.zero) * cfg.ModelScale
+		local eye = raise(base, own.ScopeRiser or 0)
 		mount(sightOn, function(extent)
-			eye += Vector3.new(0, extent.Y / 2, 0)
+			eye += Vector3.new(-tube.X, extent.Y / 2, 0)
 			return eye
 		end)
-		sight = CFrame.new(base.X, eye.Y, sight.Z)
+		sight = CFrame.new(base.X, eye.Y + tube.Y, sight.Z)
 	elseif own.Irons then
 		local rear, front = point(own.Irons[1]) + side, point(own.Irons[2]) + side
 		local slope = (front - rear) / (front.Z - rear.Z)

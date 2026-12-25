@@ -7,7 +7,7 @@
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
 --     Item says what each one is (AbilityService does them). Buying one gives one use. Taken: it can't be bought.
 return {
-	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1", "Striker1", "Anchor2", "Smokes2" },
+	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1", "Striker1", "Anchor2", "Smokes2", "Scanner2" },
 
 	All = {
 		Fragger1 = {
@@ -122,7 +122,7 @@ return {
 				{ Gun = "FAL", Kind = "Battle Rifle", Price = 900 },
 			},
 			Gadget = { Name = "Bear Trap", Item = "BearTrap", Price = 200 },
-			Ability = { Name = "Stolen abilities", Item = "Stolen", Price = 0, Taken = true }, -- Q: never bought, only taken with E
+			Ability = { Name = "Coffin", Item = "Coffin", Price = 150 }, -- Q
 			Expensive = { Name = "Graverob", Item = "Graverob", Price = 300 }, -- E
 		},
 		Smokes2 = {
@@ -140,6 +140,22 @@ return {
 			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
 			Ability = { Name = "Ground Fog", Item = "Fog", Price = 150 }, -- Q
 			Expensive = { Name = "Shroud", Item = "Shroud", Price = 300 }, -- E
+		},
+		Scanner2 = {
+			Name = "Ghost", -- a French soldier in a white tank top, with a body of his own (PlayerBody)
+			Short = "GH",
+			Icon = "rbxassetid://99048832352046",
+			Kit = "Spirit",
+			Role = "Initiator",
+			Color = Color3.fromRGB(205, 220, 235),
+			Guns = {
+				{ Gun = "Geist 17", Kind = "Pistol" },
+				{ Gun = "Charlie & Satina MP-7", Kind = "SMG", Price = 500 },
+				{ Gun = "Klobb XR177", Kind = "Battle Rifle", Price = 900 },
+			},
+			Gadget = { Name = "Flashbang", Item = "Flash", Price = 125 },
+			Ability = { Name = "Experience", Item = "Experience", Price = 150 }, -- Q
+			Expensive = { Name = "Eye", Item = "Eye", Price = 300 }, -- E
 		},
 	} :: { [string]: any },
 	-- Abilities no agent has yet: only for testing (the `ability` command and the AbilityTest screen)

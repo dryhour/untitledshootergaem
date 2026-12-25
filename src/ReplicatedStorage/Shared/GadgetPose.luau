@@ -220,7 +220,7 @@ end
 ---------------------------------------------------------------------
 -- The bear trap, put on the floor and its springs pressed down until it is open; and pulled off a leg
 ---------------------------------------------------------------------
-GadgetPose.TrapDown = 0.55 -- seconds until it is on the floor
+GadgetPose.TrapDown = 0.9 -- seconds until it is on the floor, with the button held
 GadgetPose.TrapHinge = 0.173 -- studs over the floor its jaws turn at (its pivot)
 GadgetPose.TrapScale, GadgetPose.PryScale = 0.38, 0.45
 

@@ -6,6 +6,8 @@
 --   Optic = its folder of parts in Assets.Models.Optics instead, pointing along -Z: a red dot, whose reticle is on its
 --     ProjectorSight part's back face, which aiming looks through. Mount = a part of Assets.Models.Optics.Mounts it
 --     stands on; Size = how much bigger or smaller than the others its model is made
+--   Tube = how far the middle of what you look through is off the middle of its model (its knobs count): to the right and up,
+--     in studs at the model's own size
 --   Config = what it changes in the gun's GunConfig entry
 --   ScopedConfig = the same for guns that already look through a scope, instead of Config
 --   Scale = numbers of the GunConfig entry it multiplies
@@ -35,6 +37,7 @@ Attachments.All["PP7 Suppressor"] = suppressor("PP7 Suppresso", 0.5, 0.95, 1.05)
 Attachments.All["RC Scope"] = {
 	Slot = "Sight",
 	Model = "RC Scope",
+	Tube = Vector2.new(-0.03, 0.004),
 	Config = { Scope = true, AimFov = 24, AimSensitivity = 0.35, AimTime = 0.32, AimWalkSpeed = 8 },
 	ScopedConfig = {},
 }

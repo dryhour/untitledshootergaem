@@ -66,6 +66,16 @@ function GadgetLooks.stimPistol(): (MeshPart?, MeshPart?, MeshPart?)
 end
 
 -- Holds `wheel` where it is on `body`, by a weld each screen can turn (WheelController).
+-- Fits the coffin wall's model to a wall of `size` whose foot's middle is at `foot`.
+local COFFIN = Vector3.new(10, 7.7, 1.8) -- the wall it was made as
+function GadgetLooks.coffin(model: MeshPart, foot: CFrame, size: Vector3)
+	local full = model:GetAttribute("Full") or model.Size
+	model:SetAttribute("Full", full)
+	local scale = size / COFFIN
+	model.Size = full * scale
+	model.CFrame = foot * CFrame.new(-model.PivotOffset.Position * scale)
+end
+
 function GadgetLooks.axle(body: BasePart, wheel: BasePart)
 	for _, child in wheel:GetChildren() do
 		if child:IsA("WeldConstraint") then

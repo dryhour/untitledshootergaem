@@ -1,0 +1,40 @@
+-- Run in Studio's command bar (Edit). Puts the Ghost's uploaded body in ReplicatedStorage.Assets.Characters.PlayerBodies as
+-- .Ghost (on the man's bones, with a jaw) and .GhostPieces, the way Shared/PlayerBody wants them. Replaces those already there.
+-- The bare arms are in PlayerBase_Shirt (with the tank top): PlayerBody.arms draws only Shirt and Hands in first person.
+local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
+local MODEL,PIECES=94806136063199,134173317315202
+local MAPS={ColorMap="rbxassetid://139781812820753",NormalMap="rbxassetid://129337230013331",RoughnessMap="rbxassetid://138368791993022",MetalnessMap="rbxassetid://133781348501873"}
+local EYE="rbxassetid://137372497289366" local MOUTH="rbxassetid://126053922803350"
+local LIMB={PlayerBase_Head="Head",PlayerBase_Eye_L="Head",PlayerBase_Eye_R="Head",PlayerBase_Mouth="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
+-- The mouth: jaw.Transform=CFrame.Angles(math.rad(-15),0,0) opens it (minus, in Roblox); 0 is shut.
+local out={}
+local function paint(p,own)
+ p:ClearAllChildren() p.Material=Enum.Material.SmoothPlastic p.Color=Color3.new(1,1,1)
+ if own then p.TextureID=own p.CastShadow=false
+ else p.TextureID=MAPS.ColorMap local s=Instance.new("SurfaceAppearance") s.Name="Ghost" for k,v in MAPS do s[k]=v end s.Parent=p end
+ p.Anchored=true p.CanCollide=false p.CanQuery=false p.CanTouch=false p.Massless=true
+end
+local m=IS:LoadAsset(MODEL) local x=m:GetChildren()[1] x:ScaleTo(SCALE)
+local origin=x.RootPart.CFrame
+-- the bones are the man's own, already hung in their limbs; check that he was made on the very same ones
+local made=PB.Male:Clone() made.Name="Ghost" local worst,n=0,0
+local by={} for _,b in x:GetDescendants() do if b:IsA("Bone") then by[b.Name]=b end end
+for _,b in made:GetDescendants() do if b:IsA("Bone") and not by[b.Name] then b:Destroy() end end -- (toes: nothing hangs on them)
+local head=made.Head:FindFirstChild("head",true)
+for _,k in {"jaw","lip_l","lip_r"} do if not head:FindFirstChild(k) then local b=Instance.new("Bone") b.Name=k b.CFrame=by.head.WorldCFrame:ToObjectSpace(by[k].WorldCFrame) b.Parent=head end end
+for _,l in made:GetChildren() do local rest=l:GetAttribute("Rest")
+ for _,c in l:GetChildren() do if c:IsA("MeshPart") then c:Destroy() end end
+ local function walk(b,at) local here=at*b.CFrame local other=origin:ToObjectSpace(by[b.Name].WorldCFrame) local _,a=here:ToObjectSpace(other):ToAxisAngle() worst=math.max(worst,(here.Position-other.Position).Magnitude,math.abs(a)) n+=1 for _,c in b:GetChildren() do if c:IsA("Bone") then walk(c,here) end end end
+ for _,b in l:GetChildren() do if b:IsA("Bone") then walk(b,rest) end end
+end
+out[#out+1]="bones "..n.." worst mismatch "..worst
+for name,l in LIMB do local p=x[name] paint(p,name:find("Eye") and EYE or name:find("Mouth") and MOUTH or nil) p:SetAttribute("At",made[l]:GetAttribute("Rest"):ToObjectSpace(origin:ToObjectSpace(p.CFrame))) p.Parent=made[l] end
+m:Destroy()
+local m2=IS:LoadAsset(PIECES) local y=m2:GetChildren()[1] local pcs=Instance.new("Folder") pcs.Name="GhostPieces" local k=0
+for _,l in made:GetChildren() do local h=l:Clone() h:ClearAllChildren() h.Parent=pcs end
+for _,p in y:GetChildren() do if p:IsA("BasePart") then local eye=p.Name=="Eyes" local limb=eye and "Head" or p.Name local cf=CFrame.new(p.Position*SCALE)*p.CFrame.Rotation paint(p,eye and EYE or nil) p.Size*=SCALE p:SetAttribute("At",pcs[limb]:GetAttribute("Rest"):ToObjectSpace(cf)) p.Name="PlayerBase_"..(eye and "Eyes" or "Piece") p.Parent=pcs[limb] k+=1 end end
+m2:Destroy() out[#out+1]="pieces "..k
+assert(worst<0.02 and k==16 and head:FindFirstChild("eye_l") and head:FindFirstChild("eye_r") and head:FindFirstChild("jaw"),table.concat(out,"\n"))
+for _,name in {"Ghost","GhostPieces"} do local old=PB:FindFirstChild(name) if old then old:Destroy() end end
+made.Parent=PB pcs.Parent=PB
+return table.concat(out,"\n")

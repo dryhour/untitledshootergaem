@@ -1,7 +1,8 @@
 -- The bear traps (Graverobber's gadget), as every screen draws them: the plate and two jaws, which open as it is set, snap
 -- shut on whoever steps in it (or on a bullet) and are pulled apart again. Where they are and what they are doing comes
 -- from the server's unseen parts, tagged BearTrap (Modules/BearTrap).
--- And being caught in one: it says what to hold, for how long, and our hands do it.
+-- And being caught in one: it says what to hold, for how long, and our hands do it. And with one in our own hand: where it
+-- would go, and how far along putting it down we are.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,7 @@ local GadgetLooks = require(Shared:WaitForChild("GadgetLooks"))
 local GadgetPose = require(Shared:WaitForChild("GadgetPose"))
 local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local BombController = require(script.Parent.BombController)
+local ControlHints = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("ControlHints"))
 local MouseController = require(script.Parent.MouseController)
 local ViewmodelController = require(script.Parent.ViewmodelController)
 
@@ -175,6 +177,56 @@ function BearTrapController.placedFor(_self, since: number): number?
 end
 
 ---------------------------------------------------------------------
+-- One in our own hand
+---------------------------------------------------------------------
+local ghost: any = nil -- a white one, open, where ours would go
+local hint: any = nil
+local placing: number? = nil -- how far along putting it down we are, 0 to 1
+
+local function buildGhost()
+	local base, jaw = GadgetLooks.model("TrapBase"), GadgetLooks.model("TrapJaw")
+	if not base or not jaw then
+		return
+	end
+	local other = jaw:Clone()
+	local model = Instance.new("Folder")
+	model.Name = "TrapPreview"
+	for _, part in { base, jaw, other } do
+		for _, item in part:GetChildren() do
+			if item:IsA("SurfaceAppearance") then
+				item:Destroy()
+			end
+		end
+		part.TextureID = ""
+		part.Color, part.Material = Color3.new(1, 1, 1), Enum.Material.SmoothPlastic
+		part.Transparency, part.CastShadow, part.Anchored = 0.45, false, true
+		part.Parent = model
+	end
+	ghost = { folder = model, mark = { CFrame = CFrame.identity }, parts = { base, jaw, other }, jaws = { jaw, other }, angle = OPEN }
+end
+
+-- Called by AbilityController each frame with one in our hand: where it would go (nil: nowhere) and how far along we are (nil:
+-- not at it). With `held` false there is none in our hand.
+function BearTrapController.holding(_self, held: boolean, at: CFrame?, part: number?)
+	placing = if held then part else nil
+	if hint then
+		hint.set(if not held then nil elseif part then { { "LET GO", "CANCEL" } } else { { "HOLD LMB", "PLACE UNDER YOU" } })
+	end
+	if held and at and not ghost then
+		buildGhost()
+	end
+	if ghost then
+		if held and at then
+			ghost.mark.CFrame = at
+			pose(ghost, 0)
+			ghost.folder.Parent = workspace.CurrentCamera
+		else
+			ghost.folder.Parent = nil
+		end
+	end
+end
+
+---------------------------------------------------------------------
 -- Caught in one
 ---------------------------------------------------------------------
 local prying: BasePart? = nil -- our root, while we pull at it
@@ -287,7 +339,7 @@ local function update(dt: number)
 	updateHands(dt)
 	-- what to hold, in the middle where the bomb's is
 	BombController.other = if not root
-		then nil
+		then (if placing then { text = "PLACING THE BEAR TRAP", part = placing } else nil)
 		elseif prying then { text = "TAKING THE TRAP OFF", part = math.clamp((os.clock() - pryStart) / Config.Pry, 0, 1) }
 		else { text = `HOLD {Keybinds.label("Use")} TO TAKE THE TRAP OFF` }
 end
@@ -311,6 +363,13 @@ function BearTrapController.start(_self)
 		stop(true)
 	end)
 	context.Parent = script
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "TrapHint"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 20
+	hint = ControlHints.new(gui)
+	gui.Parent = player:WaitForChild("PlayerGui")
 	RunService:BindToRenderStep("BearTrapController", Enum.RenderPriority.Camera.Value + 6, update)
 end
 

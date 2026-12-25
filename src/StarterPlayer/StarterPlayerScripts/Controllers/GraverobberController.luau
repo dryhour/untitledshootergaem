@@ -132,8 +132,8 @@ end
 -- What can be taken from the body beside us, over the ability bar.
 local function refresh()
 	local near = player:GetAttribute("GraveNear")
-	local key = if player:GetAttribute("AbilityE") == "Graverob" then "E" else "Q"
-	if type(near) ~= "string" or player:GetAttribute("UsingAbility") then
+	local key = if player:GetAttribute("AbilityE") == "Graverob" then "E" elseif player:GetAttribute("AbilityQ") == "Graverob" then "Q" else nil
+	if type(near) ~= "string" or not key or player:GetAttribute("UsingAbility") then
 		hint.set(nil)
 		return
 	end
@@ -156,7 +156,7 @@ function GraverobberController.start(_self)
 	gui.DisplayOrder = 19
 	hint = ControlHints.new(gui)
 	gui.Parent = player:WaitForChild("PlayerGui")
-	for _, name in { "GraveNear", "UsingAbility", "AbilityE" } do
+	for _, name in { "GraveNear", "UsingAbility", "AbilityE", "AbilityQ" } do
 		player:GetAttributeChangedSignal(name):Connect(refresh)
 	end
 	refresh()

@@ -1683,6 +1683,16 @@ local function drop(character: Model)
 	end
 end
 
+-- What is held as it is, of GadgetLooks: how far down the palm its middle is, in its heights, and how it is turned.
+local HELD_LOOKS: { [string]: { Name: string, Off: number, Turn: CFrame } } = {
+	Fog = { Name = "FogCanister", Off = 0.5, Turn = CFrame.identity },
+	Shroud = { Name = "Smoke", Off = 0.45, Turn = CFrame.identity },
+	Airstrike = { Name = "StrikeRadio", Off = 0.4, Turn = CFrame.identity },
+	Crackers = { Name = "FireCrackers", Off = 0.45, Turn = CFrame.identity },
+	Coffin = { Name = "Skull", Off = 0.5, Turn = CFrame.identity },
+	Eye = { Name = "GhostOrb", Off = 0.75, Turn = CFrame.identity },
+}
+
 local function makeHeld(character: Model, name: string)
 	local hand = handOf(character)
 	if not hand then
@@ -1705,7 +1715,7 @@ local function makeHeld(character: Model, name: string)
 		then shockGadget(SHOCK_HELD, SHOCK_HELD_SIZE)
 		elseif name == "Mud" or name == "Scan" then AbilityLooks.particles("EarthquakeGround", "HandBall", nil, true)
 		elseif name == "Dropcam" then GadgetLooks.model("Dropcam")
-		elseif name == "Fog" then GadgetLooks.model("FogCanister")
+		elseif HELD_LOOKS[name] then GadgetLooks.model(HELD_LOOKS[name].Name)
 		else nil
 	local droneBase = drone and drone:FindFirstChild("Base")
 	if drone and drone:IsA("Model") and droneBase and droneBase:IsA("BasePart") then
@@ -1761,7 +1771,7 @@ local function makeHeld(character: Model, name: string)
 		loose(spark)
 		spark.CFrame = if name == "Shock" or name == "Dropcam"
 			then below * CFrame.new(0, -spark.Size.Z / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
-			elseif name == "Fog" then below * CFrame.new(0, -spark.Size.Y / 2, 0) * CFrame.Angles(math.pi, 0, 0) -- (the hand's down is its up)
+			elseif HELD_LOOKS[name] then below * CFrame.new(0, 0.1 - HELD_LOOKS[name].Off * spark.Size.Y, 0) * CFrame.Angles(math.pi, 0, 0) * HELD_LOOKS[name].Turn -- (the hand's down is its up)
 			else below * CFrame.new(0, -0.3, 0)
 		spark.Name = "AbilityOrb"
 		weld(hand, spark, "Hold")

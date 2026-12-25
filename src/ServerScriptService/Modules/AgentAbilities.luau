@@ -62,6 +62,10 @@ export type Kit = {
 	networker: any,
 	cooldown: (Player, string, number) -> (),
 	reveal: (Player, number) -> (), -- shows them on the other team's minimap for that long
+	pickUp: (BasePart, any, string, string?, () -> ()) -> (), -- its owner can take it back (PickUps.add)
+	pickable: (BasePart, boolean) -> (), -- whether they can right now
+	blocksSight: (Vector3, Vector3) -> boolean, -- a wall of flame or water between two points
+	haunt: (any, BasePart, Vector3) -> (), -- sends them off as a ghost
 }
 
 type Target = { character: Model, humanoid: Humanoid, root: BasePart, player: Player? }
@@ -584,7 +588,7 @@ end
 -- (AbilityLooksController: the gadget, its electricity, the spark that runs to whoever it catches, the explosion);
 -- here are only where it is, who it stuns and who its explosion hurts.
 local shockCount = 0
-local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
+local function shock(player: Player, key: string, points: { Vector3 }, hit: CoverBreak.Hit)
 	local info = Config.Shock
 	local this = round
 	shockCount += 1
@@ -609,8 +613,20 @@ local function shock(player: Player, points: { Vector3 }, hit: CoverBreak.Hit)
 		return stuck.Position, stuck.LookVector
 	end
 	sound(stuck.Position, "ShockArc", 1, 1) -- the electric pop
-	while GrenadeService:isLocked(player) and round == this do
-		task.wait(0.1) -- put there by a defender in the buy phase: it only starts to charge when that is over
+	if GrenadeService:isLocked(player) then
+		-- put there by a defender in the buy phase: it only starts to charge when that is over, and can be taken back until then
+		local mark = part({ Size = Vector3.one * 0.6, CFrame = stuck, Transparency = 1 })
+		kit.pickUp(mark, player, "Shock", key, function()
+			mark:Destroy()
+			fx("shockEnd", id, true)
+		end)
+		while GrenadeService:isLocked(player) and round == this and mark.Parent do
+			task.wait(0.1)
+		end
+		if not mark.Parent then
+			return
+		end
+		mark:Destroy()
 	end
 	local function wait(seconds: number)
 		local stop = os.clock() + seconds
@@ -681,7 +697,7 @@ handlers.Shock = function(phase: string, cast: Cast)
 		return
 	end
 	cast.spend(Config.Shock.Cooldown)
-	task.spawn(shock, cast.player, points, hit)
+	task.spawn(shock, cast.player, cast.key, points, hit)
 end
 
 ---------------------------------------------------------------------
@@ -842,6 +858,7 @@ end
 -- Built after the Flame Wall, whose pieces it shares: see "04 Water Wall, the build", further down.
 type WaterPiece = { body: Part } -- invisible: each screen draws the water (AbilityLooksController)
 type Water = {
+	mark: BasePart?, -- where it can be taken back
 	id: string, -- what every screen knows it by
 	key: string,
 	pieces: { WaterPiece },
@@ -1563,6 +1580,13 @@ local function mount(player: Player, key: string, hit: CoverBreak.Hit)
 	body:SetAttribute("DropcamOwner", player.UserId) -- its owner finds it by this if the remote's reference to it hasn't streamed in yet
 	sound(body, "CamOpen", 1, 1.2) -- the lens whirs open
 	setMode(player, cam)
+	-- until it is dropped it can be taken off the wall again
+	kit.pickUp(body, player, "Dropcam", key, function()
+		cams[player] = nil
+		player:SetAttribute("Dropcam", nil)
+		kit.networker:fire(player, "dropcam", nil, nil, nil)
+		body:Destroy()
+	end)
 end
 
 local function land(player: Player, cam: Cam, floor: CoverBreak.Hit)
@@ -1675,6 +1699,7 @@ handlers.Dropcam = function(phase: string, cast: Cast)
 		if cam and cam.mode == "mounted" then
 			-- off the wall: gravity takes it straight down
 			cam.mode = "falling"
+			kit.pickable(cam.body, false)
 			cam.fell = os.clock()
 			cam.velocity = Vector3.zero
 			sound(cam.body, "CamServo", 0.7, 1.5)
@@ -1944,19 +1969,20 @@ local function moving(target: Target): boolean
 	return Vector3.new(relative.X, 0, relative.Z).Magnitude > Config.Scan.Moving
 end
 
-local function reveal(caster: Player, target: Target)
-	local info = Config.Scan
+local function reveal(caster: Player, target: Target, seconds: number?)
+	local shown = seconds or Config.Scan.Reveal
 	-- the caster's team sees a live outline through walls; whoever was caught is told
 	for _, other in Players:GetPlayers() do
 		if other == caster or TeamService:areTeammates(caster, other) then
-			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), info.Reveal)
+			kit.networker:fire(other, "scanned", Bodies.idOfBody(target.character), shown)
 		end
 	end
 	if target.player then
-		kit.networker:fire(target.player, "scannedMe", info.Reveal)
-		kit.reveal(target.player, info.Reveal)
+		kit.networker:fire(target.player, "scannedMe", shown)
+		kit.reveal(target.player, shown)
 	end
 end
+AgentAbilities.reveal = reveal
 
 local SCAN_TOSS = 4 -- studs ahead the Scan's rock lands
 
@@ -2492,6 +2518,9 @@ local function dryUp(player: Player, water: Water)
 		block(piece, false)
 		piece.body:Destroy()
 	end
+	if water.mark then
+		water.mark:Destroy()
+	end
 	fx("waterWallState", water.id, "dry")
 	kit.cooldown(player, water.key, Config.WaterWall.Cooldown)
 end
@@ -2614,6 +2643,13 @@ local function waterWall(player: Player, key: string, hand: Vector3, heading: Ve
 	end
 	if waters[player] == water then
 		water.built = true
+		-- where it begins: lowered, it can be taken back there
+		local mark = part({ Size = Vector3.one, Position = points[1] + Vector3.yAxis, Transparency = 1 })
+		water.mark = mark
+		kit.pickUp(mark, player, "WaterWall", key, function()
+			dryUp(player, water)
+		end)
+		kit.pickable(mark, not water.up)
 	end
 end
 
@@ -2676,6 +2712,9 @@ updateWater = function(player: Player, water: Water, dt: number)
 		return
 	end
 	water.nextCheck = os.clock() + 0.1
+	if water.mark then
+		kit.pickable(water.mark, not water.up)
+	end
 	-- a burst of spray where someone walks through
 	for _, other in Roster.all() do
 		local _, _, root = living(other)

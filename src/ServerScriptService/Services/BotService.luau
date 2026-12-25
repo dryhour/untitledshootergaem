@@ -1344,6 +1344,20 @@ local FITS: { [string]: (Brain, Want) -> (number, Aimed?) } = {
 		local way = flat(want.point - brain.root.Position)
 		return 1, { direction = if way.Magnitude > 1 then way.Unit else brain.root.CFrame.LookVector }
 	end,
+	Eye = function(brain, want) -- sent off toward them; what it sees from there it shows
+		local way = want.point + Vector3.yAxis * 3 - brain.head.Position
+		if way.Magnitude < 12 or way.Magnitude > AbilityConfig.Eye.Reach + AbilityConfig.Eye.Speed * AbilityConfig.Eye.Time then
+			return 0, nil
+		end
+		return 1, { direction = way.Unit }
+	end,
+	Coffin = function(brain, want) -- a wall between it and them, a few steps in front of it
+		local way = flat(want.point - brain.root.Position)
+		if way.Magnitude < AbilityConfig.Coffin.Near + 6 then
+			return 0, nil
+		end
+		return 1, { direction = (way.Unit - Vector3.yAxis * 0.6).Unit }
+	end,
 	FlameArmor = function(brain)
 		return if brain.character:GetAttribute("FlameArmor") then 0 else 1, {}
 	end,
@@ -1683,8 +1697,8 @@ local function throwC4(brain: Brain, point: Vector3): boolean
 	return true
 end
 
--- Puts its bear trap down in front of it. Whether it did.
-local TRAP_REACH = 6
+-- Puts its bear trap down, right under it. Whether it did.
+local TRAP_REACH = 2.5
 local function layTrap(brain: Brain, point: Vector3): boolean
 	local bot = brain.bot
 	local tool = gadgetTool(bot, "BearTrap")
@@ -3534,7 +3548,7 @@ local function layC4(brain: Brain, now: number): boolean
 		go(brain, nil)
 		brain.stopped = true
 	else
-		go(brain, lay.point, 3)
+		go(brain, lay.point, if trap then 1.5 else 3)
 	end
 	brain.look = spot
 	return true

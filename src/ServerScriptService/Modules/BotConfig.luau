@@ -130,6 +130,7 @@ BotConfig.CallOff = {
 --   Flash                         blinds whoever looks at it
 --   Scan                          shows enemies that move
 --   Mud, Shock                    slow whoever is in them
+--   Eye, Coffin                   Ghost's eye, which shows whoever it sees; Graverobber's wall, that comes up in front of it
 --   Shroud, Fog                   Reaper's: a smoke called down on the map, and the low fog that shows who is in it
 --   Crackers, Grenade, Breach     hurt, and drive people off a spot
 --   FlameArmor                    takes one hit
@@ -138,21 +139,21 @@ BotConfig.CallOff = {
 ---------------------------------------------------------------------
 BotConfig.Abilities = {
 	-- attackers, at the way into the site: hide from the spots defenders watch it from
-	Attack = { WaterWall = 1.5, FlameWall = 1.2, Smoke = 1.5, Shroud = 1.5, Flash = 1, Scan = 0.8, Crackers = 0.7, Grenade = 0.5, Breach = 0.5, FlameArmor = 0.6, Nothing = 0.2 },
+	Attack = { WaterWall = 1.5, FlameWall = 1.2, Smoke = 1.5, Shroud = 1.5, Flash = 1, Scan = 0.8, Eye = 1.1, Crackers = 0.7, Grenade = 0.5, Breach = 0.5, FlameArmor = 0.6, Nothing = 0.2 },
 	-- attackers, while the bomb is being planted: hide the planter
-	Plant = { WaterWall = 2, FlameWall = 1.5, Smoke = 2, Shroud = 2, Fog = 0.8, Nothing = 0.3 },
+	Plant = { WaterWall = 2, FlameWall = 1.5, Smoke = 2, Shroud = 2, Fog = 0.8, Coffin = 1.5, Nothing = 0.3 },
 	-- attackers, while someone is defusing: never anything that hides them
 	StopDefuse = { Crackers = 2, Grenade = 2, Breach = 1.5, Flash = 0.7, Shock = 0.2 },
 	-- defenders, with attackers coming in: hold them up
-	Hold = { Mud = 1.5, Fog = 1.5, Shroud = 0.5, Crackers = 1.2, FlameWall = 1, WaterWall = 0.7, Shock = 0.7, Smoke = 0.5, Flash = 0.8, Grenade = 1, Breach = 0.6, Scan = 0.6, Nothing = 0.4 },
+	Hold = { Mud = 1.5, Fog = 1.5, Coffin = 0.9, Eye = 0.8, Shroud = 0.5, Crackers = 1.2, FlameWall = 1, WaterWall = 0.7, Shock = 0.7, Smoke = 0.5, Flash = 0.8, Grenade = 1, Breach = 0.6, Scan = 0.6, Nothing = 0.4 },
 	-- defenders, on their way to the planted bomb
-	Retake = { Flash = 1.3, Scan = 1.2, Smoke = 0.8, Shroud = 0.9, WaterWall = 0.8, FlameWall = 0.8, Grenade = 0.8, Crackers = 1, Breach = 0.6, FlameArmor = 0.8, Nothing = 0.3 },
+	Retake = { Flash = 1.3, Scan = 1.2, Eye = 1.3, Smoke = 0.8, Shroud = 0.9, WaterWall = 0.8, FlameWall = 0.8, Grenade = 0.8, Crackers = 1, Breach = 0.6, FlameArmor = 0.8, Nothing = 0.3 },
 	-- defenders, about to defuse: hide from where attackers watch the bomb
-	Defuse = { WaterWall = 2, Smoke = 2, Shroud = 2, FlameWall = 1.5, Nothing = 0.2 },
+	Defuse = { WaterWall = 2, Smoke = 2, Shroud = 2, Coffin = 1.7, FlameWall = 1.5, Nothing = 0.2 },
 	-- anyone, in a gunfight
 	Fight = { FlameArmor = 1.5, Shock = 1, Grenade = 0.8, Flash = 0.7, Crackers = 0.6, Mud = 0.5, Breach = 0.5, Nothing = 1.5 },
 	-- anyone, in a gunfight with LowHealth or less
-	Losing = { Smoke = 2, FlameArmor = 2, Flash = 1.2, Shock = 0.5, Nothing = 0.5 },
+	Losing = { Coffin = 1.5, Smoke = 2, FlameArmor = 2, Flash = 1.2, Shock = 0.5, Nothing = 0.5 },
 	-- anyone, with hurt teammates close by
 	Heal = { Soothe = 1 },
 }

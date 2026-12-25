@@ -20,6 +20,7 @@ local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChil
 local BombController = require(script.Parent.BombController)
 local MatchController = require(script.Parent.MatchController)
 local MouseController = require(script.Parent.MouseController)
+local PickUpController = require(script.Parent.PickUpController)
 
 local SpectateController = require(script.Parent.SpectateController)
 local ZiplineController = require(script.Parent.ZiplineController)
@@ -180,6 +181,9 @@ local function update()
 	if spike then
 		prompt = `{Keybinds.label("PickUp")}  PICK UP BOMB`
 	end
+	if not prompt and not MouseController.free then
+		prompt = PickUpController:offering()
+	end
 	local zip = if MouseController.free or prompt then nil else ZiplineController:offering()
 	if zip == "ride" then
 		prompt = `{Keybinds.label("PickUp")}  RIDE ZIPLINE`
@@ -206,7 +210,7 @@ end
 
 -- Whether there is something at our feet to pick up (for the button on the screen).
 function InventoryController.offering(_self): boolean
-	return offered ~= nil or BombController:canPickUp() or ZiplineController:offering() == "ride"
+	return offered ~= nil or BombController:canPickUp() or PickUpController:offering() ~= nil or ZiplineController:offering() == "ride"
 end
 
 function InventoryController.init(self)
@@ -277,6 +281,8 @@ function InventoryController.start(self)
 			self.networker:fire("pickup", offered)
 		elseif usable() and BombController:canPickUp() then
 			BombController:pickUp()
+		elseif usable() and PickUpController:take() then
+			return -- something of ours, back in the hand
 		elseif usable() then
 			ZiplineController:ride()
 		end

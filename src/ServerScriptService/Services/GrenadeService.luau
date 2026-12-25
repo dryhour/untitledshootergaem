@@ -46,7 +46,7 @@ local blasts: { { id: number, position: Vector3, radius: number? } } = {} -- tha
 
 local smokes: { [number]: { position: Vector3, ends: number, owner: Player } } = {} -- clouds still up
 
-local GrenadeService = { onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())? } -- flashed: set by AbilityService, which knows who is blinded
+local GrenadeService = { onBang = nil :: ((Vector3, Player) -> ())?, flashed = nil :: ((Vector3, Player) -> ())?, blasted = nil :: ((Vector3) -> ())? } -- flashed: set by AbilityService, which knows who is blinded; blasted: by CoffinWall, which a blast breaks
 
 local function build(smoke: boolean, flash: boolean?): Tool
 	local tool = Instance.new("Tool")
@@ -136,6 +136,9 @@ end
 -- `reach`: for a smaller blast (the drone's), how far it hurts instead of DamageRadius; the full-damage middle
 -- shrinks with it.
 function GrenadeService.damage(_self, position: Vector3, thrower: Player, scale: number?, weapon: string?, reach: number?)
+	if GrenadeService.blasted then
+		GrenadeService.blasted(position)
+	end
 	local outer = reach or Config.DamageRadius
 	local inner = if reach then reach * Config.FullRadius / Config.DamageRadius else Config.FullRadius
 	local characters = {}

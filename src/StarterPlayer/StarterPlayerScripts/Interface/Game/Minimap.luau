@@ -453,9 +453,56 @@ local function drawBox()
 	end
 end
 
+-- A ring on the map: how far what is being placed will reach round `center`. Shown while asked for each frame.
+local previewRound = { frame = nil :: Frame?, center = Vector3.zero, radius = 0, asked = -math.huge }
+function Minimap.previewRing(center: Vector3, radius: number, color: Color3)
+	if not holder then
+		return
+	end
+	local ring = previewRound.frame
+	if not ring then
+		local new = Instance.new("Frame")
+		new.Name = "AbilityPreviewRing"
+		new.AnchorPoint = Vector2.new(0.5, 0.5)
+		new.BackgroundTransparency = 0.85
+		new.BorderSizePixel = 0
+		new.ZIndex = 4
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = new
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 2
+		stroke.Parent = new
+		new.Parent = holder
+		previewRound.frame = new
+		ring = new
+	end
+	(ring :: Frame).BackgroundColor3 = color;
+	((ring :: Frame):FindFirstChildOfClass("UIStroke") :: UIStroke).Color = color
+	previewRound.center, previewRound.radius, previewRound.asked = center, radius, os.clock()
+end
+
+local function drawRing()
+	local ring = previewRound.frame
+	if not ring then
+		return
+	end
+	ring.Visible = os.clock() - previewRound.asked < 0.15
+	if ring.Visible then
+		local size = holder.AbsoluteSize
+		local at, side = place(previewRound.center), place(previewRound.center + Vector3.xAxis * previewRound.radius)
+		local across = Vector2.new((side.X.Scale - at.X.Scale) * size.X, (side.Y.Scale - at.Y.Scale) * size.Y).Magnitude * 2
+		ring.Position, ring.Size = at, UDim2.fromOffset(across, across)
+	end
+end
+
 -- The ability was put away: its line and outline go now, not when they stop being asked for.
 function Minimap.clearPreview()
 	previewAsked, boxAsked = -math.huge, -math.huge
+	previewRound.asked = -math.huge
+	if previewRound.frame then
+		previewRound.frame.Visible = false
+	end
 	for _, line in boxLines do
 		line.Visible = false
 	end
@@ -466,6 +513,7 @@ end
 
 local function drawPreview()
 	drawBox()
+	drawRing()
 	local line, tip = previewLine, previewEnd
 	if not line or not tip then
 		return

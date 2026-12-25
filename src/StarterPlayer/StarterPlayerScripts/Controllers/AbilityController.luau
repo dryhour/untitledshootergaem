@@ -29,6 +29,8 @@ local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 local Aim = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityAim"))
 local BearTrapController = require(script.Parent.BearTrapController)
 local BodyViewController = require(script.Parent.BodyViewController)
+local GhostController = require(script.Parent.GhostController)
+local PickUpController = require(script.Parent.PickUpController)
 local MouseController = require(script.Parent.MouseController)
 local RoundController = require(script.Parent.RoundController)
 local SpectateController = require(script.Parent.SpectateController)
@@ -45,6 +47,7 @@ local USES: { [string]: { Scale: number, Sends: number, Ends: number, Sound: str
 	Drone = { Scale = GadgetPose.DroneScale, Sends = GadgetPose.SetDown, Ends = GadgetPose.SetDown + 0.3, Sound = "DroneSet" },
 	C4 = { Scale = GadgetPose.C4Scale, Sends = GadgetPose.TossRelease, Ends = GadgetPose.TossTime, Sound = "GrenadeToss" },
 	-- (its hands stay on it while it opens; the tool goes then, or it wasn't put down after all)
+	-- the button is held until it is down: let go of sooner, it stays in hand (letGo)
 	BearTrap = { Scale = GadgetPose.TrapScale, Sends = GadgetPose.TrapDown, Ends = GadgetPose.TrapDown + Config.BearTrap.Open + 1, Sound = "TrapSet" },
 	Detonator = { Scale = GadgetPose.DetonatorScale, Sends = 0.05, Ends = GadgetPose.PressTime, Sound = "C4Press" },
 }
@@ -75,6 +78,8 @@ local moving = Vector2.zero
 local nextSteer = 0
 local endsAt = 0
 local walkSpeed = 20
+local haunting = false -- it is our ghost (AbilityConfig.Experience), not a drone: it heads forward by itself
+local heading, turning = Vector3.zAxis, 0 -- which way, and how fast it is coming round
 local walk: DroneWalk.State? = nil -- our own copy of the walk, a little ahead of the server's: the view follows it
 local nextJump = 0
 local saved: { fogStart: number, fogEnd: number, fogColor: Color3, atmospheres: { Atmosphere } }? = nil
@@ -212,7 +217,7 @@ end
 
 -- The drone sees only Vision studs: fog closes in (the sky's haze is put aside meanwhile, as it hides fog).
 local function shortSight(on: boolean)
-	if on and not saved then
+	if on and not saved and not haunting then
 		local atmospheres = {}
 		for _, child in Lighting:GetChildren() do
 			if child:IsA("Atmosphere") then
@@ -235,7 +240,7 @@ local function shortSight(on: boolean)
 		saved = nil
 	end
 	if droneGui then
-		droneGui.Enabled = on
+		droneGui.Enabled = on and not haunting
 	end
 end
 
@@ -273,6 +278,7 @@ local function stopFlying()
 	piloting = false
 	walk = nil
 	shortSight(false)
+	GhostController:view(nil)
 	if not was then
 		return
 	end
@@ -303,8 +309,9 @@ end
 
 local function takeControl(part: BasePart)
 	craft = part
-	walk = DroneWalk.new(part.Position)
+	walk = DroneWalk.new(if haunting then part.Position - Vector3.yAxis * (Config.Experience.Up - DroneWalk.HALF) else part.Position)
 	local look = part.CFrame.LookVector
+	heading, turning = Vector3.new(look.X, 0, look.Z).Unit, 0
 	yaw, pitch = math.atan2(-look.X, -look.Z), 0
 	camera.CameraType = Enum.CameraType.Scriptable
 end
@@ -343,14 +350,36 @@ local function bend(dt: number)
 	turned = turn
 end
 
--- Whether the buy phase keeps us from using what is in hand. Defenders can throw their C4 in it already, only not set it
--- off (AbilityService).
+-- Whether the buy phase keeps us from using what is in hand. A bear trap can be put down in it already, and defenders can
+-- throw their C4, only not set it off (AbilityService).
 local function tooEarly(): boolean
 	local team = player.Team
-	if Config.PlacedEarly[kind] and team and team.Name == "Defenders" then
+	if Config.AnyoneEarly[kind] or (Config.PlacedEarly[kind] and team and team.Name == "Defenders") then
 		return false
 	end
 	return RoundController:refuseThrow()
+end
+
+-- Where a bear trap would go: on the floor right under us, facing the way we look.
+local function trapFrame(root: BasePart): CFrame?
+	local spot, facing = Aim.trapSpot(root.Position, camera.CFrame.LookVector, root.CFrame.LookVector)
+	if not spot then
+		return nil
+	end
+	return CFrame.lookAlong(spot.Position, (facing - spot.Normal * facing:Dot(spot.Normal)).Unit, spot.Normal)
+end
+
+-- The button is up again, or the right one down, with the bear trap not on the floor yet: it stays in hand.
+local function letGo()
+	local use = using
+	if not use or use.kind ~= "BearTrap" or use.sent then
+		return
+	end
+	if use.root then
+		stoop(use.root, nil)
+	end
+	using = nil
+	AbilityController.networker:fire("startGadget", true)
 end
 
 -- The button with a gadget in hand: the hands do it, and the server hears of it when they have (step).
@@ -368,17 +397,13 @@ local function press()
 		local up = math.asin(math.clamp(eye.LookVector.Y, -1, 1))
 		new.turn = math.max(up + math.rad(GadgetPose.DipPitch), 0)
 	elseif kind == "BearTrap" then
-		local _, head, root = living()
-		if not head or not root or root.AssemblyLinearVelocity.Y > 6 or root:GetAttribute("Trapped") then
-			return
+		local _, _, root = living()
+		local spot = if root then trapFrame(root) else nil
+		if not root or not spot or math.abs(root.AssemblyLinearVelocity.Y) > 6 or root:GetAttribute("Trapped") then
+			return -- no floor under us: it stays in hand
 		end
-		local spot, facing = Aim.trapSpot(head.Position, camera.CFrame.LookVector, root.CFrame.LookVector)
-		if not spot then
-			return -- no floor in front of us: it stays in hand
-		end
-		local ahead = (facing - spot.Normal * facing:Dot(spot.Normal)).Unit
-		new.spot, new.root = CFrame.lookAlong(spot.Position, ahead, spot.Normal), root
-		stoop(root, spot.Position)
+		new.spot, new.root = spot, root
+		stoop(root, spot.Position + spot.LookVector * 0.6) -- (right under us we would look between our own feet)
 	end
 	using = new
 	AbilityController.networker:fire("startGadget")
@@ -429,8 +454,8 @@ function AbilityController.handled(_self, id: number, what: string, at: Vector3?
 	end
 end
 
--- Called by AbilityService: pilot this for `seconds`, or with nil stop.
-function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed: number?)
+-- Called by AbilityService: pilot this for `seconds`, or with nil stop. `ghost`: it is our own (Experience).
+function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed: number?, ghost: boolean?)
 	if not part and seconds <= 0 then
 		stopFlying()
 		return
@@ -440,6 +465,7 @@ function AbilityController.pilot(_self, part: BasePart?, seconds: number, speed:
 		return
 	end
 	straighten()
+	haunting = ghost == true
 	BodyViewController:enter("Drone")
 	root:SetAttribute("Busy", true)
 	piloting = true
@@ -455,7 +481,7 @@ end
 
 local function jump()
 	local state = walk
-	if not craft or not state or os.clock() < nextJump then
+	if not craft or not state or haunting or os.clock() < nextJump then
 		return
 	end
 	if DroneWalk.jump(state, Config.Drone.Jump) then
@@ -533,11 +559,22 @@ end
 
 local function update(dt: number)
 	local left = math.max(endsAt - os.clock(), 0)
-	showAbilities(if piloting then `DRONE {math.ceil(left)}s` else nil)
+	showAbilities(if piloting then `{if haunting then "EXPERIENCE" else "DRONE"} {math.ceil(left)}s` else nil)
 	local now = os.clock()
 	step(now)
 	bend(dt)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if MouseController.free then
+		letGo()
+	end
+	-- the bear trap in our hand: where it would go, until it is there
+	local trap = kind == "BearTrap" and viewmodel ~= nil and root ~= nil and not piloting and not MouseController.free
+	local down = using
+	if trap and root and not (down and down.sent) then
+		BearTrapController:holding(true, if down then down.spot else trapFrame(root), if down then math.clamp((now - down.at) / USES.BearTrap.Sends, 0, 1) else nil)
+	else
+		BearTrapController:holding(false)
+	end
 	if viewmodel then
 		local lowered, moved = motion:step(dt, root, 0)
 		local use = using
@@ -575,7 +612,7 @@ local function update(dt: number)
 	local mouse = Vector2.zero
 	if not MouseController.free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		mouse = Look.delta() * Sensitivity.look() * Sensitivity.PerPixel * Config.Drone.Look
+		mouse = Look.delta() * Sensitivity.look() * Sensitivity.PerPixel * (if haunting then Config.Experience.Look else Config.Drone.Look)
 	end
 	yaw -= mouse.X
 	pitch = math.clamp(pitch - mouse.Y, -1.3, 1.3)
@@ -584,6 +621,29 @@ local function update(dt: number)
 		if piece:IsA("BasePart") then
 			piece.LocalTransparencyModifier = 1
 		end
+	end
+	if haunting then
+		-- a ghost runs on by itself; it comes round, late, to where the mouse has turned, and our view with it
+		local info = Config.Experience
+		local ahead = math.atan2(-heading.X, -heading.Z)
+		local off = (yaw - ahead + math.pi) % (2 * math.pi) - math.pi
+		yaw = ahead + math.clamp(off, -1.5, 1.5) -- (never so far that it would turn the other way)
+		local want = CFrame.fromOrientation(0, yaw, 0).LookVector
+		heading, turning = DroneWalk.haunt(heading, turning, want, info, dt)
+		DroneWalk.step(state, heading, walkSpeed, Config.Drone.Gravity, dt, GrenadeFlight.params())
+		local real = part.Position - Vector3.yAxis * (info.Up - DroneWalk.HALF)
+		if (real - state.position).Magnitude > 12 then
+			state.position, state.fall = real, 0
+		else
+			state.position = state.position:Lerp(real, math.min(dt, 1))
+		end
+		camera.CFrame = CFrame.lookAlong(state.position + Vector3.yAxis * (info.Eyes - DroneWalk.HALF), heading) * CFrame.Angles(pitch, 0, 0) * CFrame.Angles(0, 0, turning * 0.05)
+		if os.clock() >= nextSteer then
+			nextSteer = os.clock() + STEER_EVERY
+			AbilityController.networker:fire("steer", heading, want)
+		end
+		GhostController:view(left)
+		return
 	end
 	local facing = CFrame.fromOrientation(pitch, yaw, 0)
 	-- along the floor, any way: W and S along where we look, A and D across it
@@ -641,6 +701,9 @@ function AbilityController.init(self)
 	BearTrapController.connect(function(...)
 		self.networker:fire(...)
 	end)
+	PickUpController.connect(function(...)
+		self.networker:fire(...)
+	end)
 end
 
 function AbilityController.start(_self)
@@ -662,9 +725,12 @@ function AbilityController.start(_self)
 			AgentAim.release(key)
 		end)
 	end
-	action(context, "Gadget", { "Fire", Enum.KeyCode.ButtonR2 }).Pressed:Connect(function()
+	action(context, "GadgetCancel", { "Aim", Enum.KeyCode.ButtonL2 }).Pressed:Connect(letGo)
+	local gadget = action(context, "Gadget", { "Fire", Enum.KeyCode.ButtonR2 })
+	gadget.Released:Connect(letGo)
+	gadget.Pressed:Connect(function()
 		if piloting then
-			AbilityController.networker:fire("blowDrone") -- the same button that sent it out sets it off
+			AbilityController.networker:fire("blowDrone") -- the same button that sent it out sets it off (and calls our ghost back)
 			return
 		end
 		press()

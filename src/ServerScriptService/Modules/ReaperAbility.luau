@@ -82,7 +82,7 @@ AgentAbilities.handlers.Shroud = function(phase: string, cast: AgentAbilities.Ca
 	local character = player.Character
 	local floor = Aim.floorAt(spot)
 	local feet = Aim.feet(cast.root, character and character:FindFirstChildOfClass("Humanoid"))
-	if not floor or not Aim.mapCheck(feet, floor.Position, 4, info) or not Aim.clearAbove(floor.Position) then
+	if not floor or not Aim.mapCheck(feet, floor.Position, 4, info) or not Aim.clearAbove(floor.Position, info.Anywhere) then
 		return
 	end
 	cast.spend(nil)
@@ -209,7 +209,7 @@ AgentAbilities.handlers.Fog = function(phase: string, cast: AgentAbilities.Cast)
 	if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" or not (math.abs(direction.Magnitude - 1) < 0.01) or not ((origin - cast.head.Position).Magnitude < 8) then
 		return
 	end
-	local spot = Aim.standSpot(cast.head.Position, direction, info.Reach)
+	local spot = Aim.standSpot(origin, direction, info.Reach)
 	if not spot then
 		return
 	end
@@ -248,13 +248,16 @@ AgentAbilities.handlers.Fog = function(phase: string, cast: AgentAbilities.Cast)
 		once = AgentAbilities.borrowed(player, cast.key),
 	}
 	fogs[player] = new
+	kit.pickUp(body, player, "Fog", cast.key, function()
+		clear(player, new)
+	end)
 	player:SetAttribute("FogLeft", info.Supply)
 	player:SetAttribute("FogOn", false)
 	kit.networker:fireAll("handled", Bodies.idOf(player), "Fog", spot)
 	fx("sound", spot, "GrenadeBounce", 0.8, 0.7, 60)
 	local this = round
 	task.delay(info.Delay, function()
-		-- (put there by a defender in the buy phase, it only starts when that is over: the barriers would hold it in)
+		-- (put there in the buy phase, it only starts when that is over: the barriers would hold it in)
 		while GrenadeService:isLocked(player) and round == this and fogs[player] == new do
 			task.wait(0.1)
 		end

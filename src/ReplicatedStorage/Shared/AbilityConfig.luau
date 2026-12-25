@@ -6,7 +6,12 @@ return {
 	-- What defenders may already put down in the buy phase. It does nothing until the phase is over: the Water Wall lies
 	-- lowered, the Shock sticks but doesn't charge, the C4 can't be set off, a bear trap catches nobody and the fog stays in
 	-- its canister. (The Dropcam is like that for both sides.)
-	PlacedEarly = { WaterWall = true, Shock = true, C4 = true, BearTrap = true, Fog = true } :: { [string]: boolean },
+	PlacedEarly = { WaterWall = true, Shock = true, C4 = true } :: { [string]: boolean },
+	-- The same, but for both sides.
+	AnyoneEarly = { BearTrap = true, Fog = true, Coffin = true } :: { [string]: boolean },
+	-- Taking back what was put down (Modules/PickUps): from at most Reach studs away. An ability taken back outside the buy
+	-- phase can be used again after Cooldown.
+	PickUp = { Reach = 9, Cooldown = 15 },
 	-- Fragger 1
 	-- Voltage Rift: Range from the feet to the landing, Rise = most it can go up or down (one tower level).
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
@@ -147,20 +152,35 @@ return {
 	-- times Damage: cover breaks, and close up it kills.
 	Dropcam = { Reach = 35, Fuse = 6, Damage = 1, Speed = 14, Turn = 8, Cooldown = 25 },
 	-- Sentinel 2 (Graverobber)
-	-- Graverob: takes every ability a dead enemy within Reach studs had. They go in a stack on the other key, in the order
-	-- they were taken; each can be used once, the next one Between seconds after the last.
+	-- Graverob: takes every ability a dead enemy within Reach studs had. They take its own place on the key, one after the other;
+	-- each can be used once, the next one Between seconds after the last. It is back when they have all been used, and only
+	-- then can she take more.
 	Graverob = { Signature = true, Reach = 9, Cooldown = 1, Between = 15 },
 	-- The bear trap: Open seconds from being put down until it is open (she is held there that long). An enemy whose feet
 	-- come within Wide and Deep studs of its middle, along its jaws and across them, and no more than High over the floor,
 	-- loses Damage and is stuck until they have pulled it off, Pry seconds of holding Use. A bullet sets it off. Shut on
 	-- nobody it lies there Fade seconds more.
 	BearTrap = { Open = 1.1, Wide = 1.7, Deep = 1.4, High = 1.3, Damage = 25, Pry = 2, Fade = 4 },
+	-- Coffin: a wall of grave dirt that comes up out of the floor in Rise seconds, at most Reach studs away and no nearer than
+	-- Near: Wide, High and Deep studs (lower under a ceiling, but not under Least). Enemies' bullets take its Health; a blast
+	-- within Blast studs breaks it.
+	Coffin = { Reach = 14, Near = 4.5, Wide = 10, High = 8, Deep = 1.8, Least = 3, Rise = 0.7, Health = 350, Blast = 9 },
+	-- Initiator 3 (Ghost)
+	-- Eye: a white orb that floats off the way they look for Time seconds at Speed studs a second, hangs there Stay seconds and
+	-- is gone. Every enemy it can see within Reach studs is outlined for Reveal seconds.
+	Eye = { Signature = true, Speed = 32, Time = 1, Stay = 0.7, Reach = 75, Reveal = 3, Cooldown = 35 },
+	-- Experience: they leave their body where it stands for Time seconds and look round as a ghost, which only goes forward, at
+	-- Speed (running is 25), and comes round to where they look late (Lag: how quickly it takes up a turn) and slowly (at most
+	-- Turn radians a second). Shooting the ghost hurts them, as shooting their body does. Size: what is shot at; Up: its middle and Eyes: its eyes, over
+	-- where it walks.
+	Experience = { Time = 4, Speed = 38, Turn = 1.9, Lag = 3, Look = 1, Size = Vector3.new(2.2, 5, 1.6), Up = 2.4, Eyes = 4.2 },
 	-- Controller 2 (Reaper)
 	-- Shroud: one smoke grenade's cloud (GrenadeConfig), marked on the map as Fire Crackers are; it goes up Delay seconds after.
-	Shroud = { Reach = 100, Climb = 40, Marks = 1, Radius = 13, Delay = 0.7 },
+	-- Anywhere: only the middle of it needs room, however narrow it is round that.
+	Shroud = { Anywhere = true, Reach = 100, Climb = 40, Marks = 1, Radius = 13, Delay = 0.7 },
 	-- Fog: a canister stood on the floor at most Reach studs away, which takes Health damage. After Delay a low white fog runs
 	-- out of it at Speed, up to Radius studs along the floor, round walls; it is High studs deep (whoever stands in it that
 	-- low is in it) and drawn in patches Cell studs apart. Supply = seconds it can be pink on a full tank, when it shows
 	-- the enemies in it; white, an empty one fills again in Recharge seconds. Least and Toggle as the Water Wall's.
-	Fog = { Reach = 8, Health = 80, Delay = 0.6, Radius = 20, Cell = 5, Speed = 12, High = 3.5, Supply = 5, Recharge = 20, Least = 2, Toggle = 1 },
+	Fog = { Reach = 12, Health = 80, Delay = 0.6, Radius = 20, Cell = 5, Speed = 12, High = 3.5, Supply = 5, Recharge = 20, Least = 2, Toggle = 1 },
 }

@@ -162,6 +162,7 @@ local EMOTES: { [string]: Emote } = {
 	},
 	Anchor2 = { Shows = {}, Clear = function() end }, -- (nothing made for these two yet)
 	Smokes2 = { Shows = {}, Clear = function() end },
+	Scanner2 = { Shows = {}, Clear = function() end },
 }
 
 local player = Players.LocalPlayer

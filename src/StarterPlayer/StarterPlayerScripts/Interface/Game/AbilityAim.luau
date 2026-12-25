@@ -57,11 +57,13 @@ local NAMES = {
 	Breach = "BREACH",
 	Grapple = "GRAPPLE",
 	Graverob = "GRAVEROB",
-	Stolen = "NOTHING STOLEN", -- a Graverobber's other key, with nothing on it
+	Coffin = "COFFIN",
+	Eye = "EYE",
+	Experience = "EXPERIENCE",
 	Shroud = "SHROUD",
 	Fog = "GROUND FOG",
 }
-local INSTANT = { FlameArmor = true, Graverob = true } -- go off on the key, no orb
+local INSTANT = { FlameArmor = true, Graverob = true, Experience = true } -- go off on the key, no orb
 local OLD = { Breach = true } -- one use a charge; aimed only by where you look
 local ORB_COLORS = {
 	Rift = Color3.fromHex("00D9FF"),
@@ -113,8 +115,8 @@ HANDS.RiftLeft = ViewmodelController.gripPose(
 HANDS.Right = ViewmodelController.gripPose(Vector3.new(0.5, 0.05, 0.05), Vector3.new(0.35, -0.6, 0.8), Vector3.new(-0.2, 1, 0.5))
 HANDS.Left = ViewmodelController.gripPose(Vector3.new(-0.5, 0.05, 0.05), Vector3.new(-0.35, -0.6, 0.8), Vector3.new(0.2, 1, 0.5))
 -- What is held in the right hand alone: Size, this times how big it is; Face, the way it is turned; Hand, where the palm
--- is on it; At, where it is, in camera space.
-type Hold = { Size: number, Face: CFrame, Hand: CFrame, At: CFrame }
+-- is on it; At, where it is, in camera space. Look: what it is, of GadgetLooks.
+type Hold = { Size: number, Face: CFrame, Hand: CFrame, At: CFrame, Look: string? }
 local PALM = CFrame.new(0.5, -0.7, -1.9) * CFrame.Angles(math.rad(10), math.rad(3), 0)
 local HOLDS: { [string]: Hold } = {
 	Shock = { -- flat on the palm, its coil up and toward us
@@ -149,6 +151,41 @@ local HOLDS: { [string]: Hold } = {
 	},
 }
 HOLDS.Mud, HOLDS.Scan = HOLDS.Rock, HOLDS.Rock
+HOLDS.Shroud = { -- a smoke grenade, stood in the hand
+	Look = "Smoke",
+	Size = 0.75,
+	Face = CFrame.Angles(math.rad(-6), math.rad(20), math.rad(4)),
+	Hand = ViewmodelController.gripPose(Vector3.new(0.22, -0.02, 0.06), Vector3.new(0.4, -0.5, 0.8), Vector3.new(-0.3, 1, 0.3)),
+	At = CFrame.new(0.5, -0.85, -1.9) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+}
+HOLDS.Airstrike = { -- the radio it is called in on, its screen to us
+	Look = "StrikeRadio",
+	Size = 0.85,
+	Face = CFrame.Angles(math.rad(-8), math.rad(-14), 0),
+	Hand = ViewmodelController.gripPose(Vector3.new(0.3, -0.24, -0.05), Vector3.new(0.4, -0.5, 0.8), Vector3.new(-0.2, 1, 0.3)),
+	At = CFrame.new(0.42, -0.75, -1.75) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+}
+HOLDS.Crackers = { -- the bundle, its fuse up
+	Look = "FireCrackers",
+	Size = 0.75,
+	Face = CFrame.Angles(math.rad(-6), math.rad(25), 0),
+	Hand = ViewmodelController.gripPose(Vector3.new(0.3, -0.16, 0.02), Vector3.new(0.45, -0.5, 0.75), Vector3.new(-0.3, 1, 0.3)),
+	At = CFrame.new(0.5, -0.85, -1.9) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+}
+HOLDS.Coffin = { -- a skull on the palm, looking back at us
+	Look = "Skull",
+	Size = 0.8,
+	Face = CFrame.Angles(math.rad(-22), math.rad(166), 0),
+	Hand = ViewmodelController.gripPose(Vector3.new(0.12, -0.34, 0.06), Vector3.new(0.4, -0.4, 0.85), Vector3.new(0.7, 0.7, 0.1)),
+	At = CFrame.new(0.48, -0.8, -1.85) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+}
+HOLDS.Eye = { -- the little ghost, over the palm
+	Look = "GhostOrb",
+	Size = 0.55,
+	Face = CFrame.Angles(math.rad(-22), math.rad(160), 0),
+	Hand = ViewmodelController.gripPose(Vector3.new(0.12, -0.42, 0.06), Vector3.new(0.4, -0.4, 0.85), Vector3.new(0.7, 0.7, 0.1)),
+	At = CFrame.new(0.48, -0.65, -1.9) * CFrame.Angles(math.rad(10), math.rad(3), 0),
+}
 local STEER_EVERY = 0.05
 
 local AbilityAim = {}
@@ -308,10 +345,10 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
--- Whether the buy phase holds `name` back. The Dropcam can always be put up, and defenders can put some more down
--- (AbilityService: it does nothing until the phase is over).
+-- Whether the buy phase holds `name` back. The Dropcam can always be put up, some things put down (AnyoneEarly) and by
+-- defenders some more (AbilityService: it does nothing until the phase is over).
 local function heldBack(name: any): boolean
-	if name == "Dropcam" or not RoundController:isBuying() then
+	if name == "Dropcam" or not RoundController:isBuying() or (type(name) == "string" and Config.AnyoneEarly[name]) then
 		return false
 	end
 	local team = player.Team
@@ -323,7 +360,7 @@ end
 -- map: that can be opened and marked, only not launched (launchMarks).
 local function ready(key: string): boolean
 	local name = player:GetAttribute("Ability" .. key)
-	if name == "Stolen" or (not MAPPED[name] and heldBack(name)) then
+	if not MAPPED[name] and heldBack(name) then
 		return false
 	end
 	if player:GetAttribute("FreeAbilities") then
@@ -483,7 +520,7 @@ end
 
 -- A gadget's own model (the Dropcam, the canister), all in the preview's white, copied each time.
 local ghosts: { [string]: MeshPart } = {}
-local function gadgetGhost(name: string, frame: CFrame)
+local function gadgetGhost(name: string, frame: CFrame, size: Vector3?)
 	if not ghosts[name] then
 		local model = GadgetLooks.model(name)
 		if not model then
@@ -497,7 +534,11 @@ local function gadgetGhost(name: string, frame: CFrame)
 		ghosts[name] = model
 	end
 	local copy = ghosts[name]:Clone()
-	copy:PivotTo(frame)
+	if size then
+		GadgetLooks.coffin(copy, frame, size)
+	else
+		copy:PivotTo(frame)
+	end
 	copy.Parent = preview
 end
 
@@ -635,10 +676,12 @@ local function drawPreview(name: string)
 		-- placed on the map; on the floor itself, for us only, where each mark and the cursor are
 		for _, mark in marks do
 			ring(mark.position + Vector3.yAxis * 0.05, MAPPED[name].Radius, if mark.ok then GUIDE else BAD, 0.35)
+			Minimap.previewRing(mark.position, MAPPED[name].Radius, if mark.ok then GUIDE else BAD)
 		end
 		local spot = hover
 		if spot and spot.ok and not spot.over then
 			ring(spot.position + Vector3.yAxis * 0.05, MAPPED[name].Radius, GUIDE, 0.7)
+			Minimap.previewRing(spot.position, MAPPED[name].Radius, GUIDE)
 		end
 	elseif name == "WaterWall" then
 		local level = Aim.flat(direction)
@@ -654,13 +697,31 @@ local function drawPreview(name: string)
 			target = { origin, direction }
 		end
 	elseif name == "Fog" then
-		local spot = Aim.standSpot(head.Position, direction, Config.Fog.Reach)
+		local spot = Aim.standSpot(origin, direction, Config.Fog.Reach)
 		if spot then
 			gadgetGhost("FogCanister", CFrame.lookAlong(spot, Aim.flat(direction) or Vector3.zAxis)) -- where it will stand
-			ring(spot + Vector3.yAxis * 0.05, 1.2, GUIDE)
+			ring(spot + Vector3.yAxis * 0.08, Config.Fog.Radius, GUIDE, 0.35) -- and how far the fog gets, here and on the map
 			Minimap.preview(feet, spot, GUIDE)
+			Minimap.previewRing(spot, Config.Fog.Radius, GUIDE)
 			target = { origin, direction }
 		end
+	elseif name == "Coffin" then
+		local foot, size = Aim.coffinSpot(origin, direction, root.CFrame.LookVector)
+		if foot then
+			gadgetGhost("CoffinWall", foot, size)
+			local half = foot.RightVector * size.X / 2
+			Minimap.preview(foot.Position - half, foot.Position + half, GUIDE)
+			target = { origin, direction }
+		end
+	elseif name == "Eye" then
+		-- the way it floats, as far as the first wall
+		local way = direction * Config.Eye.Speed * Config.Eye.Time
+		local wall = workspace:Spherecast(origin, 0.6, way, Aim.params())
+		local far = origin + direction * (if wall then math.max(wall.Distance - 0.2, 0) else way.Magnitude)
+		line(origin + direction * 2 - Vector3.yAxis * 0.6, far, 0.08)
+		gadgetGhost("GhostOrb", CFrame.lookAlong(far, direction))
+		Minimap.preview(feet, far, GUIDE)
+		target = { origin, direction }
 	elseif name == "Dropcam" then
 		local hit = Aim.wall(origin, direction, Config.Dropcam.Reach)
 		if hit then
@@ -691,6 +752,7 @@ local function drawPreview(name: string)
 			local at = floor.Position
 			ring(at + Vector3.yAxis * 0.05, 0.6, GUIDE)
 			Minimap.preview(feet, at, GUIDE) -- and on the map
+			Minimap.previewRing(at, Config.Mud.Radius, GUIDE)
 			-- the splash area, stopping at the platform's edges
 			local params = Aim.params()
 			local radius = Config.Mud.Radius
@@ -810,6 +872,7 @@ local function takeOut(key: string, name: string, previous: Tool?)
 		elseif name == "Shock" then GadgetLooks.model("ShockTrap")
 		elseif name == "Dropcam" then GadgetLooks.model("Dropcam")
 		elseif name == "Fog" then GadgetLooks.model("FogCanister")
+		elseif HOLDS[name] and HOLDS[name].Look then GadgetLooks.model(HOLDS[name].Look :: string)
 		elseif name == "Mud" or name == "Scan" then AbilityLooks.get("EarthquakeGround", "HandBall")
 		else nil
 	if look and look:IsA("BasePart") then
@@ -1694,7 +1757,7 @@ function AbilityAim.press(key: string): boolean
 		if held then
 			cancel(true) -- what was out goes away first, so the server doesn't think it is still out
 		end
-		send("cast", key, "use")
+		send("cast", key, "use", aimRay())
 		return true
 	end
 	-- from one ability straight to the other: the weapon to go back to stays the same
@@ -2086,6 +2149,8 @@ local KEYS: { [string]: { { string } } } = {
 	Soothe = { { "LMB", "FIRE" }, { "RMB", "HEAL YOURSELF" } },
 	Dropcam = { { "LMB", "STICK TO WALL" }, CANCEL },
 	Fog = { { "LMB", "PUT DOWN" }, CANCEL },
+	Coffin = { { "LMB", "RAISE" }, CANCEL },
+	Eye = { { "LMB", "SEND" }, CANCEL },
 	Mud = { { "LMB", "THROW" }, CANCEL },
 	Scan = { { "HOLD LMB", "CHARGE" }, CANCEL },
 	FlameWall = { { "LMB", "STRAIGHT" }, { "HOLD LMB", "STEER" }, CANCEL },
@@ -2428,7 +2493,7 @@ function AbilityAim.state(key: string): (any, string?)
 		return nil
 	end
 	local free = player:GetAttribute("FreeAbilities") == true
-	local paid = name ~= "Stolen" and (free or ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true)
+	local paid = free or ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0 or player:GetAttribute("Owned" .. key) == true
 	local wait = if free then 0 else ((player:GetAttribute("Cooldown" .. key) or 0) :: number) - now()
 	local doing: string? = nil
 	local orb = held
@@ -2454,7 +2519,7 @@ function AbilityAim.state(key: string): (any, string?)
 	end
 	-- what else a Graverobber has taken, behind the one on this key
 	local after = player:GetAttribute("StolenNext")
-	if type(after) == "string" and player:GetAttribute("Ability" .. (if key == "Q" then "E" else "Q")) == "Graverob" then
+	if type(after) == "string" and player:GetAttribute("StolenKey") == key then
 		local names = {}
 		for _, other in string.split(after, ",") do
 			table.insert(names, AbilityAim.nameOf(other))

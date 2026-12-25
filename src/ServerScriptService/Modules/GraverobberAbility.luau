@@ -1,9 +1,10 @@
 -- Graverobber: takes the abilities off dead enemies. Every death leaves a body that knows which abilities its owner had
 -- (`died`); one press of Graverob beside one takes them all, as black smoke that streams from the body into the hand
--- (GraverobberController). They go in a stack on the other key, in the order they were taken: the front one is on the key,
+-- (GraverobberController). They take Graverob's own place on the key, in the order they were taken: the front one is on it,
 -- can be used once, and is gone after that; the next comes up AbilityConfig.Graverob.Between seconds after the last was
--- used. Whose kill it was doesn't matter, a teammate's body gives nothing, and each body can be robbed once. The stack is
--- emptied at the end of the round.
+-- used. With the last of them used Graverob is back, and only then can she rob another body: they don't pile up. Whose kill
+-- it was doesn't matter, a teammate's body gives nothing, and each body can be robbed once. What is left goes at the end of
+-- the round.
 -- AbilityService asks here first when an ability on a thief's key is used up (spend, used, owns).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,7 +20,6 @@ local ReaperAbility = require(script.Parent.ReaperAbility)
 local TeamService = require(script.Parent.Parent:WaitForChild("Services").TeamService)
 
 local ABILITY = "Graverob"
-local EMPTY = "Stolen" -- what is on the key with nothing in the stack
 local LOOK_EVERY = 0.15 -- seconds between looking for bodies in reach
 local DONE = 0.7 -- seconds after it is used up before the next one may come: the last of it still has to get here
 local REACH_TIME = 0.8 -- how long the arm is held out to the body
@@ -51,14 +51,14 @@ local function rootOf(who: any): BasePart?
 	return character:FindFirstChild("HumanoidRootPart")
 end
 
--- The key someone's Graverob is on, if they have it, and the other one, where what they take goes.
-local function keysOf(who: any): (string?, string?)
-	if who:GetAttribute("AbilityE") == ABILITY then
-		return "E", "Q"
-	elseif who:GetAttribute("AbilityQ") == ABILITY then
-		return "Q", "E"
+-- The key someone's Graverob is on, if they have it: not while there is something stolen in its place.
+local function keyOf(who: any): string?
+	for _, key in { "E", "Q" } do
+		if who:GetAttribute("Ability" .. key) == ABILITY then
+			return key
+		end
 	end
-	return nil, nil
+	return nil
 end
 
 -- The one on that key, if it is a stolen one.
@@ -70,12 +70,13 @@ local function frontOf(who: any, key: string): (string?, Stack?)
 	return nil, nil
 end
 
--- Puts the front of the stack on its key, and what is behind it where the HUD reads it.
+-- Puts the front of the stack on its key (with nothing in it, Graverob), and what is behind it where the HUD reads it.
+-- It never counts as a charge: Graverob's own was used to get here, and a charge is what is kept for the next round.
 local function show(who: any, stack: Stack)
-	local front = stack.list[1]
-	put(who, stack.key, front or EMPTY)
-	who:SetAttribute("Charges" .. stack.key, if front and not stack.usedAt then 1 else 0)
-	who:SetAttribute("Owned" .. stack.key, nil)
+	put(who, stack.key, stack.list[1] or ABILITY)
+	who:SetAttribute("Charges" .. stack.key, 0)
+	who:SetAttribute("Owned" .. stack.key, if stack.usedAt then nil else true)
+	who:SetAttribute("StolenKey", if stack.list[1] then stack.key else nil)
 	who:SetAttribute("StolenNext", if #stack.list > 1 then table.concat(stack.list, ",", 2) else nil)
 end
 
@@ -104,8 +105,26 @@ function GraverobberAbility.spend(who: any, key: string, last: boolean?): boolea
 		return false
 	end
 	stack.usedAt = os.clock()
-	who:SetAttribute("Charges" .. key, 0)
 	who:SetAttribute("Owned" .. key, nil)
+	return true
+end
+
+-- One they had used and have taken back (PickUps) is theirs to use again. Whether it could be.
+function GraverobberAbility.giveBack(who: any, key: string, name: string): boolean
+	local stack = stacks[who]
+	if stack and stack.key == key then
+		if stack.usedAt and stack.list[1] == name then
+			stack.usedAt = nil
+		else
+			table.insert(stack.list, if stack.usedAt then 2 else 1, name)
+		end
+	elseif who:GetAttribute("Ability" .. key) == ABILITY then
+		stack = { key = key, list = { name }, usedAt = nil }
+		stacks[who] = stack
+	else
+		return false
+	end
+	show(who, stack :: Stack)
 	return true
 end
 
@@ -120,10 +139,10 @@ function GraverobberAbility.died(victim: any?, character: Model?)
 	end
 	local names = {}
 	if victim then
-		local own, other = keysOf(victim)
 		for _, key in { "Q", "E" } do
 			local name = victim:GetAttribute("Ability" .. key)
-			if type(name) == "string" and AgentAbilities.handlers[name] and key ~= own and key ~= other then
+			-- (from another thief, neither Graverob nor what they have stolen)
+			if type(name) == "string" and AgentAbilities.handlers[name] and name ~= ABILITY and not frontOf(victim, key) then
 				table.insert(names, name)
 			end
 		end
@@ -162,20 +181,14 @@ AgentAbilities.handlers[ABILITY] = function(phase: string, cast: AgentAbilities.
 	end
 	local who = cast.player
 	local corpse = inReach(who, cast.root)
-	local _, other = keysOf(who)
-	if not corpse or not other then
+	local own = keyOf(who)
+	if not corpse or not own then
 		return
 	end
 	corpse.robbed = true
 	cast.spend(Config.Graverob.Cooldown)
-	local stack = stacks[who]
-	if not stack or stack.key ~= other then
-		stack = { key = other, list = {}, usedAt = nil }
-		stacks[who] = stack
-	end
-	for _, name in corpse.names do
-		table.insert(stack.list, name)
-	end
+	local stack: Stack = { key = own, list = table.clone(corpse.names), usedAt = nil }
+	stacks[who] = stack
 	show(who, stack)
 	who:SetAttribute("GraveNear", nil)
 	-- the black smoke, on every screen, and the arm held out to it
@@ -199,8 +212,11 @@ local function look()
 		end
 	end
 	for _, who in Roster.all() do
-		local own = keysOf(who)
+		local own = keyOf(who)
 		if not own then
+			if who:GetAttribute("GraveNear") then
+				who:SetAttribute("GraveNear", nil)
+			end
 			continue
 		end
 		local root = rootOf(who)
@@ -214,20 +230,25 @@ end
 
 function GraverobberAbility.update()
 	for who, stack in stacks do
-		local _, other = keysOf(who)
-		if other ~= stack.key then
+		local at = who:GetAttribute("Ability" .. stack.key)
+		if at == ABILITY then
+			show(who, stack) -- up again with their agent's own things (MatchService): what they had stolen is still theirs
+		elseif at ~= stack.list[1] then
 			stacks[who] = nil -- another agent now
 			who:SetAttribute("StolenNext", nil)
+			who:SetAttribute("StolenKey", nil)
 			continue
 		end
 		if stack.usedAt and os.clock() - stack.usedAt >= DONE and not AgentAbilities.busy(who) and not ReaperAbility.has(who) then
-			local ready = now() + Config.Graverob.Between - (os.clock() - stack.usedAt)
+			local info = Config.Graverob
 			table.remove(stack.list, 1)
+			local wait = if #stack.list > 0 then info.Between - (os.clock() - stack.usedAt) else info.Cooldown
 			stack.usedAt = nil
 			show(who, stack)
-			who:SetAttribute("Cooldown" .. stack.key, if who:GetAttribute("FreeAbilities") then nil else ready)
-		elseif who:GetAttribute("Ability" .. stack.key) ~= (stack.list[1] or EMPTY) then
-			show(who, stack) -- up again with their agent's own things (MatchService): what they had stolen is still theirs
+			who:SetAttribute("Cooldown" .. stack.key, if who:GetAttribute("FreeAbilities") then nil else now() + wait)
+			if #stack.list == 0 then
+				stacks[who] = nil -- Graverob is back
+			end
 		end
 	end
 	if os.clock() >= nextLook then
@@ -240,10 +261,13 @@ end
 function GraverobberAbility.reset()
 	table.clear(corpses)
 	for who, stack in stacks do
-		table.clear(stack.list)
-		stack.usedAt = nil
-		show(who, stack)
-		who:SetAttribute("Cooldown" .. stack.key, nil)
+		if who:GetAttribute("Ability" .. stack.key) == stack.list[1] then
+			put(who, stack.key, ABILITY)
+			who:SetAttribute("Owned" .. stack.key, nil)
+			who:SetAttribute("Cooldown" .. stack.key, nil)
+		end
+		who:SetAttribute("StolenNext", nil)
+		who:SetAttribute("StolenKey", nil)
 	end
 	table.clear(stacks)
 	for _, who in Roster.all() do

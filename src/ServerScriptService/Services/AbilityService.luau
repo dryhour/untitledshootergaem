@@ -31,10 +31,14 @@ local AgentAbilities = require(script.Parent.Parent.Modules.AgentAbilities)
 local BearTrap = require(script.Parent.Parent.Modules.BearTrap)
 local GraverobberAbility = require(script.Parent.Parent.Modules.GraverobberAbility)
 local ReaperAbility = require(script.Parent.Parent.Modules.ReaperAbility)
+local CoffinWall = require(script.Parent.Parent.Modules.CoffinWall)
+local GhostAbility = require(script.Parent.Parent.Modules.GhostAbility)
+local PickUps = require(script.Parent.Parent.Modules.PickUps)
+local GunConfig = require(Shared.GunConfig)
 
 local MAX_ORIGIN_DISTANCE = 8
 
-type Device = { part: BasePart, owner: Player, health: number, gone: ((shooter: any) -> ())?, sees: boolean, mine: boolean, range: number?, bullets: boolean?, last: any }
+type Device = { part: BasePart, owner: Player, health: number, gone: ((shooter: any) -> ())?, sees: boolean, mine: boolean, range: number?, bullets: boolean?, last: any, hurts: boolean? }
 type Pilot = {
 	part: BasePart,
 	move: Vector3, -- flat, the way the pilot wants it to walk
@@ -44,6 +48,7 @@ type Pilot = {
 	ends: number,
 	nextJump: number,
 	finished: () -> (),
+	turning: number?, -- a ghost (haunt): how fast it is coming round, radians a second. `move` is where it heads
 }
 
 local TUMBLE = math.pi * 1.5 -- radians a second a tossed charge turns over at
@@ -177,6 +182,16 @@ function AbilityService.shot(_self, hit: Instance, damage: number, shooter: Play
 	if if shooter == found.owner then not found.mine else TeamService:areTeammates(shooter, found.owner) then
 		return
 	end
+	if found.hurts then
+		-- someone's ghost: they feel it in their own body
+		local character, humanoid, root = living(found.owner)
+		local gun = Held.get(shooter)
+		local config: any = gun and (GunConfig :: any)[gun:GetAttribute("GunType") :: any]
+		if character and humanoid and root then
+			AgentAbilities.hurt({ character = character, humanoid = humanoid, root = root, player = found.owner }, damage, found.part.Position, shooter, if config then config.DisplayName else "GHOST")
+		end
+		return true
+	end
 	if found.bullets then
 		if shot ~= nil and found.last == shot then
 			return -- another pellet of the same shot
@@ -268,6 +283,39 @@ local function flat(vector: Vector3): Vector3?
 	return if level.Magnitude > 1e-3 then level.Unit else nil
 end
 
+-- Ghost's Experience: `player` leaves their body where it stands and goes on from there as a ghost, which is piloted as a drone
+-- is, but always runs on ahead and comes round slowly to where they look (DroneWalk.haunt). It is over when its time is up, on
+-- the left button, or with their life.
+local function haunt(self: any, player: Player, root: BasePart, direction: Vector3)
+	local info = Config.Experience
+	local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+	local start = AbilityAim.feet(root, humanoid) + Vector3.yAxis * DroneWalk.HALF
+	local heading = flat(direction) or flat(root.CFrame.LookVector) or Vector3.zAxis
+	local ghost = device(player, CFrame.lookAlong(start + Vector3.yAxis * (info.Up - DroneWalk.HALF), heading), info.Size, Color3.new(1, 1, 1), math.huge)
+	ghost.Transparency = 1
+	local found = devices[ghost]
+	if found then
+		found.hurts = true
+	end
+	pilots[player] = {
+		part = ghost,
+		move = heading,
+		facing = heading,
+		state = DroneWalk.new(start),
+		speed = info.Speed,
+		ends = os.clock() + info.Time,
+		nextJump = math.huge,
+		turning = 0,
+		finished = function()
+			ghost:Destroy()
+		end,
+	}
+	ghost:SetAttribute("DroneOwner", player.UserId)
+	CollectionService:AddTag(ghost, "GhostWalk")
+	player.ReplicationFocus = ghost
+	self.networker:fire(player, "pilot", ghost, info.Time, info.Speed, true)
+end
+
 -- For BotService: the drone someone is driving, if they are.
 function AbilityService.droneOf(_self, player: Player): BasePart?
 	local pilot = pilots[player]
@@ -291,14 +339,17 @@ function AbilityService.steer(_self, player: Player, move: any, look: any)
 	if not pilot or typeof(move) ~= "Vector3" or typeof(look) ~= "Vector3" or not (move.Magnitude < 1.01) then
 		return
 	end
-	pilot.move = Vector3.new(move.X, 0, move.Z)
+	if not pilot.turning then -- (a ghost goes where it heads)
+		pilot.move = Vector3.new(move.X, 0, move.Z)
+	end
 	pilot.facing = flat(look) or pilot.facing
 end
 
 -- Called by AbilityController: the left button, while piloting. It goes off now.
 function AbilityService.blowDrone(self, player: Player)
-	if pilots[player] then
-		stopPilot(self, player, true)
+	local pilot = pilots[player]
+	if pilot then
+		stopPilot(self, player, not pilot.turning)
 	end
 end
 
@@ -322,7 +373,14 @@ local function update(self: any, dt: number)
 			continue
 		end
 		if os.clock() >= pilot.ends then
-			stopPilot(self, player, true) -- out of time: it goes off
+			stopPilot(self, player, not pilot.turning) -- out of time: it goes off (a ghost is only back in its body)
+			continue
+		end
+		if pilot.turning then
+			local info = Config.Experience
+			pilot.move, pilot.turning = DroneWalk.haunt(pilot.move, pilot.turning, pilot.facing, info, dt)
+			DroneWalk.step(pilot.state, pilot.move, pilot.speed, Config.Drone.Gravity, dt, params)
+			pilot.part.CFrame = CFrame.lookAlong(pilot.state.position + Vector3.yAxis * (info.Up - DroneWalk.HALF), pilot.move)
 			continue
 		end
 		DroneWalk.step(pilot.state, pilot.move, pilot.speed, Config.Drone.Gravity, dt, params)
@@ -508,13 +566,16 @@ local function flash(self: any, thrower: Player, position: Vector3)
 	end
 end
 
--- Whether the buy phase keeps them from using `name`. Defenders may put some things down in it (AbilityConfig.PlacedEarly),
--- that do nothing until it is over.
+-- Whether the buy phase keeps them from using `name`. Some things may be put down in it already (AbilityConfig.AnyoneEarly, and
+-- PlacedEarly by defenders), that do nothing until it is over.
 local function heldBack(player: Player, name: any): boolean
 	if not GrenadeService:isLocked(player) then
 		return false
 	end
-	return not (type(name) == "string" and Config.PlacedEarly[name] and TeamService:isOn(player, "Defenders"))
+	if type(name) ~= "string" then
+		return true
+	end
+	return not (Config.AnyoneEarly[name] or (Config.PlacedEarly[name] and TeamService:isOn(player, "Defenders")))
 end
 
 -- The same for the gadget in their hand: its C4 thrown, it is only the detonator, which has to wait.
@@ -536,10 +597,18 @@ end
 local SET_DOWN_REACH = 7 -- studs below the head a drone is still put on the floor
 
 -- Called by AbilityController: the left button has gone down with a gadget in hand, which `gadget` follows when the hands
--- have done it. Only for whoever watches them through their eyes to see (SpectateItemController).
-function AbilityService.startGadget(_self, player: Player)
+-- have done it. Only for whoever watches them through their eyes to see (SpectateItemController). `stopped`: a bear trap's was
+-- let go of too soon, and it stays in hand.
+function AbilityService.startGadget(_self, player: Player, stopped: any)
 	local tool = Held.get(player)
-	if not living(player) or not tool or not CollectionService:HasTag(tool, "Gadget") or tool:GetAttribute("Using") or GrenadeService:isLocked(player) then
+	if not living(player) or not tool or not CollectionService:HasTag(tool, "Gadget") then
+		return
+	end
+	if stopped == true then
+		tool:SetAttribute("Using", nil)
+		return
+	end
+	if tool:GetAttribute("Using") or gadgetHeldBack(player, tool) then
 		return
 	end
 	tool:SetAttribute("Using", true)
@@ -601,7 +670,7 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 		fly(self, player, drone, facing, info.Time)
 	elseif kind == "BearTrap" then
 		-- it leaves the hand, but the tool stays until the jaws are open: their hands are on it that long
-		if not tool:GetAttribute("Thrown") and BearTrap.place(player, from.root, from.head, from.direction) then
+		if not tool:GetAttribute("Thrown") and BearTrap.place(player, from.root, from.direction) then
 			tool:SetAttribute("Thrown", true)
 			task.delay(Config.BearTrap.Open, tool.Destroy, tool)
 		end
@@ -621,6 +690,12 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 				body.CanQuery = true -- so bullets hit it (shot)
 				charges[tool :: Tool] = body
 				chargeOwners[tool :: Tool] = player
+				PickUps.add(body, player, "C4", nil, function()
+					charges[tool :: Tool] = nil
+					chargeOwners[tool :: Tool] = nil
+					body:Destroy()
+					tool:Destroy() -- (its detonator: there is a whole one again)
+				end)
 			end)
 			-- what is left in the hand is its detonator
 			local trigger = GadgetLooks.model("C4Detonator")
@@ -674,8 +749,8 @@ local function ready(player: Player, key: string, opening: boolean?): boolean
 	-- through (dropping and blowing it are held back in AgentAbilities)
 	local name = player:GetAttribute("Ability" .. key)
 	local locked = heldBack(player, name) and name ~= "Dropcam" and not (opening and OPENS_EARLY[name])
-	if locked or pilots[player] or GraverobberAbility.used(player, key) or player:GetAttribute("Ability" .. key) == "Stolen" then
-		return false -- ("Stolen": a Graverobber with nothing in the stack)
+	if locked or pilots[player] or GraverobberAbility.used(player, key) then
+		return false
 	end
 	if free[player] then
 		return true
@@ -689,10 +764,7 @@ end
 -- One with Shots (the Stim Pistol) is the same until `last`, its last shot: then it is used up.
 local function spend(player: Player, key: string, cooldown: number?, last: boolean?)
 	if GraverobberAbility.spend(player, key, last) then
-		if owned[player] then
-			owned[player][key] = nil
-		end
-		return
+		return -- (what is paid for on that key is Graverob, which comes back)
 	end
 	if free[player] then
 		return
@@ -857,10 +929,12 @@ function AbilityService.setAbility(_self, player: Player, key: string, name: str
 	AgentAbilities.hold(player, nil)
 	chosen[player][key] = name
 	player:SetAttribute("Ability" .. key, name)
-	if name == "Graverob" then -- what she takes goes on the other key
-		local other = if key == "Q" then "E" else "Q"
-		chosen[player][other] = "Stolen"
-		player:SetAttribute("Ability" .. other, "Stolen")
+end
+
+-- Called by PickUpController: they take back what they had put down.
+function AbilityService.takeBack(_self, player: Player, part: any)
+	if not pilots[player] then
+		PickUps.take(player, part)
 	end
 end
 
@@ -922,6 +996,8 @@ function AbilityService.reset(self)
 	end
 	AgentAbilities.reset()
 	BearTrap.reset()
+	CoffinWall.reset()
+	GhostAbility.reset()
 	ReaperAbility.reset()
 	GraverobberAbility.reset()
 	table.clear(revealed)
@@ -936,7 +1012,7 @@ function AbilityService.init(self)
 	unsent = Instance.new("Camera")
 	unsent.Name = "Unsent"
 	unsent.Parent = workspace
-	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone, self.startGadget, self.pry })
+	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone, self.startGadget, self.pry, self.takeBack })
 	-- pressing Play in Studio: every ability free, any of them on Q or E (the AbilityTest screen)
 	local function testing(player: Player)
 		if not FLAGS.testing() then
@@ -970,9 +1046,22 @@ function AbilityService.init(self)
 		reveal = function(player: Player, seconds: number)
 			revealed[player] = os.clock() + seconds
 		end,
+		pickUp = PickUps.add,
+		pickable = PickUps.set,
+		blocksSight = function(from: Vector3, to: Vector3): boolean
+			return self:blocksSight(from, to)
+		end,
+		haunt = function(player: any, root: BasePart, direction: Vector3)
+			haunt(self, player, root, direction)
+		end,
 	}
 	AgentAbilities.init(kit)
 	BearTrap.init(kit)
+	CoffinWall.init(kit)
+	GhostAbility.init(kit)
+	PickUps.init(self.networker, function(player: any, item: string)
+		self:giveGadget(player, item)
+	end)
 	ReaperAbility.init(kit)
 	GraverobberAbility.init(self.networker, function(player: any, key: string, name: string)
 		if chosen[player] and chosen[player][key] then
@@ -1000,6 +1089,7 @@ function AbilityService.init(self)
 		chosen[player] = nil
 		AgentAbilities.forget(player)
 		BearTrap.forget(player)
+		CoffinWall.forget(player)
 		ReaperAbility.forget(player)
 		GraverobberAbility.forget(player)
 		revealed[player] = nil

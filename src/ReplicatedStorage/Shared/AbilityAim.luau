@@ -210,22 +210,68 @@ local function floorAhead(head: Vector3, way: Vector3, ahead: number, margin: nu
 	return nil
 end
 
--- Where a bear trap goes (the floor there, or nil without one) and which way it faces. `forward`: the way they face, for
--- when they look straight down.
-function AbilityAim.trapSpot(head: Vector3, direction: Vector3, forward: Vector3): (Hit?, Vector3)
+-- Where a bear trap goes: the floor right under someone whose root is at `at` (nil without one), and which way it faces.
+-- `forward`: the way they face, for when they look straight down.
+function AbilityAim.trapSpot(at: Vector3, direction: Vector3, forward: Vector3): (Hit?, Vector3)
 	local way = flat(direction) or flat(forward) or Vector3.zAxis
-	return floorAhead(head, way, 3, 1.1) or floorAhead(head, way, 1, 1.1), way
+	local floor = CoverBreak.raycast(at, Vector3.yAxis * -ARM, GrenadeFlight.params())
+	if floor and floor.Normal.Y > FLOOR and not AbilityAim.barrier(floor.Instance) then
+		return floor, way
+	end
+	return nil, way
 end
 
--- Where the canister goes: the floor they look at within `reach`, or just in front of them.
-function AbilityAim.standSpot(head: Vector3, direction: Vector3, reach: number): Vector3?
-	local hit = CoverBreak.raycast(head, direction.Unit * reach, GrenadeFlight.params())
-	if hit and hit.Normal.Y > FLOOR and not AbilityAim.barrier(hit.Instance) then
-		return hit.Position
+-- The floor they look at within `reach`: past that, or at a wall (`margin` studs off it), the floor below there.
+local DROP = 16 -- studs down it is looked for
+local function floorSeen(origin: Vector3, direction: Vector3, reach: number, margin: number): Hit?
+	local params = GrenadeFlight.params()
+	local hit = CoverBreak.raycast(origin, direction.Unit * reach, params)
+	if hit and hit.Normal.Y > FLOOR then
+		return if AbilityAim.barrier(hit.Instance) then nil else hit
 	end
+	local at = if hit then hit.Position + hit.Normal * margin else origin + direction.Unit * reach
+	local floor = CoverBreak.raycast(at, Vector3.yAxis * -DROP, params)
+	if floor and floor.Normal.Y > FLOOR and not AbilityAim.barrier(floor.Instance) then
+		return floor
+	end
+	return nil
+end
+
+-- Where the canister goes: the floor they look at, as far as `reach`, or just in front of them.
+function AbilityAim.standSpot(origin: Vector3, direction: Vector3, reach: number): Vector3?
 	local way = flat(direction) or Vector3.zAxis
-	local floor = floorAhead(head, way, 3, 0.9) or floorAhead(head, way, 0.5, 0.9)
+	local floor = floorSeen(origin, direction, reach, 0.9) or floorAhead(origin, way, 3, 0.9) or floorAhead(origin, way, 0.5, 0.9)
 	return floor and floor.Position
+end
+
+-- Where the coffin wall comes up: the middle of its foot, across the way they look, and its size: no wider than there is room
+-- for between the walls beside it, nor higher than the ceiling. Nil where it can't.
+function AbilityAim.coffinSpot(origin: Vector3, direction: Vector3, forward: Vector3): (CFrame?, Vector3)
+	local info = Config.Coffin
+	local way = flat(direction) or flat(forward) or Vector3.zAxis
+	local function away(point: Vector3): number
+		return Vector3.new(point.X - origin.X, 0, point.Z - origin.Z).Magnitude
+	end
+	local floor = floorSeen(origin, direction, info.Reach, info.Deep / 2)
+	if not floor or away(floor.Position) < info.Near then
+		floor = floorAhead(origin, way, info.Near, info.Deep / 2) -- (never on their own feet)
+		if not floor or away(floor.Position) < info.Near - 1.5 then
+			return nil, Vector3.zero
+		end
+	end
+	local spot = (floor :: Hit).Position
+	local roof = CoverBreak.raycast(spot + Vector3.yAxis * 0.2, Vector3.yAxis * info.High, GrenadeFlight.params())
+	local high = if roof then roof.Distance + 0.2 else info.High
+	local side = way:Cross(Vector3.yAxis).Unit
+	local function room(toward: Vector3): number
+		local wall = CoverBreak.raycast(spot + Vector3.yAxis * high * 0.7, toward * info.Wide / 2, GrenadeFlight.params())
+		return if wall then wall.Distance + 0.15 else info.Wide / 2
+	end
+	local right, left = room(side), room(-side)
+	if high < info.Least or right + left < info.Least then
+		return nil, Vector3.zero
+	end
+	return CFrame.lookAlong(spot + side * (right - left) / 2, way), Vector3.new(right + left, high, info.Deep)
 end
 
 ---------------------------------------------------------------------
@@ -262,7 +308,7 @@ end
 local MAP_DROP = 30 -- how far below the level a floor still belongs to it
 local MAP_ROOFS = 6 -- the most roofs over each other it looks under
 
-local function mapColumn(x: number, z: number, level: number, rise: number, ceiling: number): (Hit?, string?)
+local function mapColumn(x: number, z: number, level: number, rise: number, ceiling: number, anywhere: boolean?): (Hit?, string?)
 	local params = GrenadeFlight.params()
 	local from, bottom = level + rise, level - MAP_DROP
 	for _ = 0, MAP_ROOFS do
@@ -275,7 +321,7 @@ local function mapColumn(x: number, z: number, level: number, rise: number, ceil
 			from = hit.Position.Y - 0.05 -- a roof: on down from inside it
 		elseif hit.Normal.Y <= 0.6 then
 			break
-		elseif AbilityAim.barrier(part) or not AbilityAim.clearAbove(hit.Position) then
+		elseif AbilityAim.barrier(part) or not AbilityAim.clearAbove(hit.Position, anywhere) then
 			return nil, "BLOCKED"
 		else
 			return hit, nil
@@ -285,37 +331,44 @@ local function mapColumn(x: number, z: number, level: number, rise: number, ceil
 end
 
 local NEAR = 0.9 -- studs round the spot it looks for one that works: a sill or a rail is thin on the map
-function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, ceiling: number): (Hit?, string?)
-	local floor, why = mapColumn(x, z, level, rise, ceiling)
+local WIDER = { 0.9, 2, 3.5 } -- and for what can go anywhere: the nearest place to a spot inside a wall
+function AbilityAim.mapFloor(x: number, z: number, level: number, rise: number, ceiling: number, anywhere: boolean?): (Hit?, string?)
+	local floor, why = mapColumn(x, z, level, rise, ceiling, anywhere)
 	if floor then
 		return floor, nil
 	end
-	local best: Hit? = nil
-	for i = 0, 7 do
-		local angle = i * math.pi / 4
-		local near = mapColumn(x + math.cos(angle) * NEAR, z + math.sin(angle) * NEAR, level, rise, ceiling)
-		if near and (not best or near.Position.Y > best.Position.Y) then
-			best = near
+	for _, off in if anywhere then WIDER else { NEAR } do
+		local best: Hit? = nil
+		for i = 0, 7 do
+			local angle = i * math.pi / 4
+			local near = mapColumn(x + math.cos(angle) * off, z + math.sin(angle) * off, level, rise, ceiling, anywhere)
+			if near and (not best or near.Position.Y > best.Position.Y) then
+				best = near
+			end
+		end
+		if best then
+			return best, nil
 		end
 	end
-	return best, if best then nil else why
+	return nil, why
 end
 
 -- What is placed from the map: its part of AbilityConfig (Fire Crackers' where none is given).
-type Placed = { Reach: number, Climb: number }
+type Placed = { Reach: number, Climb: number, Anywhere: boolean? }
 
 -- The same, but no further from feet at `feet` than it reaches: past that, the furthest floor toward the spot.
 function AbilityAim.mapReach(feet: Vector3, x: number, z: number, level: number, rise: number, ceiling: number, rules: Placed?): (Hit?, string?)
 	local reach = (rules or Config.Crackers).Reach - 0.5
+	local anywhere = rules and rules.Anywhere
 	local away = Vector3.new(x - feet.X, 0, z - feet.Z)
 	if away.Magnitude <= reach then
-		return AbilityAim.mapFloor(x, z, level, rise, ceiling)
+		return AbilityAim.mapFloor(x, z, level, rise, ceiling, anywhere)
 	end
 	local way = away.Unit
 	for back = 1, reach - 4, 3 do
 		-- (mapFloor looks a little round the spot, so not right at the edge)
 		local at = feet + way * (reach - back)
-		local floor = AbilityAim.mapFloor(at.X, at.Z, level, rise, ceiling)
+		local floor = AbilityAim.mapFloor(at.X, at.Z, level, rise, ceiling, anywhere)
 		if floor then
 			return floor, nil
 		end
@@ -323,8 +376,11 @@ function AbilityAim.mapReach(feet: Vector3, x: number, z: number, level: number,
 	return nil, "NO FLOOR"
 end
 
--- Whether there is room to stand on a floor here.
-function AbilityAim.clearAbove(point: Vector3): boolean
+-- Whether there is room to stand on a floor here. `anywhere`: only that this very spot isn't inside something.
+function AbilityAim.clearAbove(point: Vector3, anywhere: boolean?): boolean
+	if anywhere then
+		return not CoverBreak.blocked(CFrame.new(point + Vector3.yAxis * 0.5), Vector3.new(0.1, 0.4, 0.1), AbilityAim.overlap())
+	end
 	return not CoverBreak.blocked(CFrame.new(point + Vector3.yAxis * 1.6), Vector3.new(0.8, 2.4, 0.8), AbilityAim.overlap())
 end
 

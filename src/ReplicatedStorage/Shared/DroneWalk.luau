@@ -72,6 +72,15 @@ function DroneWalk.step(state: State, move: Vector3, speed: number, gravity: num
 	end
 end
 
+-- A ghost (AbilityConfig.Experience) always heads forward: its heading comes round to `want` (both flat), late and slowly.
+-- Returns the new heading and how fast it is turning now.
+function DroneWalk.haunt(heading: Vector3, turning: number, want: Vector3, info: { Turn: number, Lag: number }, dt: number): (Vector3, number)
+	local angle = math.atan2(heading:Cross(want).Y, heading:Dot(want))
+	local wish = math.clamp(angle * 3, -info.Turn, info.Turn)
+	turning += (wish - turning) * math.min(dt * info.Lag, 1)
+	return CFrame.Angles(0, turning * dt, 0):VectorToWorldSpace(heading), turning
+end
+
 -- A jump, if it is on the floor. Whether it jumped.
 function DroneWalk.jump(state: State, speed: number): boolean
 	if not state.grounded then

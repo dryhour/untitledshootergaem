@@ -1,4 +1,4 @@
--- The bear trap, Graverobber's gadget. She sets it on the floor just ahead (its jaws take a moment to open) and it waits
+-- The bear trap, Graverobber's gadget. She sets it on the floor right under her (its jaws take a moment to open) and it waits
 -- there until an enemy steps on it: it snaps shut on their leg, hurts them, and they are stuck until they have pulled it off,
 -- which takes Pry seconds of holding the Use key. It can be shot, which sets it off with nobody in it.
 -- Here are where it is, who it catches and how far along they are; every screen draws the trap itself, from the attributes of
@@ -89,9 +89,9 @@ local function free(trap: Trap)
 	trap.victim, trap.root, trap.humanoid, trap.pryFrom = nil, nil, nil, nil
 end
 
--- Called by AbilityService: puts one on the floor in front of `player`, who looks along `direction`. Whether there was room.
-function BearTrap.place(player: any, root: BasePart, head: BasePart, direction: Vector3): boolean
-	local spot, facing = Aim.trapSpot(head.Position, direction, root.CFrame.LookVector)
+-- Called by AbilityService: puts one on the floor right under `player`, who looks along `direction`. Whether there is any.
+function BearTrap.place(player: any, root: BasePart, direction: Vector3): boolean
+	local spot, facing = Aim.trapSpot(root.Position, direction, root.CFrame.LookVector)
 	if not spot then
 		return false
 	end
@@ -124,6 +124,11 @@ function BearTrap.place(player: any, root: BasePart, head: BasePart, direction: 
 	end
 	trap.target = target
 	table.insert(traps, trap)
+	kit.pickUp(target, player, "BearTrap", nil, function()
+		unshootable(trap)
+		remove(trap, 0)
+	end)
+	kit.pickable(target, false) -- (once it is open)
 	crouch(player, frame.Position)
 	task.delay(Config.Open, crouch, player, nil)
 	return true
@@ -206,6 +211,9 @@ function BearTrap.update()
 		end
 		if trap.state == "opening" and os.clock() >= trap.opens then
 			become(trap, "open")
+			if trap.target then
+				kit.pickable(trap.target, true)
+			end
 		end
 		if trap.state ~= "open" or GrenadeService:isLocked(trap.owner) then
 			continue -- (set in the buy phase, it only works once that is over)

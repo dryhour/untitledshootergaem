@@ -527,8 +527,11 @@ local function inventoryChanged(player: Player)
 			member.guns[index] = nil
 		end
 	end
-	if member.gadget and not gadgetTool(player) then
+	local carried, which = gadgetTool(player)
+	if member.gadget and not carried then
 		member.gadget, member.gadgetFresh = nil, false
+	elseif carried and not member.gadget then
+		member.gadget = which -- put down, and picked up again
 	end
 	MatchService:tellAll()
 end
@@ -1097,7 +1100,9 @@ local function onKilled(victim: Player?, killer: Player?)
 		return
 	end
 	if a and victim then
-		a.gadgetKept = gadgetTool(victim) ~= nil -- an unused gadget is kept for next round
+		local tool, which = gadgetTool(victim) -- an unused gadget is kept for next round (it may have been picked up again)
+		a.gadgetKept = tool ~= nil
+		a.gadget = if tool then which else a.gadget
 	end
 	if a and b and a.squad ~= b.squad then
 		local had = b.credits
