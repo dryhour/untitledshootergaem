@@ -49,7 +49,7 @@ if game.PlaceId ~= MENU_PLACE then
 			flags:SetAttribute(name, false)
 		end
 		flags:SetAttribute("MODE", "tutorial")
-		flags:SetAttribute("MAP", "Tutorial")
+		flags:SetAttribute("MAP", "Nuked Town")
 	elseif type(teleport) == "table" and teleport.mode == "practice" then
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
 		flags:SetAttribute("TEAMS_ENABLED", false)

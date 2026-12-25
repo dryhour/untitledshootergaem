@@ -119,7 +119,7 @@ end
 
 local function updateBarrierSound(now: number)
 	listWalls()
-	local up = now < buyEnds and #walls > 0
+	local up = (now < buyEnds or FLAGS.MODE == "tutorial") and #walls > 0 -- (the tutorial's stay up: TutorialService)
 	if up then
 		humming = true
 		startHums()
@@ -153,6 +153,11 @@ end
 
 function RoundController.start(self)
 	if not FLAGS.TEAMS_ENABLED then
+		if FLAGS.MODE == "tutorial" then
+			RunService.PreRender:Connect(function()
+				updateBarrierSound(workspace:GetServerTimeNow())
+			end)
+		end
 		return
 	end
 	self.networker:fire("ready")

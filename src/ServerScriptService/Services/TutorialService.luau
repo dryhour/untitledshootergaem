@@ -1,4 +1,5 @@
--- The tutorial (the "tutorial" command): seven short exercises on the map Assets.Maps.Tutorial, under three minutes.
+-- The tutorial (the "tutorial" command): seven short exercises on Nuked Town, under three minutes, with
+-- barriers (ServerStorage.TutorialWalls) that leave only the way from the attackers' spawn to B.
 -- Whoever takes it is teleported to a reserved server of their own, which runs on that map and nothing else
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
 -- the map stands well away from the one being played, and they are left out of the match or the mode going on (their
@@ -27,6 +28,7 @@ local LoadoutService = require(script.Parent.LoadoutService)
 local LobbyService = require(script.Parent.LobbyService)
 local MatchService = require(script.Parent.MatchService)
 
+local MAP = "Nuked Town" -- in Assets.Maps
 local FLAG = "InTutorial" -- on the player: SpawnService, RoundService, MatchService and the client leave them to us
 local OFFSET = Vector3.new(2000, 0, 0) -- where the copy of the map stands, from where the map itself would
 local RIFLE = "Klobb M4-A1 TACTICAL"
@@ -61,6 +63,22 @@ local function say(player: Player, note: string?)
 	player:SetAttribute("TutorialNote", note)
 end
 
+-- Puts up the barriers that close off the rest of the map, in place of the ones between the teams.
+local function closeOff(model: Instance)
+	local old = model:FindFirstChild("TeamWalls")
+	if old then
+		old:Destroy()
+	end
+	local walls = ServerStorage:FindFirstChild("TutorialWalls")
+	if not walls then
+		warn("Tutorial: no TutorialWalls in ServerStorage, so the whole map is open")
+		return
+	end
+	local copy = walls:Clone()
+	copy.Name = "TeamWalls" -- what a map's barriers are called, so they look, sound and stop things as those do
+	copy.Parent = model
+end
+
 -- The map the tutorial is on: the one being played in its own server. Elsewhere a copy of it, made the first time,
 -- without the spawns (others mustn't appear on them) or the team walls.
 local function build(): Instance?
@@ -69,7 +87,7 @@ local function build(): Instance?
 	end
 	if isOwnServer() then
 		local current = CurrentMap.get()
-		if not current or current.Name ~= "Tutorial" then
+		if not current or current.Name ~= MAP then
 			return nil
 		end
 		for _, item in current:GetDescendants() do
@@ -77,12 +95,13 @@ local function build(): Instance?
 				spawnAt = item.Position
 			end
 		end
+		closeOff(current)
 		map = current
 		return current
 	end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local maps = assets and assets:FindFirstChild("Maps")
-	local source = maps and maps:FindFirstChild("Tutorial")
+	local source = maps and maps:FindFirstChild(MAP)
 	if not source then
 		return nil
 	end
@@ -94,6 +113,7 @@ local function build(): Instance?
 			child:Clone().Parent = model
 		end
 	end
+	closeOff(model)
 	for _, item in model:GetDescendants() do
 		if item:IsA("BasePart") then
 			item.Anchored = true
@@ -531,7 +551,7 @@ function TutorialService.enter(_self, player: Player): string?
 		return send(player)
 	end
 	if not build() then
-		return "there is no map called Tutorial in ReplicatedStorage.Assets.Maps"
+		return `there is no map called {MAP} in ReplicatedStorage.Assets.Maps`
 	end
 	local old = sessions[player]
 	if old then
