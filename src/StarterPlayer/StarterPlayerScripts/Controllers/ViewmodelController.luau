@@ -699,6 +699,11 @@ function ViewmodelController.setIdle(_self, viewmodel, idle: boolean)
 	viewmodel.idle = idle
 end
 
+-- The field of view things in our hands are drawn with.
+function ViewmodelController.fov(): number
+	return CameraController:viewmodelFov()
+end
+
 -- How far the left hand is off whatever is held, 0 to 1, because it is busy: GrappleArmController's own arm (a viewmodel
 -- with `loneLeft`) is up instead.
 ViewmodelController.leftAway = 0

@@ -158,6 +158,8 @@ local EMOTES: { [string]: Emote } = {
 		},
 		Clear = function() end,
 	},
+	Anchor2 = { Shows = {}, Clear = function() end }, -- (nothing made for these two yet)
+	Smokes2 = { Shows = {}, Clear = function() end },
 }
 
 local player = Players.LocalPlayer
@@ -486,7 +488,7 @@ local function showKit(id: string)
 		if Keybinds.device() ~= "Touch" then
 			kind ..= "  ·  " .. Keybinds.label(({ "Slot4", "AbilityQ", "AbilityE" })[order])
 		end
-		row(10 + order, kind, thing.Name, UI.credits(thing.Price), Parts.White, nil, thing.Item)
+		row(10 + order, kind, thing.Name, if thing.Taken then "" else UI.credits(thing.Price), Parts.White, nil, thing.Item)
 	end
 end
 
@@ -676,8 +678,8 @@ local function build()
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
 
-	-- the agents, two to a row, under a header like the shop's
-	local columns = 2
+	-- the agents, three to a row, under a header like the shop's
+	local columns = 3
 	local rows = math.ceil(#Agents.Order / columns)
 	local roster = New "Frame" {
 		Name = "Agents",

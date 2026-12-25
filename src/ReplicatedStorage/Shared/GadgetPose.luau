@@ -201,6 +201,67 @@ function GadgetPose.dip(placing: number): number
 end
 
 ---------------------------------------------------------------------
+-- The bear trap, put on the floor and its springs pressed down until it is open; and pulled off a leg
+---------------------------------------------------------------------
+GadgetPose.TrapDown = 0.55 -- seconds until it is on the floor
+GadgetPose.TrapHinge = 0.173 -- studs over the floor its jaws turn at (its pivot)
+GadgetPose.TrapScale, GadgetPose.PryScale = 0.38, 0.45
+
+local TRAP_AT = at(0.12, -0.72, -2.05, 18, 0, 0)
+local TRAP_RIGHT = grip(V(0.68, -0.1, 0.06), V(0.45, -0.35, 0.8), V(-0.3, 1, 0.25)) -- by its ends, held up
+local TRAP_LEFT = grip(V(-0.68, -0.1, 0.06), V(-0.45, -0.35, 0.8), V(0.3, 1, 0.25))
+local PUSH_RIGHT = grip(V(0.62, -0.08, 0.04), V(0.45, 0.75, 0.5), V(-1, 0.25, -0.2)) -- the palms on its springs, from above
+local PUSH_LEFT = grip(V(-0.62, -0.08, 0.04), V(-0.45, 0.75, 0.5), V(1, 0.25, -0.2))
+local TRAP_GRIP = HandPose.pose({ 36, 48, 30, 2 }, { 40, 52, 32 }, { 44, 54, 34 }, { 46, 56, 34, -2 }, { 4, 14, 14 })
+local PUSH_GRIP = HandPose.pose({ 14, 22, 14, 3 }, { 16, 24, 14 }, { 18, 26, 16 }, { 22, 28, 18, -3 }, { 0, 10, 8 })
+
+-- Something on the floor at `seen` (in camera space), as near as things in our hands are drawn: `scale` times its size, and
+-- just where it is on screen, though the world and the hands are drawn with different fields of view.
+function GadgetPose.near(seen: CFrame, scale: number, world: number, hands: number): CFrame
+	local deeper = math.tan(math.rad(world) / 2) / math.tan(math.rad(hands) / 2)
+	return seen.Rotation + seen.Position * V(scale, scale, scale * deeper)
+end
+
+-- `placing`: seconds since the button went down, nil before that. `floor`: where it goes, in camera space (near).
+-- `opening`: seconds it has been there in the world, from when ours isn't seen any more; `open`: how long that takes.
+function GadgetPose.trap(placing: number?, floor: CFrame?, opening: number?, open: number?): Frame
+	local frame: Frame = { at = TRAP_AT, right = TRAP_RIGHT, left = TRAP_LEFT, rightFingers = TRAP_GRIP, leftFingers = TRAP_GRIP }
+	if not placing then
+		return frame
+	end
+	local down = smooth(placing / GadgetPose.TrapDown)
+	frame.at = TRAP_AT:Lerp(floor or at(0, -0.9, -2, 40, 0, 0), down)
+	frame.middle = down
+	local over = smooth((placing - GadgetPose.TrapDown * 0.6) / 0.25)
+	local press, away = 0, 0
+	if opening and open then
+		frame.gone = true
+		press = smooth(opening / 0.2) * (0.05 + 0.012 * math.sin(opening * 38))
+		away = smooth((opening - (open - 0.28)) / 0.28)
+	end
+	local move = CFrame.new(0, 0.55 * away - press, 0.9 * away)
+	frame.right = CFrame.new(0.25 * away, 0, 0) * move * TRAP_RIGHT:Lerp(PUSH_RIGHT, over)
+	frame.left = CFrame.new(-0.25 * away, 0, 0) * move * TRAP_LEFT:Lerp(PUSH_LEFT, over)
+	frame.rightFingers = HandPose.lerp(TRAP_GRIP, if away > 0 then OPEN else PUSH_GRIP, if away > 0 then away else over)
+	frame.leftFingers = frame.rightFingers
+	return frame
+end
+
+-- The hands on the tops of its jaws, each lying `angle` over, one to each side: `at` is the trap, whose jaws open along its Z.
+local JAW_TOP = 0.95 * 0.45 -- studs from the hinge, as big as it is drawn (PryScale)
+function GadgetPose.pry(angle: number): Frame
+	local side, height = math.sin(angle) * JAW_TOP + 0.05, math.cos(angle) * JAW_TOP
+	return {
+		at = at(0, -0.9, -1.6, 50, 0, 0),
+		right = grip(V(0.02, height, -side), V(0.5, 0.75, -0.45), V(0, 0.4, 0.9)),
+		left = grip(V(0.02, height, side), V(0.5, 0.75, 0.45), V(0, 0.4, -0.9)),
+		rightFingers = TRAP_GRIP,
+		leftFingers = TRAP_GRIP,
+		middle = 1,
+	}
+end
+
+---------------------------------------------------------------------
 -- The C4, tossed off both palms, and its detonator
 ---------------------------------------------------------------------
 GadgetPose.TossRelease = 0.24 -- seconds until it leaves the hands

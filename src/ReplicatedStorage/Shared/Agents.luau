@@ -5,9 +5,9 @@
 --   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
 --     with iron sights; the others cost Price credits. Kind is what the shop calls it.
 --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
---     Item says what each one is (AbilityService does them). Buying one gives one use.
+--     Item says what each one is (AbilityService does them). Buying one gives one use. Taken: it can't be bought.
 return {
-	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1", "Striker1" },
+	Order = { "Fragger1", "Fragger2", "Scanner1", "Smokes1", "Anchor1", "Striker1", "Anchor2", "Smokes2" },
 
 	All = {
 		Fragger1 = {
@@ -107,6 +107,39 @@ return {
 			Gadget = { Name = "Flashbang", Item = "Flash", Price = 125 },
 			Ability = { Name = "Grapple", Item = "Grapple", Price = 150 }, -- Q
 			Expensive = { Name = "Airstrike", Item = "Airstrike", Price = 300 }, -- E
+		},
+		Anchor2 = {
+			Name = "Graverobber", -- a prisoner in an iron mask, with a body of her own (PlayerBody)
+			Voice = "Female",
+			Short = "GR",
+			Icon = "rbxassetid://132840917945610",
+			Kit = "Theft",
+			Role = "Sentinel",
+			Color = Color3.fromRGB(225, 105, 35),
+			Guns = {
+				{ Gun = "Makarova", Kind = "Pistol" },
+				{ Gun = "Uzi", Kind = "SMG", Price = 500 },
+				{ Gun = "FAL", Kind = "Battle Rifle", Price = 900 },
+			},
+			Gadget = { Name = "Bear Trap", Item = "BearTrap", Price = 200 },
+			Ability = { Name = "Stolen abilities", Item = "Stolen", Price = 0, Taken = true }, -- Q: never bought, only taken with E
+			Expensive = { Name = "Graverob", Item = "Graverob", Price = 300 }, -- E
+		},
+		Smokes2 = {
+			Name = "Reaper", -- a beggar in a cloth cloak, with a body of his own (PlayerBody)
+			Short = "RP",
+			Icon = "rbxassetid://71330798144681",
+			Kit = "Smoke",
+			Role = "Controller",
+			Color = Color3.fromRGB(150, 140, 120),
+			Guns = {
+				{ Gun = "L35", Kind = "Pistol" },
+				{ Gun = "Charlie and Satina UMP-45 LW", Kind = "SMG", Price = 550 },
+				{ Gun = "Forge Tac SCAR L", Kind = "Rifle", Price = 900 },
+			},
+			Gadget = { Name = "Grenade", Item = "Grenade", Price = 150 },
+			Ability = { Name = "Ground Fog", Item = "Fog", Price = 150 }, -- Q
+			Expensive = { Name = "Shroud", Item = "Shroud", Price = 300 }, -- E
 		},
 	} :: { [string]: any },
 	-- Abilities no agent has yet: only for testing (the `ability` command and the AbilityTest screen)

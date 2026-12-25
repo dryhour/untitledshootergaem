@@ -26,6 +26,8 @@ local ViewmodelMotion = require(ReplicatedStorage:WaitForChild("Shared"):WaitFor
 local Look = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Look"))
 local Simulation = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MovementSimulation"))
 local GunConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GunConfig"))
+local Aim = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AbilityAim"))
+local BearTrapController = require(script.Parent.BearTrapController)
 local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
 local RoundController = require(script.Parent.RoundController)
@@ -42,6 +44,8 @@ local AgentAim = require(script.Parent.Parent:WaitForChild("Interface"):WaitForC
 local USES: { [string]: { Scale: number, Sends: number, Ends: number, Sound: string } } = {
 	Drone = { Scale = GadgetPose.DroneScale, Sends = GadgetPose.SetDown, Ends = GadgetPose.SetDown + 0.3, Sound = "DroneSet" },
 	C4 = { Scale = GadgetPose.C4Scale, Sends = GadgetPose.TossRelease, Ends = GadgetPose.TossTime, Sound = "GrenadeToss" },
+	-- (its hands stay on it while it opens; the tool goes then, or it wasn't put down after all)
+	BearTrap = { Scale = GadgetPose.TrapScale, Sends = GadgetPose.TrapDown, Ends = GadgetPose.TrapDown + Config.BearTrap.Open + 1, Sound = "TrapSet" },
 	Detonator = { Scale = GadgetPose.DetonatorScale, Sends = 0.05, Ends = GadgetPose.PressTime, Sound = "C4Press" },
 }
 local REFUSED = 1.2 -- seconds after which one still in hand wasn't used after all
@@ -59,7 +63,7 @@ local viewmodel: any = nil -- the gadget in our own hand
 local heldTool: Tool? = nil
 local kind = "Drone" -- which it is, of USES
 -- What the hands are doing with it since the button went down: it is used (`sent`) partway through.
-type Use = { kind: string, at: number, sent: boolean, dip: number, ahead: number, turn: number }
+type Use = { kind: string, at: number, sent: boolean, dip: number, ahead: number, turn: number, spot: CFrame?, root: BasePart? }
 local using: Use? = nil
 local after: { viewmodel: any, motion: any, at: number }? = nil -- the hand lowering a detonator that is no longer ours
 local refitted: RBXScriptConnection? = nil -- the C4 in hand becoming its detonator
@@ -114,8 +118,19 @@ local function clearAfter()
 	end
 end
 
+-- Setting a bear trap: we stay where we are, crouched over it and looking at it (BombController turns the view), until it is
+-- open.
+local function stoop(root: BasePart, at: Vector3?)
+	root:SetAttribute("Busy", if at then true else nil)
+	root:SetAttribute("KeepCrouch", if at then true else nil)
+	root:SetAttribute("LookAt", at)
+end
+
 local function putAway()
 	heldTool = nil
+	if using and using.root then
+		stoop(using.root, nil)
+	end
 	if using and using.sent and using.kind == "Detonator" and viewmodel then
 		clearAfter()
 		after = { viewmodel = viewmodel, motion = motion, at = using.at }
@@ -133,6 +148,15 @@ local function putAway()
 end
 
 local function frameOf(what: string, time: number?): GadgetPose.Frame
+	if what == "BearTrap" then
+		local now = using
+		if not time or not now or not now.spot then
+			return GadgetPose.trap()
+		end
+		local seen = camera.CFrame:ToObjectSpace(now.spot * CFrame.new(0, GadgetPose.TrapHinge, 0))
+		local floor = GadgetPose.near(seen, GadgetPose.TrapScale, camera.FieldOfView, ViewmodelController.fov())
+		return GadgetPose.trap(time, floor, BearTrapController:placedFor(now.at), Config.BearTrap.Open)
+	end
 	return if what == "Drone" then GadgetPose.drone(time) elseif what == "C4" then GadgetPose.c4(time) else GadgetPose.detonator(time)
 end
 
@@ -145,7 +169,8 @@ local function show(tool: Tool)
 	if viewmodel then
 		ViewmodelController:destroy(viewmodel)
 	end
-	kind = if tool:GetAttribute("Kind") ~= "C4" then "Drone" elseif tool:GetAttribute(Held.REFITS) then "Detonator" else "C4"
+	local what = tool:GetAttribute("Kind")
+	kind = if what == "BearTrap" then "BearTrap" elseif what ~= "C4" then "Drone" elseif tool:GetAttribute(Held.REFITS) then "Detonator" else "C4"
 	local first = frameOf(kind, nil)
 	viewmodel = ViewmodelController:buildItem(tool, handle, USES[kind].Scale, first.right, first.left)
 	motion = ViewmodelMotion.new(GunConfig.Base.Springs)
@@ -342,6 +367,18 @@ local function press()
 		new.ahead = math.clamp((if wall then wall.Distance else 2) - 0.6, 0, GadgetPose.DipAhead)
 		local up = math.asin(math.clamp(eye.LookVector.Y, -1, 1))
 		new.turn = math.max(up + math.rad(GadgetPose.DipPitch), 0)
+	elseif kind == "BearTrap" then
+		local _, head, root = living()
+		if not head or not root or root.AssemblyLinearVelocity.Y > 6 or root:GetAttribute("Trapped") then
+			return
+		end
+		local spot, facing = Aim.trapSpot(head.Position, camera.CFrame.LookVector, root.CFrame.LookVector)
+		if not spot then
+			return -- no floor in front of us: it stays in hand
+		end
+		local ahead = (facing - spot.Normal * facing:Dot(spot.Normal)).Unit
+		new.spot, new.root = CFrame.lookAlong(spot.Position, ahead, spot.Normal), root
+		stoop(root, spot.Position)
 	end
 	using = new
 end
@@ -370,6 +407,9 @@ local function step(now: number)
 		using = nil
 		task.spawn(show, tool) -- its detonator comes up
 	elseif use.kind == "Detonator" or time > REFUSED then -- still in hand
+		if use.root then
+			stoop(use.root, nil)
+		end
 		using = nil
 		if use.kind == "C4" and tool then
 			task.spawn(show, tool)
@@ -595,6 +635,9 @@ end
 function AbilityController.init(self)
 	self.networker = Networker.client.new("AbilityService", self)
 	AgentAim.connect(function(...)
+		self.networker:fire(...)
+	end)
+	BearTrapController.connect(function(...)
 		self.networker:fire(...)
 	end)
 end

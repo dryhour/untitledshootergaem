@@ -5,6 +5,7 @@ one(){ case $1 in
   Zemlya)  f=../scanner/scanner.blend; k="gaze=9 matte=.6";;
   Sailor)  f=../water/sailor.blend;    k="";;
   Recruit) f=../recruit/recruit.blend; k="gaze=9";;
+  Reaper)  f=../reaper/reaper.blend;   k="gaze=9 z=5.75 dist=1.08 matte=.60 key=60 fill=24 rim=.5 exp=.55";;
  esac
  nice -n 19 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup $f -t 2 --python portrait.py -- $Z $N 2 $O/$1_raw.png $k 2>&1 | grep -E "PORTRAIT|Error|error|line [0-9]"
  python3 frame.py $O/$1_raw.png $O/$1.png; }

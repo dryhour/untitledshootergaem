@@ -109,7 +109,10 @@ type Floating = { base: CFrame?, lying: CFrame?, landed: number, thud: boolean, 
 local floating: { [BasePart]: Floating } = {}
 
 
-local BombController = { networker = nil :: any }
+local BombController = {
+	networker = nil :: any,
+	other = nil :: { text: string, part: number? }?, -- what to say in the middle instead, and how far along it is (BearTrapController)
+}
 
 local function isOn(side: string): boolean
 	return player.Team ~= nil and player.Team.Name == side
@@ -145,7 +148,7 @@ end
 -- What holding E would do here.
 local function available(root: BasePart?): ("plant" | "defuse")?
 	local now = bomb
-	if not now or not root or now.over then
+	if not now or not root or now.over or root:GetAttribute("Trapped") then
 		return nil
 	end
 	if now.phase == "carried" and now.carrierId == player.UserId and Bomb.plantSpot(root.Position) then
@@ -179,9 +182,10 @@ function BombController.pickUp(self)
 	end
 end
 
--- Whether pressing 4 here plants or defuses (so InventoryController leaves it to us).
+-- Whether pressing 4 here plants or defuses, or takes a bear trap off (so InventoryController leaves it to us).
 function BombController.claims(_self): boolean
-	return available(livingRoot()) ~= nil
+	local root = livingRoot()
+	return available(root) ~= nil or (root ~= nil and root:GetAttribute("Trapped") ~= nil)
 end
 
 -- Stops what we were doing here. The server is told by whoever calls this, if it doesn't know.
@@ -415,7 +419,8 @@ local function turnView(yaw: number, pitch: number)
 	camera.CFrame = CFrame.new(camera.CFrame.Position) * CFrame.fromOrientation(math.clamp(pitch, -math.rad(80), math.rad(80)), yaw, 0)
 end
 
--- Turns our view to the bomb's place while we plant it (the mouse doesn't, meanwhile), and back afterwards, on top of
+-- Turns our view to the bomb's place while we plant it, or to our root's LookAt (a bear trap we set down or pull off: the
+-- mouse doesn't, meanwhile), and back afterwards, on top of
 -- whatever the mouse does by then. Only our own first person view.
 local function updateGlance(time: number)
 	local root = livingRoot()
@@ -424,7 +429,8 @@ local function updateGlance(time: number)
 		glance = nil
 		return
 	end
-	local spot = if using and using.kind == "plant" then plantingAt(root) else nil
+	local other = root:GetAttribute("LookAt")
+	local spot = if using and using.kind == "plant" then plantingAt(root) elseif typeof(other) == "Vector3" then other else nil
 	if spot then
 		local now = glance
 		if not now or now.back then
@@ -662,7 +668,11 @@ local function update(dt: number)
 	-- in the middle: what holding the button does, and how far along it is
 	local current = using
 	local kind = if current then current.kind else available(livingRoot())
-	if current then
+	local other = BombController.other
+	if other then
+		BombHud.prompt(other.text)
+		BombHud.progress(other.part)
+	elseif current then
 		local total = if current.kind == "plant" then Config.PlantTime else Config.DefuseTime
 		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
 		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))

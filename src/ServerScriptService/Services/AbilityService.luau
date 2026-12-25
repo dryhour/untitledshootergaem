@@ -28,6 +28,9 @@ local KillFeedService = require(script.Parent.KillFeedService)
 local TeamService = require(script.Parent.TeamService)
 local Roster = require(script.Parent.Parent.Modules.Roster)
 local AgentAbilities = require(script.Parent.Parent.Modules.AgentAbilities)
+local BearTrap = require(script.Parent.Parent.Modules.BearTrap)
+local GraverobberAbility = require(script.Parent.Parent.Modules.GraverobberAbility)
+local ReaperAbility = require(script.Parent.Parent.Modules.ReaperAbility)
 
 local MAX_ORIGIN_DISTANCE = 8
 
@@ -348,6 +351,7 @@ end
 -- Every death: a kill can leave a Flame Armor orb (AgentAbilities).
 local function onKilled(victim: Player?, killer: Player?, character: Model?)
 	AgentAbilities.killed(victim, killer, character)
+	GraverobberAbility.died(victim, character)
 end
 
 ---------------------------------------------------------------------
@@ -425,7 +429,7 @@ end
 -- Gadgets
 ---------------------------------------------------------------------
 -- Which gadgets are tools of this service's (the grenade and smoke are GrenadeService's).
-local GADGETS = { Flash = "Flashbang", Drone = "Drone", C4 = "C4" }
+local GADGETS = { Flash = "Flashbang", Drone = "Drone", C4 = "C4", BearTrap = "Bear Trap" }
 
 function AbilityService.giveGadget(_self, player: Player, item: string)
 	if item == "Grenade" or item == "Smoke" or item == "Flash" then
@@ -584,6 +588,12 @@ function AbilityService.gadget(self, player: Player, origin: any, direction: any
 		tool:Destroy()
 		self.networker:fireAll("handled", Bodies.idOf(player), "Drone", at)
 		fly(self, player, drone, facing, info.Time)
+	elseif kind == "BearTrap" then
+		-- it leaves the hand, but the tool stays until the jaws are open: their hands are on it that long
+		if not tool:GetAttribute("Thrown") and BearTrap.place(player, from.root, from.head, from.direction) then
+			tool:SetAttribute("Thrown", true)
+			task.delay(Config.BearTrap.Open, tool.Destroy, tool)
+		end
 	elseif kind == "C4" then
 		local placed = charges[tool :: Tool]
 		if placed and placed.Parent then
@@ -649,8 +659,8 @@ local function ready(player: Player, key: string): boolean
 	-- the buy phase locks every ability but the Dropcam's mounting, free ones too: it can be put up and looked
 	-- through (dropping and blowing it are held back in AgentAbilities)
 	local locked = heldBack(player, player:GetAttribute("Ability" .. key)) and player:GetAttribute("Ability" .. key) ~= "Dropcam"
-	if locked or pilots[player] then
-		return false
+	if locked or pilots[player] or GraverobberAbility.used(player, key) or player:GetAttribute("Ability" .. key) == "Stolen" then
+		return false -- ("Stolen": a Graverobber with nothing in the stack)
 	end
 	if free[player] then
 		return true
@@ -663,6 +673,12 @@ end
 -- charge, and after that it only waits out its cooldown.
 -- One with Shots (the Stim Pistol) is the same until `last`, its last shot: then it is used up.
 local function spend(player: Player, key: string, cooldown: number?, last: boolean?)
+	if GraverobberAbility.spend(player, key, last) then
+		if owned[player] then
+			owned[player][key] = nil
+		end
+		return
+	end
 	if free[player] then
 		return
 	end
@@ -703,6 +719,10 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 	if body and body:GetAttribute("Rifting") and phase ~= "cancel" then
 		return -- in the middle of a rift
 	end
+	if root:GetAttribute("Trapped") and name == "Rift" and phase == "use" then
+		self.networker:fire(player, "riftDenied")
+		return -- in a bear trap: this doesn't get them out of it (nor does the Grapple: GrappleAbility)
+	end
 	if phase == "equip" then
 		if not ready(player, key) then
 			return
@@ -733,6 +753,11 @@ function AbilityService.cast(self, player: Player, key: any, phase: any, a: any,
 	if (phase == "use" and not stays) or phase == "cancel" then
 		AgentAbilities.hold(player, nil)
 	end
+end
+
+-- Called by BearTrapController: they hold the Use key to pull a bear trap off their leg, or have let go of it.
+function AbilityService.pry(_self, player: Player, on: any)
+	BearTrap.pry(player, on == true)
 end
 
 -- Called by AbilityController while driving a Dropcam or steering a Flame Wall: the yaw they are looking along.
@@ -773,7 +798,9 @@ function AbilityService.markers(_self): { { kind: string, position: Vector3, tea
 			table.insert(list, { kind = "C4", position = placed.Position, team = owner.Team, owner = owner })
 		end
 	end
-	for _, found in AgentAbilities.mapMarks() do
+	local marks = AgentAbilities.mapMarks()
+	ReaperAbility.mapMarks(marks)
+	for _, found in marks do
 		local owner = found.owner
 		table.insert(list, { id = found.id, kind = found.kind, position = found.position, team = owner.Team, owner = owner, radius = found.radius, points = found.points })
 	end
@@ -815,6 +842,11 @@ function AbilityService.setAbility(_self, player: Player, key: string, name: str
 	AgentAbilities.hold(player, nil)
 	chosen[player][key] = name
 	player:SetAttribute("Ability" .. key, name)
+	if name == "Graverob" then -- what she takes goes on the other key
+		local other = if key == "Q" then "E" else "Q"
+		chosen[player][other] = "Stolen"
+		player:SetAttribute("Ability" .. other, "Stolen")
+	end
 end
 
 -- Called by the AbilityTest screen, in Studio's test mode (FLAGS.ABILITY_TEST_MODE): puts `name` on Q or E.
@@ -827,7 +859,7 @@ function AbilityService.pick(self, player: Player, key: any, name: any)
 	end
 end
 
-local TEST_GADGETS = { Drone = true, C4 = true, Flash = true, Grenade = true, Smoke = true }
+local TEST_GADGETS = { Drone = true, C4 = true, BearTrap = true, Flash = true, Grenade = true, Smoke = true }
 
 -- Called by the AbilityTest screen: a gadget, in their hand at once.
 function AbilityService.testGadget(self, player: Player, item: any)
@@ -874,6 +906,9 @@ function AbilityService.reset(self)
 		player:SetAttribute("CooldownE", nil)
 	end
 	AgentAbilities.reset()
+	BearTrap.reset()
+	ReaperAbility.reset()
+	GraverobberAbility.reset()
 	table.clear(revealed)
 	folder:ClearAllChildren()
 	table.clear(devices)
@@ -886,7 +921,7 @@ function AbilityService.init(self)
 	unsent = Instance.new("Camera")
 	unsent.Name = "Unsent"
 	unsent.Parent = workspace
-	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone })
+	self.networker = Networker.server.new("AbilityService", self, { self.use, self.gadget, self.steer, self.cast, self.drive, self.pick, self.jump, self.testGadget, self.blowDrone, self.pry })
 	-- pressing Play in Studio: every ability free, any of them on Q or E (the AbilityTest screen)
 	local function testing(player: Player)
 		if not FLAGS.testing() then
@@ -903,7 +938,7 @@ function AbilityService.init(self)
 	for _, player in Players:GetPlayers() do
 		task.spawn(testing, player)
 	end
-	AgentAbilities.init({
+	local kit: AgentAbilities.Kit = {
 		folder = function()
 			return folder
 		end,
@@ -913,14 +948,25 @@ function AbilityService.init(self)
 		walls = walls,
 		networker = self.networker,
 		cooldown = function(player: Player, key: string, seconds: number)
-			if not free[player] then
+			if not free[player] and not GraverobberAbility.owns(player, key) then
 				player:SetAttribute("Cooldown" .. key, workspace:GetServerTimeNow() + seconds)
 			end
 		end,
 		reveal = function(player: Player, seconds: number)
 			revealed[player] = os.clock() + seconds
 		end,
-	})
+	}
+	AgentAbilities.init(kit)
+	BearTrap.init(kit)
+	ReaperAbility.init(kit)
+	GraverobberAbility.init(self.networker, function(player: any, key: string, name: string)
+		if chosen[player] and chosen[player][key] then
+			chosen[player][key] = name
+		end
+		player:SetAttribute("Ability" .. key, name)
+	end, function(bot: any, key: string, phase: string)
+		self:cast(bot, key, phase)
+	end)
 	GrenadeService.flashed = function(position, thrower)
 		flash(self, thrower, position)
 	end
@@ -928,6 +974,9 @@ function AbilityService.init(self)
 	RunService.Heartbeat:Connect(function(dt)
 		update(self, dt)
 		AgentAbilities.update(dt)
+		BearTrap.update()
+		ReaperAbility.update(dt)
+		GraverobberAbility.update()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		pilots[player] = nil
@@ -935,6 +984,9 @@ function AbilityService.init(self)
 		free[player] = nil
 		chosen[player] = nil
 		AgentAbilities.forget(player)
+		BearTrap.forget(player)
+		ReaperAbility.forget(player)
+		GraverobberAbility.forget(player)
 		revealed[player] = nil
 	end)
 end

@@ -739,6 +739,9 @@ local function trade(self, player: Player, item: any, selling: boolean)
 		local has = ((player:GetAttribute("Charges" .. key) or 0) :: number) > 0
 		local record = member :: any -- kind is the field's name
 		local fresh = record[kind .. "Fresh"]
+		if thing.Taken then
+			return -- nothing to buy: it is taken off the dead (Graverobber)
+		end
 		if selling then
 			if not record[kind] then
 				return
@@ -956,7 +959,7 @@ function MatchService.botBuy(self, bot: any): string?
 	local function abilities()
 		for _, kind in { "ability", "expensive" } do
 			local thing = if kind == "ability" then agent.Ability else agent.Expensive
-			if member.credits >= thing.Price then
+			if member.credits >= thing.Price and not thing.Taken then
 				buy(kind)
 			end
 		end
@@ -989,7 +992,7 @@ function MatchService.botBuy(self, bot: any): string?
 		abilities()
 	else
 		local nextRound = member.credits + Config.Credits.Loss[math.min(losses[member.squad] + 1, #Config.Credits.Loss)]
-		if nextRound - agent.Ability.Price >= fullCost then
+		if nextRound - agent.Ability.Price >= fullCost and not agent.Ability.Taken then
 			buy("ability")
 		end
 	end

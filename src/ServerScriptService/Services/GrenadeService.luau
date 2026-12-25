@@ -390,6 +390,17 @@ function GrenadeService.shootCover(self, part: Instance, position: Vector3, dama
 	self:breakAt(position, shooter, Config.ShotBreakRadius)
 end
 
+-- A smoke grenade's cloud goes up at `position` with no grenade thrown (Reaper's Shroud).
+function GrenadeService.smokeAt(self, player: Player, position: Vector3)
+	thrown += 1
+	local id = thrown
+	smokes[id] = { position = position, ends = os.clock() + Config.SmokeTime, owner = player }
+	self.networker:fireAll("smoked", id, position, Config.SmokeTime)
+	task.delay(Config.SmokeTime, function()
+		smokes[id] = nil
+	end)
+end
+
 -- A blast at `position` blows away any smoke cloud it reaches.
 function GrenadeService.blowAwaySmokes(self, position: Vector3)
 	for id, smoke in smokes do

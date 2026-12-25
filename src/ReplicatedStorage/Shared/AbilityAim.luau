@@ -194,6 +194,41 @@ function AbilityAim.mount(hit: Hit): CFrame
 end
 
 ---------------------------------------------------------------------
+-- What is stood on the floor by hand: the bear trap and the fog's canister
+---------------------------------------------------------------------
+local ARM = 7 -- studs below the head something can still be put down
+
+-- The floor in front of someone whose head is at `head`, `ahead` studs along `way` (level), less with a wall there.
+local function floorAhead(head: Vector3, way: Vector3, ahead: number, margin: number): Hit?
+	local params = GrenadeFlight.params()
+	local wall = CoverBreak.raycast(head, way * (ahead + margin), params)
+	local at = head + way * (if wall then math.max(wall.Distance - margin, 0) else ahead)
+	local floor = CoverBreak.raycast(at, Vector3.yAxis * -ARM, params)
+	if floor and floor.Normal.Y > FLOOR and not AbilityAim.barrier(floor.Instance) then
+		return floor
+	end
+	return nil
+end
+
+-- Where a bear trap goes (the floor there, or nil without one) and which way it faces. `forward`: the way they face, for
+-- when they look straight down.
+function AbilityAim.trapSpot(head: Vector3, direction: Vector3, forward: Vector3): (Hit?, Vector3)
+	local way = flat(direction) or flat(forward) or Vector3.zAxis
+	return floorAhead(head, way, 3, 1.1) or floorAhead(head, way, 1, 1.1), way
+end
+
+-- Where the canister goes: the floor they look at within `reach`, or just in front of them.
+function AbilityAim.standSpot(head: Vector3, direction: Vector3, reach: number): Vector3?
+	local hit = CoverBreak.raycast(head, direction.Unit * reach, GrenadeFlight.params())
+	if hit and hit.Normal.Y > FLOOR and not AbilityAim.barrier(hit.Instance) then
+		return hit.Position
+	end
+	local way = flat(direction) or Vector3.zAxis
+	local floor = floorAhead(head, way, 3, 0.9) or floorAhead(head, way, 0.5, 0.9)
+	return floor and floor.Position
+end
+
+---------------------------------------------------------------------
 -- Fire Crackers: onto a floor, along an arc
 ---------------------------------------------------------------------
 -- Where a throw this way lands, and whether that is a floor it can stick to.

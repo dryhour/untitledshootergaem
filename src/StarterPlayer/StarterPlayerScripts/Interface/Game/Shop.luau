@@ -189,6 +189,11 @@ end
 -- A gadget, an ability or a shield: whether we have it, and whether it was bought this round (`fresh`). `again`: it can
 -- be bought while we have it.
 local function fillThing(card: any, item: string, thing: any, has: boolean, fresh: boolean, again: boolean, me: any)
+	if thing.Taken then
+		card.state("FROM THE DEAD", { owned = false, bought = false, poor = false, off = true }) -- never bought (Graverobber's)
+		card.onBuy, card.onSell = nil, nil
+		return
+	end
 	card.state(
 		if fresh then `SELL +{UI.credits(thing.Price)}` elseif has then "OWNED" else price(thing.Price),
 		{ owned = has, bought = fresh, poor = thing.Price > me.credits }
