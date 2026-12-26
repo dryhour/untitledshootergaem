@@ -23,6 +23,7 @@ local CoffinWall = {}
 
 local kit: any
 local walls: { [BasePart]: any } = {} -- and whose each is
+local count = 0
 
 -- Whether anyone stands where the wall is or goes.
 local function occupied(frame: CFrame, size: Vector3): boolean
@@ -79,6 +80,8 @@ AgentAbilities.handlers.Coffin = function(phase: string, cast: AgentAbilities.Ca
 		seen.sees = false
 	end
 	walls[body] = player
+	count += 1
+	body:SetAttribute("MapId", `coffin{count}`)
 	local map = CurrentMap.get()
 	local home = map and map:FindFirstChild("Walls")
 	if home then
@@ -104,6 +107,14 @@ local function blasted(position: Vector3)
 		if (at - at:Max(-half):Min(half)).Magnitude <= Config.Blast then
 			task.defer(drop, body, "coffinBreak") -- (whoever was behind it has been safe from this one)
 		end
+	end
+end
+
+-- For the minimap (AbilityService.markers): each as a line as wide as it is.
+function CoffinWall.mapMarks(list: { any })
+	for body, owner in walls do
+		local half = body.CFrame.RightVector * body.Size.X / 2
+		table.insert(list, { id = body:GetAttribute("MapId"), kind = "Coffin", owner = owner, position = body.Position, points = { body.Position - half, body.Position + half } })
 	end
 end
 

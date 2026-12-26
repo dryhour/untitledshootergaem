@@ -549,6 +549,7 @@ local ZONE_LOOKS = { -- colour, and how see-through
 	Eye = { Color3.fromRGB(235, 242, 250), 0.85 },
 	FlameWall = { Color3.fromRGB(255, 125, 40), 0 },
 	WaterWall = { Color3.fromRGB(70, 165, 255), 0 },
+	Coffin = { Color3.fromRGB(214, 168, 110), 0 },
 	WaterWallDown = { Color3.fromRGB(70, 165, 255), 0.6 },
 }
 type Zone = { ring: Frame?, lines: { Frame }, color: Color3, fade: number, position: Vector3, shown: Vector3, radius: number?, points: { Vector3 }? }

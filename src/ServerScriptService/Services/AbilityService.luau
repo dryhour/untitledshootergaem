@@ -891,6 +891,7 @@ function AbilityService.markers(_self): { { kind: string, position: Vector3, tea
 	local marks = AgentAbilities.mapMarks()
 	ReaperAbility.mapMarks(marks)
 	GhostAbility.mapMarks(marks)
+	CoffinWall.mapMarks(marks)
 	for _, found in marks do
 		local owner = found.owner
 		table.insert(list, { id = found.id, kind = found.kind, position = found.position, team = owner.Team, owner = owner, radius = found.radius, points = found.points })
