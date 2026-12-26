@@ -202,7 +202,12 @@
  "Bloodstone Curse": {
   "pack": "Mythic Relics",
   "glow": 1.25,
-  "in_studio": false
+  "in_studio": true,
+  "color": "121635963945292",
+  "normal": "81359346043744",
+  "emissive": "93975123290984",
+  "roughness": "71968958847870",
+  "metalness": "105170941986016"
  },
  "Serpent Idol": {
   "pack": "Mythic Relics",
@@ -217,7 +222,12 @@
  "Sun Temple": {
   "pack": "Mythic Relics",
   "glow": 1.25,
-  "in_studio": false
+  "in_studio": true,
+  "color": "83518137273845",
+  "normal": "115958944539491",
+  "emissive": "90764225684436",
+  "roughness": "71968958847870",
+  "metalness": "105170941986016"
  },
  "Thunder Sigil": {
   "pack": "Mythic Relics",
@@ -282,7 +292,12 @@
  "Astral Compass": {
   "pack": "Mythic Relics",
   "glow": 1.25,
-  "in_studio": false
+  "in_studio": true,
+  "color": "95784677640860",
+  "normal": "111445520002246",
+  "emissive": "137956711893055",
+  "roughness": "71968958847870",
+  "metalness": "105170941986016"
  },
  "Ember Wyrm": {
   "pack": "Dragon Scales",
