@@ -22,6 +22,7 @@ local TeleportService = game:GetService("TeleportService")
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CharacterCollider = require(Shared.CharacterCollider)
 local CharacterPose = require(Shared.CharacterPose)
 local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
@@ -39,6 +40,7 @@ local LoadoutService = require(script.Parent.LoadoutService)
 local LobbyService = require(script.Parent.LobbyService)
 local MatchService = require(script.Parent.MatchService)
 local PingService = require(script.Parent.PingService)
+local SelfService = require(script.Parent.SelfService)
 
 local MAP = "Nuked Town" -- in Assets.Maps
 local FLAG = "InTutorial" -- on the player: SpawnService, RoundService, MatchService and the client leave them to us
@@ -49,6 +51,7 @@ local ABILITY = "Shock"
 local ROOT_HEIGHT = 3 -- from the floor to the middle of the root part
 local STOPPED = 7.5 -- studs/second along the ground: shooting while going faster than this is told off
 local FUSE = 90 -- seconds the planted bomb takes, twice a real one: there are two things to learn meanwhile
+local ZAP_TIME = 6 -- seconds from throwing the zap: it has caught someone or missed by then, or something went wrong
 local WON_TIME = 4 -- seconds the round's result has the screen
 
 -- The round, on the map as it stands in Assets.Maps (x and z; the floor is found)
@@ -76,7 +79,7 @@ local LEAD = 14 -- studs one runs before it comes into view, where its way is th
 type Session = {
 	player: Player,
 	start: CFrame,
-	back: CFrame, -- where they come back if they die: further on as the round goes
+	back: CFrame, -- where they are put back to try again: further on as the round goes
 	defenders: { Model }, -- the ones that have come out, until the round is over
 	stopped: boolean, -- left, or started again
 	pinged: boolean,
@@ -232,22 +235,15 @@ local function hold(session: Session, still: boolean)
 	end
 end
 
--- Their own grenade, thrown at a wall this near, would kill them: nothing hurts them for as long as clear() isn't called.
-local function shield(player: Player)
-	local character = player.Character
-	if character and not character:FindFirstChildOfClass("ForceField") then
-		local field = Instance.new("ForceField")
-		field.Name = "TutorialShield"
-		field.Visible = false
-		field.Parent = character
-	end
+-- Nothing hurts them in here: not their own grenade, a fall or the bomb.
+local function shield(character: Model)
+	local field = Instance.new("ForceField")
+	field.Name = "TutorialShield"
+	field.Visible = false
+	field.Parent = character
 end
 
 local function clear(session: Session)
-	local field = session.player.Character and session.player.Character:FindFirstChild("TutorialShield")
-	if field then
-		field:Destroy()
-	end
 	hold(session, false)
 	cue(session.player, nil)
 	go(session.player, nil)
@@ -365,7 +361,7 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 	end
 end
 
--- Brings one of the defenders on, somewhere they can't see, to come out from there.
+-- Brings one of the defenders on, somewhere they can't see, to come out from there. One that is on already starts over.
 local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	local stored = ServerStorage:FindFirstChild("Dummies")
 	local source = stored and stored:FindFirstChildWhichIsA("Model")
@@ -383,6 +379,15 @@ local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 	CollectionService:AddTag(body, "Dummy") -- what grenades and abilities look for
 	CollectionService:AddTag(body, "TutorialEnemy")
 	body.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- there to be dressed all at once
+	local function asPerson(item: Instance) -- as players are: they don't run into the dead, or dropped guns
+		if item:IsA("BasePart") and item.CollisionGroup == "Default" then
+			item.CollisionGroup = CharacterCollider.BodyGroup
+		end
+	end
+	for _, item in body:GetDescendants() do
+		asPerson(item)
+	end
+	body.DescendantAdded:Connect(asPerson)
 	local humanoid = body:FindFirstChildOfClass("Humanoid")
 	local root = body:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not humanoid or not root then
@@ -430,7 +435,11 @@ local function defender(session: Session, who: Defender): (Humanoid?, BasePart?)
 		CharacterPose.remove(body)
 	end)
 	DeathService:prepare(body)
-	table.insert(session.defenders, body)
+	local place = table.find(ORDER, who) :: number
+	if session.defenders[place] then
+		session.defenders[place]:Destroy()
+	end
+	session.defenders[place] = body
 	task.spawn(defend, session, body, humanoid, root, way)
 	return humanoid, root
 end
@@ -606,7 +615,6 @@ local STEPS: { Step } = {
 			end
 			local try, checked = throw(session, isWallOpen), 0
 			return function()
-				shield(player)
 				local tried = try()
 				if os.clock() - checked > 0.2 then -- (shooting it breaks it too)
 					checked = os.clock()
@@ -687,6 +695,9 @@ local STEPS: { Step } = {
 		set = function(session)
 			local player = session.player
 			session.back = standing(SITE, FROM_LINK[#FROM_LINK])
+			if player.Character then -- for when they are put back there
+				player.Character:SetAttribute("TutorialFacing", session.back.LookVector)
+			end
 			local humanoid, root = defender(session, THIRD)
 			giveAbility(player)
 			local thrown: number? = nil
@@ -697,6 +708,7 @@ local STEPS: { Step } = {
 					end
 					if ((player:GetAttribute("ChargesQ") or 0) :: number) < 1 then
 						thrown = os.clock()
+						player:SetAttribute("ShockMissed", nil)
 					end
 					cue(player, if thrown then nil else "Zap")
 					return false
@@ -707,9 +719,14 @@ local STEPS: { Step } = {
 				end
 				if root and root:GetAttribute("SlowUntil") then
 					say(player, "FINISH THEM OFF")
-				elseif since > 6.5 then
+				elseif player:GetAttribute("ShockMissed") or since > ZAP_TIME then -- all of it over again, at once
 					thrown = nil
 					say(player, "MISSED  ·  TRY AGAIN")
+					if living(player) then
+						SelfService:place(player, session.back)
+						player:SetAttribute("TutorialReset", ((player:GetAttribute("TutorialReset") or 0) :: number) + 1)
+					end
+					humanoid, root = defender(session, THIRD)
 					giveAbility(player)
 				end
 				return false
@@ -819,6 +836,7 @@ end
 
 -- Puts a new body of theirs at the start, or as far on as they had come, with the rifle.
 local function place(session: Session, character: Model)
+	shield(character)
 	task.wait(0.2) -- LoadoutService hands out the mode's own guns first
 	if session.stopped or session.player.Character ~= character then
 		return

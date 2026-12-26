@@ -639,7 +639,13 @@ local function shock(player: Player, key: string, points: { Vector3 }, hit: Cove
 	-- armed: it catches whoever comes near, the thrower too; walls and floors stop it
 	local again: { [Model]: number } = {} -- when each it has caught can be caught once more
 	local ends = os.clock() + info.Time
+	local learning = if player:GetAttribute("InTutorial") then os.clock() + 0.5 else nil -- it has until then to catch one of them
 	while os.clock() < ends and round == this do
+		if learning and os.clock() > learning then
+			fx("shockEnd", id)
+			player:SetAttribute("ShockMissed", true) -- they are to try again at once (TutorialService)
+			return
+		end
 		local position, normal = place()
 		local from = position + normal * 0.6
 		local caught = {}
@@ -657,6 +663,7 @@ local function shock(player: Player, key: string, points: { Vector3 }, hit: Cove
 					stun(target.player, root)
 				else
 					root:SetAttribute("SlowUntil", now() + info.SlowTime) -- the tutorial's defenders go by it
+					learning = nil
 				end
 			end
 		end

@@ -439,6 +439,9 @@ function BombService.explode(self)
 		if not humanoid or not root or humanoid.Health <= 0 or (root.Position - position).Magnitude > Config.KillRadius then
 			continue
 		end
+		if character:FindFirstChildOfClass("ForceField") then -- (in the tutorial)
+			continue
+		end
 		DamageService:note(character :: Model, humanoid.Health, planter, { weapon = "BOMB", source = "EXPLOSION" })
 		humanoid.Health = 0
 		local away = (root.Position - position) * Vector3.new(1, 0, 1)

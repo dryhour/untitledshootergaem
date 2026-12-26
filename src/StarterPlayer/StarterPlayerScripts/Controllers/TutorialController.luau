@@ -1,5 +1,5 @@
 -- Hands what TutorialService puts on us (attributes) to TutorialHud, which shows it: a line, waypoints and keys. It also turns
--- our view the way to go whenever we appear.
+-- our view the way to go whenever we appear, or are put back.
 -- Its defenders (tagged TutorialEnemy) are plain dummies until they are dressed and posed here, as players' bodies are.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -66,6 +66,11 @@ function TutorialController.start(self)
 		task.spawn(dress, enemy)
 	end
 	player.CharacterAdded:Connect(face)
+	player:GetAttributeChangedSignal("TutorialReset"):Connect(function() -- put back to try again
+		if player.Character then
+			face(player.Character)
+		end
+	end)
 	if player.Character then
 		task.spawn(face, player.Character)
 	end

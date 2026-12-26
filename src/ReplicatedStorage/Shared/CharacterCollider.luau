@@ -16,6 +16,7 @@ local BODY = "CharacterBody" -- players' own parts, so that rubble can leave the
 local CharacterCollider = {}
 
 CharacterCollider.Group = GROUP
+CharacterCollider.BodyGroup = BODY
 CharacterCollider.BulletGroup = "Bullets" -- collision group for raycasts that ignore the cylinder
 CharacterCollider.CutCoverGroup = "CutCover" -- the server's leftovers of broken cover: only the cylinder meets them
 
