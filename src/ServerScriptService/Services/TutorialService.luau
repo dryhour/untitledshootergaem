@@ -562,7 +562,7 @@ local function throw(session: Session, hit: () -> boolean): () -> boolean
 	end
 end
 
--- Has them shoot these, saying how: the keys until the first is down, and to stand still if they don't.
+-- Has them shoot these. They know how; it only says to stand still if they don't, and to reload once they have to.
 local function shoot(session: Session, words: string, targets: { Humanoid? }): () -> boolean
 	local player = session.player
 	return function()
@@ -571,7 +571,7 @@ local function shoot(session: Session, words: string, targets: { Humanoid? }): (
 			down += if dead(target) then 1 else 0
 		end
 		local tool = rifle(player)
-		cue(player, if tool and tool:GetAttribute("Ammo") == 0 then "Reload" elseif down > 0 then nil else "Shoot")
+		cue(player, if tool and tool:GetAttribute("Ammo") == 0 then "Reload" else nil)
 		say(player, if os.clock() - session.ranAt < 1.2 then "STAND STILL TO SHOOT" else words)
 		return down >= #targets
 	end
@@ -661,6 +661,7 @@ local STEPS: { Step } = {
 			end
 			BombService.fuse = FUSE
 			BombService:give(player)
+			cue(player, "Plant")
 			local lost: number? = nil
 			return function()
 				if BombService:isPlanted() then

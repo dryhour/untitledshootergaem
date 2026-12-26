@@ -1,16 +1,18 @@
 -- What the tutorial shows (TutorialController calls update every frame), out of the same pieces as the rest of the HUD:
--- a short line of what to do (Notice), the keys for it (ControlHints), the bar at the top with who is left and the
--- bomb's time (TopBar), and a waypoint where to go: on the ground, on the screen and on the map. A waypoint or a
--- defender that is off the screen gets an arrow at its edge.
+-- a short line of what to do (Notice), the bar at the top with who is left and the bomb's time (TopBar), and a waypoint where
+-- to go: on the ground, on the screen and on the map. A waypoint or a defender that is off the screen gets an arrow at its edge.
+-- The key to press is over the one it is for (KeyPrompt); on a touch screen its button there lights up instead (TouchControls).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local FLAGS = require(Shared:WaitForChild("FLAGS"))
+local Held = require(Shared:WaitForChild("Held"))
+local Keybinds = require(Shared:WaitForChild("Keybinds"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent:WaitForChild("Components")
-local ControlHints = require(Components:WaitForChild("Hud"):WaitForChild("ControlHints"))
+local KeyPrompt = require(Components:WaitForChild("Hud"):WaitForChild("KeyPrompt"))
 local New = require(Components:WaitForChild("New"))
 local Notice = require(Components:WaitForChild("Hud"):WaitForChild("Notice"))
 local Parts = require(Components:WaitForChild("Parts"))
@@ -18,6 +20,8 @@ local AbilityAim = require(script.Parent:WaitForChild("AbilityAim"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
 local Minimap = require(script.Parent:WaitForChild("Minimap"))
 local RollingText = require(script.Parent:WaitForChild("RollingText"))
+local TouchControls = require(script.Parent:WaitForChild("TouchControls"))
+local BombController = require(script.Parent.Parent.Parent:WaitForChild("Controllers"):WaitForChild("BombController"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -27,14 +31,19 @@ local MAP_TIME = 3 -- seconds a new waypoint is ringed on the map
 local PULSE = 1.3 -- seconds a new waypoint takes to spread, once
 local EDGE = 0.07 -- how far in from the sides the arrows are
 local BIG = 30 -- pixels, on a screen 1080 high: a waypoint's diamond
+local OVER, UNDER = 32, 58 -- pixels from the middle of a mark to the key over it, or under it (and its distance)
+local TOP = 0.25 -- how far down the screen the line of what to do reaches: the key keeps under it
 
--- The keys for each thing to do (the TutorialCue attribute), as ControlHints writes them.
-local CUES: { [string]: { { string } } } = {
-	Ping = { { "@Ping", "PING" } },
-	Shoot = { { "RMB", "AIM" }, { "LMB", "SHOOT" } },
-	Reload = { { "@Reload", "RELOAD" } },
-	Zap = { { "Q", "ZAP" }, { "LMB", "THROW" } },
-	Grenade = { { "4", "GRENADE" }, { "LMB", "THROW" } },
+-- What to press for each thing to do (the TutorialCue attribute): a key's id (Keybinds) and what it does. `touch`: the
+-- button's, where that is another. `inHand`: once the thing is in hand.
+type Press = { id: string, touch: string?, words: string, before: string? }
+local THROW: Press = { id = "Fire", words = "THROW" }
+local CUES: { [string]: { press: Press, inHand: Press? } } = {
+	Ping = { press = { id = "Ping", words = "PING" } },
+	Reload = { press = { id = "Reload", words = "RELOAD" } },
+	Zap = { press = { id = "AbilityQ", words = "ZAP" }, inHand = THROW },
+	Grenade = { press = { id = "Slot4", touch = "Gadget", words = "GRENADE" }, inHand = THROW },
+	Plant = { press = { id = "Use", words = "PLANT", before = "HOLD" } },
 }
 
 -- `theirs`: the defenders' agents, with a minus after the dead
@@ -45,7 +54,7 @@ local TutorialHud = {}
 ---------------------------------------------------------------------
 -- The marks
 ---------------------------------------------------------------------
-type Mark = { frame: Frame, halo: Frame, arrow: Frame, far: TextLabel, ring: Frame }
+type Mark = { frame: Frame, halo: Frame, arrow: Frame, far: TextLabel }
 
 -- A dark diamond with two lit corners, like the clock's and the abilities', and an arrow beside it.
 local function newMark(parent: Instance, color: Color3): Mark
@@ -101,17 +110,7 @@ local function newMark(parent: Instance, color: Color3): Mark
 		Parts.fit(),
 	}
 	frame.Parent = parent
-	-- round a head: where to aim
-	local ring: Frame = New "Frame" {
-		Name = "Ring",
-		AnchorPoint = middle,
-		BackgroundTransparency = 1,
-		Visible = false,
-		New "UICorner" { CornerRadius = UDim.new(0.5, 0) },
-		New "UIStroke" { Color = Parts.White, Thickness = 2, Transparency = 0.15 },
-	}
-	ring.Parent = parent
-	return { frame = frame, halo = halo, arrow = arrow, far = far, ring = ring }
+	return { frame = frame, halo = halo, arrow = arrow, far = far }
 end
 
 -- Puts it over `at`, or at the side of the screen that is on, `row` places down. Whether `at` is on the screen.
@@ -140,7 +139,7 @@ end
 
 local gui: ScreenGui
 local notice: any
-local hints: any
+local keys: any -- KeyPrompt
 local bar: any = nil -- the HUD's own, which nothing else uses in the tutorial's own server
 local mark: Mark
 local foeMarks: { Mark } = {}
@@ -163,7 +162,7 @@ local function build()
 		ZIndexBehavior = Enum.ZIndexBehavior.Global,
 		notice.frame,
 	}
-	hints = ControlHints.new(gui)
+	keys = KeyPrompt.new(gui)
 	mark = newMark(gui, Parts.White)
 	for i = 1, 2 do
 		ground[i] = New "CylinderHandleAdornment" {
@@ -232,9 +231,42 @@ local function setGround(go: Vector3?)
 	end
 end
 
+-- What to press now for `cue`, and whether the thing it is for is in hand already.
+local function pressFor(cue: string?): (Press?, boolean)
+	local found = if cue then CUES[cue] else nil
+	if not found or (cue == "Plant" and not BombController:claims()) then
+		return nil, false
+	end
+	local ready = false
+	if cue == "Zap" then
+		local ability = AbilityAim.state("Q")
+		ready = ability ~= nil and ability.held == true
+	elseif cue == "Grenade" then
+		ready = Held.isA(Held.get(player), "Grenade")
+	end
+	return if ready then found.inHand else found.press, ready
+end
+
+-- Puts the key over the mark at `at` (parts of the screen), or under it where there is no room. Without one it is under the
+-- middle of the screen.
+local function placeKeys(at: UDim2?)
+	local screen, size, pixel = camera.ViewportSize, keys.frame.AbsoluteSize, Parts.pixels()
+	local x, y = screen.X / 2, screen.Y * 0.64
+	if at then
+		local side = size.X / 2 + 12
+		x = math.clamp(at.X.Scale * screen.X, side, math.max(screen.X - side, side))
+		y = at.Y.Scale * screen.Y - OVER * pixel
+		if y - size.Y < TOP * screen.Y then
+			y = at.Y.Scale * screen.Y + UNDER * pixel + size.Y
+		end
+	end
+	keys.frame.Position = UDim2.fromOffset(math.round(x), math.round(y))
+end
+
 function TutorialHud.update(state: State?)
 	gui.Enabled = state ~= nil and not Hud.covered
 	if not state then
+		TouchControls.highlight(nil)
 		setGround(nil)
 		return
 	end
@@ -243,10 +275,6 @@ function TutorialHud.update(state: State?)
 	if bar then
 		setBar(state)
 	end
-
-	-- the keys; with the zap in hand its own are shown there (AbilityAim)
-	local ability = if state.cue == "Zap" then AbilityAim.state("Q") else nil
-	hints.set(if state.cue and not (ability and ability.held) then CUES[state.cue] else nil)
 
 	-- where to go
 	local go = state.go
@@ -263,16 +291,16 @@ function TutorialHud.update(state: State?)
 	end
 	lastGo = go
 
-	-- who is coming: a mark while they are behind something, an arrow while they are off the screen, and a ring round the
-	-- head while learning to shoot
+	-- who is coming: a mark while they are behind something, and an arrow while they are off the screen
 	local row = 1
+	local nearest: UDim2? = nil -- where the first of them is on the screen
 	for i = 1, math.max(#state.foes, #foeMarks) do
 		local foe = state.foes[i]
 		local head = foe and foe:FindFirstChild("Head") :: BasePart?
 		local foeMark = foeMarks[i]
 		if not head then
 			if foeMark then
-				foeMark.frame.Visible, foeMark.ring.Visible = false, false
+				foeMark.frame.Visible = false
 			end
 			continue
 		end
@@ -285,15 +313,24 @@ function TutorialHud.update(state: State?)
 		sight.FilterDescendantsInstances = { player.Character :: any, foe :: any }
 		local clear = on and workspace:Raycast(eye, head.Position - eye, sight) == nil
 		foeMark.frame.Visible = not clear
-		foeMark.ring.Visible = clear and state.cue == "Shoot"
-		if on then
-			local seen = camera:WorldToViewportPoint(head.Position)
-			local across = math.max(2.2 * camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView / 2)) * seen.Z), 16)
-			foeMark.ring.Position = foeMark.frame.Position
-			foeMark.ring.Size = UDim2.fromOffset(across, across)
-		else
+		nearest = nearest or foeMark.frame.Position
+		if not on then
 			row += 1
 		end
+	end
+
+	-- what to press, by what it is for; the zap's own keys are shown while it is in hand (AbilityAim)
+	local press, inHand = pressFor(state.cue)
+	local touch = Keybinds.device() == "Touch"
+	TouchControls.highlight(if press and touch then press.touch or press.id else nil, press and press.before)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local busy = root ~= nil and root:GetAttribute("Busy") ~= nil -- (planting)
+	if press and not touch and not busy and not (state.cue == "Zap" and inHand) then
+		keys.set({ key = Keybinds.label(press.id), words = press.words, before = press.before })
+		keys.press(time)
+		placeKeys(if state.cue == "Plant" or state.cue == "Reload" then nil elseif go then mark.frame.Position else nearest)
+	else
+		keys.set(nil)
 	end
 end
 

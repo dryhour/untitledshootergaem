@@ -33,6 +33,7 @@ local ORDER = 45 -- over the views of the Dropcam and the drone, under a flashba
 local MAP_ORDER = 200 -- and the button that closes the map, over it
 local SETTLE = 0.15 -- seconds a press has to reach the action before it counts as switched off
 local IDLE, PRESSED = 0.6, 0.25 -- how see-through they are
+local PULSE = 1 -- seconds the ring round a button that is lit up takes to spread (TouchControls.highlight)
 
 local player = Players.LocalPlayer
 
@@ -46,6 +47,8 @@ local gui: ScreenGui
 local cluster: Frame
 local bars: { { button: TextButton, frame: GuiObject } } = {}
 local alive = false
+local lit: string?, litWords: string? = nil, nil -- the button that is lit up, and what is written over it
+local glow: Frame, halo: Frame, glowWords: TextLabel
 
 local function always(): boolean
 	return true
@@ -133,8 +136,39 @@ local function round(id: string, x: number, y: number, size: number, shown: () -
 	add({ id = id, button = button, shown = shown, toggle = more.toggle, on = false, drags = more.drags == true, solid = true })
 end
 
+-- What lights a button up, behind it: a bright one of its shape, a ring that spreads from it, and words over it.
+local function buildGlow()
+	local function shape(name: string, stroke: number): Frame
+		local frame: Frame = New "Frame" {
+			Name = name,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = 0,
+			New "UICorner" { CornerRadius = UDim.new(0.5, 0) },
+			New "UIStroke" { Color = Parts.White, Thickness = stroke },
+		}
+		frame.Parent = gui
+		return frame
+	end
+	glow, halo = shape("Glow", 4), shape("Halo", 3)
+	glowWords = New "TextLabel" {
+		Name = "GlowWords",
+		AnchorPoint = Vector2.new(0.5, 1),
+		FontFace = Parts.Bold,
+		Size = UDim2.fromOffset(120, 18),
+		Text = "",
+		TextSize = 17,
+		Visible = false,
+		ZIndex = 3,
+		New "UIStroke" { Color = Parts.Black, Thickness = 1.5, Transparency = 0.4 },
+	}
+	glowWords.Parent = gui
+end
+
 local function build()
 	gui = New "ScreenGui" { Name = "TouchControls", DisplayOrder = ORDER, ResetOnSpawn = false }
+	buildGlow()
 	cluster = New "Frame" {
 		Name = "Cluster",
 		AnchorPoint = Vector2.new(1, 1),
@@ -356,6 +390,42 @@ local function showing(): boolean
 		and not MatchScreens.isOver()
 end
 
+local function showGlow()
+	local target: TextButton? = nil
+	local solid = false
+	for _, item in items do
+		if lit and item.id == lit and item.button.Visible then
+			target, solid = item.button, item.solid
+		end
+	end
+	glow.Visible, halo.Visible = target ~= nil, target ~= nil
+	glowWords.Visible = target ~= nil and litWords ~= nil
+	if not target then
+		return
+	end
+	local size = target.AbsoluteSize
+	local middle = target.AbsolutePosition + size / 2 - gui.AbsolutePosition
+	local spread = os.clock() % PULSE / PULSE
+	for _, part in { glow, halo } do
+		part.Position = UDim2.fromOffset(middle.X, middle.Y)
+		part.Rotation = if solid then 0 else 45; -- (the ability bar's are diamonds)
+		(part:FindFirstChildOfClass("UICorner") :: UICorner).CornerRadius = UDim.new(if solid then 0.5 else 0, 0);
+		(part:FindFirstChildOfClass("UIStroke") :: UIStroke).LineJoinMode = if solid then Enum.LineJoinMode.Round else Enum.LineJoinMode.Miter
+	end
+	glow.Size = UDim2.fromOffset(size.X + 4, size.Y + 4)
+	glow.BackgroundTransparency = 0.45 + 0.3 * spread
+	halo.Size = UDim2.fromOffset(size.X * (1 + 0.45 * spread), size.Y * (1 + 0.45 * spread));
+	(halo:FindFirstChildOfClass("UIStroke") :: UIStroke).Transparency = spread
+	glowWords.Text = litWords or ""
+	glowWords.Position = UDim2.fromOffset(middle.X, middle.Y - size.Y * (if solid then 0.5 else 0.71) - 8)
+end
+
+-- Lights up the button for `id`, with `words` over it if there are any, until it is told another; nil: none. The tutorial's
+-- (TutorialHud), which calls this every frame.
+function TouchControls.highlight(id: string?, words: string?)
+	lit, litWords = id, words
+end
+
 local FOR_THE_DEAD = { SpectateNext = true, SpectatePrevious = true, Leaderboard = true, Map = true }
 
 local function update()
@@ -384,6 +454,7 @@ local function update()
 			letGo(item)
 		end
 	end
+	showGlow()
 end
 
 function TouchControls.start(_self)

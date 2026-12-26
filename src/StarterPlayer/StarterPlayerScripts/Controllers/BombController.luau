@@ -664,7 +664,8 @@ local function update(dt: number)
 		BombHud.prompt(if current.kind == "plant" then "PLANTING" else "DEFUSING")
 		BombHud.progress(math.clamp((time - current.since) / total, 0, 1))
 	else
-		BombHud.prompt(if kind == "plant" then `HOLD {Keybinds.label("Use")} TO PLANT THE BOMB` elseif kind then `HOLD {Keybinds.label("Use")} TO DEFUSE THE BOMB` else nil)
+		local taught = kind == "plant" and player:GetAttribute("InTutorial") -- (TutorialHud shows the key)
+		BombHud.prompt(if taught then nil elseif kind == "plant" then `HOLD {Keybinds.label("Use")} TO PLANT THE BOMB` elseif kind then `HOLD {Keybinds.label("Use")} TO DEFUSE THE BOMB` else nil)
 		BombHud.progress(nil)
 	end
 end
