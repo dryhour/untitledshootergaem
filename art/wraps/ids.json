@@ -1,0 +1,347 @@
+{
+ "Starborn Nebula": {
+  "pack": "Cosmic",
+  "glow": 1.7,
+  "in_studio": true,
+  "color": "74341098005606",
+  "normal": "113740718278020",
+  "emissive": "104676425334851",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Event Horizon": {
+  "pack": "Cosmic",
+  "glow": 2.0,
+  "in_studio": true,
+  "color": "106794745087258",
+  "normal": "129164738805519",
+  "emissive": "85916171536743",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Stellar Lattice": {
+  "pack": "Cosmic",
+  "glow": 1.8,
+  "in_studio": true,
+  "color": "88430256372836",
+  "normal": "106370604200814",
+  "emissive": "136861690828285",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Comet Rush": {
+  "pack": "Cosmic",
+  "glow": 1.5,
+  "in_studio": true,
+  "color": "98394881960204",
+  "normal": "98240068376656",
+  "emissive": "105457337647985",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Cosmic Web": {
+  "pack": "Cosmic",
+  "glow": 1.8,
+  "in_studio": true,
+  "color": "116345785560561",
+  "normal": "140024760137687",
+  "emissive": "93776351222057",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Lunar Glow": {
+  "pack": "Cosmic",
+  "glow": 1.4,
+  "in_studio": true,
+  "color": "91310502347209",
+  "normal": "83267194696427",
+  "emissive": "120143672808801",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Aurora Drift": {
+  "pack": "Cosmic",
+  "glow": 1.8,
+  "in_studio": true,
+  "color": "123460985166079",
+  "normal": "106916245795938",
+  "emissive": "123643774649751",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Pulsar Engine": {
+  "pack": "Cosmic",
+  "glow": 1.7,
+  "in_studio": true,
+  "color": "93721597720737",
+  "normal": "90411465531031",
+  "emissive": "116006978482134",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Supernova Flux": {
+  "pack": "Cosmic",
+  "glow": 1.9,
+  "in_studio": true,
+  "color": "121352160700306",
+  "normal": "107604104631276",
+  "emissive": "127550868572354",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Quantum Dusk": {
+  "pack": "Cosmic",
+  "glow": 1.6,
+  "in_studio": true,
+  "color": "85318180210506",
+  "normal": "105173428938847",
+  "emissive": "92603301565753",
+  "roughness": "83139760222145",
+  "metalness": "71968958847870"
+ },
+ "Inferno Crust": {
+  "pack": "Elemental",
+  "glow": 2.1,
+  "in_studio": true,
+  "color": "87410506268335",
+  "normal": "100182891913875",
+  "emissive": "124490413868285",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Tidal Surge": {
+  "pack": "Elemental",
+  "glow": 1.65,
+  "in_studio": true,
+  "color": "104348571766410",
+  "normal": "99829880660101",
+  "emissive": "87735492679608",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Terra Fault": {
+  "pack": "Elemental",
+  "glow": 1.5,
+  "in_studio": true,
+  "color": "128520012611553",
+  "normal": "92138429484395",
+  "emissive": "122046143733188",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Stormstrike": {
+  "pack": "Elemental",
+  "glow": 2,
+  "in_studio": true,
+  "color": "125010617970818",
+  "normal": "77497912779089",
+  "emissive": "117446092882644",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Frostbite Crystal": {
+  "pack": "Elemental",
+  "glow": 1.35,
+  "in_studio": true,
+  "color": "129957521737496",
+  "normal": "79693428784070",
+  "emissive": "100082911834994",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Wildgrowth": {
+  "pack": "Elemental",
+  "glow": 1.45,
+  "in_studio": true,
+  "color": "124953358879464",
+  "normal": "102258547148377",
+  "emissive": "129575749746564",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Acid Reactor": {
+  "pack": "Elemental",
+  "glow": 1.8,
+  "in_studio": true,
+  "color": "110262567720643",
+  "normal": "110314942138215",
+  "emissive": "135252911741717",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Dune Ember": {
+  "pack": "Elemental",
+  "glow": 1.3,
+  "in_studio": true,
+  "color": "138869066186617",
+  "normal": "88068544452889",
+  "emissive": "90768572291866",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Skywhisper": {
+  "pack": "Elemental",
+  "glow": 1.45,
+  "in_studio": true,
+  "color": "92242682494481",
+  "normal": "117420836526664",
+  "emissive": "129324769026700",
+  "roughness": "133951456315786",
+  "metalness": "76536271630889"
+ },
+ "Shadow Veil": {
+  "pack": "Elemental",
+  "glow": 1.6,
+  "in_studio": false
+ },
+ "Bloodstone Curse": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Serpent Idol": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Sun Temple": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Thunder Sigil": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Frost Rune": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Leviathan Relic": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Moon Oracle": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Ashen Seal": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Verdant Shrine": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Astral Compass": {
+  "pack": "Mythic Relics",
+  "glow": 1.25,
+  "in_studio": false
+ },
+ "Ember Wyrm": {
+  "pack": "Dragon Scales",
+  "glow": 1.8,
+  "in_studio": false
+ },
+ "Glacier Drake": {
+  "pack": "Dragon Scales",
+  "glow": 1.6,
+  "in_studio": false
+ },
+ "Emerald Basilisk": {
+  "pack": "Dragon Scales",
+  "glow": 1.5,
+  "in_studio": false
+ },
+ "Amethyst Wyvern": {
+  "pack": "Dragon Scales",
+  "glow": 1.8,
+  "in_studio": false
+ },
+ "Obsidian Dragon": {
+  "pack": "Dragon Scales",
+  "glow": 2.0,
+  "in_studio": false
+ },
+ "Gilded Serpent": {
+  "pack": "Dragon Scales",
+  "glow": 1.4,
+  "in_studio": false
+ },
+ "Venom Gecko": {
+  "pack": "Dragon Scales",
+  "glow": 1.65,
+  "in_studio": false
+ },
+ "Abyssal Leviathan": {
+  "pack": "Dragon Scales",
+  "glow": 1.7,
+  "in_studio": false
+ },
+ "Rosefire Dragon": {
+  "pack": "Dragon Scales",
+  "glow": 1.7,
+  "in_studio": false
+ },
+ "Prism Chameleon": {
+  "pack": "Dragon Scales",
+  "glow": 1.5,
+  "in_studio": false
+ },
+ "Void Veins": {
+  "pack": "Neon Void",
+  "glow": 1.9,
+  "in_studio": false
+ },
+ "Crimson Shards": {
+  "pack": "Neon Void",
+  "glow": 1.75,
+  "in_studio": false
+ },
+ "Ion Circuit": {
+  "pack": "Neon Void",
+  "glow": 1.75,
+  "in_studio": false
+ },
+ "Venom Lattice": {
+  "pack": "Neon Void",
+  "glow": 1.65,
+  "in_studio": false
+ },
+ "Solar Fault": {
+  "pack": "Neon Void",
+  "glow": 1.85,
+  "in_studio": false
+ },
+ "Azure Current": {
+  "pack": "Neon Void",
+  "glow": 1.8,
+  "in_studio": false
+ },
+ "Rose Plasma": {
+  "pack": "Neon Void",
+  "glow": 1.75,
+  "in_studio": false
+ },
+ "Frost Matrix": {
+  "pack": "Neon Void",
+  "glow": 1.65,
+  "in_studio": false
+ },
+ "Golden Eclipse": {
+  "pack": "Neon Void",
+  "glow": 1.65,
+  "in_studio": false
+ },
+ "Prism Afterglow": {
+  "pack": "Neon Void",
+  "glow": 1.8,
+  "in_studio": false
+ }
+}
