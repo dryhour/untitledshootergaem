@@ -59,20 +59,20 @@ local TO_LANE: { Spot } = { { 36, -310 }, { 57, -326 } } -- through the hole, an
 local PASSING = 6 -- studs before one of those that it counts as reached
 local LANE: Spot = { 58, -352 } -- further down it: what they ping
 local SITE: Spot = { 93, -372 }
--- the defenders: who each looks like, and the ways it may come, to where it holds. It waits
--- somewhere along one, just before they would see it (hiding), so the ways begin well out of sight.
+-- the defenders: who each looks like, and the ways it may come, to where it holds. It starts
+-- somewhere along one, before they would see it (hiding), so the ways begin well out of sight.
 type Defender = { agent: string, ways: { { Spot } } }
 local FROM_LINK: { Spot } = { { 57, -396 }, { 61, -341 }, { 88, -346 } }
 local FROM_BACK: { Spot } = { { 126, -408 }, { 125, -362 }, { 122, -352 } }
-local BOXES: Defender = { agent = "Scanner2", ways = { { { -10, -297 }, { 13, -298 } } } } -- behind them, and out
+local BOXES: Defender = { agent = "Scanner2", ways = { { { -16, -297 }, { 13, -298 } } } } -- behind them, and out
 local FIRST: Defender = { agent = "Fragger2", ways = { { { 80, -372 }, { 78, -341 }, { 62, -347 } } } } -- into the lane
 local SECOND: Defender = { agent = "Anchor1", ways = { { { 86, -376 }, { 85, -343 }, { 60, -342 }, { 57, -358 } } } }
 local THIRD: Defender = { agent = "Smokes1", ways = { FROM_LINK, FROM_BACK } }
 local FOURTH: Defender = { agent = "Scanner1", ways = { FROM_BACK, FROM_LINK } }
 local FIFTH: Defender = { agent = "Striker1", ways = { FROM_LINK, FROM_BACK } }
 local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
-local DEFENDER_SPEED, DEFENDER_ZAPPED, SIDESTEP = 14, 3, 2 -- studs/second, the same while zapped, and studs to each side
-local HIDDEN, WATCHED = 1, 2.5 -- seconds one waits out of sight: at least (to be dressed), and at most for them to look its way
+local DEFENDER_SPEED, DEFENDER_ZAPPED = 14, 3 -- studs/second, and the same while zapped
+local LEAD = 14 -- studs one runs before it comes into view, where its way is that long: time for it to be dressed
 
 type Session = {
 	player: Player,
@@ -295,7 +295,7 @@ local function sees(player: Player, at: Vector3): boolean
 	return false
 end
 
--- Where along its way one can wait unseen, a step or two from coming into view, and which of the way's places is next from
+-- Where along its way one can start unseen, LEAD studs from coming into view, and which of the way's places is next from
 -- there. Nil if they see it, or are upon it, where it begins.
 local function hiding(player: Player, way: { Vector3 }): (Vector3?, number)
 	local passed: { { at: Vector3, next: number } } = {}
@@ -304,7 +304,7 @@ local function hiding(player: Player, way: { Vector3 }): (Vector3?, number)
 		for step = 0, along.Magnitude do
 			local at = way[i - 1] + along.Unit * step
 			if sees(player, at) or near(player, at, 15) then
-				local spot = passed[math.max(#passed - 2, 1)]
+				local spot = passed[math.max(#passed - LEAD, 1)]
 				if spot then
 					return spot.at, spot.next
 				end
@@ -316,30 +316,20 @@ local function hiding(player: Player, way: { Vector3 }): (Vector3?, number)
 	return way[1], 2 -- they are nowhere near
 end
 
-local rng = Random.new()
 local gun: Tool? = nil -- what the defenders hold copies of
 
--- What a defender does until it dies: waits out of sight, moving back or on as they do, until they look where it
--- will hold, runs its way there, then steps from side to side there, facing them.
+-- What a defender does until it dies: runs its way from out of sight without stopping, then stands where it holds, facing
+-- them.
 local function defend(session: Session, body: Model, humanoid: Humanoid, root: BasePart, way: { Vector3 })
-	local last, came, index = way[#way], os.clock(), 2
-	local height = body:GetPivot().Position.Y - way[1].Y
-	while body.Parent and humanoid.Health > 0 and not session.stopped do
-		local at, after = hiding(session.player, way)
-		if at then
-			index = after
-			local ahead = way[index]
-			if ((ahead - at) * Vector3.new(1, 0, 1)).Magnitude > 0.1 then
-				body:PivotTo(CFrame.lookAt(at, Vector3.new(ahead.X, at.Y, ahead.Z)) + Vector3.yAxis * height)
-			end
+	local index = 2
+	local start, after = hiding(session.player, way)
+	if start then
+		index = after
+		local ahead = way[index]
+		if ((ahead - start) * Vector3.new(1, 0, 1)).Magnitude > 0.1 then
+			local height = body:GetPivot().Position.Y - way[1].Y
+			body:PivotTo(CFrame.lookAt(start, Vector3.new(ahead.X, start.Y, ahead.Z)) + Vector3.yAxis * height)
 		end
-		local waited, theirs = os.clock() - came, rootOf(session.player)
-		local off = if theirs then (last - theirs.Position) * Vector3.new(1, 0, 1) else Vector3.zero
-		local looking = theirs and off.Magnitude > 1 and theirs.CFrame.LookVector:Dot(off.Unit) > 0.7 and sees(session.player, last)
-		if waited > WATCHED or (waited > HIDDEN and looking) then
-			break
-		end
-		task.wait(0.1)
 	end
 	local to = way[index]
 	body:SetAttribute("Coming", true) -- TutorialHud marks it from now on
@@ -356,7 +346,7 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 	humanoid.AutoRotate = false
 	root.Anchored = false
 	pcall(root.SetNetworkOwner, root, nil) -- the server walks it
-	local arrived, side, turnAt = false, 1, 0
+	local arrived = false
 	while body.Parent and humanoid.Health > 0 and not session.stopped do
 		local at = root.Position
 		if not arrived and ((to - at) * flat).Magnitude < 2 then
@@ -369,12 +359,9 @@ local function defend(session: Session, body: Model, humanoid: Humanoid, root: B
 		if look.Magnitude > 1 then
 			turn.CFrame = CFrame.lookAlong(Vector3.zero, look.Unit)
 		end
-		if arrived and os.clock() >= turnAt then
-			side, turnAt = -side, os.clock() + rng:NextNumber(0.9, 1.7)
-		end
 		local zapped = ((root:GetAttribute("SlowUntil") or 0) :: number) > workspace:GetServerTimeNow()
 		humanoid.WalkSpeed = if zapped then DEFENDER_ZAPPED else DEFENDER_SPEED
-		humanoid:MoveTo(if arrived then to + turn.CFrame.RightVector * side * SIDESTEP else to)
+		humanoid:MoveTo(if arrived then at else to)
 		task.wait(0.1)
 	end
 end
