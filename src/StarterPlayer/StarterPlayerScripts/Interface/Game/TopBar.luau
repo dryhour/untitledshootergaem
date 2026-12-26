@@ -147,7 +147,7 @@ local function update()
 		tickDown(left)
 		timer.TextColor3 = if left <= 10 then UI.Theirs else WHITE
 	elseif now < state.buyEnds then
-		roundLabel.Text = "BUY PHASE"
+		roundLabel.Text = "" -- (BuyCard says it, right under the clock)
 		timer.Text = UI.clock(state.buyEnds - now)
 		tickDown(state.buyEnds - now)
 	else
