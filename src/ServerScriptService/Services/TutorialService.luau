@@ -1,7 +1,7 @@
--- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B through mid against six defenders.
+-- The tutorial (the "tutorial" command): one made-up round on Nuked Town, attacking B through mid against five defenders.
 -- They shoot one who steps out from the boxes there, blow open the breakable wall to the house by B Link, ping that lane,
--- shoot the two who come up it, plant, and beat the three who come for the bomb: one with the zap, one with a grenade,
--- the last however they like. Barriers (ServerStorage.TutorialWalls) leave only that way to B.
+-- shoot the two who come up it, plant, and beat the two who come for the bomb: one with the zap, one with a grenade.
+-- Barriers (ServerStorage.TutorialWalls) leave only that way to B.
 -- Whoever takes it is teleported to a reserved server of their own, which runs on that map and nothing else
 -- (Server.server, FLAGS.MODE "tutorial"), and from there back to the menu. Studio can't teleport, so there a copy of
 -- the map stands well away from the one being played, and they are left out of the match or the mode going on (their
@@ -69,8 +69,7 @@ local FIRST: Defender = { agent = "Fragger2", ways = { { { 80, -372 }, { 78, -34
 local SECOND: Defender = { agent = "Anchor1", ways = { { { 86, -376 }, { 85, -343 }, { 60, -342 }, { 57, -358 } } } }
 local THIRD: Defender = { agent = "Smokes1", ways = { FROM_LINK, FROM_BACK } }
 local FOURTH: Defender = { agent = "Scanner1", ways = { FROM_BACK, FROM_LINK } }
-local FIFTH: Defender = { agent = "Striker1", ways = { FROM_LINK, FROM_BACK } }
-local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH, FIFTH } -- as they come out
+local ORDER = { BOXES, FIRST, SECOND, THIRD, FOURTH } -- as they come out
 local DEFENDER_SPEED, DEFENDER_ZAPPED = 14, 3 -- studs/second, and the same while zapped
 local LEAD = 14 -- studs one runs before it comes into view, where its way is that long: time for it to be dressed
 
@@ -684,7 +683,7 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		say = "ZAP THE DEFENDER",
+		say = "PULL OUT YOUR SHOCK", -- (TutorialHud says and shows where to throw it, once it is out)
 		set = function(session)
 			local player = session.player
 			session.back = standing(SITE, FROM_LINK[#FROM_LINK])
@@ -693,6 +692,9 @@ local STEPS: { Step } = {
 			local thrown: number? = nil
 			return function()
 				if not thrown then
+					if dead(humanoid) then
+						return true -- shot before it came to that: there is nobody left to zap
+					end
 					if ((player:GetAttribute("ChargesQ") or 0) :: number) < 1 then
 						thrown = os.clock()
 					end
@@ -715,27 +717,14 @@ local STEPS: { Step } = {
 		end,
 	},
 	{
-		say = "THROW YOUR GRENADE AT THEM",
+		say = "LAST DEFENDER  ·  THROW YOUR GRENADE",
 		set = function(session)
 			local humanoid = defender(session, FOURTH)
-			return throw(session, function()
+			local try = throw(session, function()
 				return dead(humanoid)
 			end)
-		end,
-	},
-	{
-		say = "TAKE OUT THE LAST DEFENDER",
-		set = function(session)
-			defender(session, FIFTH)
-			giveGrenade(session.player)
-			giveAbility(session.player)
 			return function()
-				for _, body in session.defenders do
-					if not dead(body:FindFirstChildOfClass("Humanoid")) then
-						return false
-					end
-				end
-				return true
+				return try() or dead(humanoid) -- (with the grenade or without)
 			end
 		end,
 	},

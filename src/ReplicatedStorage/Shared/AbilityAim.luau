@@ -499,6 +499,32 @@ end
 
 AbilityAim.SHOCK_STEP = SHOCK_STEP
 
+-- Which way to look from `origin` to throw it onto `at`, if nothing is in the way: lower than straight at it, as it
+-- flies on a long way. For the tutorial.
+function AbilityAim.shockAt(origin: Vector3, at: Vector3): Vector3?
+	local info = Config.Shock
+	local way = at - origin
+	local level = flat(way)
+	if not level then
+		return nil
+	end
+	local across = way:Dot(level)
+	local low, high = math.rad(-85), math.rad(20)
+	local direction = level
+	for _ = 1, 20 do
+		local pitch = (low + high) / 2
+		direction = level * math.cos(pitch) + Vector3.yAxis * math.sin(pitch)
+		local time = math.max((across - 1.5 * math.cos(pitch)) / (info.Throw * math.cos(pitch)), 0)
+		local rise = 1.5 * direction.Y + (info.Throw * direction.Y + info.Lift) * time - info.Gravity * time * (time + SHOCK_STEP) / 2
+		if rise > way.Y then
+			high = pitch
+		else
+			low = pitch
+		end
+	end
+	return direction
+end
+
 ---------------------------------------------------------------------
 -- Flame Wall: a ball tossed underhand that runs on along the floor
 ---------------------------------------------------------------------
