@@ -142,7 +142,7 @@ vl=sc.view_layers[0]; vl.use_pass_mist=vl.use_pass_ambient_occlusion=True; w.mis
 r_=sc.render; r_.image_settings.file_format="OPEN_EXR_MULTILAYER"; r_.image_settings.color_depth="16"
 if "CROP" in os.environ: r_.use_border=True; r_.use_crop_to_border=False; r_.border_min_x,r_.border_max_x,r_.border_min_y,r_.border_max_y=[float(v) for v in os.environ["CROP"].split(",")]
 if STAGE=="main":
-    from bpy_extras.object_utils import world_to_camera_view as wcv; up(); q_=[wcv(sc,cam,lens_o.matrix_world@v.co) for v in lens_o.data.vertices]; print("LENS box",*[round(v,4) for v in(min(a.x for a in q_),max(a.x for a in q_),min(a.y for a in q_),max(a.y for a in q_))])
+    from bpy_extras.object_utils import world_to_camera_view as wcv; up(); c_=wcv(sc,cam,lens_o.matrix_world@(sum((v.co for v in lens_o.data.vertices),V())/len(lens_o.data.vertices))); print('SIGHT at',round(c_.x,5),round(1-c_.y,5)); q_=[wcv(sc,cam,lens_o.matrix_world@v.co) for v in lens_o.data.vertices]; print("LENS box",*[round(v,4) for v in(min(a.x for a in q_),max(a.x for a in q_),min(a.y for a in q_),max(a.y for a in q_))])
 if STAGE=="main" and len(sys.argv)>0 and "SAVE" in os.environ: bpy.ops.wm.save_as_mainfile(filepath=os.environ["SAVE"],copy=True)
 r_.filepath=OUT+("lens_raw.exr" if STAGE=="lens" else "main_"+os.environ.get("LENS","plain")+".exr"); bpy.ops.render.render(write_still=True)
 if STAGE=="lens":
