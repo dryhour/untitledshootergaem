@@ -5,6 +5,17 @@ import numpy as np
 from mathutils import Vector as V,Matrix
 from mathutils.bvhtree import BVHTree
 FING=("index","middle","ring","pinky"); SEG=("01","02","03")
+def inside(t,p):
+    """a ray out of a closed shape crosses it an odd number of times; two of three rays decide"""
+    n=0
+    for d in(V((.31,.87,.38)),V((-.83,.21,.52)),V((.12,-.45,-.88))):
+        d=d.normalized(); o=p.copy(); c=0
+        while c<40:
+            h=t.ray_cast(o,d)
+            if h[0] is None: break
+            c+=1; o=h[0]+d*1e-6
+        n+=c%2
+    return n>=2
 class Field:
     """how far a place is from the gun (below 0: inside), on a grid"""
     def __init__(s,root,lo,hi,step=.0025,reach=.03):
@@ -17,7 +28,7 @@ class Field:
             for i in np.nonzero(far<cur)[0]:
                 q,no,_,d=t.find_nearest(V(P[i]))
                 if q is None: continue
-                if (V(P[i])-q).dot(no)<0: d=-d
+                if (V(P[i])-q).dot(no)<0 and inside(t,V(P[i])): d=-d
                 if d<cur[i]: s.d[tuple(G[i])]=d
     def __call__(s,p):
         q=(p-s.lo)/s.h; n=np.array(s.d.shape); out=((q<0)|(q>n-1.001)).any(1); q=np.clip(q,0,n-1.001); i=q.astype(int); f=q-i; r=0

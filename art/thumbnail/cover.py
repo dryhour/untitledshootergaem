@@ -20,11 +20,6 @@ def person(blend,name,at,face):
         if o.parent is None: o.parent=e
     e.location=at; e.scale=(S,)*3; e.rotation_euler=(0,0,math.atan2(face.x,-face.y)); up(); return e,ao,[o for o in d.objects if o.type=="MESH"]
 flat=lambda v:V((v.x,v.y,0)).normalized()
-def grips(p,I,arms,left,right_,lhand=((-.55,-.80,.10),(.1,0,1)),lcurl=(30,45,30)):
-    """both hands on a gun: I takes the gun's space to the person's"""
-    g=lambda c:I@V(c); d=lambda c:I.to_3x3()@V(c)
-    a=p.reach("upperarm_r","lowerarm_r","hand_r",g(right_),(-1,.25,-.8),(0,1,0)); p.hand("_r",d((.10,-.86,-.50)),d((1,0,-.1))); p.curl("_r",dict(index=(18,30,20),middle=(48,62,40),ring=(50,64,42),pinky=(52,66,42)),(10,20,20))
-    b=p.reach("upperarm_l","lowerarm_l","hand_l",g(left),arms,(0,1,0)); p.hand("_l",d(lhand[0]),d(lhand[1])); p.curl("_l",lcurl,(-12,-8,-5)); print("arms miss",round(a,3),round(b,3))
 def stare(head,ao):
     """eyes open and fixed on you, brows drawn down"""
     import numpy as np; sys.path.insert(0,H+"../agents"); import mouth
@@ -33,7 +28,14 @@ def stare(head,ao):
 # Recruit, stepping out from behind the wall with his rifle up
 ex=gr(float(E_("ENX",".655")),2.75); re_,ra,rm=person("recruit/recruit.blend","Recruit",ex,flat(EYE-ex)); skin.paint(rm,"recruit","Recruit",1.05,1.35); q=pose.Pose(ra); q.move("pelvis",(-.02,0,.86)); q.turn("pelvis","X",8); q.turn("spine_01","Y",-3); q.turn("spine_02","Y",-3); q.turn("spine_03","X",6); q.turn("neck_01","X",-6); q.turn("head","X",-9); q.turn("head","Y",4); [q.turn(b,"X",-3) for b in("eye_l","eye_r") if b in q.P]; stare(next(o for o in rm if "Head" in o.name),ra)
 q.reach("thigh_l","calf_l","foot_l",(.14,-.26,.10),(.2,-1,0),(0,-1,0)); q.reach("thigh_r","calf_r","foot_r",(-.16,.24,.10),(-.3,-1,0),(0,-1,0))
-gg,_=rifle.build(1.0); gg.parent=re_; gg.location=(-.075,-.38,1.265); gg.rotation_euler=(math.radians(-1),math.radians(6),math.radians(-4)); up(); grips(q,re_.matrix_world.inverted()@gg.matrix_world,(1,.1,-.9),(.050,-.215,-.010),(-.030,.120,-.045))
+gg,_=rifle.build(1.0); gg.parent=re_; gg.location=(-.075,-.38,1.265); gg.rotation_euler=(math.radians(-1),math.radians(6),math.radians(-4)); up()
+import grip,json; KEPT=H+"grips.json"; K_=json.load(open(KEPT)); I=re_.matrix_world.inverted()@gg.matrix_world; G=lambda c:I@V(c); D=lambda c:I.to_3x3()@V(c)      # hands closed round the guns by grip.py; GRIP=left, right or 1 (both) searches Recruit's again, else as kept
+if E_("GRIP") or E_("CHECK"): ZL=grip.Field(gg,(-.08,-.36,-.06),(.08,-.06,.12)); ZR=grip.Field(gg,(-.08,-.08,-.18),(.08,.21,.08))
+if E_("GRIP") in("1","left"): K_["rifle left"]=grip.fit(grip.Hand(q,rm,"_l"),ZL,(.050,-.200,-.014),(-.72,-.66,.10),(-.30,.05,1),(35,55,35),(0,0,0,15,15))
+if E_("GRIP") in("1","right"): K_["rifle right"]=grip.fit(grip.Hand(q,rm,"_r"),ZR,(-.060,.160,-.060),(.159,-.960,-.22),(.985,.132,.113),(55,65,40),(-60,0,0,25,25),free=(.010,10),own=dict(index=(0,8,14,10),middle=(0,50,50,42)),aim=dict(thumb=(.026,.070,-.048)))
+if E_("GRIP"): json.dump(K_,open(E_("KEEP",KEPT),"w"),indent=1)
+a=grip.put(q,"_r",G,D,K_["rifle right"],(-1,.25,-.8)); b=grip.put(q,"_l",G,D,K_["rifle left"],(1,.1,-.9)); print("arms miss",round(a,3),round(b,3))
+if E_("CHECK"): print("Recruit through (mm)",grip.through(rm,ZL,gg.matrix_world.inverted(),"_l"),grip.through(rm,ZR,gg.matrix_world.inverted(),"_r"))
 hd=re_.matrix_world@q.at('head'); d=bpy.data.lights.new('key','AREA'); d.energy=210; d.size=1.8; d.color=(1,.94,.85); o=bpy.data.objects.new('key',d); link(o); o.location=hd+(EYE-hd).normalized()*4.5-r2*3.2+V((0,0,2.2)); o.rotation_euler=(hd-o.location).to_track_quat('-Z','Y').to_euler(); d=bpy.data.lights.new('rim','AREA'); d.energy=260; d.size=1.5; d.color=(1,.90,.72); o=bpy.data.objects.new('rim',d); link(o); o.location=hd-(EYE-hd).normalized()*5+r2*3+V((0,0,3.5)); o.rotation_euler=(hd-o.location).to_track_quat('-Z','Y').to_euler()      # the eye goes to him
 # ---------------------------------------------------------------- the AK, laid across the picture, and Ghost's arms
 P1=sp(-.24,.27,.82); P2=sp(.52,-1.0,.31); ax=(P1-P2).normalized(); ROLL=math.radians(float(E_("ROLL","0"))); u=(upv-ax*upv.dot(ax)).normalized(); u=Matrix.Rotation(ROLL,3,ax)@u; x=u.cross(ax).normalized()      # muzzle, back of the receiver; his left is +x
@@ -42,7 +44,9 @@ ge,ga,gm=person("ghost/ghost.blend","Ghost",EYE,f0); skin.paint(gm,"ghost","Ghos
 p=pose.Pose(ga); eye=p.at("head")+V((0,-.09,.07)); BX,BY,BZ=[float(v) for v in E_("BODY","0,.20,.02").split(",")]
 ge.matrix_world=Matrix.Translation(EYE+(r2*BX+f0*BY+V((0,0,BZ)))*S)@Matrix.Rotation(math.atan2(f0.x,-f0.y),4,"Z")@Matrix.Scale(S,4)@Matrix.Translation(-eye); up()
 for b,s in(("_l",-1),("_r",1)): p.turn("clavicle"+b,"Z",s*12)
-grips(p,ge.matrix_world.inverted()@GW,(1,.2,-.8),(.048,-.080,-.062),(-.012,.236,-.092),((-.50,-.85,.12),(-.10,-.05,1)),(38,52,34)); [setattr(o,"hide_render",True) for o in gm if any(n in o.name for n in("Head","Eye","Mouth","Trousers","Boots"))]
+I=ge.matrix_world.inverted()@GW; G=lambda c:I@V(c); D=lambda c:I.to_3x3()@V(c); a=grip.put(p,"_r",G,D,K_["right"],(-1,.25,-.8)); b=grip.put(p,"_l",G,D,K_["left"],(1,.2,-.8)); print("arms miss",round(a,3),round(b,3))      # found by icon.py
+if E_("CHECK"): print("through (mm, below 0 is inside)",*[grip.through(gm,grip.Field(k,*z),GW.inverted(),h) for h,z in(("_l",((-.075,-.25,-.10),(.075,.02,.075))),("_r",((-.075,.08,-.19),(.075,.33,.05))))])
+[setattr(o,"hide_render",True) for o in gm if any(n in o.name for n in("Head","Eye","Mouth","Trousers","Boots"))]
 # ---------------------------------------------------------------- a bright day
 w=bpy.data.worlds.new("Day"); sc.world=w; w.use_nodes=True; t=w.node_tree; bg=t.nodes["Background"]; N=t.nodes.new; L=t.links.new; tc=N("ShaderNodeTexCoord"); sx=N("ShaderNodeSeparateXYZ"); L(tc.outputs["Generated"],sx.inputs[0]); r=N("ShaderNodeValToRGB"); e=r.color_ramp.elements; e[0].position=.0; e[0].color=(.30,.58,.93,1); e[1].position=.75; e[1].color=(.035,.16,.55,1); m=e.new(.22); m.color=(.075,.30,.80,1); L(sx.outputs[2],r.inputs[0])
 # clouds on a flat ceiling: direction over height
