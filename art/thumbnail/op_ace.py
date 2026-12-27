@@ -3,7 +3,7 @@ blender -b ../towers/towers.blend --python op_ace.py -- out.exr width samples   
 Places are metres as the eye sees them: right, ahead (, up). Bodies are posed in metres, facing -Y, up Z, their left +X."""
 import bpy,sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from opkit import *
-import strike
+import strike,flames
 OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town(); rad=math.radians
 ex,ey,eh,yaw,pit,roll,fov=num("EYE","100,150,1.02,100,9,0,52"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); at,toE,Z0=eye.at,eye.to,eye.Z0; AP=at(*num("ACE",".11,2.10")); print("FLOOR",round(ground(AP,Z0+3)-Z0,2))
 GF=E_("GF",H+"op_ace.json"); K_.update(json.load(open(GF)) if os.path.exists(GF) else {})
@@ -37,15 +37,28 @@ past=float(E_("PAST","185")); sh=past/560; JP=TG+Matrix.Rotation(rad(-float(E_("
 LAST=int(E_("LAST","0")); GONE=[q for i,q in enumerate(SPOT) if i!=LAST]
 u=float(E_("U",".915")); q=SPOT[LAST]; fr=TG-way*75+V((0,0,63)); bp=V((*(fr.lerp(q,u)).xy,fr.z+(q.z-fr.z)*u*u)); bd=V((*(q-fr).xy,(q.z-fr.z)*2*u)); CLEAR+=[(bp+bd.normalized()*s_,.05) for s_ in(-7,-3.5,0,3.5,7)]
 if not E_("NOFX"):
-    FIRE=os.environ.get("TORN",os.path.dirname(OUT)+"/"); X=firekit(); fb=strike.fireball("Fireball",float(E_("FLAME","2.1")),float(E_("THICK","3.4"))); sm=strike.smoke("Blast smoke",float(E_("SMOKE",".34")),(.16,.155,.16)); BK=float(E_("BIG",".96")); vol=[]
+    FIRE=os.environ.get("TORN",os.path.dirname(OUT)+"/"); X=firekit(); fb=strike.fireball("Fireball",float(E_("FLAME",".65")),float(E_("THICK","3.4"))); sm=strike.smoke("Blast smoke",float(E_("SMOKE",".34")),(.16,.155,.16)); BK=float(E_("BIG",".96")); vol=[]
     vol.append(X["gas"](FIRE+"torn_big.npz",TG,rad(float(E_("SPIN","20"))),(BK,BK,BK*1.12),fb,1))
-    for q,sp,k in((GONE[0],200,.47),(GONE[1],75,.43)): vol.append(X["gas"](FIRE+"torn_new.npz",q,rad(sp),k,fb,1))
+    for q,sp,k in((GONE[0],200,.47),(GONE[1],75,.34)): vol.append(X["gas"](FIRE+"torn_new.npz",q,rad(sp),k,fb,1))
     if not E_("NOSMOKE"): vol+=[X["gas"](H+"blast_new.npz",TG+eye.f*7,rad(140),(1.10,1.10,1.55),sm,1)]+[X["gas"](H+"blast_big.npz",q+eye.f*4.5,rad(sp),k,sm,1) for q,sp,k in((GONE[0],10,(.60,.60,.85)),(GONE[1],250,(.58,.58,.80)))]
     for o in vol: o.visible_shadow=False
-    random.seed(5); hot,yel=strike.soft("Hot spark",(1,.40,.07),15),strike.soft("White spark",(1,.80,.42),24)
-    R=strike.sparks(TG+V((0,0,2)),31,130,eye.P,CLEAR,Z0,.30); 
-    for q in GONE: R+=strike.sparks(q+V((0,0,1)),16,55,eye.P,CLEAR,Z0,.30)
-    strike.streaks("sparks",R[::2],hot,eye.P); strike.streaks("sparks",R[1::2],yel,eye.P)
+    random.seed(5)
+    # the blast gives the great shape and the dark; the fine tongues in front of it are simulated flames on sheets (flames.py), all of them behind Ace: from, to (right, ahead), size, where it is tallest, how far it leans to the right
+    FG=float(E_("FG",".74")); hump=lambda c,w,lo:(lambda s:lo+(1-lo)*math.exp(-((s-c)/w)**2)*(.90+.10*math.sin(s*23)))
+    for nm,a,b,sz,c,w,lo,ln,sh,fl,g in(("wall3",(-4.6,8.6),(1.9,8.3),1.80,.50,.34,.36,.10,.30,False,.85),("wall1",(-4.3,7.7),(1.5,7.5),1.30,.62,.20,.22,-.30,.15,True,.85),("wall2",(-4.0,6.7),(1.0,6.6),1.02,.36,.24,.25,-.35,.62,False,.95),
+                                       ("wall1",(-.9,6.1),(1.35,6.3),.74,.45,.40,.35,.40,.40,False,.90),("wall3",(-3.2,5.4),(.2,5.2),.66,.26,.24,.22,-.25,.75,True,1.0),("wall2",(-2.7,4.5),(-.5,4.3),.42,.62,.26,.18,-.15,.20,True,1.0)):
+        flames.wall(lambda s,a=a,b=b:at(a[0]+(b[0]-a[0])*s,a[1]+(b[1]-a[1])*s,-.10),hump(c,w,lo),S,nm,sh,sz,fl,lean=eye.r*ln,gain=FG*g,heat=float(E_("FH",".85")),smoke=float(E_("FS",".6")))
+    flames.wall(lambda s:at(-3.6+4.4*s,8.0,-.10),hump(.52,.30,.25),S,"wall2",.45,1.62,True,lean=eye.r*-.15,gain=FG*.85,heat=.9,smoke=.6)      # and a tall one for the top; from the ground too, or its straight lower edge shows
+    for nm,x,y,z,a,ln,fl,g in(("muzzle2",-.9,7.9,1.3,66,4.2,False,.75),):      # muzzle1 drawn this long shows ripples
+        flames.sheet(nm,at(x,y,z),eye.r*math.cos(rad(a))+V((0,0,math.sin(rad(a)))),eye.P,ln*S,(.045,.5),fl,gain=FG*g,heat=.9,smoke=.3)
+    def free(near,far,lo,hi,up_):      # a place for a spark, never where it would cross his head, the radio, the bomb or the jet
+        def f(rg):
+            while True:
+                d=rg.uniform(near,far); q=at(d*rg.uniform(lo,hi),d,rg.random()**1.3*up_*d+.05)
+                if not any((q-eye.P).normalized().cross((k-eye.P).normalized()).length<a+.015 for k,a in CLEAR): return q
+        return f
+    out_=lambda k:(lambda rg,p:((p-TG-V((0,0,2))).normalized()+V((rg.uniform(-1,1),rg.uniform(-1,1),rg.uniform(-.5,1)))*.55).normalized()*k)
+    flames.sparks(420,free(5,8.5,-.50,.22,.62),out_(.24),S,.0046,31,.22); flames.sparks(60,free(5,8.5,.15,.50,.50),out_(.20),S,.0040,32,.25); flames.sparks(45,free(2.7,4.2,-.50,.50,.62),out_(.13),S,.0024,33,.3)
     B=[]
     for c,far,n,s0 in((TG,30,46,.42),(GONE[0],15,16,.24),(GONE[1],15,16,.24)):
         for _ in range(n): d=V((random.gauss(0,1),random.gauss(0,1),abs(random.gauss(.5,.8)))).normalized(); q=c+d*far*rnd(.45,1); B+=[(q,s0*rnd(.35,1.1))] if (q-eye.P).dot(eye.f)>11 else []
@@ -78,7 +91,7 @@ if not E_("ONLYVIEWS"): picture(eye,OUT,width,samples,(hd-eye.P).length*1.02,flo
 # ---------------------------------------------------------------- close looks from other sides, without the blasts: VIEWS="r:.4,-.5,.1,30;h:0,-.7,0,40" (radio, head, chest; from where, in the body's own axes; angle)
 if E_("VIEWS"):
     for o in sc.objects:
-        if o.type=="VOLUME" or o.name.startswith(("sparks","trail","vapour")): o.hide_render=True
+        if o.type=="VOLUME" or o.name.startswith(("spark","trail","vapour","fire")): o.hide_render=True
     rr=sc.render; rr.use_border=False; rr.resolution_x,rr.resolution_y=560,420; sc.cycles.samples=5; eye.cam.data.dof.use_dof=False; rr.image_settings.file_format="PNG"; rr.image_settings.color_mode="RGB"; rr.image_settings.color_depth="8"; sc.view_settings.view_transform="AgX"; sc.view_settings.exposure=.6; B3=ae.matrix_world.to_3x3()
     for i,v in enumerate(E_("VIEWS").split(";")):
         k,v=v.split(":"); v=[float(x) for x in v.split(",")]; q=dict(r=rp_,h=hd,c=ch)[k]; eye.look(q+B3@V(v[:3]),q,v[3]); eye.cam.data.clip_start=.02; rr.filepath=OUT[:-4]+f"_v{i}.png"; bpy.ops.render.render(write_still=True)
