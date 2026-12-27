@@ -21,9 +21,9 @@ local DESIGN = Vector2.new(1040, 620) -- the room the page is drawn for; it is s
 local MIN_SCALE, MAX_SCALE = 0.6, 4
 
 local page: Frame? = nil
-local root: Frame, toast: TextLabel, empty: Frame, noSkins: Frame
+local root: Frame, toast: TextLabel, empty: Frame
 local layer: Frame -- over the whole menu, its top bar too: the odds and the opening
-local tabs: { [string]: { button: TextButton, list: ScrollingFrame, line: Frame } } = {}
+local tabs: { [string]: { button: TextButton, list: ScrollingFrame, line: Frame, top: number } } = {}
 local shopCards: { [string]: any } = {}
 local ownCards: { [string]: any } = {}
 local owned: { [string]: number } = {}
@@ -32,7 +32,7 @@ local skins: { [string]: number }, equipped: { [string]: number } = {}, {} -- as
 local busy = false -- waiting for the server, or opening
 
 -- These need modules only the menu place has, so they are fetched when the page is first made.
-local Config: any, New: any, Style: any, CrateCard: any, OddsPanel: any, Opening: any, SkinList: any, InspectPanel: any
+local Config: any, New: any, Style: any, CrateCard: any, OddsPanel: any, Opening: any, SkinList: any, SkinFilters: any, InspectPanel: any
 local Skins: any, Rarities: any, WeaponView: any
 
 local toastId = 0
@@ -58,7 +58,6 @@ local function drawSkins()
 		count += if Skins.slot(tonumber(id)) then copies else 0
 	end
 	tabs.skins.button.Text = `MY SKINS ({count})`
-	noSkins.Visible = count == 0 and tabs.skins.list.Visible
 end
 
 -- Asks for their skins again: opening a crate, or the market, can have changed them.
@@ -92,6 +91,18 @@ local function toggleSkin(id: number)
 	end
 end
 
+local function isOn(id: number): boolean
+	return equipped[Skins.slot(id)] == id
+end
+
+-- Puts a skin on, if it isn't already. Returns whether it is on now.
+local function equip(id: number): boolean
+	if not isOn(id) then
+		toggleSkin(id)
+	end
+	return isOn(id)
+end
+
 local function show(name: string)
 	for other, tab in tabs do
 		local on = other == name
@@ -99,12 +110,12 @@ local function show(name: string)
 		tab.line.Visible = on
 		tab.button.TextTransparency = if on then 0 else 0.45
 		if on then -- slides up into place
-			tab.list.Position = UDim2.fromOffset(0, 74)
-			TweenService:Create(tab.list, TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, 54) }):Play()
+			tab.list.Position = UDim2.fromOffset(0, tab.top + 20)
+			TweenService:Create(tab.list, TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, tab.top) }):Play()
 		end
 	end
-	noSkins.Visible = false
 	if name == "skins" then
+		skinList.home()
 		drawSkins()
 		task.spawn(loadSkins)
 	end
@@ -201,6 +212,7 @@ local function open(self, crate: any)
 		return
 	end
 	busy = true
+	local id = Skins.inCondition(crate.Rewards[index].Id, condition)
 	local function done()
 		busy = false
 		task.spawn(loadSkins)
@@ -211,6 +223,10 @@ local function open(self, crate: any)
 		condition = condition,
 		have = have,
 		left = left,
+		on = isOn(id),
+		equip = function()
+			return equip(id)
+		end,
 		done = done,
 		again = function()
 			done()
@@ -234,13 +250,15 @@ function Crates.bought(_self, id: string)
 	end
 end
 
-local function addTab(name: string, text: string, order: number, parent: Frame, layout: any)
+-- `top`: pixels over its list, for the tabs themselves and what else is there.
+local TABS = 54
+local function addTab(name: string, text: string, order: number, parent: Frame, layout: any, top: number)
 	local button = Style.button(text, false, { Size = UDim2.fromOffset(170, 40), Position = UDim2.fromOffset((order - 1) * 178, 0), TextSize = 16, Parent = parent })
 	local line = New "Frame" { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), Parent = button }
 	local list = New "ScrollingFrame" {
 		Name = name,
-		Position = UDim2.fromOffset(0, 54),
-		Size = UDim2.new(1, 0, 1, -54),
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.new(1, 0, 1, -top),
 		BackgroundTransparency = 1,
 		ScrollBarThickness = 5,
 		CanvasSize = UDim2.new(),
@@ -252,7 +270,7 @@ local function addTab(name: string, text: string, order: number, parent: Frame, 
 	button.Activated:Connect(function()
 		show(name)
 	end)
-	tabs[name] = { button = button, list = list, line = line }
+	tabs[name] = { button = button, list = list, line = line, top = top }
 end
 
 local function newGrid(): UIGridLayout
@@ -277,6 +295,7 @@ function Crates.build(): Frame
 	Opening = require(folder:WaitForChild("Opening")) :: any
 	WeaponView = require(folder:WaitForChild("WeaponView")) :: any
 	SkinList = require(folder:WaitForChild("SkinList")) :: any
+	SkinFilters = require(folder:WaitForChild("SkinFilters")) :: any
 	InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
 
 	local frame = New "Frame" {
@@ -298,21 +317,18 @@ function Crates.build(): Frame
 	local layerScale = New "UIScale" {}
 	layer = New "Frame" { Name = "Layer", BackgroundTransparency = 1, ZIndex = 2, layerScale }
 	local grids = { newGrid(), newGrid() }
-	addTab("shop", "CASE SHOP", 1, root, grids[1])
-	addTab("own", "MY CASES (0)", 2, root, grids[2])
-	addTab("skins", "MY SKINS (0)", 3, root, New "UIListLayout" { Padding = UDim.new(0, 26), SortOrder = Enum.SortOrder.LayoutOrder })
+	addTab("shop", "CASE SHOP", 1, root, grids[1], TABS)
+	addTab("own", "MY CASES (0)", 2, root, grids[2], TABS)
+	addTab("skins", "MY SKINS (0)", 3, root, New "UIListLayout" { Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder }, TABS + SkinFilters.HEIGHT + 12)
+	local filters = SkinFilters.new({ Position = UDim2.fromOffset(0, TABS), Visible = false, Parent = root }, layer, function()
+		skinList.draw()
+	end)
+	tabs.skins.list:GetPropertyChangedSignal("Visible"):Connect(function()
+		filters.frame.Visible = tabs.skins.list.Visible
+	end)
 	skinList = SkinList.new(tabs.skins.list, toggleSkin, function(reward)
 		InspectPanel.show(layer, reward)
-	end)
-	noSkins = Style.text(18, {
-		Name = "NoSkins",
-		Text = "NO SKINS YET: THEY COME OUT OF CASES",
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 114),
-		Size = UDim2.new(1, 0, 0, 24),
-		Visible = false,
-		Parent = root,
-	})
+	end, filters.matches, filters.active)
 
 	empty = New "Frame" {
 		Name = "Empty",

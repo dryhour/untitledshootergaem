@@ -24,6 +24,9 @@
         "Skins": {
           "$path": "src/ReplicatedStorage/Shared/Skins.luau"
         },
+        "SkinPacks": {
+          "$path": "src/ReplicatedStorage/Shared/SkinPacks.luau"
+        },
         "WeaponModels": {
           "$path": "src/ReplicatedStorage/Shared/WeaponModels.luau"
         },

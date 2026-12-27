@@ -1,8 +1,9 @@
 -- Opening a crate, over the whole page: the crate shakes and bursts, a row of its rewards runs past and stops on the
 -- one that came out, and then that one is shown. Pressing anywhere skips to the end.
---   Opening.play(parent, { crate, index, condition, have, left, again, done })
+--   Opening.play(parent, { crate, index, condition, have, left, on, equip, again, done })
 -- `index` is which of the crate's Rewards came out, `condition` in which of Skins.Conditions, `have` how many of it the
--- player now has, `left` how many more of the crate they have. `again` and `done` are run by the buttons at the end.
+-- player now has, `left` how many more of the crate they have. `on`: whether they already have it on. equip() puts it on, and
+-- returns whether it is (yields). It, `again` and `done` are run by the buttons at the end.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -131,13 +132,34 @@ local function reveal(cover: GuiObject, info: any)
 			callback()
 		end
 	end
+	local equip = Style.button("EQUIP", true, { Name = "Equip", Size = UDim2.new(0, 150, 1, 0), LayoutOrder = 0, Parent = buttons })
+	local on = info.on
+	local function drawEquip()
+		equip.Text = if on then "EQUIPPED" else "EQUIP"
+		equip.BackgroundColor3 = if on then Style.Good else Parts.White
+	end
+	drawEquip()
+	local equipping = false
+	equip.Activated:Connect(function()
+		if on or equipping then
+			return
+		end
+		equipping = true
+		equip.Text = "EQUIPPING..."
+		on = info.equip()
+		equipping = false
+		drawEquip()
+		if not on then
+			equip.Text = "TRY AGAIN"
+		end
+	end)
 	if info.left > 0 then
 		local again = Style.button(`OPEN ANOTHER ({info.left})`, true, { Size = UDim2.new(0, 190, 1, 0), LayoutOrder = 1, Parent = buttons })
 		again.Activated:Connect(function()
 			finish(info.again)
 		end)
 	end
-	local done = Style.button("DONE", info.left == 0, { Size = UDim2.new(0, 130, 1, 0), LayoutOrder = 2, Parent = buttons })
+	local done = Style.button("DONE", false, { Size = UDim2.new(0, 130, 1, 0), LayoutOrder = 2, Parent = buttons })
 	done.Activated:Connect(function()
 		finish(info.done)
 	end)

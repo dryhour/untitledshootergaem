@@ -44,7 +44,7 @@ local function hide(button: GuiButton): { Faded }
 			table.insert(properties, "TextTransparency")
 			table.insert(properties, "TextStrokeTransparency")
 		end
-		if object:IsA("ImageLabel") or object:IsA("ImageButton") then
+		if object:IsA("ImageLabel") or object:IsA("ImageButton") or object:IsA("ViewportFrame") then
 			table.insert(properties, "ImageTransparency")
 		end
 		if object:IsA("UIStroke") then

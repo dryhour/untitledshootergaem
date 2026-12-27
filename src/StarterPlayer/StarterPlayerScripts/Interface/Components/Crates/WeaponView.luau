@@ -2,7 +2,8 @@
 --   WeaponView.new(aspect, props, flat) -> { frame, set, turn }: `aspect` is the picture's width over its height. `flat`: the
 --   wrap without its shine and scratches, for what is only seen for a moment
 --   or isn't on the screen yet (a material isn't made ready until it is).
---   set(shown): the weapon and wrap of a reward (what CrateConfig.describe gives), or nil for nothing.
+--   set(shown): the weapon and wrap of a reward (what CrateConfig.describe gives), or nil for nothing. Without a Wrap, the
+--   weapon as it is.
 --   turn(rotation, zoom, shift): turns the weapon that way instead of the usual one, `zoom` times as big and `shift`
 --   (right and down, in shares of the picture's height) off the middle.
 --   WeaponView.load(models): makes those weapons ready (yields), so that pictures of them come at once.
@@ -144,7 +145,7 @@ function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?
 		end
 		local copy = weapon.model:Clone()
 		for _, part in copy:GetChildren() do
-			if not part:IsA("BasePart") then
+			if not part:IsA("BasePart") or not current.Wrap then
 				continue
 			elseif Skins.covers(current.Wrap, part.Name) then
 				cover(part, current.Wrap, current.Condition, flat)

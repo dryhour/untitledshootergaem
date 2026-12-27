@@ -68,7 +68,7 @@ local CLOSE: { Flight } = {
 		fov = 48,
 	},
 }
-local ASIDE = 0.3 -- close on you, how far right of the middle of the screen you are: the buttons are on the left
+local ASIDE = 0.5 -- close on you, how far right of the middle of the screen you are: the buttons are on the left
 local TURNS = { "you", "fight", "you", "city" } -- what the shots are of, over and over
 
 local PERCH = V(0, 15, 12) -- where it watches a dogfight from, over the wall
