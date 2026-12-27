@@ -1,71 +1,73 @@
-"""Operator picture: Zemlya throws her Scan at the wall round B site on Nuked Town: the rock breaks, the ground splits, and through the bricks she sees who is behind them, lit up yellow: one sprinting, one sneaking, one climbing over.
-blender -b ../towers/towers.blend --python op_zemlya.py -- out.exr width samples      (op_zemlya.sh does it all; it makes the wave, wave.py, and draws the outlines, ping.py)
-Places are metres as the eye sees them: right, ahead (, up); the enemies' are map studs."""
+"""Operator picture: A Main on Nuked Town. An enemy flat against the wall at its corner, rifle up, looking round it, about to peek; Zemlya already has him: her Scan has split the ground and lit him yellow, and she walks up the way with her sight on that corner.
+blender -b ../towers/towers.blend --python op_zemlya.py -- out.exr width samples      (op_zemlya.sh does it all; it makes the wave, wave.py, and draws the outline, ping.py)
+Places are map studs. The wall is y 257, its corner x -117; the walkway runs down from there, x -140 to -117."""
 import bpy,sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from opkit import *
 import m4,ak
-OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town()
-ex,ey,eh,yaw,pit,roll,fov=num("EYE","101,376.6,1.35,60,-5,-2,57"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); at,toE=eye.at,eye.to; Z0=eye.Z0
-ZP=at(*num("ZEM","-.92,2.75")); foes=[V((*num(k,d),0)) for k,d in(("FA","120.2,402"),("FB","121.5,394.9"),("FC","119.6,390.0"))]
-for q in foes: q.z=ground(q,20)
-for q in foes[:2]: q.z=Z0      # the ground out there is lower, and from here their feet would be seen in front of the wall
-rk=at(*num("ROCK",".80,3.85")); lane=(at(*num("LANE","3.4,5.2"))-rk); lane.z=0; lane.normalize(); side=V((-lane.y,lane.x,0)); print("FLOOR",[round(ground(q)-Z0,2) for q in(ZP,rk,rk+lane*8,foes[0])])
-# ---------------------------------------------------------------- the three it finds, all coming for her
+OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town(); rad=math.radians
+ex,ey,eh,yaw,pit,roll,fov=num("EYE","-118.5,279,1.38,-88.4,-1.7,0,21.4"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); toE=eye.to; Z0=eye.Z0; WY,CX=257.0,-117.0
+zp=V((*num("ZEM","-120.8,254.0"),Z0)); fp=V((*num("FOE","-115.75,258.6"),Z0)); rk=V((*num("ROCK","-118.9,256.6"),Z0)); print("FLOOR",[round(ground(q)-Z0,2) for q in(zp,fp,rk)])
 black=bpy.data.materials.new("Kalash black"); black.use_nodes=True; b_=black.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.030,.031,.035,1); b_.inputs["Roughness"].default_value=.5
-K_.setdefault("k12 right",K_["right"]); kal=lambda:(ak.build12(black),V((0,-.335,0)),V((-.03,.17,.02))); KO=num("ZOFF",".040,-.60,.03"); rad=math.radians
-def foe(blend,name,folder,p0,face,sat=1.0,val=1.0): e,a,m=person(blend,name,p0,V((*face,0))); skin.paint(m,folder,name,sat,val); return e,a,m,pose.Pose(a)
-def carry(g,e,p,at_,rot,keys): g[0].parent=e; g[0].location=V(at_); g[0].rotation_euler=[rad(v) for v in rot]; up(); print("arms miss",round(hold(g[0],e,p,"_r",keys[1],(-1,.5,-.8)),3),round(hold(g[0],e,p,"_l",keys[0],(.8,.3,-1)),3)); return g[0],e.matrix_world@V(at_)
-# sprinting past, rifle across the chest
-e,a,m,p=foe("water/sailor.blend","Sailor","water",foes[0],num("DA",".55,-.83"),1.1,1.2); p.move("pelvis",(0,.02,.95)); p.turn("pelvis","X",24); p.turn("pelvis","Z",-10); p.turn("spine_02","Z",12); p.turn("spine_03","Z",10); p.turn("neck_01","X",-10); p.turn("head","X",-12)
-p.reach("thigh_l","calf_l","foot_l",(.11,-.34,.50),(.12,-1,.5),(0,-1,0)); p.turn("foot_l","X",12); p.reach("thigh_r","calf_r","foot_r",(-.12,.72,.42),(-.1,-1,-.3),(0,-1,0)); p.turn("foot_r","X",62); p.turn("ball_r","X",-20)
-SA=("Sailor",a,m,p,*carry(m4.build(),e,p,p.at("spine_03")+V((-.13,-.30,-.10)),(-38,0,52),("m4 left","m4 right"))); SA=(e,)+SA[1:]
-# sneaking, low, rifle at the shoulder
-e,a,m,p=foe("recruit/recruit.blend","Recruit","recruit",foes[1],num("DB","-.80,.60"),1.1,1.25); p.move("pelvis",(0,.10,.60)); p.turn("pelvis","X",30); p.turn("pelvis","Z",-14); p.turn("spine_02","X",8); p.turn("neck_01","X",-16); p.turn("head","X",-18)
-p.reach("thigh_l","calf_l","foot_l",(.13,-.42,.09),(.25,-1,.2),(0,-1,0)); p.reach("thigh_r","calf_r","foot_r",(-.15,.52,.15),(-.25,-1,-.2),(0,-1,0)); p.turn("foot_r","X",42); p.turn("ball_r","X",-30)
-SB=(e,a,m,p,*carry(kal(),e,p,p.at("upperarm_r")+V(KO),(4,0,0),("left","k12 right")))
-# climbing over: both hands on top of the wall, rifle on the back
-e,a,m,p=foe("jumper/jumper.blend","Jumper","jumper",foes[2],(-1,0),1.0,1.1); top=(ground(V((116,foes[2].y,0)),30)-foes[2].z)/S; print("FLOOR behind",round(foes[2].z-Z0,2),"wall top m",round(top,2)); p.move("pelvis",(0,.04,top-float(E_("HANG",".50")))); p.turn("pelvis","X",10); p.turn("spine_02","X",8); p.turn("neck_01","X",-8); p.turn("head","X",-14); p.turn("head","Z",-16)
-near=num("NEAR",".62,-.44,.07")      # his left hand is the one nearest to us: wide, or it hides his face
-for k_,x in(("_l",1),("_r",-1)): print("arms miss",round(p.reach("upperarm"+k_,"lowerarm"+k_,"hand"+k_,(near[0],near[1],top+near[2]) if x>0 else (-.30,-.60,top+.07),(1.0*x,.5,-.4),(0,1,0)),3)); p.hand(k_,(-.15*x,-.97,-.10),(0,-.1,-1)); p.curl(k_,dict(index=(18,34,20),middle=(20,38,22),ring=(22,38,22),pinky=(20,36,22)),(0,6,8))
-p.reach("thigh_l","calf_l","foot_l",(.24,-.18,top-.92),(1,-.7,.4),(0,-1,0)); p.reach("thigh_r","calf_r","foot_r",(-.13,.16,top-1.36),(-.2,-1,.1),(0,-1,0)); p.turn("foot_r","X",38)
-g=m4.build(); g[0].parent=e; g[0].location=p.at("spine_03")+V((.04,.26,-.10)); g[0].rotation_euler=(Matrix.Rotation(rad(-24),3,"Y")@Matrix.Rotation(rad(-90),3,"X")@Matrix.Rotation(rad(90),3,"Y")).to_euler(); up(); SC=(e,a,m,p,g[0],g[0].matrix_world.translation)
-# ---------------------------------------------------------------- Zemlya: the rock has just left her left hand, low and forward; the Kalash in her right
-BL=float(E_("BLADE","-24")); ze,za,zm=person("scanner/scanner.blend","Zemlya",ZP,turned(rk-ZP,float(E_("FACE","-10")))); skin.paint(zm,"scanner","Zemlya",.95,1.1); p=pose.Pose(za)
-p.move("pelvis",(0,.02,float(E_("LOW",".80")))); p.turn("pelvis","X",18); p.turn("pelvis","Z",BL*.3); [p.turn(b,"Z",BL*.23) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",6); p.turn("spine_03","X",5); hz_,hx_,hy_=num("HEAD","-2,-12,-3"); p.turn("neck_01","Z",hz_*.4); p.turn("neck_01","X",hx_); p.turn("head","Z",hz_*.6); p.turn("head","X",hx_); p.turn("head","Y",hy_)
-p.reach("thigh_r","calf_r","foot_r",(-.13,-.46,.10),(-.14,-1,.3),(0,-1,0)); p.turn("foot_r","X",-3); p.reach("thigh_l","calf_l","foot_l",(.15,.62,.20),(.14,-1,-.1),(0,-1,0)); p.turn("foot_l","X",44); p.turn("ball_l","X",-26)
-gun,muz,port=kal(); gun.parent=ze; gun.location=p.at("upperarm_r")+V(num("GUN","-.208,-.478,-.309")); up(); gun.rotation_euler=[math.radians(v) for v in num("GUNR","-4.6,8.2,-7.4")]; up()
-if E_("GRIP"): K_["k12 right"]=grip.fit(grip.Hand(p,zm,"_r"),grip.Field(gun,(-.08,.28,-.18),(.08,.56,.08)),(-.060,.484,-.069),(.179,-.954,-.239),(.979,.149,.139),(55,65,40),(-60,0,0,25,25),free=(.016,12),own=dict(index=(0,8,14,10),middle=(0,50,50,42),pinky=(0,50,50,35)),aim=dict(thumb=(.028,.392,-.012),index=(-.012,.330,-.046))); keep(); sys.exit()
-print("Zemlya's right arm misses",round(hold(gun,ze,p,"_r","k12 right",num("ELB","-1,.02,.57")),3))
+# ---------------------------------------------------------------- the enemy: his back on the wall, rifle up against his chest, looking round the corner (his left)
+fe,fa,fm=person("water/sailor.blend","Sailor",fp,V((0,1,0))); skin.paint(fm,"water","Sailor",1.1,1.15); p=pose.Pose(fa)
+p.move("pelvis",(.02,-.05,.88)); p.turn("pelvis","X",-10); p.turn("spine_01","X",-2); p.turn("spine_03","X",3); p.turn("spine_02","Y",float(E_("LEAN","3"))); hz_,hx_,hy_=num("FHEAD","62,-2,3"); p.turn("neck_01","Z",hz_*.4); p.turn("head","Z",hz_*.6); p.turn("neck_01","X",6); p.turn("head","X",hx_+4); p.turn("head","Y",hy_)
+p.reach("thigh_l","calf_l","foot_l",(.13,-.30,.135),(.45,-1,0),(0,-1,0)); p.turn("foot_l","Z",24); p.reach("thigh_r","calf_r","foot_r",(-.12,-.16,.135),(-.25,-1,0),(0,-1,0)); p.turn("foot_r","Z",-14)
+fg=m4.build(); fg[0].parent=fe; fg[0].location=p.at("spine_03")+V(num("FGUN","-.066,-.309,.020")); fg[0].rotation_euler=[rad(v) for v in num("FGUNR","-27.1,9,46.1")]; up(); print("arms miss",round(hold(fg[0],fe,p,"_r","m4 right",num("FELB","-1,-.07,.08")),3),round(hold(fg[0],fe,p,"_l","m4 left",(.9,.2,-.9)),3)); SA=(fe,fa,fm,p,fg[0])
 if E_("SEARCH"):
     from mathutils.bvhtree import BVHTree
-    st0=random.Random(int(E_("SEARCH"))); best=[]; arm=[b for b in("clavicle_r","upperarm_r","lowerarm_r","hand_r")]; cloth=[o for o in zm if o.name.split("PlayerBase_")[-1].startswith(("Shirt","Trousers","Vest","Gear"))]; pts=[(g,[V(f.center) for f in g.data.polygons][::3]) for g in gun.children]; fld=grip.Field(gun,(-.08,.28,-.18),(.08,.56,.08)); import time; t0=time.time()
-    while time.time()-t0<50:
-        G=(st0.uniform(-.26,-.04),st0.uniform(-.75,-.25),st0.uniform(-.42,-.12)); A=(st0.uniform(-30,12),st0.uniform(-20,25),st0.uniform(-10,30)); L_=(-1,st0.uniform(0,1.6),st0.uniform(-.6,.8)); gun.location=p.at("upperarm_r")+V(G); gun.rotation_euler=[math.radians(v) for v in A]; up(); ms=hold(gun,ze,p,"_r","k12 right",L_)
-        if ms>.004: continue
+    import time; st0=random.Random(int(E_("SEARCH"))); t0=time.time(); best=[]; cl=[o for o in fm if o.name.split("PlayerBase_")[-1].startswith(("Shirt","Trousers","Vest","Gear"))]; pts=[(g,[V(f.center) for f in g.data.polygons][::4]) for g in fg[0].children]
+    while time.time()-t0<45:
+        G_=[st0.uniform(-.17,-.03),st0.uniform(-.42,-.28),st0.uniform(-.14,.02)]; A=[st0.uniform(-42,-20),st0.uniform(-12,12),st0.uniform(34,56)]; L_=(-1,st0.uniform(-.2,1.4),st0.uniform(-.9,.2)); fg[0].location=p.at("spine_03")+V(G_); fg[0].rotation_euler=[rad(v) for v in A]; up(); a_,b_=hold(fg[0],fe,p,"_r","m4 right",L_),hold(fg[0],fe,p,"_l","m4 left",(.9,.2,-.9))
+        if max(a_,b_)>.003: continue
         dg=bpy.context.evaluated_depsgraph_get(); worst=0
-        for o in cloth:
+        for o in cl:
             e=o.evaluated_get(dg); me=e.to_mesh(); t=BVHTree.FromPolygons([o.matrix_world@v.co for v in me.vertices],[tuple(f.vertices) for f in me.polygons])
             for g,c in pts:
                 for q in c:
-                    c_=g.matrix_world@q; h_=t.find_nearest(c_,.6)
+                    c_=g.matrix_world@q; h_=t.find_nearest(c_,.4)
                     if h_[0] is not None and (c_-h_[0]).dot(h_[1])<0 and grip.inside(t,c_): worst=max(worst,h_[3]/S*1000)
-        best.append((round(worst,1),[round(v,3) for v in G],[round(v,1) for v in A],[round(v,2) for v in L_]))
-    print("through search",len(best)); [print("through",b) for b in sorted(best)[:6]]; sys.exit()
+        best.append((round(worst,1),[round(v,3) for v in G_],[round(v,1) for v in A],[round(v,2) for v in L_]))
+    print("through search",len(best)); [print("through",b) for b in sorted(best)[:4]]; sys.exit()
+def points(ms,g):
+    dg=bpy.context.evaluated_depsgraph_get(); P=[]
+    for o in list(ms)+[c for c in g.children_recursive if c.type=="MESH"]: e=o.evaluated_get(dg); P+=[e.matrix_world@v.co for v in e.to_mesh().vertices]
+    return P
+fe.location.y+=WY+.03-min(v.y for v in points(fm,fg[0]) if v.x>CX-.1); up(); P=points(fm,fg[0]); print("on the wall:",round(min(v.y for v in P if v.z>Z0+1)-WY,2),"studs from it; feet miss the skirting by",round(min(v.y for v in P if v.z<Z0+.9)-WY-.6,2),"; lowest",round(min(v.z for v in P)-Z0,2),"; past the corner",round(CX-min(v.x for v in P),2))
+# ---------------------------------------------------------------- Zemlya: walking, the Kalash in her shoulder, her right eye behind its sight, the sight on the corner
+def sighted():
+    """her Kalash with the game's holographic sight (the M4's) on its rail; its line lies `up_` above the bore"""
+    g=ak.build12(black); mz=V((0,-.335,0)); pt=V((-.03,.17,.02)); d,_,_=m4.build(); up(); C=[c for c in d.children if c.type=="MESH"]; gl=next(c for c in C if any(m and m.name.startswith("M4T glass") for m in c.data.materials)); box=lambda o:[(min(k),max(k)) for k in zip(*[v.co for v in o.data.vertices])]; b=box(gl); y0,z0=sum(b[1])/2,b[2][0]-.024; n=0
+    for c in C:
+        k=box(c)
+        if k[1][0]>y0-.062 and k[1][1]<y0+.045 and k[2][0]>z0-.0045 and k[0][1]<.03: c.parent=g; c.location=V((0,.235-y0,.0450-z0)); n+=1
+        else: bpy.data.objects.remove(c)
+    print("SIGHT parts through",n); return g,mz,pt,.0450+.042
+to=V((*num("AIM","-117.15,257.0"),Z0+1.50*S)); W=float(E_("BLADE","-26")); ze,za,zm=person("scanner/scanner.blend","Zemlya",zp,turned(to-zp,-W*.55)); skin.paint(zm,"scanner","Zemlya",.95,1.1); p=pose.Pose(za)
+p.move("pelvis",(0,.02,float(E_("LOW",".90")))); p.turn("pelvis","X",7); p.turn("pelvis","Z",W*.35); [p.turn(b,"Z",W*.2) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",5); p.turn("spine_03","X",5)
+p.reach("thigh_l","calf_l","foot_l",(.10,-.36,.115),(.10,-1,0),(0,-1,0)); p.turn("foot_l","X",-13); p.reach("thigh_r","calf_r","foot_r",(-.10,.36,.17),(-.10,-1,0),(0,-1,0)); p.turn("foot_r","X",36); p.turn("ball_r","X",-26)
+p.turn("clavicle_l","Z",-14); p.turn("clavicle_r","Y",6); hz_,hx_,hy_=num("HEAD","0,4,-9"); p.turn("neck_01","Z",-W*.25); p.turn("neck_01","X",hx_); p.turn("head","Z",-W*.22+hz_); p.turn("head","X",hx_); p.turn("head","Y",hy_)
+gun,muz,port,UP=sighted(); gun.parent=ze; q=za.matrix_world@p.at("eye_r"); far=q+(to-q)*12      # far down the line, so that aiming does not chase the eye
+for _ in range(6): R=gun.rotation_euler.to_matrix(); gun.location=p.at("eye_r")+V((0,-float(E_("PUPIL",".012")),0))-R@V((0,float(E_("RELIEF",".555")),UP)); up(); aim(gun,ze,far,float(E_("CANT","-4")),UP)
+up()
+if E_("GRIP"): K_["k12 left"]=grip.fit(grip.Hand(p,zm,"_l"),grip.Field(gun,(-.09,-.06,-.14),(.12,.26,.09)),num("LAT",".052,.150,-.042"),(-.72,-.66,.10),(-.30,.05,1),(35,55,35),(0,0,0,15,15)); keep(); sys.exit()
+print("Zemlya's right arm misses",round(hold(gun,ze,p,"_r","k12 right",num("ELB","-1,.1,-.9")),3),"left arm misses",round(hold(gun,ze,p,"_l","k12 left",(.6,.1,-1)),3)); L=lambda q:tuple(round(v,3) for v in gun.matrix_world.inverted()@(za.matrix_world@q)); print("AT the gun: shoulder",L(p.at("upperarm_r")),"eye",L(p.at("eye_r")))
 if E_("CHECK"):
     from mathutils.bvhtree import BVHTree
-    dg=bpy.context.evaluated_depsgraph_get(); print("through (mm, below 0 is inside)",grip.through(zm,grip.Field(gun,(-.08,.28,-.18),(.08,.56,.08)),gun.matrix_world.inverted(),"_r"))
-    for o in zm:
-        if not o.name.split("PlayerBase_")[-1].startswith(("Shirt","Trousers")): continue
-        e=o.evaluated_get(dg); me=e.to_mesh(); t=BVHTree.FromPolygons([o.matrix_world@v.co for v in me.vertices],[tuple(f.vertices) for f in me.polygons]); d=[0]
-        for g in gun.children:
-            for f in g.data.polygons:
-                c_=g.matrix_world@f.center; h_=t.find_nearest(c_)
-                if (c_-h_[0]).dot(h_[1])<0 and grip.inside(t,c_): d.append(h_[3]/S*1000)
-        print("CUTS through",o.name,"points",len(d)-1,"deepest mm",round(max(d)))
-p.turn("clavicle_l","Y",-6); lh=V(num("THROW",".05,-.50,-.05")); print("left arm misses",round(p.reach("upperarm_l","lowerarm_l","hand_l",p.at("upperarm_l")+lh,(.6,.4,-1),(0,1,0)),3)); p.hand("_l",num("TF",".05,-.96,.10"),num("TN","-.15,-.20,.95")); p.curl("_l",dict(index=(6,14,10),middle=(12,20,14),ring=(16,24,16),pinky=(12,22,14)),(0,4,6))
-W=lambda b:za.matrix_world@p.at(b); hd=W("head"); pal=W("middle_01_l")
-if E_("VIEW"): v=num("VIEW",""); GW=gun.matrix_world; eye.look(GW@V(v[:3]),GW@V(v[3:6]),v[6])
-# ---------------------------------------------------------------- the ground: split along the lane, with the scan's light in the cracks
+    dg=bpy.context.evaluated_depsgraph_get()
+    for g_,ms,k,key in((gun,zm,"her","k12"),(fg[0],fm,"his","m4")):
+        F_=grip.Field(g_,(-.09,-.30,-.18),(.09,.56,.09),.004,.02); [print("through",k,"hand",s,"(mm, below 0 is inside)",grip.through(ms,F_,g_.matrix_world.inverted(),s)) for s in("_r","_l")]
+        for o in ms:
+            n_=o.name.split("PlayerBase_")[-1]; e=o.evaluated_get(dg); me=e.to_mesh(); t=BVHTree.FromPolygons([o.matrix_world@v.co for v in me.vertices],[tuple(f.vertices) for f in me.polygons]); d=[]
+            if n_.startswith(("Hand","Glove","Eye")): continue
+            for g in g_.children:
+                for f in g.data.polygons:
+                    c_=g.matrix_world@f.center; h_=t.find_nearest(c_,.6)
+                    if h_[0] is not None and (c_-h_[0]).dot(h_[1])<0 and grip.inside(t,c_): d.append((h_[3]/S*1000,tuple(round(v,2) for v in g_.matrix_world.inverted()@c_)))
+            if d: print("CUTS through",k,n_,len(d),"deepest mm",round(max(d)[0]),"at",max(d)[1])
+Wb=lambda b:za.matrix_world@p.at(b); hd=Wb("head"); ch=Wb("spine_03"); fh=fa.matrix_world@SA[3].at("head"); fc=fa.matrix_world@SA[3].at("spine_03")
+if E_("VIEW"): v=num("VIEW",""); q=dict(z=hd,f=fh,g=gun.matrix_world@V((0,.2,0)),h=fg[0].matrix_world@V((0,.0,0)))[E_("OF","z")]; eye.look(q+V(v[:3])*S,q,v[3])
+# ---------------------------------------------------------------- the Scan: the ground split from where the rock broke, round the corner, to his feet
+end=V((*num("END","-115.2,259.2"),Z0)); lane=(end-rk); far_=lane.length; lane.normalize(); side=V((-lane.y,lane.x,0))
 Yl=(1,.62,.07); CORE=glow("Crack light",(1,.47,.045),float(E_("CRACKK","13"))); HOT=glow("Hot",(1,.62,.10),10); WHITE=glow("White hot",(1,.86,.50),26); T=shotkit(eye.P); random.seed(int(E_("SEED","6")))
 dark=bpy.data.materials.new("Crack"); dark.use_nodes=True; b_=dark.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.010,.008,.006,1); b_.inputs["Roughness"].default_value=1
 def crack(P,w,h,m,end=.1):
@@ -77,71 +79,41 @@ def split(A,B,w,kids):
     P=[V((q.x,q.y,0)) for q in jag(V((*A.xy,0)),V((*B.xy,0)),(B-A).length*.10,6)]; crack(P,w,.035,dark); crack(P,w*.36,.05,CORE,.05); crack(P,w*.13,.065,WHITE,.02)
     for _ in range(kids): i=random.randrange(4,len(P)*4//5); d=flat(B-A)+V((rnd(-1,1),rnd(-1,1),0))*1.1; split(P[i],P[i]+d.normalized()*(B-A).length*rnd(.16,.34),w*.5,max(kids//2-1,0))
 if not E_("NOFX"):
-    for a,l,w,k in((0,24,.26,7),(16,13,.17,4),(-18,15,.18,4),(50,5,.12,2),(-55,6,.12,2),(110,3.2,.09,1),(-120,3.5,.09,1),(170,3,.09,1)): split(rk,rk+Matrix.Rotation(math.radians(a),3,"Z")@lane*l,w,k)
-    # slabs of the paving heaved up along it
+    for a,l,w,k in((0,far_,.20,6),(9,far_*1.35,.13,4),(38,4.6,.12,2),(-52,2.6,.10,1),(95,4.2,.12,2),(140,3.4,.10,1),(-150,3.0,.10,1),(-105,3.0,.10,1)): split(rk,rk+Matrix.Rotation(rad(a),3,"Z")@lane*l,w,k)
     st=bpy.data.materials.new("Slab"); st.use_nodes=True; t=st.node_tree; b_=t.nodes["Principled BSDF"]; N=t.nodes.new; Lk=t.links.new; co=N("ShaderNodeTexCoord").outputs["Object"]
     c_=N("ShaderNodeTexNoise"); c_.inputs["Scale"].default_value=2.2; c_.inputs["Detail"].default_value=10; c_.inputs["Roughness"].default_value=.68; Lk(co,c_.inputs[0]); cr=N("ShaderNodeValToRGB"); el=cr.color_ramp.elements; el[0].position=.34; el[0].color=(.055,.045,.036,1); el[1].position=.70; el[1].color=(.30,.255,.20,1); Lk(c_.outputs[0],cr.inputs[0]); Lk(cr.outputs[0],b_.inputs["Base Color"]); b_.inputs["Roughness"].default_value=.92
     z=N("ShaderNodeTexNoise"); z.inputs["Scale"].default_value=6; z.inputs["Detail"].default_value=9; Lk(co,z.inputs[0]); bu=N("ShaderNodeBump"); bu.inputs["Strength"].default_value=.55; bu.inputs["Distance"].default_value=.08; Lk(z.outputs[0],bu.inputs["Height"]); Lk(bu.outputs[0],b_.inputs["Normal"])
     import bmesh
     def rock(c,size,flat_=1.0,tilt=None):
         bm=bmesh.new(); [bm.verts.new(V((rnd(-1,1),rnd(-1,1),rnd(-1,1)*flat_)).normalized()*rnd(.75,1.1) if flat_==1 else V((*[(lambda a,r:(math.cos(a)*r,math.sin(a)*r))(rnd(0,6.28),rnd(.6,1.1))][0],random.choice((-1,1))*flat_))) for _ in range(16)]; bmesh.ops.convex_hull(bm,input=bm.verts); me=bpy.data.meshes.new("rock"); bm.to_mesh(me); bm.free(); me.materials.append(st); o=bpy.data.objects.new("rock",me); link(o); o.location=c; o.scale=(size,)*3; o.rotation_euler=tilt or (rnd(0,6),rnd(0,6),rnd(0,6)); b=o.modifiers.new("b","BEVEL"); b.width=.05; b.segments=2; return o
-    for i in range(26): s=rnd(.02,1)**.8; q=rk+lane*s*17+side*random.choice((-1,1))*rnd(.25,.9)*(1+s); q.z=Z0+rnd(-.05,.16); ax=math.atan2(lane.y,lane.x); rock(q,rnd(.28,.75)*(1-.3*s),.22,(rnd(-.5,.5),rnd(-.6,.6),ax+rnd(-1,1)))
-    # what is left of the rock, and the ground thrown up with it
-    for i in range(70): d=(V((rnd(-1,1),rnd(-1,1),rnd(.35,2.3)))+lane*rnd(-.1,1.2)).normalized(); l=rnd(.1,1)**.8*4.6; rock(rk+d*l+V((0,0,.15)),rnd(.05,.17)*(1.35-l/8))
-    for i in range(110): s=rnd(.25,1); q=rk+lane*(s*19)+side*rnd(-5,5); rock(q+V((0,0,rnd(.2,4.2)*s)),rnd(.05,.20))
-    lamp("POINT",rk+V((0,0,.9)),float(E_("ROCKK","170")),(1,.70,.24),.4)
-    for l in(5,10,15,19): lamp("POINT",rk+lane*l+V((0,0,1.0)),float(E_("LANEK","300")),(1,.68,.22),.8)
-    for i in range(130): s=rnd(0,1); q=rk+lane*s*18+side*rnd(-1,1)*(1+4*s)+V((0,0,rnd(.1,3.4))); d=(V((rnd(-1,1),rnd(-1,1),rnd(.6,2)))+lane*.8).normalized(); line([q,q+d*rnd(.08,.34)],rnd(.007,.016),HOT)
-    # grit leaving her hand
-    for i in range(34): u=rnd(0,1); q=pal+flat(rk-pal)*u*1.6+V((rnd(-1,1),rnd(-1,1),rnd(-1,1)))*.22*(1+u)+V((0,0,-.9*u*u)); rock(q,rnd(.012,.045))
+    for i in range(16): s=rnd(.03,1)**.8; q=rk+lane*s*far_+side*random.choice((-1,1))*rnd(.18,.5)*(1+.4*s); q.z=Z0+rnd(-.05,.10); rock(q,rnd(.16,.42)*(1-.3*s),.22,(rnd(-.5,.5),rnd(-.6,.6),rnd(0,6)))
+    for i in range(70): d=(V((rnd(-1,1),rnd(-1,1),rnd(.35,2.1)))+lane*rnd(-.1,1.0)).normalized(); l=rnd(.25,1)**.8*5.2; rock(rk+d*l+V((0,0,.1)),rnd(.04,.13)*(1.4-l/6))
+    for i in range(50): s=rnd(.15,1); q=rk+lane*(s*far_)+side*rnd(-1.5,1.5); q.y=max(q.y,WY+.8) if q.x>CX-.3 else q.y; rock(q+V((0,0,rnd(.1,1.9)*(1.1-s*.5))),rnd(.03,.09))
+    lamp("POINT",rk+V((0,0,.7)),float(E_("ROCKK","420")),(1,.70,.24),.35)
+    for l in(.45,.95): lamp("POINT",rk+lane*l*far_+V((0,0,.7)),float(E_("LANEK","260")),(1,.68,.22),.5)
+    for i in range(60): s=rnd(-.3,1); q=rk+lane*s*far_+side*rnd(-1,1)*(.6+s)+V((0,0,rnd(.4,5.2))); q.y=max(q.y,WY+.7) if q.x>CX-.3 else q.y; d=(V((rnd(-1,1),rnd(-.2,1),rnd(.6,2)))+lane*.6).normalized(); line([q,q+d*rnd(.06,.26)],rnd(.005,.011),HOT)
 if not E_("NOWAVE"):
-    X=firekit(); m=bpy.data.materials.new("Dust"); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); N=t.nodes.new; Lk=t.links.new; v_=N("ShaderNodeVolumePrincipled"); v_.inputs["Color"].default_value=(.72,.58,.43,1); v_.inputs["Anisotropy"].default_value=.2; a1=N("ShaderNodeAttribute"); a1.attribute_name="dens"; mu=N("ShaderNodeMath"); mu.operation="MULTIPLY"; mu.inputs[1].default_value=float(E_("DUST","6")); Lk(a1.outputs["Fac"],mu.inputs[0]); Lk(mu.outputs[0],v_.inputs["Density"]); v_.inputs["Density Attribute"].default_value=""; a2=N("ShaderNodeAttribute"); a2.attribute_name="heat"; mv=N("ShaderNodeMath"); mv.operation="MULTIPLY"; mv.inputs[1].default_value=float(E_("DUSTK","2.2")); Lk(a2.outputs["Fac"],mv.inputs[0]); Lk(mv.outputs[0],v_.inputs["Emission Strength"]); v_.inputs["Emission Color"].default_value=(1,.56,.10,1); Lk(v_.outputs[0],N("ShaderNodeOutputMaterial").inputs[1])
-    wv=num("WAVE","2.2,.24,.62,.20"); X["gas"](E_("WAVEF"),rk+lane*wv[0]+V((0,0,-.1)),math.atan2(lane.y,lane.x),tuple(wv[1:]),m,1)
-sc.cycles.volume_bounces=3; dl=rk+lane*10; o=lamp("AREA",dl-lane*9-side*-3+V((0,0,13)),float(E_("DUSTL","1700")),(1,.84,.60),4,dl+V((0,0,1))); DL=o      # lights the head of the wave
+    X=firekit(); m=bpy.data.materials.new("Dust"); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); N=t.nodes.new; Lk=t.links.new; v_=N("ShaderNodeVolumePrincipled"); v_.inputs["Color"].default_value=(.72,.58,.43,1); v_.inputs["Anisotropy"].default_value=.2; a1=N("ShaderNodeAttribute"); a1.attribute_name="dens"; mu=N("ShaderNodeMath"); mu.operation="MULTIPLY"; mu.inputs[1].default_value=float(E_("DUST","3.2")); Lk(a1.outputs["Fac"],mu.inputs[0]); Lk(mu.outputs[0],v_.inputs["Density"]); v_.inputs["Density Attribute"].default_value=""; a2=N("ShaderNodeAttribute"); a2.attribute_name="heat"; mv=N("ShaderNodeMath"); mv.operation="MULTIPLY"; mv.inputs[1].default_value=float(E_("DUSTK","26")); Lk(a2.outputs["Fac"],mv.inputs[0]); Lk(mv.outputs[0],v_.inputs["Emission Strength"]); v_.inputs["Emission Color"].default_value=(1,.56,.10,1); Lk(v_.outputs[0],N("ShaderNodeOutputMaterial").inputs[1])
+    wv=num("WAVE","-2.2,.34,.30,.33"); X["gas"](E_("WAVEF"),rk+lane*wv[0]+V((0,0,-.1)),math.atan2(lane.y,lane.x),tuple(wv[1:]),m,1)
+sc.cycles.volume_bounces=3
 nm=bpy.data.collections.new("Not the map"); [nm.objects.link(o) for o in sc.objects if o.type in("MESH","CURVE","VOLUME") and o not in MAP]
-W3=[]
-for q in(SA,SB,SC):
-    c_=q[1].matrix_world@(q[3].at("spine_01")*.5+q[3].at("spine_03")*.5); d=(c_-eye.P).normalized(); h_=sc.ray_cast(bpy.context.evaluated_depsgraph_get(),eye.P+d*(3.9*S),d); W3.append(((d*(114.5-eye.P.x)/d.x)+eye.P,h_[4]))
-print("the map: wall",[(o.name if o else None,[round(v,1) for v in c_]) for c_,o in W3])
-wall=bpy.data.objects["HalfCover.002"]; vw=[wall.matrix_world@v.co for v in wall.data.vertices]; WX=min(v.x for v in vw)+.5; WT=max(v.z for v in vw); mat=wall.data.materials[0]
-for o in MAP:
-    for sl in o.material_slots:
-        if sl.material!=mat: continue
-        if o==wall: sl.link="OBJECT"; sl.material=mat=mat.copy()
-t=mat.node_tree; N=t.nodes.new; Lk=t.links.new; ou=next(n for n in t.nodes if n.type=="OUTPUT_MATERIAL"); was=ou.inputs[0].links[0].from_socket; ge=N("ShaderNodeNewGeometry"); see_=None
-def M_(op,a,b): m=N("ShaderNodeMath"); m.operation=op; [Lk(v,m.inputs[i]) if hasattr(v,"links") else setattr(m.inputs[i],"default_value",v) for i,v in enumerate((a,b)) if v is not None]; return m.outputs[0]
-nz=N("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value=.9; nz.inputs["Detail"].default_value=5; Lk(ge.outputs["Position"],nz.inputs[0]); wob=M_("MULTIPLY",M_("SUBTRACT",nz.outputs[0],.5),float(E_("WOB",".30"))); hole=[float(v) for v in E_("HOLE","3.1,4.4").split(",")]
-for c_,_ in W3:
-    a_=N("ShaderNodeVectorMath"); a_.operation="SUBTRACT"; Lk(ge.outputs["Position"],a_.inputs[0]); a_.inputs[1].default_value=c_; b_=N("ShaderNodeVectorMath"); b_.operation="MULTIPLY"; Lk(a_.outputs[0],b_.inputs[0]); b_.inputs[1].default_value=(0,1/hole[0],1/hole[1]); l_=N("ShaderNodeVectorMath"); l_.operation="LENGTH"; Lk(b_.outputs[0],l_.inputs[0]); see_=l_.outputs["Value"] if see_ is None else M_("SMOOTH_MIN",see_,l_.outputs["Value"])
-    if see_.node.type=="MATH": see_.node.inputs[2].default_value=.35
-dist=M_("ADD",see_,wob); k_=N("ShaderNodeMapRange"); k_.interpolation_type="SMOOTHSTEP"; k_.inputs[1].default_value=1.0; k_.inputs[2].default_value=.80; Lk(dist,k_.inputs[0]); lp=N("ShaderNodeLightPath"); front=M_("MULTIPLY",k_.outputs[0],float(E_("SEE",".62"))); nx_=N("ShaderNodeSeparateXYZ"); Lk(ge.outputs["Normal"],nx_.inputs[0]); px=N("ShaderNodeSeparateXYZ"); Lk(ge.outputs["Position"],px.inputs[0]); back=M_("GREATER_THAN",px.outputs[0],WX); fac=M_("MULTIPLY",M_("MAXIMUM",front,M_("MULTIPLY",back,M_("LESS_THAN",px.outputs[2],WT-.5))),lp.outputs["Is Camera Ray"])      # its far side is never in the way
-mx=N("ShaderNodeMixShader"); Lk(fac,mx.inputs[0]); Lk(was,mx.inputs[1]); Lk(N("ShaderNodeBsdfTransparent").outputs[0],mx.inputs[2])
-Lk(mx.outputs[0],ou.inputs[0])
-wet(); w=dusk(float(E_("SKYK",".85")))
-# ---------------------------------------------------------------- light
-s_=num("SUN","-.55,.55,.42"); lamp("SUN",(0,0,50),float(E_("SUNK","1.0")),(1,.64,.40),look=V((0,0,50))-(eye.r*s_[0]+eye.f*s_[1]+V((0,0,s_[2]))))
-ch=W("spine_03"); lamp("AREA",hd+toE(hd)*1.4*S+eye.r*.35*S+V((0,0,.45*S)),float(E_("KEY","130")),(1,.80,.60),1.3,hd-V((0,0,.25*S)))
-lamp("AREA",ch-toE(ch)*1.0*S-eye.r*.9*S+V((0,0,1.0*S)),float(E_("RIM","380")),(.55,.70,1),.8,ch+V((0,0,.1*S)))
-lamp("AREA",ch+lane*.9*S-V((0,0,.55*S)),float(E_("UP","190")),(1,.70,.25),.7,ch)      # the ground's light on her front
-gp=gun.matrix_world@V((0,.28,-.02)); lamp("AREA",gp+toE(gp)*.9*S+V((0,0,.55*S)),float(E_("GUNK","95")),(1,.82,.62),.6,gp).light_linking.receiver_collection=nm
-sa=SA[1].matrix_world@SA[3].at("spine_03"); KL=lamp("AREA",sa+toE(sa)*1.7*S+V((0,0,.7*S)),float(E_("KEY2","150")),(1,.90,.76),1.3,sa)
-for q,k in((SA,420),(SB,420),(SC,330)): c_=q[1].matrix_world@q[3].at("spine_03"); o=lamp("AREA",c_+toE(c_)*1.6*S+V((0,0,.6*S)),k,(1,.92,.80),1.2,c_); own=bpy.data.collections.new(q[0].name+" alone"); [own.objects.link(x) for x in list(q[2])+[g for g in q[4].children_recursive if g.type in("MESH","CURVE")]]; o.light_linking.receiver_collection=own; o.light_linking.blocker_collection=own      # the wall is no matter to these
+wet(); w=dusk(float(E_("SKYK","1.0")))
+# ---------------------------------------------------------------- light: the last sun on his wall, the walkway in shade, her picked out of it
+s_=num("SUN","12,-14,-20"); lamp("SUN",(0,0,50),float(E_("SUNK","3.6")),(1,.72,.46),look=V((0,0,50))+V(s_))
+def on(q,p_,e,col,size): o=lamp("AREA",p_,e,col,size,q); o.light_linking.receiver_collection=nm; return o
+hs=(to-hd).normalized(); on(hd-V((0,0,.2*S)),hd+toE(hd)*1.6*S-eye.r*.7*S+V((0,0,.6*S)),float(E_("KEY","580")),(1,.82,.62),1.2)
+on(ch,ch-toE(ch)*1.2*S+eye.r*.9*S+V((0,0,1.0*S)),float(E_("RIM","1100")),(.50,.68,1),.8); on(ch,ch-toE(ch)*1.0*S-eye.r*1.0*S+V((0,0,.9*S)),float(E_("RIM2","260")),(1,.66,.36),.8)
+on(ch-V((0,0,.5*S)),(rk+zp)/2+V((0,0,.5)),float(E_("UP","110")),(1,.70,.25),.8)      # the ground's light on her front
+on(fh,fh+V((-1.5,1.6,.5))*S,float(E_("FKEY","240")),(1,.88,.70),1.0)
+vo=bpy.data.collections.new("Dust alone"); [vo.objects.link(o) for o in sc.objects if o.type=="VOLUME"]
+for x in(-118.0,-119.5,-121.0): lamp("POINT",V((x,258.4,Z0+1.3)),float(E_("AMBER","260")),(1,.50,.06),.5).light_linking.receiver_collection=vo      # the scan's light in the wave
+for l in(40,85): q=V((-126,250-l,Z0+9)); lamp("AREA",q+V((0,0,14)),float(E_("STREET","2600")),(1,.70,.46),9,q-V((0,0,9)))      # the way behind her
 for o in sc.objects:
-    if o.type=="LIGHT" and o.data.type!="SUN": o.visible_glossy=False      # or the wet crates show them
-for o in(DL,KL): o.light_linking.receiver_collection=nm
-wl=V((114.5,392,Z0+3)); o=lamp("AREA",wl+V((-11,-9,8)),float(E_("WALL","700")),(.30,.48,1),5,wl)      # the wall itself
-o=lamp('AREA',V((109,389,Z0+15)),float(E_('BACK','800')),(1,.62,.36),3,V((106,401,Z0+3))); o.data.spread=math.radians(130)      # the last sun on the wall at the back
-see=[("head",hd),("palm",pal),("rock",rk)]+[(q[0].name,q[1].matrix_world@q[3].at("head")) for q in(SA,SB,SC)]
-dg=bpy.context.evaluated_depsgraph_get()      # is anyone inside the wall, and does anyone's foot show below it?
-from bpy_extras.object_utils import world_to_camera_view as wcv
-for q in(SA,SB,SC):
-    P=[]
-    for o in q[2]+[g for g in q[4].children_recursive if g.type=="MESH"]: e=o.evaluated_get(dg); P+=[e.matrix_world@v.co for v in e.to_mesh().vertices]
-    low=min(P,key=lambda v:wcv(sc,eye.cam,v).y); d=low-eye.P; base=eye.P+d*((WX-.5-eye.P.x)/d.x); I_=[q[1].matrix_world.inverted()@v for v in P if WX-.5<v.x<WX+2.5 and v.z<WT]; print("through the wall:",[round(f_(v[i] for v in I_),2) for f_ in(min,max) for i in range(3)] if I_ else "",max([v.x-WX for v in P if WX-.5<v.x<WX+2.5 and v.z<WT] or [0]),q[0].name,sum(WX-.5<v.x<WX+2.5 and v.z<WT for v in P),"of",len(P),"points; lowest point crosses it",round(base.z-Z0,2),"studs above its foot")
-picture(eye,OUT,width,samples,(hd-eye.P).length*1.05,float(E_("FSTOP","8")),w,see)
+    if o.type=="LIGHT" and o.data.type!="SUN": o.visible_glossy=False
+picture(eye,OUT,width,samples,(hd-eye.P).length*.92,float(E_("FSTOP","7")),w,[("her head",hd),("his head",fh),("rock",rk),("her muzzle",gun.matrix_world@muz),("his feet",end),("corner",V((CX,WY,Z0))),("her foot",Wb("foot_l")),("his foot",fa.matrix_world@SA[3].at("foot_l"))])
 # ---------------------------------------------------------------- the shape of everyone it caught, for ping.py: nothing hides them but Zemlya herself
 ours=set(zm)|set(gun.children_recursive); red=[]
-for i,q in enumerate((SA,SB,SC)):
+for i,q in enumerate((SA,)):
     m=glow("mask",tuple(1.0 if j==i else 0 for j in range(3)),1)
     for o in list(q[2])+list(q[4].children_recursive):
         if o.type not in("MESH","CURVE"): continue
