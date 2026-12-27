@@ -1,12 +1,12 @@
-"""Operator picture: Zemlya has thrown her Scan on Nuked Town: the rock breaks, the ground splits, the wave of dust rolls down the lane and everyone it catches lights up yellow, through the wall too.
+"""Operator picture: Zemlya has thrown her Scan on Nuked Town: the rock breaks, the ground splits, the wave of dust rolls down the lane and everyone it catches lights up yellow, through the crate too.
 blender -b ../towers/towers.blend --python op_zemlya.py -- out.exr width samples      (op_zemlya.sh does it all; it makes the wave, wave.py, and draws the outlines, ping.py)
 Places are metres as the eye sees them: right, ahead (, up); the enemies' are map studs."""
 import bpy,sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from opkit import *
 import m4,ak
 OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town()
-ex,ey,eh,yaw,pit,roll,fov=num("EYE","8,232,1.42,75,-3.5,-2,57"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); at,toE=eye.at,eye.to; Z0=eye.Z0
-ZP=at(*num("ZEM","-.80,2.75")); foes=[V((*num(k,d),0)) for k,d in(("FA","15.9,252"),("FB","21.9,256.4"),("FC","22.2,249.6"))]
+ex,ey,eh,yaw,pit,roll,fov=num("EYE","-4,256,1.42,82,-3.5,-2,57"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); at,toE=eye.at,eye.to; Z0=eye.Z0
+ZP=at(*num("ZEM","-.80,2.75")); foes=[V((*num(k,d),0)) for k,d in(("FA","4.2,274.6"),("FB","9.6,278"),("FC","3.4,287"))]
 for q in foes: q.z=Z0
 rk=at(*num("ROCK",".50,4.15")); lane=(at(*num("LANE","2.1,9"))-rk); lane.z=0; lane.normalize(); side=V((-lane.y,lane.x,0)); print("FLOOR",[round(ground(q)-Z0,2) for q in(ZP,rk,rk+lane*8,foes[0])])
 # ---------------------------------------------------------------- the three it finds, all coming for her
@@ -82,22 +82,29 @@ if not E_("NOFX"):
     for i in range(34): u=rnd(0,1); q=pal+flat(rk-pal)*u*1.6+V((rnd(-1,1),rnd(-1,1),rnd(-1,1)))*.22*(1+u)+V((0,0,-.9*u*u)); rock(q,rnd(.012,.045))
 if not E_("NOWAVE"):
     X=firekit(); m=bpy.data.materials.new("Dust"); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); N=t.nodes.new; Lk=t.links.new; v_=N("ShaderNodeVolumePrincipled"); v_.inputs["Color"].default_value=(.72,.58,.43,1); v_.inputs["Anisotropy"].default_value=.2; a1=N("ShaderNodeAttribute"); a1.attribute_name="dens"; mu=N("ShaderNodeMath"); mu.operation="MULTIPLY"; mu.inputs[1].default_value=float(E_("DUST","9")); Lk(a1.outputs["Fac"],mu.inputs[0]); Lk(mu.outputs[0],v_.inputs["Density"]); v_.inputs["Density Attribute"].default_value=""; a2=N("ShaderNodeAttribute"); a2.attribute_name="heat"; mv=N("ShaderNodeMath"); mv.operation="MULTIPLY"; mv.inputs[1].default_value=float(E_("DUSTK","2.2")); Lk(a2.outputs["Fac"],mv.inputs[0]); Lk(mv.outputs[0],v_.inputs["Emission Strength"]); v_.inputs["Emission Color"].default_value=(1,.56,.10,1); Lk(v_.outputs[0],N("ShaderNodeOutputMaterial").inputs[1])
-    wv=num("WAVE","11.5,.88,1,.88"); X["gas"](E_("WAVEF"),rk+lane*wv[0]+V((0,0,-.1)),math.atan2(lane.y,lane.x),tuple(wv[1:]),m,1)
+    wv=num("WAVE","7.6,.62,1,.40"); X["gas"](E_("WAVEF"),rk+lane*wv[0]+V((0,0,-.1)),math.atan2(lane.y,lane.x),tuple(wv[1:]),m,1)
 sc.cycles.volume_bounces=3; dl=rk+lane*10; o=lamp("AREA",dl-lane*9-side*-3+V((0,0,13)),float(E_("DUSTL","1700")),(1,.84,.60),4,dl+V((0,0,1))); DL=o      # lights the head of the wave
 nm=bpy.data.collections.new("Not the map"); [nm.objects.link(o) for o in sc.objects if o.type in("MESH","CURVE","VOLUME") and o not in MAP]
-wet(); w=dusk(float(E_("SKYK",".65")))
+wet(); w=dusk(float(E_("SKYK",".85")))
 # ---------------------------------------------------------------- light
 s_=num("SUN","-.55,.55,.42"); lamp("SUN",(0,0,50),float(E_("SUNK","1.0")),(1,.64,.40),look=V((0,0,50))-(eye.r*s_[0]+eye.f*s_[1]+V((0,0,s_[2]))))
 ch=W("spine_03"); lamp("AREA",hd+toE(hd)*1.4*S+eye.r*.35*S+V((0,0,.45*S)),float(E_("KEY","235")),(1,.80,.60),1.3,hd-V((0,0,.25*S)))
 lamp("AREA",ch-toE(ch)*1.0*S-eye.r*.9*S+V((0,0,1.0*S)),float(E_("RIM","700")),(.55,.70,1),.8,ch+V((0,0,.1*S)))
 lamp("AREA",ch+lane*.9*S-V((0,0,.55*S)),float(E_("UP","190")),(1,.70,.25),.7,ch)      # the ground's light on her front
-gp=gun.matrix_world@V((0,.28,-.02)); lamp("AREA",gp+toE(gp)*.9*S+V((0,0,.55*S)),float(E_("GUNK","95")),(1,.82,.62),.6,gp).visible_glossy=True
+gp=gun.matrix_world@V((0,.28,-.02)); lamp("AREA",gp+toE(gp)*.9*S+V((0,0,.55*S)),float(E_("GUNK","95")),(1,.82,.62),.6,gp).light_linking.receiver_collection=nm
 sa=SA[1].matrix_world@SA[3].at("spine_03"); KL=lamp("AREA",sa+toE(sa)*1.7*S+V((0,0,.7*S)),float(E_("KEY2","150")),(1,.90,.76),1.3,sa)
+for q,k in((SB,130),(SC,260)): c_=q[1].matrix_world@q[3].at("spine_03"); lamp("AREA",c_+toE(c_)*1.6*S+V((0,0,.8*S)),k,(1,.90,.76),1.2,c_).light_linking.receiver_collection=nm
+for o in sc.objects:
+    if o.type=="LIGHT" and o.data.type!="SUN": o.visible_glossy=False      # or the wet crates show them
 for o in(DL,KL): o.light_linking.receiver_collection=nm
-wl=V((20,258,Z0+5)); o=lamp("AREA",wl+V((-14,-6,9)),float(E_("WALL","520")),(.30,.48,1),5,wl)      # the wall they are behind
-o=lamp('AREA',at(-3.5,9,3.2),float(E_('BACK','1500')),(1,.56,.30),3,at(-5,17,2.2)); o.data.spread=math.radians(130)      # the last sun on the houses behind
+wl=V((14,283,Z0+7)); o=lamp("AREA",wl+V((-9,-16,9)),float(E_("WALL","1500")),(.30,.48,1),5,wl)      # the house behind them
+o=lamp('AREA',at(-3.2,3.2,3.9),float(E_('BACK','900')),(1,.60,.34),2.2,at(-1.6,7,1.5)); o.data.spread=math.radians(130)      # the last sun on the crates
 see=[("head",hd),("palm",pal),("rock",rk)]+[(q[0].name,q[1].matrix_world@q[3].at("head")) for q in(SA,SB,SC)]
-[setattr(o,"hide_render",True) for q in(SB,SC) for o in list(q[2])+list(q[4].children_recursive)]      # behind the wall: their guns would reach out of it
+dg=bpy.context.evaluated_depsgraph_get()      # is anyone inside the map?
+for q in(SA,SB,SC):
+    n_=0; B_=[V(b_.matrix.translation) for b_ in q[3].P if not b_.name.startswith("swing")]; B_=[q[1].matrix_world@b_ for b_ in B_]+[q[5]]
+    for a_,b_ in zip([q[1].matrix_world@q[3].at("pelvis")]*len(B_),B_): h_=[bpy.data.objects.get(o.name) for o in MAP if (lambda I:o.ray_cast(I@a_,(I@b_-I@a_).normalized(),distance=(I@b_-I@a_).length)[0])(o.matrix_world.inverted())] if (b_-a_).length>.01 else []; n_+=bool(h_)
+    print("through the map:",q[0].name,n_,"of",len(B_))
 picture(eye,OUT,width,samples,(hd-eye.P).length*1.05,float(E_("FSTOP","8")),w,see)
 # ---------------------------------------------------------------- the shape of everyone it caught, for ping.py: nothing hides them but Zemlya herself
 ours=set(zm)|set(gun.children_recursive); red=[]
