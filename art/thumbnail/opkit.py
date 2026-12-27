@@ -4,7 +4,7 @@ import bpy,sys,os,math,random,json
 import numpy as np
 from mathutils import Vector as V,Matrix
 H=os.path.dirname(os.path.abspath(__file__))+"/"; sys.path.insert(0,H); import skin,pose,grip,fxkit
-S=3.483333; sc=bpy.context.scene; link=sc.collection.objects.link; up=lambda:bpy.context.view_layer.update(); E_=os.environ.get; rnd=random.uniform; num=lambda k,d:[float(v) for v in E_(k,d).split(",")]; flat=lambda v:V((v.x,v.y,0)).normalized()
+S=3.483333; sc=bpy.context.scene; link=sc.collection.objects.link; up=lambda:bpy.context.view_layer.update(); E_=os.environ.get; rnd=random.uniform; num=lambda k,d:[float(v) for v in E_(k,d).split(",")]; flat=lambda v:V((v.x,v.y,0)).normalized(); turned=lambda v,a:Matrix.Rotation(math.radians(a),3,"Z")@flat(v)
 K_=json.load(open(E_("KEEP") if E_("KEEP") and not E_("GRIP") else H+"grips.json")); MAP=[]
 def town():
     for i in bpy.data.images:
@@ -35,6 +35,12 @@ def hold(g,e,p,k,key,pole):
 def aim(gun,e,to,cant=0,line=.042):
     """points the gun (its barrel `line` above its origin) at a place in the map"""
     t=e.matrix_world.inverted()@to-gun.location-V((0,0,line)); gun.rotation_euler=(math.atan2(-t.z,math.hypot(t.x,t.y)),math.radians(cant),math.atan2(t.x,-t.y)); up()
+def runner(blend,name,folder,p0,to,G,keys,front,blade,off,line,sat=1.0,val=1.0):
+    """runs with a gun at the shoulder; G: gun, its muzzle, its port; keys: how left and right hold it; front: the leg ahead"""
+    e,a,m=person(blend,name,p0,turned(to-p0,-blade*.45)); skin.paint(m,folder,name,sat,val); p=pose.Pose(a); s="l" if front=="l" else "r"; o="r" if s=="l" else "l"; k=1 if s=="l" else -1
+    p.move("pelvis",(0,.02,.88)); p.turn("pelvis","X",15); p.turn("pelvis","Z",blade*.4); [p.turn(b,"Z",blade*.2) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",3); p.turn("neck_01","Z",-blade*.3); p.turn("neck_01","X",-9); p.turn("head","Z",-blade*.3); p.turn("head","X",-9); p.turn("head","Y",-7)
+    p.reach(f"thigh_{s}",f"calf_{s}",f"foot_{s}",(.12*k,-.48,.14),(.12*k,-1,.25),(0,-1,0)); p.turn(f"foot_{s}","X",-14); p.reach(f"thigh_{o}",f"calf_{o}",f"foot_{o}",(-.12*k,.60,.40),(-.1*k,-1,.05),(0,-1,0)); p.turn(f"foot_{o}","X",52); p.turn(f"ball_{o}","X",-16); p.turn("clavicle_l","Z",-10)
+    g=G[0]; g.parent=e; g.location=p.at("upperarm_r")+V(off); up(); aim(g,e,to,-5,line); print(name,"arms miss",round(hold(g,e,p,"_r",keys[1],(-1,.25,-.8)),3),round(hold(g,e,p,"_l",keys[0],(.7,.1,-1)),3)); return e,a,m,p,g,g.matrix_world@G[1],g.matrix_world@G[2]
 def keep(): json.dump(K_,open(E_("KEEP",H+"grips.json"),"w"),indent=1)
 def glow(name,col,k):
     m=bpy.data.materials.new(name); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); e=t.nodes.new("ShaderNodeEmission"); e.inputs[0].default_value=(*col,1); e.inputs[1].default_value=k; t.links.new(e.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0]); return m
