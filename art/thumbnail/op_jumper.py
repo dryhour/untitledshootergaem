@@ -5,7 +5,7 @@ Map in studs, people and guns in metres under an empty scaled by S."""
 import bpy,sys,os,math,random,json
 import numpy as np
 from mathutils import Vector as V,Matrix
-H=os.path.dirname(os.path.abspath(__file__))+"/"; sys.path.insert(0,H); import m4,ak,rift,skin,pose,grip,fxkit
+H=os.path.dirname(os.path.abspath(__file__))+"/"; sys.path.insert(0,H); import m4,ak,rift,flames,skin,pose,grip,fxkit
 OUT,width,samples=sys.argv[sys.argv.index("--")+1:][:3]; width,samples=int(width),int(samples); S=3.483333; sc=bpy.context.scene; link=sc.collection.objects.link; up=lambda:bpy.context.view_layer.update(); E_=os.environ.get; random.seed(7); rnd=random.uniform; num=lambda k,d:[float(v) for v in E_(k,d).split(",")]
 for i in bpy.data.images:
     f=H+"../towers/tex/"+os.path.basename(i.filepath)
@@ -86,7 +86,7 @@ def lamp(kind,p,e,col,size=.3,look=None):
     if kind=="AREA": o.visible_glossy=False
     return o
 if not E_("NOFX"):
-    RIM=rift.build(RP,n,rd*S,3,float(E_("RIFTK","1")),float(E_("RIFTP","2600")),float(E_("RING","1.6")),float(E_("SPIN","-10")),floor=ZF,rise=float(E_("RISE","1.45"))); see=lambda q,k:q+toE(q)*k*S
+    RIM=rift.build(RP,n,rd*S,3,float(E_("RIFTK",".80")),float(E_("RIFTP","2600")),float(E_("RING","1.25")),float(E_("SPIN","-10")),floor=ZF,rise=float(E_("RISE","1.45"))); see=lambda q,k:q+toE(q)*k*S
     for a in(1.15,2.6): q0=RIM(a,.88,.05); bolt(q0,RIM(a+rnd(-.4,.4),rnd(1.35,1.6),rnd(.0,.35)),rnd(.012,.018),None,4)
     for a in(-2.2,-1.0): q0=RIM(a,.88,.05); g0=q0+V((rnd(-1,1),rnd(-1,1),0))*2.4; g0.z=Z0+.05; bolt(q0,g0,.022,None,5)      # into the ground
     for b,a in(("foot_r",-2.0),("spine_03",2.2)): bolt(RIM(a,.88,.02),see(J(b),.10),.011,None,3)      # it still has hold of him
@@ -95,20 +95,19 @@ if not E_("NOFX"):
     two=E_("RIFT2","1.25,9.5,1.60"); R2=at(*([float(q) for q in two.split(",")] if two!="0" else (0,0,0))); n2=toE(R2); n2.z=0
     if two!="0": rift.build(R2,n2,1.55*S,8,1.0,700,2.0,6,floor=ground(R2)+float(E_("F2","0")),rise=.55); 0
     # the shot: gas out of the brake, rounds on their way, cases in the air
-    C=EYE; F_=open(H+"fx.py").read(); exec(F_.split("far=(hit-mz)")[0].split("\n",1)[1]); exec(F_[F_.index("def spun"):F_.index("B0=mz+shot")]); fi=flash(); fi[...,1]=fi[...,1]**1.6*.62; fi[...,2]*=.55; card(mz+shot*.13*S,.36*S,fi,float(E_("FLASHK","4.5")),look=shot); fxkit.flash(sc,mz+shot*.03*S,EYE,.26*S,3.0)
+    C=EYE; F_=open(H+"fx.py").read(); exec(F_.split("far=(hit-mz)")[0].split("\n",1)[1]); exec(F_[F_.index("def spun"):F_.index("B0=mz+shot")]); flames.muzzle(mz,shot,EYE,S,float(E_("FLASHL",".66")),1.5); fxkit.flash(sc,mz+shot*.02*S,EYE,.15*S,3.0)
     lamp("POINT",mz+shot*.12*S+toE(mz)*.10*S,float(E_("MZ","190")),(1,.62,.28),.25)
     cu=fxkit.copper(); far=(hit-mz).length
     for k in(.62,): fxkit.bullet(sc,cu,mz+shot*far*k,shot,.0062*S)
-    line([mz+shot*far*.62,mz+shot*far*.12],.009,HOT)
-    for i in range(34): dd=(shot+V((rnd(-1,1),rnd(-1,1),rnd(-1,1)))*.42).normalized(); A=mz+dd*rnd(.06,.42)*S; line([A,A+dd*rnd(.03,.13)*S],rnd(.004,.009),HOT)
+    line([mz+shot*far*.62,mz+shot*far*.12],.006,HOT)
+    flames.sparks(70,lambda rg:mz+(shot+V((rg.uniform(-1,1),rg.uniform(-1,1),rg.uniform(-1,1)))*.42).normalized()*rg.uniform(.05,.55)*S,lambda rg,p:(p-mz).normalized()*.14,S,.0026,4,.5)
     br=bpy.data.materials.new("Brass"); br.use_nodes=True; b_=br.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.90,.58,.20,1); b_.inputs["Metallic"].default_value=1; b_.inputs["Roughness"].default_value=.20
     P0=GW@port; out=(GW.to_3x3()@V((-1,.45,.55))).normalized(); ROW=[(-1,.42),(-.92,.42),(-.90,.36),(-.86,.36),(-.84,.42),(.45,.40),(.62,.28),(1,.28),(1,.24),(.6,.24),(-.8,.36)]
     for k,(l_,sd) in enumerate(((.07,1),(.20,2),(.36,3),(.54,4))): random.seed(sd*5); c0=P0+out*l_*S+V((0,0,-1.5*l_*l_))*S*.7; me=spun(ROW,24); put(me,br,c0,V((rnd(-1,1),rnd(-1,1),rnd(-1,1))).normalized(),.024*S)
     # where it lands: sparks and splinters off the rivets of her suit, a wisp of smoke
     nb=-shot; random.seed(21)
-    for i in range(110):
-        dd=(nb*rnd(.2,1.1)+V((rnd(-1,1),rnd(-1,1),rnd(-.7,1.1)))*.85).normalized(); l0=rnd(.0,.26)*rnd(.2,1); l1=l0+rnd(.02,.13); P=[hit+dd*(l0+(l1-l0)*j/3)*S+V((0,0,-.55*(l0+(l1-l0)*j/3)**2*S)) for j in range(4)]; line(P[::-1],rnd(.0035,.010),HOT if rnd(0,1)<.65 else WHITE)
-    fxkit.flash(sc,hit+nb*.05*S+toE(hit)*.05*S,EYE,.18*S,3.0); lamp("POINT",hit+nb*.14*S+toE(hit)*.05*S,45,(1,.55,.20),.15)
+    flames.sparks(170,lambda rg:hit+(nb*rg.uniform(.2,1.1)+V((rg.uniform(-1,1),rg.uniform(-1,1),rg.uniform(-.7,1.1)))*.85).normalized()*rg.random()**1.7*.46*S,lambda rg,p:((p-hit).normalized()+V((0,0,-.12)))*.11,S,.0023,21,.5)
+    fxkit.flash(sc,hit+nb*.05*S+toE(hit)*.05*S,EYE,.12*S,3.0); lamp("POINT",hit+nb*.14*S+toE(hit)*.05*S,45,(1,.55,.20),.15)
     for i in range(16):
         dd=(nb*rnd(.3,1)+V((rnd(-1,1),rnd(-1,1),rnd(-.4,1)))*.8).normalized(); c0=hit+dd*rnd(.10,.50)*S; e_=rnd(.006,.020)*S; me=bpy.data.meshes.new("chip"); me.from_pydata([(rnd(-1,1)*e_,rnd(-1,1)*e_,rnd(-.3,.3)*e_) for _ in range(5)],[],[(0,1,2),(0,2,3),(0,3,4),(0,4,1),(1,4,3),(1,3,2)]); cm=bpy.data.materials.get("Chip") or bpy.data.materials.new("Chip"); cm.diffuse_color=(.05,.06,.04,1); cm.use_nodes=True; cm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value=(.30,.09,.02,1); me.materials.append(cm); o=bpy.data.objects.new("chip",me); link(o); o.location=c0
 # ---------------------------------------------------------------- the ground after rain, so it throws the light back
@@ -117,13 +116,14 @@ for m in bpy.data.materials:
     t=m.node_tree; b=next((x for x in t.nodes if x.type=="BSDF_PRINCIPLED"),None)
     if b is None: continue
     ge=t.nodes.new("ShaderNodeNewGeometry"); z=t.nodes.new("ShaderNodeTexNoise"); z.inputs["Scale"].default_value=.42; z.inputs["Detail"].default_value=6; t.links.new(ge.outputs["Position"],z.inputs[0]); k=t.nodes.new("ShaderNodeMapRange"); k.inputs[1].default_value=.38; k.inputs[2].default_value=.60; k.inputs[4].default_value=.9; t.links.new(z.outputs[0],k.inputs[0]); t.links.new(k.outputs[0],b.inputs["Coat Weight"]); b.inputs["Coat Roughness"].default_value=.16
+[skin.real(q_,S) for q_ in(jm,tm)]
 # ---------------------------------------------------------------- dusk
 w=bpy.data.worlds.new("Dusk"); sc.world=w; w.use_nodes=True; t=w.node_tree; bg=t.nodes["Background"]; N=t.nodes.new; L=t.links.new; tc=N("ShaderNodeTexCoord"); sx=N("ShaderNodeSeparateXYZ"); L(tc.outputs["Generated"],sx.inputs[0]); rp=N("ShaderNodeValToRGB"); e=rp.color_ramp.elements; e[0].position=0; e[0].color=(1.0,.46,.20,1); e[1].position=.60; e[1].color=(.030,.060,.17,1); a_=e.new(.10); a_.color=(.74,.34,.24,1); a_=e.new(.26); a_.color=(.20,.20,.36,1); L(sx.outputs[2],rp.inputs[0])
 dv=N("ShaderNodeVectorMath"); dv.operation="DIVIDE"; cm=N("ShaderNodeCombineXYZ"); hz=N("ShaderNodeMath"); hz.operation="ADD"; hz.inputs[1].default_value=.16; L(sx.outputs[2],hz.inputs[0]); [L(hz.outputs[0],cm.inputs[i]) for i in range(3)]; L(tc.outputs["Generated"],dv.inputs[0]); L(cm.outputs[0],dv.inputs[1]); z=N("ShaderNodeTexNoise"); z.inputs["Scale"].default_value=1.3; z.inputs["Detail"].default_value=11; z.inputs["Roughness"].default_value=.57; z.inputs["Distortion"].default_value=.3; L(dv.outputs[0],z.inputs[0]); c1=N("ShaderNodeMapRange"); c1.interpolation_type="SMOOTHSTEP"; c1.inputs[1].default_value=.47; c1.inputs[2].default_value=.66; c1.inputs[4].default_value=.85; L(z.outputs[0],c1.inputs[0]); mx=N("ShaderNodeMix"); mx.data_type="RGBA"; L(c1.outputs[0],mx.inputs[0]); L(rp.outputs[0],mx.inputs[6]); mx.inputs[7].default_value=(.16,.11,.15,1); L(mx.outputs[2],bg.inputs[0]); bg.inputs[1].default_value=float(E_("SKYK",".45"))
-s_=num("SUN",".55,-.60,.30"); lamp("SUN",(0,0,50),float(E_("SUNK","1.5")),(1,.62,.36),look=V((0,0,50))-(r*s_[0]+f*s_[1]+V((0,0,s_[2]))))
-lamp("AREA",hd+toE(hd)*1.5*S+r*.75*S+V((0,0,.45*S)),float(E_("KEY","95")),(1,.90,.80),1.4,hd-V((0,0,.25*S)))      # his face and the rifle
-th=ta.matrix_world@q.at("spine_03"); lamp("AREA",th+toE(th)*1.0*S+r*.9*S+V((0,0,.7*S)),float(E_("KEY2","38")),(1,.80,.62),1.3,th); lamp("AREA",th-toE(th)*1.0*S+r*.9*S+V((0,0,.9*S)),130,(1,.52,.24),1.0,th)      # Graverobber, and a warm edge on her
-o=lamp("AREA",at(-.4,6.5,2.6),float(E_("WALL","1700")),(1,.54,.26),3,at(1.2,15,2.0)); o.data.spread=math.radians(110)      # the last sun on the arches
+s_=num("SUN",".55,-.60,.30"); lamp("SUN",(0,0,50),float(E_("SUNK","2.4")),(1,.62,.36),look=V((0,0,50))-(r*s_[0]+f*s_[1]+V((0,0,s_[2]))))
+lamp("AREA",hd+toE(hd)*1.5*S+r*.75*S+V((0,0,.45*S)),float(E_("KEY","150")),(1,.90,.80),1.4,hd-V((0,0,.25*S)))      # his face and the rifle
+th=ta.matrix_world@q.at("spine_03"); lamp("AREA",th+toE(th)*1.0*S+r*.9*S+V((0,0,.7*S)),float(E_("KEY2","62")),(1,.80,.62),1.3,th); lamp("AREA",th-toE(th)*1.0*S+r*.9*S+V((0,0,.9*S)),130,(1,.52,.24),1.0,th)      # Graverobber, and a warm edge on her
+o=lamp("AREA",at(-.4,6.5,2.6),float(E_("WALL","3000")),(1,.54,.26),3,at(1.2,15,2.0)); o.data.spread=math.radians(110)      # the last sun on the arches
 gm=GW@V((0,-.12,.04)); o=lamp("AREA",gm+toE(gm)*.55*S+V((0,0,.75*S))+shot*.25*S,float(E_("GUNK","95")),(.86,.92,1),.55,gm); o.visible_glossy=True; o=lamp("AREA",gm+toE(gm)*.9*S-V((0,0,.35*S))+shot*.55*S,float(E_("GUNK2","75")),(1,.80,.60),.7,gm); o.visible_glossy=True      # his rifle
 # ---------------------------------------------------------------- picture
 rr=sc.render; rr.resolution_x,rr.resolution_y,rr.resolution_percentage=width,width*9//16,100; rr.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=40; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02

@@ -31,9 +31,9 @@ def build(at,n,d,seed=1,k=1.0,power=900,ring=2.2,spin=0,halo=.10,floor=-1e3,rise
     # sparks it draws in
     m=bpy.data.materials.new("Rift spark"); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); e=t.nodes.new("ShaderNodeEmission"); e.inputs[0].default_value=(.70,.85,1,1); e.inputs[1].default_value=9*k; t.links.new(e.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0])
     cu=bpy.data.curves.new("sparks","CURVE"); cu.dimensions="3D"; cu.bevel_depth=1; cu.bevel_resolution=1; cu.materials.append(m)
-    for _ in range(46):
-        a=rg.uniform(0,6.28); o_=rg.uniform(1.05,1.75); l=rg.uniform(.03,.13); dp=.04+rg.uniform(-.02,.02); P=[rim(a+j/12*l*1.6,o_-j/12*l*.8,dp) for j in range(13)]; s=cu.splines.new("POLY"); s.points.add(12)
-        w=rg.uniform(.6,1.5)
+    for _ in range(70):
+        a=rg.uniform(0,6.28); o_=rg.uniform(1.05,1.75); l=.015+.12*rg.random()**2; dp=.04+rg.uniform(-.02,.02); P=[rim(a+j/12*l*1.6,o_-j/12*l*.8,dp) for j in range(13)]; s=cu.splines.new("POLY"); s.points.add(12)
+        w=.30+1.35*rg.random()**3.5      # mostly fine, a few thick
         for j,(b,p) in enumerate(zip(s.points,P)): b.co=(*p,1); b.radius=d*.0011*max(.05,math.sin(math.pi*min(1,j/12*.9+.08)))*w
     o=bpy.data.objects.new("sparks",cu); bpy.context.scene.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
     return rim

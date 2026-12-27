@@ -3,6 +3,7 @@ blender -b ../towers/towers.blend --python op_zemlya.py -- out.exr width samples
 Places are map studs. The wall is y 257, its corner x -117; the walkway runs down from there, x -140 to -117."""
 import bpy,sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from opkit import *
+import flames
 import m4,ak
 OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town(); rad=math.radians
 ex,ey,eh,yaw,pit,roll,fov=num("EYE","-118.5,279,1.38,-88.4,-1.7,0,21.4"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); toE=eye.to; Z0=eye.Z0; WY,CX=257.0,-117.0
@@ -42,7 +43,7 @@ def sighted():
         if k[1][0]>y0-.062 and k[1][1]<y0+.045 and k[2][0]>z0-.0045 and k[0][1]<.03: c.parent=g; c.location=V((0,.235-y0,.0450-z0)); n+=1
         else: bpy.data.objects.remove(c)
     print("SIGHT parts through",n); return g,mz,pt,.0450+.042
-to=V((*num("AIM","-117.15,257.0"),Z0+1.50*S)); W=float(E_("BLADE","-26")); ze,za,zm=person("scanner/scanner.blend","Zemlya",zp,turned(to-zp,-W*.55)); skin.paint(zm,"scanner","Zemlya",.95,1.1); p=pose.Pose(za)
+to=V((*num("AIM","-117.15,257.0"),Z0+1.50*S)); W=float(E_("BLADE","-26")); ze,za,zm=person("scanner/scanner.blend","Zemlya",zp,turned(to-zp,-W*.55)); skin.paint(zm,"scanner","Zemlya",1.08,1.0); p=pose.Pose(za)
 p.move("pelvis",(0,.02,float(E_("LOW",".90")))); p.turn("pelvis","X",7); p.turn("pelvis","Z",W*.35); [p.turn(b,"Z",W*.2) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",5); p.turn("spine_03","X",5)
 p.reach("thigh_l","calf_l","foot_l",(.10,-.36,.115),(.10,-1,0),(0,-1,0)); p.turn("foot_l","X",-13); p.reach("thigh_r","calf_r","foot_r",(-.10,.36,.17),(-.10,-1,0),(0,-1,0)); p.turn("foot_r","X",36); p.turn("ball_r","X",-26)
 p.turn("clavicle_l","Z",-14); p.turn("clavicle_r","Y",6); hz_,hx_,hy_=num("HEAD","0,4,-9"); p.turn("neck_01","Z",-W*.25); p.turn("neck_01","X",hx_); p.turn("head","Z",-W*.22+hz_); p.turn("head","X",hx_); p.turn("head","Y",hy_)
@@ -91,23 +92,25 @@ if not E_("NOFX"):
     for i in range(50): s=rnd(.15,1); q=rk+lane*(s*far_)+side*rnd(-1.5,1.5); q.y=max(q.y,WY+.8) if q.x>CX-.3 else q.y; rock(q+V((0,0,rnd(.1,1.9)*(1.1-s*.5))),rnd(.03,.09))
     lamp("POINT",rk+V((0,0,.7)),float(E_("ROCKK","420")),(1,.70,.24),.35)
     for l in(.45,.95): lamp("POINT",rk+lane*l*far_+V((0,0,.7)),float(E_("LANEK","260")),(1,.68,.22),.5)
-    for i in range(60): s=rnd(-.3,1); q=rk+lane*s*far_+side*rnd(-1,1)*(.6+s)+V((0,0,rnd(.4,5.2))); q.y=max(q.y,WY+.7) if q.x>CX-.3 else q.y; d=(V((rnd(-1,1),rnd(-.2,1),rnd(.6,2)))+lane*.6).normalized(); line([q,q+d*rnd(.06,.26)],rnd(.005,.011),HOT)
+    def off(rg): s_=rg.uniform(-.3,1); q=rk+lane*s_*far_+side*rg.uniform(-1,1)*(.6+s_)+V((0,0,.2+4.6*rg.random()**1.8)); q.y=max(q.y,WY+.7) if q.x>CX-.3 else q.y; return q
+    flames.sparks(150,off,lambda rg,p:(V((rg.uniform(-1,1),rg.uniform(-.2,1),rg.uniform(.6,2)))+lane*.6).normalized()*.12,S,.0021,3)
 if not E_("NOWAVE"):
-    X=firekit(); m=bpy.data.materials.new("Dust"); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); N=t.nodes.new; Lk=t.links.new; v_=N("ShaderNodeVolumePrincipled"); v_.inputs["Color"].default_value=(.72,.58,.43,1); v_.inputs["Anisotropy"].default_value=.2; a1=N("ShaderNodeAttribute"); a1.attribute_name="dens"; mu=N("ShaderNodeMath"); mu.operation="MULTIPLY"; mu.inputs[1].default_value=float(E_("DUST","3.2")); Lk(a1.outputs["Fac"],mu.inputs[0]); Lk(mu.outputs[0],v_.inputs["Density"]); v_.inputs["Density Attribute"].default_value=""; a2=N("ShaderNodeAttribute"); a2.attribute_name="heat"; mv=N("ShaderNodeMath"); mv.operation="MULTIPLY"; mv.inputs[1].default_value=float(E_("DUSTK","26")); Lk(a2.outputs["Fac"],mv.inputs[0]); Lk(mv.outputs[0],v_.inputs["Emission Strength"]); v_.inputs["Emission Color"].default_value=(1,.56,.10,1); Lk(v_.outputs[0],N("ShaderNodeOutputMaterial").inputs[1])
-    wv=num("WAVE","-2.2,.34,.30,.33"); X["gas"](E_("WAVEF"),rk+lane*wv[0]+V((0,0,-.1)),math.atan2(lane.y,lane.x),tuple(wv[1:]),m,1)
+    # dust off the ground, sheet behind sheet, highest where the rock broke and lower towards him
+    wv=num("WAVE",".27,2.5,.62"); mid=rk+lane*far_*.35
+    for i,(dp,sh,sz,nm_) in enumerate(((2.6,.1,1.0,"dust1"),(1.5,.55,.85,"dust2"),(.6,.3,.75,"dust1"),(-.4,.8,.62,"dust2"),(-1.5,.05,.48,"dust1"))):
+        at_=lambda s_,o=mid+eye.f*dp*S*.42:V((*(o+eye.r*(s_-.5)*4.6*S).xy,Z0-.05)); flames.wall(at_,lambda s_:math.sin(math.pi*min(1,max(0,s_)))**.8,S,nm_,sh,wv[1]*sz,bool(i%2),gain=wv[2]*(.75+.08*i),heat=wv[0]*(1 if dp>0 else .55),smoke=1.1)
 sc.cycles.volume_bounces=3
+[skin.real(q_,S) for q_ in(fm,zm)]
 nm=bpy.data.collections.new("Not the map"); [nm.objects.link(o) for o in sc.objects if o.type in("MESH","CURVE","VOLUME") and o not in MAP]
-wet(); w=dusk(float(E_("SKYK","1.0")))
+wet(); w=dusk(float(E_("SKYK","1.2")))
 # ---------------------------------------------------------------- light: the last sun on his wall, the walkway in shade, her picked out of it
-s_=num("SUN","12,-14,-20"); lamp("SUN",(0,0,50),float(E_("SUNK","3.6")),(1,.72,.46),look=V((0,0,50))+V(s_))
+s_=num("SUN","12,-14,-20"); lamp("SUN",(0,0,50),float(E_("SUNK","6.5")),(1,.80,.58),look=V((0,0,50))+V(s_))
 def on(q,p_,e,col,size): o=lamp("AREA",p_,e,col,size,q); o.light_linking.receiver_collection=nm; return o
-hs=(to-hd).normalized(); on(hd-V((0,0,.2*S)),hd+toE(hd)*1.6*S-eye.r*.7*S+V((0,0,.6*S)),float(E_("KEY","580")),(1,.82,.62),1.2)
-on(ch,ch-toE(ch)*1.2*S+eye.r*.9*S+V((0,0,1.0*S)),float(E_("RIM","1100")),(.50,.68,1),.8); on(ch,ch-toE(ch)*1.0*S-eye.r*1.0*S+V((0,0,.9*S)),float(E_("RIM2","260")),(1,.66,.36),.8)
+hs=(to-hd).normalized(); on(hd-V((0,0,.2*S)),hd+toE(hd)*1.6*S-eye.r*.7*S+V((0,0,.6*S)),float(E_("KEY","310")),(1,.82,.62),1.2)
+on(ch,ch-toE(ch)*1.2*S+eye.r*.9*S+V((0,0,1.0*S)),float(E_("RIM","1700")),(.50,.68,1),.8); on(ch,ch-toE(ch)*1.0*S-eye.r*1.0*S+V((0,0,.9*S)),float(E_("RIM2","420")),(1,.66,.36),.8)
 on(ch-V((0,0,.5*S)),(rk+zp)/2+V((0,0,.5)),float(E_("UP","110")),(1,.70,.25),.8)      # the ground's light on her front
-on(fh,fh+V((-1.5,1.6,.5))*S,float(E_("FKEY","240")),(1,.88,.70),1.0)
-vo=bpy.data.collections.new("Dust alone"); [vo.objects.link(o) for o in sc.objects if o.type=="VOLUME"]
-for x in(-118.0,-119.5,-121.0): lamp("POINT",V((x,258.4,Z0+1.3)),float(E_("AMBER","260")),(1,.50,.06),.5).light_linking.receiver_collection=vo      # the scan's light in the wave
-for l in(40,85): q=V((-126,250-l,Z0+9)); lamp("AREA",q+V((0,0,14)),float(E_("STREET","2600")),(1,.70,.46),9,q-V((0,0,9)))      # the way behind her
+on(fh,fh+V((-1.5,1.6,.5))*S,float(E_("FKEY","420")),(1,.88,.70),1.0)
+for l in(40,85): q=V((-126,250-l,Z0+9)); lamp("AREA",q+V((0,0,14)),float(E_("STREET","3800")),(1,.84,.68),9,q-V((0,0,9)))      # the way behind her
 for o in sc.objects:
     if o.type=="LIGHT" and o.data.type!="SUN": o.visible_glossy=False
 picture(eye,OUT,width,samples,(hd-eye.P).length*.92,float(E_("FSTOP","7")),w,[("her head",hd),("his head",fh),("rock",rk),("her muzzle",gun.matrix_world@muz),("his feet",end),("corner",V((CX,WY,Z0))),("her foot",Wb("foot_l")),("his foot",fa.matrix_world@SA[3].at("foot_l"))])

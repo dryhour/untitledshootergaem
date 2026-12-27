@@ -15,3 +15,21 @@ def paint(objs,folder,name,sat=1.05,val=1.0):
         if o.type!="MESH": continue
         n=o.name.split("PlayerBase_")[-1]
         for i,x in enumerate(list(o.data.materials)): o.data.materials[i]=w if n.startswith("Glow") else k if n.startswith("Mouth") else g if n.startswith("Eye") and g else m
+def real(objs,m=1.0,grain=1.0):
+    """closer to a photograph: light goes a little into skin, pores and uneven colour on heads and hands, weave and wear in cloth; m: a metre in the scene. For what paint() painted."""
+    for o in objs:
+        if o.type!="MESH": continue
+        bare=any(k in o.name for k in("Head","Hand"))
+        for i,x in enumerate(list(o.data.materials)):
+            if x is None or not x.name.split(".")[0].endswith("painted"): continue
+            key=x.name+(" skin" if bare else " cloth"); q=bpy.data.materials.get(key)
+            if q is None:
+                q=x.copy(); q.name=key; t=q.node_tree; N=t.nodes.new; L=t.links.new; b=next(n for n in t.nodes if n.type=="BSDF_PRINCIPLED"); co=N("ShaderNodeTexCoord").outputs["Object"]
+                def noise(sc,d,r=.6): z=N("ShaderNodeTexNoise"); z.inputs["Scale"].default_value=sc; z.inputs["Detail"].default_value=d; z.inputs["Roughness"].default_value=r; L(co,z.inputs[0]); return z.outputs[0]
+                def rng(a,x0,x1,y0,y1): r=N("ShaderNodeMapRange"); L(a,r.inputs[0]); [setattr(r.inputs[j+1],"default_value",v) for j,v in enumerate((x0,x1,y0,y1))]; return r.outputs[0]
+                c=b.inputs["Base Color"].links[0].from_socket; mx=N("ShaderNodeMix"); mx.data_type="RGBA"; mx.blend_type="MULTIPLY"; mx.inputs[0].default_value=1; L(c,mx.inputs[6]); g=N("ShaderNodeCombineColor"); w=noise(14 if bare else 5,8,.7 if bare else .6); a,z=((.80,1.12) if bare else (.74,1.14)); L(rng(w,.32,.68,a+(.09 if bare else 0),z),g.inputs[0]); [L(rng(w,.32,.68,a-(.04 if bare else 0),z-(.02 if bare else 0)),g.inputs[j]) for j in(1,2)]; L(g.outputs[0],mx.inputs[7]); L(mx.outputs[2],b.inputs["Base Color"])
+                nm=b.inputs["Normal"].links[0].from_node; nm.inputs[0].default_value=1.5 if bare else 1.55; bu=N("ShaderNodeBump"); bu.inputs["Distance"].default_value=(.0013 if bare else .0014)*m*grain; bu.inputs["Strength"].default_value=.55; L(noise(330 if bare else 230,3,.7),bu.inputs["Height"]); L(nm.outputs[0],bu.inputs["Normal"]); L(bu.outputs[0],b.inputs["Normal"])
+                r=b.inputs["Roughness"].links[0].from_socket; ma=N("ShaderNodeMath"); ma.operation="MULTIPLY"; L(r,ma.inputs[0]); L(rng(noise(30,5),.35,.65,.74 if bare else .86,1.04),ma.inputs[1]); L(ma.outputs[0],b.inputs["Roughness"])
+                if bare: b.inputs["Subsurface Weight"].default_value=.16; b.inputs["Subsurface Radius"].default_value=(1,.32,.16); b.inputs["Subsurface Scale"].default_value=.011*m
+                else: b.inputs["Sheen Weight"].default_value=.02; b.inputs["Sheen Roughness"].default_value=.5
+            o.data.materials[i]=q

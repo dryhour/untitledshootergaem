@@ -9,7 +9,7 @@ OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); rad=math.rad
 rig(); w=sky(float(E_("SKYK",".62")))
 ex,ey,eh,yaw,pit,roll,fov=num("EYE","895,300,.98,167,9,0,52"); eye=Eye(X(ex),Y(ey),eh,yaw,pit,roll,fov); at,toE,Z0=eye.at,eye.to,eye.Z0; SP=at(*num("SAI",".22,2.12")); print("FLOOR",round(ground(SP,Z0+3)-Z0,2))
 # ---------------------------------------------------------------- Sailor: as the game has him hold it, right palm up in front of him with the drone afloat over it
-se,sa,sm=person("water/sailor.blend","Sailor",SP,turned(eye.P-SP,float(E_("FACE","-26")))); skin.paint(sm,"water","Sailor",1.05,1.15); p=pose.Pose(sa); tw=float(E_("TWIST","8"))
+se,sa,sm=person("water/sailor.blend","Sailor",SP,turned(eye.P-SP,float(E_("FACE","-26")))); skin.paint(sm,"water","Sailor",1.08,1.2); p=pose.Pose(sa); tw=float(E_("TWIST","8"))
 p.move("pelvis",(.015,0,.905)); p.turn("pelvis","Y",-2); [p.turn(b,"Z",tw/3) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","Y",2.5); hz_,hx_,hy_=num("HEAD","12,4,3"); p.turn("neck_01","Z",hz_*.4); p.turn("neck_01","X",hx_*.4); p.turn("head","Z",hz_*.6); p.turn("head","X",hx_*.6); p.turn("head","Y",hy_)
 p.reach("thigh_l","calf_l","foot_l",(.15,.06,.095),(.30,-1,0),(0,-1,0)); p.turn("foot_l","Z",16); p.reach("thigh_r","calf_r","foot_r",(-.13,-.12,.095),(-.15,-1,0),(0,-1,0)); p.turn("foot_r","Z",-8)
 print("right arm misses",round(p.reach("upperarm_r","lowerarm_r","hand_r",p.at("upperarm_r")+V(num("PALM","-.12,-.36,-.25")),num("RELB","-.45,.5,-.9"),(0,1,0)),3)); p.hand("_r",num("RF","-.35,-.92,-.06"),num("RN",".04,-.10,1")); p.curl("_r",dict(index=(4,10,8),middle=(8,14,9),ring=(12,18,10),pinky=(16,22,12)),(-12,0,4))
@@ -47,16 +47,17 @@ if not E_("NOFX"):
     if not E_("NOMIST"): water.mist(A,B-run*LAG*.6*S,Z0,float(E_("MISTH","1.7")),1.0,float(E_("MISTK","1.1")))
     fa_=math.tan(rad(fov/2)); vf=(eye.cam.matrix_world.to_3x3()@V((0,0,-1))).normalized(); vu=(eye.cam.matrix_world.to_3x3()@V((0,1,0))).normalized()
     if not E_("NORAIN"): rain(eye.P,eye.r,vu,vf,fa_,2.0*S,float(E_("RAIN",".13"))); drops([at(rnd(-3,3),rnd(2,11),.02) for _ in range(260)],eye.P)
+skin.real([o for o in people if o not in drone],S)
 nm=bpy.data.collections.new("Not the map"); [nm.objects.link(o) for o in sc.objects if o.type in("MESH","CURVE") and o not in MAP]
 wa=bpy.data.collections.new("The water"); [wa.objects.link(o) for o in sc.objects if o.name.startswith(("curtain","spray","mist","bolt"))]
 pc=bpy.data.collections.new("Sailor alone"); [pc.objects.link(o) for o in people if o not in drone]; dc=bpy.data.collections.new("The drone"); [dc.objects.link(o) for o in drone]
 # ---------------------------------------------------------------- light: a cold break in the clouds behind the water, a warm deck lamp on Sailor
-lamps(SP,150); lamp("SUN",(0,0,60),float(E_("SUNK","1.6")),(.80,.90,1),look=V((0,0,60))+V(num("SUN",".75,.45,-.65")))
+lamps(SP,230); lamp("SUN",(0,0,60),float(E_("SUNK","2.6")),(.80,.90,1),look=V((0,0,60))+V(num("SUN",".75,.45,-.65")))
 def on(c,q_,p_,e,col,size): o=lamp("AREA",p_,e,col,size,q_); o.light_linking.receiver_collection=c; return o
 mid=(A+B)/2+V((0,0,1.3*S))
-on(wa,mid,mid-side*2.6*S+V((0,0,1.6*S)),float(E_("WBACK","1700")),(.70,.90,1),3.5); on(wa,mid,mid+side*2.2*S-run*2.2*S+V((0,0,1.9*S)),float(E_("WFRONT","700")),(.88,.95,1),1.6); on(wa,mid,mid+side*1.7*S+run*2.4*S+V((0,0,.6*S)),float(E_("WEDGE","360")),(.90,.96,1),1.2); on(wa,mid+run*1.8*S,mid+run*2.2*S-side*1.6*S+V((0,0,.5*S)),float(E_("WEDGEB","260")),(.80,.94,1),1.0)
-on(pc,ch,ch+toE(ch)*1.4*S+eye.r*.65*S+V((0,0,.75*S)),float(E_("KEY","680")),(1,.80,.58),1.0); on(pc,ch,ch-toE(ch)*1.0*S-eye.r*.8*S+V((0,0,1.0*S)),float(E_("RIM","1500")),(.60,.82,1),.8); on(pc,ch,ch-toE(ch)*.9*S+eye.r*.9*S+V((0,0,.9*S)),float(E_("RIM2","900")),(.70,.88,1),.8)
-on(dc,DP,DP+toE(DP)*1.4*S-V((0,0,.7*S)),float(E_("DKEY","700")),(.90,.95,1),1.0)
+on(wa,mid,mid-side*2.6*S+V((0,0,1.6*S)),float(E_("WBACK","2700")),(.70,.90,1),3.5); on(wa,mid,mid+side*2.2*S-run*2.2*S+V((0,0,1.9*S)),float(E_("WFRONT","1000")),(.88,.95,1),1.6); on(wa,mid,mid+side*1.7*S+run*2.4*S+V((0,0,.6*S)),float(E_("WEDGE","360")),(.90,.96,1),1.2); on(wa,mid+run*1.8*S,mid+run*2.2*S-side*1.6*S+V((0,0,.5*S)),float(E_("WEDGEB","260")),(.80,.94,1),1.0)
+on(pc,ch,ch+toE(ch)*1.4*S+eye.r*.65*S+V((0,0,.75*S)),float(E_("KEY","760")),(1,.90,.80),1.0); on(pc,ch,ch-toE(ch)*1.0*S-eye.r*.8*S+V((0,0,1.0*S)),float(E_("RIM","1500")),(.60,.82,1),.8); on(pc,ch,ch-toE(ch)*.9*S+eye.r*.9*S+V((0,0,.9*S)),float(E_("RIM2","900")),(.70,.88,1),.8)
+on(dc,DP,DP+toE(DP)*1.4*S-V((0,0,.7*S)),float(E_("DKEY","1000")),(.90,.95,1),1.0)
 for o in sc.objects:
     if o.type=="LIGHT" and o.data.type!="SUN": o.visible_glossy=o.light_linking.receiver_collection==wa
 sc.cycles.volume_bounces=1; sc.cycles.transmission_bounces=4
