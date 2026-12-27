@@ -1,19 +1,21 @@
 """Simulates the street fire or the ground smoke in 3D (a small gas solver) and keeps its last moment.
    nice -n 19 python3 burn.py fire|smoke out.npz cells_long steps
 fire.npz: BURN=95,22,2,34,.6,6 fire 128 80;  fire_tall.npz: BURN=95,18,2,40,.7,10 fire 128 80;  smoke.npz: smoke 112 60
+   fire_rise.npz (a Flame Wall coming up behind its ball, which is at the +x end): SIZE=42,9,17 SWEEP=2.5 BURN=100,18,2,58,.72,10 fire 176 62
    Studs: x along the fire, y across it, z up from the ground. Saves how much gas (dens) and how hot it burns (heat) per cell; fx.py makes a volume of it."""
 import sys,time,os
 import numpy as np
 from scipy.ndimage import map_coordinates as mc,gaussian_filter as gf
 from scipy import fft
 kind,out,res,steps=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); fire=kind=="fire"; LIFT,STIR,GROW,NUM,BIG,DRAFT=[float(v) for v in (os.environ.get("BURN") or ("95,22,2,34,.6,6" if fire else "12,16,2.2,9,1,.8")).split(",")]; rg=np.random.default_rng(4 if fire else 9)
-D=np.array((28,9,15) if fire else (16,12,10.),float); h=D.max()/res; n=tuple(int(v) for v in np.round(D/h)); f32=np.float32
+D=np.array([float(v) for v in os.environ["SIZE"].split(",")] if "SIZE" in os.environ else (28,9,15) if fire else (16,12,10.),float); SWEEP=float(os.environ.get("SWEEP","0"))      # SWEEP: seconds the ball took from one end to the other
+h=D.max()/res; n=tuple(int(v) for v in np.round(D/h)); f32=np.float32
 X,Y,Z=np.meshgrid(*[(np.arange(k)+.5)*h for k in n],indexing="ij"); X-=D[0]/2; Y-=D[1]/2; X,Y,Z=[a.astype(f32) for a in(X,Y,Z)]; I=np.indices(n).astype(f32)
 u=np.zeros((3,)+n,f32); dens=np.zeros(n,f32); heat=np.zeros(n,f32); dt=.05
 # where it burns: clumps of different sizes, some strong, some weak, with gaps
 src=[]
 if fire:
-    for i in range(int(NUM)): src.append((-12.6+25.2*(i+rg.uniform(.05,.95))/NUM,rg.uniform(-1.9,1.9),rg.uniform(.7,1.7)*BIG,rg.uniform(.55,1.3),rg.uniform(0,6.3)))
+    for i in range(int(NUM)): src.append((D[0]*(-.45+.9*(i+rg.uniform(.05,.95))/NUM),rg.uniform(-1.9,1.9)*(.6 if SWEEP else 1),rg.uniform(.7,1.7)*BIG,rg.uniform(.55,1.3),rg.uniform(0,6.3)))
 else:
     for i in range(int(NUM)): src.append((-3.4+6.8*(i+rg.uniform(.1,.9))/NUM,rg.uniform(-1.7,1.7),rg.uniform(.5,1.1),rg.uniform(.7,1.2),rg.uniform(0,6.3)))
 kx=[2*np.pi*np.fft.fftfreq(n[0],h),2*np.pi*np.fft.fftfreq(n[1],h),2*np.pi*np.fft.fftfreq(2*n[2],h)[:n[2]+1]]
@@ -29,6 +31,7 @@ edge=np.minimum(1,np.minimum(np.minimum(D[0]/2-abs(X),D[1]/2-abs(Y)),D[2]-Z)/1.2
 for s in range(steps):
     t=s*dt; add=np.zeros(n,f32)
     for x,y,r,k,p in src:
+        if SWEEP: k*=min(1,max(0,(t-SWEEP*(x/D[0]+.5))/.35))
         k*=.75+.35*np.sin(t*5.5+p)+.25*np.sin(t*12.7+p*2.3); add=np.maximum(add,k*np.exp(-(((X-x-.25*np.sin(t*4+p))/r)**2+((Y-y)/r)**2+(Z/(.9 if fire else .8))**2)*1.4))
     add*=.7+.6*gf(rg.standard_normal(n).astype(f32),1.6)*5
     if fire: heat=np.maximum(heat,add.clip(0,1.35)); dens=np.maximum(dens,add.clip(0,1)*.5)
