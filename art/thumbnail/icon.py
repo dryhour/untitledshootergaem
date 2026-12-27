@@ -29,8 +29,17 @@ for o in d.objects:
 up(); skin.paint(gm,"ghost","Ghost",1.05,1.15); t=bpy.data.materials["Ghost painted"].node_tree; b=t.nodes["Principled BSDF"]; z=t.nodes.new("ShaderNodeTexNoise"); z.inputs["Scale"].default_value=420; z.inputs["Detail"].default_value=4; tc=t.nodes.new("ShaderNodeTexCoord"); t.links.new(tc.outputs["Object"],z.inputs[0]); bu=t.nodes.new("ShaderNodeBump"); bu.inputs["Strength"].default_value=.28; bu.inputs["Distance"].default_value=.0005; t.links.new(z.outputs[0],bu.inputs["Height"]); t.links.new(b.inputs["Normal"].links[0].from_socket,bu.inputs["Normal"]); t.links.new(bu.outputs[0],b.inputs["Normal"]); b.inputs["Subsurface Weight"].default_value=.06; b.inputs["Subsurface Radius"].default_value=(.012,.004,.002)
 p=pose.Pose(ga); eye=p.at("head")+V((0,-.09,.07)); e.matrix_world=Matrix.Translation((0,.20,.02))@Matrix.Rotation(math.pi,4,"Z")@Matrix.Translation(-eye); up(); I=e.matrix_world.inverted()@GW; G=lambda c:I@V(c); D=lambda c:I.to_3x3()@V(c)
 for b,s in(("_l",-1),("_r",1)): p.turn("clavicle"+b,"Z",s*12)
-a=p.reach("upperarm_r","lowerarm_r","hand_r",G((-.012,.236,-.092)),(-1,.25,-.8),(0,1,0)); p.hand("_r",D((.10,-.86,-.50)),D((1,0,-.1))); p.curl("_r",dict(index=(18,30,20),middle=(48,62,40),ring=(50,64,42),pinky=(52,66,42)),(10,20,20))
-b=p.reach("upperarm_l","lowerarm_l","hand_l",G((.048,-.080,-.062)),(1,.2,-.8),(0,1,0)); p.hand("_l",D((-.50,-.85,.12)),D((-.10,-.05,1))); p.curl("_l",(38,52,34),(-12,-8,-5)); print("arms miss",round(a,3),round(b,3))
+# hands closed round the gun by grip.py; GRIP=fit searches again, else the grips kept in grips.json
+import grip,json; KEPT=H+"grips.json"
+DO=E_("GRIP","")      # fit: both; left or right: one, the other stays
+if DO or E_("CHECK"): FL=grip.Field(g,(-.075,-.25,-.10),(.075,.02,.075)); FR=grip.Field(g,(-.075,.08,-.19),(.075,.33,.05))
+if DO:
+    K_=json.load(open(KEPT)) if os.path.exists(KEPT) else {}
+    if DO in("fit","left"): K_["left"]=grip.fit(grip.Hand(p,gm,"_l"),FL,(.050,-.055,-.058),(-.72,-.66,.10),(-.30,.05,1),(35,55,35),(0,0,0,15,15))
+    if DO in("fit","right"): K_["right"]=grip.fit(grip.Hand(p,gm,"_r"),FR,F("RAT","-.060,.294,-.081"),F("RF",".159,-.960,-.22"),F("RN",".985,.132,.113"),(55,65,40),(-60,0,0,25,25),free=F("RM",".006,8"),own=dict(index=(0,8,14,10),middle=(0,50,50,42)),aim=dict(**({} if E_("OUTSIDE","1")=="1" else dict(index=np.array((-.004,.122,-.066)))),thumb=np.array(F("RT",".024,.200,-.070"))))
+    json.dump(K_,open(E_("KEEP",KEPT),"w"),indent=1)
+K_=json.load(open(E_("KEEP",KEPT))); a=grip.put(p,"_r",G,D,K_["right"],(-1,.25,-.8)); b=grip.put(p,"_l",G,D,K_["left"],(1,.2,-.8)); print("arms miss",round(a,3),round(b,3))
+if DO or E_("CHECK"): print("through (mm, below 0 is inside): left",grip.through(gm,FL,GW.inverted(),"_l"),"right",grip.through(gm,FR,GW.inverted(),"_r"))
 [setattr(o,"hide_render",True) for o in gm if any(n in o.name for n in("Head","Eye","Mouth","Trousers","Boots"))]
 # ---------------------------------------------------------------- sky and light
 w=bpy.data.worlds.new("Sky"); sc.world=w; w.use_nodes=True; t=w.node_tree; bg=t.nodes["Background"]; N=t.nodes.new; L=t.links.new; tc=N("ShaderNodeTexCoord"); sx=N("ShaderNodeSeparateXYZ"); L(tc.outputs["Generated"],sx.inputs[0]); r=N("ShaderNodeValToRGB"); el=r.color_ramp.elements; el[0].position=.0; el[0].color=(.36,.68,1,1); el[1].position=1; el[1].color=(.010,.085,.46,1); q=el.new(.45); q.color=(.075,.33,.90,1); hz=N('ShaderNodeMapRange'); hz.inputs[1].default_value=-.32; hz.inputs[2].default_value=.80; L(sx.outputs[2],hz.inputs[0]); L(hz.outputs[0],r.inputs[0]); L(sx.outputs[2],hz.inputs[0]); L(hz.outputs[0],r.inputs[0])
@@ -41,6 +50,8 @@ M_=P2*.45+P1*.55; area("fill",-right*1.3+upv*.7+LOOK*.1,M_,1.0,1.6,(1,.96,.92));
 # ---------------------------------------------------------------- picture
 cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); link(cam); sc.camera=cam; cam.rotation_euler=view.to_euler(); cam.data.clip_start=.03; cx,cy,hf=F("FRAME",".045,-.045,.375"); cam.data.angle=2*math.atan(hf); cam.data.shift_x=cx/2/hf; cam.data.shift_y=cy/2/hf;      # a square cut from the wide picture: middle and half its size
 cam.data.dof.use_dof=True; cam.data.dof.focus_distance=float(E_("FOCUS",".48")); cam.data.dof.aperture_fstop=float(E_("FSTOP","22"))
+if E_("VIEW"): q=F("VIEW",""); cam.matrix_world=Matrix.Translation(GW@V(q[:3]))@((GW@V(q[3:6])-GW@V(q[:3])).to_track_quat("-Z","Y").to_matrix().to_4x4()); cam.data.angle=math.radians(q[6]); cam.data.shift_x=cam.data.shift_y=0; cam.data.dof.use_dof=False      # a look from elsewhere, in the gun's space
+if E_("BLEND"): bpy.ops.wm.save_as_mainfile(filepath=E_("BLEND"),copy=True)
 rr=sc.render; rr.resolution_x=rr.resolution_y=width; rr.resolution_percentage=100; rr.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=6; c.transparent_max_bounces=8; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02
 vl=sc.view_layers[0]; vl.use_pass_mist=vl.use_pass_ambient_occlusion=True; w.mist_settings.start=22; w.mist_settings.depth=600; w.mist_settings.falloff="LINEAR"; w.light_settings.distance=.10
 rr.image_settings.file_format="OPEN_EXR_MULTILAYER"; rr.image_settings.color_depth="16"; rr.filepath=OUT; bpy.ops.render.render(write_still=True)
