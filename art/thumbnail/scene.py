@@ -14,9 +14,9 @@ for i in bpy.data.images:
     if os.path.exists(f): i.filepath=f; i.reload()
 [bpy.data.objects.remove(o) for o in list(bpy.data.objects) if o.type in("LIGHT","CAMERA")]
 # ---------------------------------------------------------------- places: Mid, below the catwalk ("heaven")
-C=V((-6.3,334.6,1+1.06*S)); YAW=9; PITCH=12; ROLL=-6; FOV=66; F=1.0
+C=V((-6.3,334.6,1+1.06*S)); YAW=17; PITCH=12; ROLL=-6; FOV=66; F=1.0
 def spot(bear,d,z=F): b=math.radians(bear-YAW); return V((C.x+math.sin(b)*d*S,C.y+math.cos(b)*d*S,z))
-JP=V((-14.4,349.6,9.30)); TP=spot(15.8,1.55); AP=spot(-1.5,6.6)
+JP=V((-13.9,345.4,9.5)); TP=spot(18,1.55); AP=spot(-2.6,5.3)
 cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); sc.collection.objects.link(cam); sc.camera=cam; cam.location=C; cam.rotation_euler=(Matrix.Rotation(math.radians(YAW),3,"Z")@Matrix.Rotation(math.radians(90+PITCH),3,"X")@Matrix.Rotation(math.radians(ROLL),3,"Z")).to_euler(); cam.data.angle=math.radians(FOV); cam.data.clip_start=.05; cam.data.clip_end=3000
 sc.render.resolution_x=width; sc.render.resolution_y=width*9//16; sc.render.resolution_percentage=100
 def person(blend,name,at,face):
@@ -35,10 +35,10 @@ q.reach("upperarm_r","lowerarm_r","hand_r",(-.20,-.45,1.16),(-.75,.25,-1),(0,1,0
 [q.turn(b,"Z",-14) for b in("eye_l","eye_r") if b in q.P]
 hd=ta.matrix_world@q.at("head"); hit=hd+V((0,0,.085*S))
 # ---------------------------------------------------------------- Jumper, flat on the edge of the catwalk, facing us
-BIG=1.5; d=flat(hit-JP); je,ja,jm=person("jumper/jumper.blend","Jumper",JP,d); je.scale=(S*BIG,)*3; up(); skin.paint(jm,"jumper","Jumper"); p=pose.Pose(ja)
+BIG=1.35; d=flat(hit-JP); je,ja,jm=person("jumper/jumper.blend","Jumper",JP,d); je.scale=(S*BIG,)*3; up(); skin.paint(jm,"jumper","Jumper"); p=pose.Pose(ja)
 R=Matrix.Rotation(math.radians(90),4,"X")                                  # flat on his front, head toward -y
-pv=p.P["pelvis"]; OFF=-52; m=Matrix.Rotation(math.radians(OFF),4,"Z")@R@p.R["pelvis"]; m.translation=V((.36,.76,.155)); pv.matrix=m; up(); ax=Matrix.Rotation(math.radians(OFF),3,"Z")@V((1,0,0))
-for b,k in(("spine_01",-5),("spine_02",-8),("spine_03",-10),("neck_01",-24),("head",-30)): p.turn(b,ax,k); p.turn(b,"Z",dict(spine_01=6,spine_02=9,spine_03=11,neck_01=12,head=14)[b]); ax=Matrix.Rotation(math.radians(dict(spine_01=6,spine_02=9,spine_03=11,neck_01=12,head=14)[b]),3,"Z")@ax
+pv=p.P["pelvis"]; OFF=-34; m=Matrix.Rotation(math.radians(OFF),4,"Z")@R@p.R["pelvis"]; m.translation=V((.30,.92,.17)); pv.matrix=m; up(); ax=Matrix.Rotation(math.radians(OFF),3,"Z")@V((1,0,0))
+for b,k in(("spine_01",-1),("spine_02",-3),("spine_03",-6),("neck_01",-27),("head",-33)): p.turn(b,ax,k); p.turn(b,"Z",dict(spine_01=2,spine_02=3,spine_03=4,neck_01=5,head=6)[b]); ax=Matrix.Rotation(math.radians(dict(spine_01=2,spine_02=3,spine_03=4,neck_01=5,head=6)[b]),3,"Z")@ax
 p.turn("head","Y",-9)
 for s_,k in(("_r",-1),("_l",1)): p.turn("clavicle"+s_,"X",-10)
 eye=p.at("eye_r"); root=gun.build(); root.parent=je
@@ -46,11 +46,11 @@ def aim(pt,yw=0): root.rotation_euler=(pt,0,yw); root.location=eye-Matrix.Rotati
 to=je.matrix_world.inverted()@hit-eye; m=math.atan2(-to.z,-to.y); aim(m); GM=Matrix.Translation(root.location)@Matrix.Rotation(m,4,"X"); G=lambda x,y,z:GM@V((x,y,z)); D=lambda x,y,z:GM.to_3x3()@V((x,y,z)); print("GUN pitch",round(math.degrees(m),1),"eye",[round(x,2) for x in eye])
 e1=p.reach("upperarm_r","lowerarm_r","hand_r",G(-.036,.088,-.062),(-1,.1,-.75),(0,1,0)); p.hand("_r",D(.02,-.93,-.36),D(1,0,-.12)); p.curl("_r",dict(index=(22,30,18),middle=(48,62,40),ring=(50,64,42),pinky=(52,66,42)),(10,20,20))
 e2=p.reach("upperarm_l","lowerarm_l","hand_l",G(.066,-.245,-.066),(1,.1,-.75),(0,1,0)); p.hand("_l",D(-.62,-.78,.06),D(.05,-.05,1)); p.curl("_l",(28,42,30),(-12,-8,-5)); print("ARMS miss",round(e1,3),round(e2,3))
-for s_,k in(("_l",1),("_r",-1)): p.reach("thigh"+s_,"calf"+s_,"foot"+s_,p.at("pelvis")+Matrix.Rotation(math.radians(OFF),3,"Z")@V((k*.24,.86,-.05)),(k*.4,0,-1),(0,-1,0))
+for s_,k in(("_l",1),("_r",-1)): p.reach("thigh"+s_,"calf"+s_,"foot"+s_,p.at("pelvis")+Matrix.Rotation(math.radians(OFF),3,"Z")@V((k*.17,.87,-.05)),(k*.4,0,-1),(0,-1,0))
 # ---------------------------------------------------------------- Recruit, throwing up his flame wall
 ae,aa,am=person("recruit/recruit.blend","Caster",AP,flat(V((.85,-.50,0)))); skin.paint(am,"recruit","Recruit"); u=pose.Pose(aa)
 u.move("pelvis",(0,0,.90)); u.turn("spine_01","X",6); u.turn("spine_03","Z",-14); u.turn("neck_01","Z",8)
-u.reach("upperarm_l","lowerarm_l","hand_l",(.20,-.60,1.42),(.4,0,-1),(0,1,0)); u.hand("_l",(.1,-.5,1),(0,-1,-.4)); u.curl("_l",(6,8,6)); u.reach("upperarm_r","lowerarm_r","hand_r",(-.38,.05,.95),(-.4,1,0),(0,1,0)); u.hand("_r",(0,-.4,-1),(1,0,0)); u.curl("_r",(50,60,40))
+u.reach("upperarm_l","lowerarm_l","hand_l",(.24,-.58,1.18),(.5,0,-1),(0,1,0)); u.hand("_l",(.15,-1,.35),(.1,-.35,-1)); u.curl("_l",(6,8,6)); u.reach("upperarm_r","lowerarm_r","hand_r",(-.38,.05,.95),(-.4,1,0),(0,1,0)); u.hand("_r",(0,-.4,-1),(1,0,0)); u.curl("_r",(50,60,40))
 u.reach("thigh_l","calf_l","foot_l",(.14,-.34,.08),(.15,-1,0),(0,-1,0)); u.reach("thigh_r","calf_r","foot_r",(-.17,.30,.08),(-.2,-1,0),(0,-1,0))
 # ---------------------------------------------------------------- light things: bolts, bullet, flash
 def glow(name,col,k):
@@ -75,7 +75,7 @@ J=lambda b:ja.matrix_world@p.at(b); W=lambda x,y,z:je.matrix_world@V((x,y,z)); m
 if "NOFX" not in os.environ: exec(open(H+"fx.py").read())
 # ---------------------------------------------------------------- light, sky, picture
 w=bpy.data.worlds.new("Sky"); sc.world=w; w.use_nodes=True; t=w.node_tree; bg=t.nodes["Background"]; tc=t.nodes.new("ShaderNodeTexCoord"); sx=t.nodes.new("ShaderNodeSeparateXYZ"); t.links.new(tc.outputs["Generated"],sx.inputs[0]); r=t.nodes.new("ShaderNodeValToRGB"); r.color_ramp.elements[0].color=(.95,.56,.30,1); r.color_ramp.elements[0].position=.0; r.color_ramp.elements[1].color=(.035,.075,.17,1); r.color_ramp.elements[1].position=.62; e_=r.color_ramp.elements.new(.22); e_.color=(.26,.30,.42,1); t.links.new(sx.outputs[2],r.inputs[0])
-mp=t.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value=(1.6,1.6,5.5); t.links.new(tc.outputs["Generated"],mp.inputs[0]); n=t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value=1.7; n.inputs["Detail"].default_value=9; n.inputs["Roughness"].default_value=.58; n.inputs["Distortion"].default_value=.4; t.links.new(mp.outputs[0],n.inputs[0]); cr=t.nodes.new("ShaderNodeValToRGB"); cr.color_ramp.elements[0].position=.44; cr.color_ramp.elements[1].position=.66; t.links.new(n.outputs[0],cr.inputs[0]); x=t.nodes.new("ShaderNodeMix"); x.data_type="RGBA"; t.links.new(cr.outputs[0],x.inputs[0]); t.links.new(r.outputs[0],x.inputs[6]); x.inputs[7].default_value=(.10,.10,.13,1); t.links.new(x.outputs[2],bg.inputs[0]); bg.inputs[1].default_value=1.25
+mp=t.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value=(1.6,1.6,5.5); t.links.new(tc.outputs["Generated"],mp.inputs[0]); n=t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value=1.7; n.inputs["Detail"].default_value=9; n.inputs["Roughness"].default_value=.58; n.inputs["Distortion"].default_value=.4; t.links.new(mp.outputs[0],n.inputs[0]); cr=t.nodes.new("ShaderNodeValToRGB"); cr.color_ramp.elements[0].position=.44; cr.color_ramp.elements[1].position=.66; t.links.new(n.outputs[0],cr.inputs[0]); x=t.nodes.new("ShaderNodeMix"); x.data_type="RGBA"; t.links.new(cr.outputs[0],x.inputs[0]); t.links.new(r.outputs[0],x.inputs[6]); x.inputs[7].default_value=(.10,.10,.13,1); t.links.new(x.outputs[2],bg.inputs[0]); bg.inputs[1].default_value=1.6
 def lamp(kind,at,e,col,size=.3,look=None):
     d=bpy.data.lights.new("l",kind); d.energy=e; d.color=col; o=bpy.data.objects.new("l",d); sc.collection.objects.link(o); o.location=at
     if kind=="AREA": d.size=size
@@ -83,13 +83,13 @@ def lamp(kind,at,e,col,size=.3,look=None):
     else: d.angle=.02
     if look is not None: o.rotation_euler=(V(look)-V(at)).to_track_quat("-Z","Y").to_euler()
     return o
-lamp("SUN",(.75,-.30,.55),2.6,(1,.66,.42),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
-lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),330,(1,.84,.68),1.5,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),620,(.32,.66,1),.9,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),700,(1,.45,.14),.9,hd)
-lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),170,(.75,.88,1),.6,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); [lamp("AREA",WA+(WB-WA)*k_+V((0,0,3.2))+f_*.6,850,(1,.42,.10),3,WA+(WB-WA)*k_+V((0,0,3))+f_*9) for k_ in(.15,.5,.85)] if "WA" in globals() else None; lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
+lamp("SUN",(.62,-.50,.72),4.2,(1,.80,.60),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
+lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),190,(1,.88,.76),1.8,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),300,(.42,.70,1),1.1,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),420,(1,.50,.18),1.1,hd)
+lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),120,(.80,.90,1),1.0,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); lamp("AREA",jh+(C-jh)*.42+V((0,0,1.5))-s_*2.2,210,(.86,.93,1),1.6,jh-V((0,0,.6))); lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
 sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
-sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.5
+sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.25
 cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=1.8
-sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); el=t.nodes.new("CompositorNodeEllipseMask"); el.x,el.y,el.mask_width,el.mask_height=.54,.60,.86,.84; bl=t.nodes.new("CompositorNodeBlur"); bl.filter_type="FAST_GAUSS"; bl.size_x=bl.size_y=width//5; t.links.new(el.outputs[0],bl.inputs[0]); mr=t.nodes.new("CompositorNodeMapRange"); mr.inputs[3].default_value=.42; t.links.new(bl.outputs[0],mr.inputs[0]); vg=t.nodes.new("CompositorNodeMixRGB"); vg.blend_type="MULTIPLY"; t.links.new(g.outputs[0],vg.inputs[1]); t.links.new(mr.outputs[0],vg.inputs[2]); t.links.new(vg.outputs[0],co.inputs[0])      # darker toward the corners
+sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); el=t.nodes.new("CompositorNodeEllipseMask"); el.x,el.y,el.mask_width,el.mask_height=.54,.60,.86,.84; bl=t.nodes.new("CompositorNodeBlur"); bl.filter_type="FAST_GAUSS"; bl.size_x=bl.size_y=width//5; t.links.new(el.outputs[0],bl.inputs[0]); mr=t.nodes.new("CompositorNodeMapRange"); mr.inputs[3].default_value=.66; t.links.new(bl.outputs[0],mr.inputs[0]); vg=t.nodes.new("CompositorNodeMixRGB"); vg.blend_type="MULTIPLY"; t.links.new(g.outputs[0],vg.inputs[1]); t.links.new(mr.outputs[0],vg.inputs[2]); t.links.new(vg.outputs[0],co.inputs[0])      # darker toward the corners
 sc.render.image_settings.file_format="PNG"; sc.render.filepath=out
 for n_,q_ in(("head",hd),("jumper",J("head")),("muzzle",mz),("caster",aa.matrix_world@u.at("head"))): w_=wcv(sc,cam,q_); print("AT",n_,round(w_.x,3),round(1-w_.y,3),round(w_.z/S,2))
 if len(a)>3: bpy.ops.wm.save_as_mainfile(filepath=a[3],copy=True)
