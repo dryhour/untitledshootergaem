@@ -95,7 +95,7 @@ if not E_("NOFX"):
     two=E_("RIFT2","1.25,9.5,1.60"); R2=at(*([float(q) for q in two.split(",")] if two!="0" else (0,0,0))); n2=toE(R2); n2.z=0
     if two!="0": rift.build(R2,n2,1.55*S,8,1.0,700,2.0,6,floor=ground(R2)+float(E_("F2","0")),rise=.55); 0
     # the shot: gas out of the brake, rounds on their way, cases in the air
-    C=EYE; F_=open(H+"fx.py").read(); exec(F_.split("far=(hit-mz)")[0].split("\n",1)[1]); exec(F_[F_.index("def spun"):F_.index("B0=mz+shot")]); flames.muzzle(mz,shot,EYE,S,float(E_("FLASHL",".66")),1.5); fxkit.flash(sc,mz+shot*.02*S,EYE,.15*S,3.0)
+    C=EYE; F_=open(H+"fx.py").read(); exec(F_.split("far=(hit-mz)")[0].split("\n",1)[1]); exec(F_[F_.index("def spun"):F_.index("B0=mz+shot")]); flames.muzzle(mz,shot,EYE,S,float(E_("FLASHL",".66")),float(E_("FLASHG",".70"))); fxkit.flash(sc,mz+shot*.02*S,EYE,.15*S,3.0)
     lamp("POINT",mz+shot*.12*S+toE(mz)*.10*S,float(E_("MZ","190")),(1,.62,.28),.25)
     cu=fxkit.copper(); far=(hit-mz).length
     for k in(.62,): fxkit.bullet(sc,cu,mz+shot*far*k,shot,.0062*S)
