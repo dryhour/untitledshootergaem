@@ -39,3 +39,13 @@ lite.run([o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(
 `agents.py` lists them; `make.py -- Name` writes `<folder>/<blend>_lite.blend` (a `fix_<name>.py` may add steps of its own);
 `export_lite.py -- Name [triangles]` (pieces: 9700 Robot, 7657 Zemlya, 7367 Recruit, 7719 Sailor, 7768 Jumper, 7822 Pigeon; the cut adds the rest) writes `<folder>/out/<Name>_Lite.fbx` and `_LitePieces.fbx`; ids are in `ids.json`;
 `store_lite.luau` puts them in Studio.
+
+## Eyelids
+
+`lids.py -- out Name [...] [look=folder]` takes the .fbx an agent's body came from and writes `out/<Name>_Head.fbx`: the same head with four more
+bones under `head`: `lid_up_l`, `lid_lo_l`, `lid_up_r`, `lid_lo_r`, at the middle of each eye. It weights the lid skin that is already there, so nothing
+is added (Reaper gets some 120 triangles round the eyes, Ace two shutter blades in each lens: 9820 in all). It says how much eyeball shows when shut: must be 0.
+Shut in Roblox: `lid_up.Transform = CFrame.Angles(math.rad(-36), 0, 0)`, `lid_lo.Transform = CFrame.Angles(math.rad(14), 0, 0)`; half of it is half shut.
+Use Transform: a bone's CFrame set before the body is first drawn is taken for its rest and does not show. `store_lids.luau` (ids in it) puts the heads in
+PlayerBodies and tags `head` with `Blinks`; `Controllers/BlinkController.luau` does the blinking. Run it again after `store_lite.luau`, which knows no lids.
+New agent: add it to `SRC` in lids.py and `HEADS` in store_lids.luau.
