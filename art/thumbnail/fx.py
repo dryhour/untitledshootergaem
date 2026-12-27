@@ -87,7 +87,7 @@ def fire_mat(name,flame,thick,cut):
     hs=t.nodes.new("ShaderNodeMath"); hs.operation="MULTIPLY"; hs.inputs[1].default_value=.74; t.links.new(h_.outputs["Fac"],hs.inputs[0]); t.links.new(hs.outputs[0],rp.inputs[0])
     d_=t.nodes.new("ShaderNodeMapRange"); d_.interpolation_type="SMOOTHSTEP"; d_.inputs[1].default_value=cut; d_.inputs[2].default_value=.75; d_.inputs[4].default_value=thick; t.links.new(h_.outputs["Fac"],d_.inputs[0]); k_=t.nodes.new("ShaderNodeMath"); k_.operation="MULTIPLY"; k_.inputs[1].default_value=flame; t.links.new(d_.outputs[0],k_.inputs[0])
     e=t.nodes.new("ShaderNodeEmission"); t.links.new(rp.outputs[0],e.inputs[0]); t.links.new(k_.outputs[0],e.inputs[1]); b_=t.nodes.new("ShaderNodeVolumeAbsorption"); b_.inputs[0].default_value=(0,0,0,1); t.links.new(d_.outputs[0],b_.inputs[1]); ad_=t.nodes.new("ShaderNodeAddShader"); t.links.new(e.outputs[0],ad_.inputs[0]); t.links.new(b_.outputs[0],ad_.inputs[1]); t.links.new(ad_.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[1]); return m
-TURN=math.atan2(FL.y,FL.x); fm=fire_mat("Fire",1.0,8,.22)
+TURN=math.atan2(FL.y,FL.x); fm=fire_mat("Fire",1.2,8,.22)
 for at_f,sz_,fl_,npz_ in () if "NOFIRE" in os.environ else ((WA+FL*.5,(1,1,1.0),1,FIRE),(WA+FL*.5+V((1.5,4,0)),(1.1,1,.80),1,FIRE2)): fo=gas(npz_,at_f,TURN,sz_,fm,fl_); fo.visible_diffuse=False; fo.visible_shadow=False
 # smoke rolling along the ground beside it, at the foot of the wall
 sm_=smoke_mat("Ground smoke",5,(.86,.84,.82)); gas(SMOKE,V((-12.0,350.2,F)),math.radians(-42),(.84,.60,.80),sm_,-1)

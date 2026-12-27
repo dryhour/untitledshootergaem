@@ -13,6 +13,7 @@ for i in bpy.data.images:
     f=H+"../towers/tex/"+os.path.basename(i.filepath)
     if os.path.exists(f): i.filepath=f; i.reload()
 [bpy.data.objects.remove(o) for o in list(bpy.data.objects) if o.type in("LIGHT","CAMERA")]
+MAP=[o for o in bpy.data.objects if o.type=="MESH"]
 # ---------------------------------------------------------------- places: Mid, below the catwalk ("heaven")
 C=V((-6.3,334.6,1+1.06*S)); YAW=17; PITCH=12; ROLL=-6; FOV=66; F=1.0
 def spot(bear,d,z=F): b=math.radians(bear-YAW); return V((C.x+math.sin(b)*d*S,C.y+math.cos(b)*d*S,z))
@@ -68,6 +69,14 @@ def bolt(A,B,r=.022,amp=None,kids=4,m=None,n=6):
         i=random.randrange(len(P)//6,len(P)*4//5); w=(B-A).normalized()+V((rnd(-1,1),rnd(-1,1),rnd(-.8,.8)))*.9; bolt(P[i],P[i]+w.normalized()*L*rnd(.15,.38),r*.5,None,max(kids-3,0),thin,max(n-1,3))
 J=lambda b:ja.matrix_world@p.at(b); W=lambda x,y,z:je.matrix_world@V((x,y,z)); mz=root.matrix_world@V((0,-1.02,.036)); shot=(hit-mz).normalized()
 if "NOFX" not in os.environ: exec(open(H+"fx.py").read())
+# ---------------------------------------------------------------- the street after rain: patches of sheen on brick, stone and ground that catch the lightning and the fire
+for m in bpy.data.materials:
+    if not m.use_nodes or not any(o.type=="MESH" and o.parent is None and m.name in o.data.materials for o in MAP): continue
+    t=m.node_tree; b=next((n for n in t.nodes if n.type=="BSDF_PRINCIPLED"),None)
+    if b is None: continue
+    ge=t.nodes.new("ShaderNodeNewGeometry"); n=t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value=.42; n.inputs["Detail"].default_value=6; t.links.new(ge.outputs["Position"],n.inputs[0]); k=t.nodes.new("ShaderNodeMapRange"); k.inputs[1].default_value=.40; k.inputs[2].default_value=.62; k.inputs[4].default_value=.85; t.links.new(n.outputs[0],k.inputs[0]); t.links.new(k.outputs[0],b.inputs["Coat Weight"]); b.inputs["Coat Roughness"].default_value=.24
+    nm=b.inputs["Normal"]
+    if nm.links: t.links.new(nm.links[0].from_socket,b.inputs["Coat Normal"])
 # ---------------------------------------------------------------- light, sky, picture
 w=bpy.data.worlds.new("Sky"); sc.world=w; w.use_nodes=True; t=w.node_tree; bg=t.nodes["Background"]; tc=t.nodes.new("ShaderNodeTexCoord"); sx=t.nodes.new("ShaderNodeSeparateXYZ"); t.links.new(tc.outputs["Generated"],sx.inputs[0]); r=t.nodes.new("ShaderNodeValToRGB"); r.color_ramp.elements[0].color=(.95,.56,.30,1); r.color_ramp.elements[0].position=.0; r.color_ramp.elements[1].color=(.035,.075,.17,1); r.color_ramp.elements[1].position=.62; e_=r.color_ramp.elements.new(.22); e_.color=(.26,.30,.42,1); t.links.new(sx.outputs[2],r.inputs[0])
 mp=t.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value=(1.6,1.6,5.5); t.links.new(tc.outputs["Generated"],mp.inputs[0]); n=t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value=1.7; n.inputs["Detail"].default_value=9; n.inputs["Roughness"].default_value=.58; n.inputs["Distortion"].default_value=.4; t.links.new(mp.outputs[0],n.inputs[0]); cr=t.nodes.new("ShaderNodeValToRGB"); cr.color_ramp.elements[0].position=.44; cr.color_ramp.elements[1].position=.66; t.links.new(n.outputs[0],cr.inputs[0]); x=t.nodes.new("ShaderNodeMix"); x.data_type="RGBA"; t.links.new(cr.outputs[0],x.inputs[0]); t.links.new(r.outputs[0],x.inputs[6]); x.inputs[7].default_value=(.10,.10,.13,1); sky=x.outputs[2]
@@ -90,12 +99,14 @@ def lamp(kind,at,e,col,size=.3,look=None):
 lamp("SUN",(.62,-.50,.72),4.2,(1,.80,.60),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
 lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),190,(1,.88,.76),1.8,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),300,(.42,.70,1),1.1,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),420,(1,.50,.18),1.1,hd)
 lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),120,(.80,.90,1),1.0,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); lamp("AREA",jh+(C-jh)*.42+V((0,0,1.5))-s_*2.2,210,(.86,.93,1),1.6,jh-V((0,0,.6))); lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
+lamp("POINT",W(.25,-.55,-.55),560,(.32,.62,1),.35); lamp("POINT",V((-9.5,346.0,5.2)),380,(1,.42,.12),.8)      # the bolts and the fire on the wall
 sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.volume_bounces=2; c.volume_step_rate=3; c.volume_max_steps=256; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
 sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.25
 cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=5
-sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); el=t.nodes.new("CompositorNodeEllipseMask"); el.x,el.y,el.mask_width,el.mask_height=.54,.60,.86,.84; bl=t.nodes.new("CompositorNodeBlur"); bl.filter_type="FAST_GAUSS"; bl.size_x=bl.size_y=width//5; t.links.new(el.outputs[0],bl.inputs[0]); mr=t.nodes.new("CompositorNodeMapRange"); mr.inputs[3].default_value=.66; t.links.new(bl.outputs[0],mr.inputs[0]); vg=t.nodes.new("CompositorNodeMixRGB"); vg.blend_type="MULTIPLY"; t.links.new(g.outputs[0],vg.inputs[1]); t.links.new(mr.outputs[0],vg.inputs[2]); t.links.new(vg.outputs[0],co.inputs[0])      # darker toward the corners
+vl=sc.view_layers[0]; vl.use_pass_mist=vl.use_pass_ambient_occlusion=True; w.mist_settings.start=2; w.mist_settings.depth=60; w.mist_settings.falloff="LINEAR"; w.light_settings.distance=2.2
 if "CROP" in os.environ: r_=sc.render; r_.use_border=r_.use_crop_to_border=True; r_.border_min_x,r_.border_max_x,r_.border_min_y,r_.border_max_y=[float(v) for v in os.environ["CROP"].split(",")]      # only a part, to check it at full size
-sc.render.image_settings.file_format="PNG"; sc.render.filepath=out
+raw=os.path.splitext(out)[0]+".exr"; sc.render.image_settings.file_format="OPEN_EXR_MULTILAYER"; sc.render.image_settings.color_depth="16"; sc.render.filepath=raw
 for n_,q_ in(("head",hd),("jumper",J("head")),("muzzle",mz)): w_=wcv(sc,cam,q_); print("AT",n_,round(w_.x,3),round(1-w_.y,3),round(w_.z/S,2))
 if len(a)>3: bpy.ops.wm.save_as_mainfile(filepath=a[3],copy=True)
 bpy.ops.render.render(write_still=True)
+import grade; grade.grade(raw,out,(w_.x,w_.y))
