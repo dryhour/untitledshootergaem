@@ -58,12 +58,12 @@ if not E_("NOFIRE"):
         a=z_[n_].astype(np.float32); nx_,_,nz_=a.shape; o=np.zeros_like(a)
         for i in range(nx_): zz=np.arange(nz_)/up_(i/(nx_-1)); j=np.minimum(zz.astype(int),nz_-1); g=(zz-j)[None,:]; o[i]=np.where(zz<nz_-1,a[i][:,j]*(1-g)+a[i][:,np.minimum(j+1,nz_-1)]*g,0)
         D[n_]=o
-    np.savez(RISE,**D); fo=X["gas"](RISE,(A+B)/2-run*.0+V((0,0,-.05)),math.atan2(run.y,run.x),(k,k*.9,hgt),X["fire_mat"]("Fire",float(E_("FLAME","1.4")),float(E_("THICK","13")),.22),1); fo.visible_diffuse=False; fo.visible_shadow=False
+    np.savez(RISE,**D); fo=X["gas"](RISE,(A+B)/2-run*.0+V((0,0,-.05)),math.atan2(run.y,run.x),(k,k*.9,hgt),X["fire_mat"]("Fire",float(E_("FLAME","2.4")),float(E_("THICK","13")),.22),1); fo.visible_diffuse=False; fo.visible_shadow=False
     fo=X["gas"](RISE,(A+B)/2+run*.9+eye.f*2.2+V((0,0,-.05)),math.atan2(run.y,run.x),(k*.97,-k*.9,hgt*.86),bpy.data.materials["Fire"],1); fo.visible_diffuse=False; fo.visible_shadow=False      # a second sheet of it behind, or one sees through
     if not E_("NOSMOKE"): X["gas"](H+"smoke.npz",A+run*L*.30+V((0,0,.55*S))+eye.f*1.3*S,math.atan2(run.y,run.x),(1.5,.8,1.35),X["smoke_mat"]("Wall smoke",1.6,(.42,.39,.37)),1)
     random.seed(4)
     for i in range(9):
-        s=(i+.4)/9; e=up_(s); lamp("POINT",A+run*L*s+V((0,0,(.35+1.3*e)*S))-eye.f*.25*S,float(E_("FIREK","430"))*(.08+e)*rnd(.8,1.2),(1,.47,.15),1.4)
+        s=(i+.4)/9; e=up_(s); lamp("POINT",A+run*L*s+V((0,0,(.35+1.3*e)*S))+eye.f*float(E_("FIREB",".75"))*S,float(E_("FIREK","1500"))*(.08+e)*rnd(.8,1.2),(1,.36,.08),1.2)
     side=run.cross(V((0,0,1)))
     # burnt ground under it, still alight in places
     gm=bpy.data.materials.new("Scorch"); gm.use_nodes=True; t=gm.node_tree; b_=t.nodes["Principled BSDF"]; out_=next(n for n in t.nodes if n.type=="OUTPUT_MATERIAL"); b_.inputs["Base Color"].default_value=(.008,.007,.006,1); b_.inputs["Roughness"].default_value=.9; ka=t.nodes.new("ShaderNodeAttribute"); ka.attribute_name="keep"; ge=t.nodes.new("ShaderNodeNewGeometry"); nn=t.nodes.new("ShaderNodeTexNoise"); nn.inputs["Scale"].default_value=1.1; nn.inputs["Detail"].default_value=8; t.links.new(ge.outputs["Position"],nn.inputs[0]); ad=t.nodes.new("ShaderNodeMath"); ad.operation="MULTIPLY_ADD"; t.links.new(ka.outputs["Fac"],ad.inputs[0]); ad.inputs[1].default_value=1.5; t.links.new(nn.outputs[0],ad.inputs[2]); mr=t.nodes.new("ShaderNodeMapRange"); mr.inputs[1].default_value=.95; mr.inputs[2].default_value=1.35; t.links.new(ad.outputs[0],mr.inputs[0])
@@ -76,12 +76,12 @@ if not E_("NOFIRE"):
     with bpy.data.libraries.load(H+"../gadgets/rock.blend") as(s0,d0): d0.objects=["Rock"]
     ball=d0.objects[0]; link(ball); ball.location=bz; ball.scale=(float(E_("BALL","1.05")),)*3; ball.rotation_euler=(.6,1.1,.4); bm_=bpy.data.materials.new("Molten"); bm_.use_nodes=True; t=bm_.node_tree; b_=t.nodes["Principled BSDF"]; N=t.nodes.new; Lk=t.links.new; co=N("ShaderNodeTexCoord").outputs["Object"]
     a1=N("ShaderNodeTexNoise"); a1.inputs["Scale"].default_value=2.6; a1.inputs["Detail"].default_value=8; a1.inputs["Roughness"].default_value=.60; a1.inputs["Distortion"].default_value=.9; Lk(co,a1.inputs[0])      # broken crust with fire showing where it has split
-    cr=N("ShaderNodeValToRGB"); el=cr.color_ramp.elements; el[0].position=.47; el[0].color=(.012,.002,.001,1); el[1].position=.74; el[1].color=(1.7,.95,.05,1); a_=el.new(.52); a_.color=(.42,.035,0,1); a_=el.new(.60); a_.color=(1.1,.30,.002,1); Lk(a1.outputs[0],cr.inputs[0]); Lk(cr.outputs[0],b_.inputs["Emission Color"]); b_.inputs["Emission Strength"].default_value=float(E_("MOLT","1.8")); b_.inputs["Base Color"].default_value=(.006,.004,.003,1); b_.inputs["Roughness"].default_value=.9; b_.inputs["Specular IOR Level"].default_value=.1
-    ball.data.materials.clear(); ball.data.materials.append(bm_); bl=lamp("POINT",bz+V((0,0,.55))-eye.f*.35*S,float(E_("BALLK","14")),(1,.47,.16),.5)
+    cr=N("ShaderNodeValToRGB"); el=cr.color_ramp.elements; el[0].position=.47; el[0].color=(.012,.002,.001,1); el[1].position=.74; el[1].color=(1.7,.95,.05,1); a_=el.new(.52); a_.color=(.42,.035,0,1); a_=el.new(.60); a_.color=(1.1,.30,.002,1); Lk(a1.outputs[0],cr.inputs[0]); Lk(cr.outputs[0],b_.inputs["Emission Color"]); b_.inputs["Emission Strength"].default_value=float(E_("MOLT","3.4")); b_.inputs["Base Color"].default_value=(.006,.004,.003,1); b_.inputs["Roughness"].default_value=.9; b_.inputs["Specular IOR Level"].default_value=.1
+    ball.data.materials.clear(); ball.data.materials.append(bm_); bl=lamp("POINT",bz+V((0,0,.55))-eye.f*.35*S,float(E_("BALLK","34")),(1,.47,.16),.5)
     z_=np.load(H+"fire_tall.npz"); D={"size":z_["size"]}; DROP=RISE.replace("rise","drop")      # flames in the shape of a drop, lying back the way it came
     for n_ in("heat","dens"):
         a=z_[n_].astype(np.float32); u,v_,q_=np.meshgrid(*[(np.arange(m)+.5)/m for m in a.shape],indexing="ij"); wd=np.minimum(np.sqrt(np.clip(q_/.22,0,1)),np.clip((1-q_)/.7,0,1)**.7); D[n_]=a*np.clip((wd-np.hypot(u*2-1,v_*2-1))/.30,0,1)
-    np.savez(DROP,**D); bf=X["fire_mat"]("Ball fire",1.55,11,.16); lie=(V((0,0,1))-away*.75).normalized().to_track_quat("Z","Y").to_euler()
+    np.savez(DROP,**D); bf=X["fire_mat"]("Ball fire",float(E_("BALLF","3.0")),11,.16); lie=(V((0,0,1))-away*.75).normalized().to_track_quat("Z","Y").to_euler()
     for o_,k_,sp in((eye.f*.22,(.078,.24,.175),0),(eye.f*.10,(.070,.22,.13),1.7)): o=X["gas"](DROP,(0,0,0),0,k_,bf,1); o.visible_shadow=False; o.visible_diffuse=False; R=lie.to_matrix()@Matrix.Rotation(sp,3,"Z"); o.rotation_euler=R.to_euler(); o.location=bz+o_-R@V((0,0,1))*.74
     # sparks off the flames, streaming back from the ball
     random.seed(8)
@@ -100,13 +100,13 @@ if not E_("NOFX"):
     nb=-shot; random.seed(21)      # where it lands: sparks and dust out of his coat
     for i in range(90): dd=(nb*rnd(.2,1.1)+V((rnd(-1,1),rnd(-1,1),rnd(-.6,1.2)))*.85).normalized(); l0=rnd(.0,.26)*rnd(.2,1); l1=l0+rnd(.02,.13); line([hit+dd*(l0+(l1-l0)*j/3)*S+V((0,0,-.55*(l0+(l1-l0)*j/3)**2*S)) for j in range(4)][::-1],rnd(.0035,.009),HOT if rnd(0,1)<.65 else WHITE)
     fxkit.flash(sc,hit+nb*.05*S+toE(hit)*.05*S,eye.P,.10*S,2.2); lamp("POINT",hit+nb*.14*S+toE(hit)*.05*S,60,(1,.55,.20),.15)
-wet(); w=dusk(float(E_("SKYK","1.15")))
+wet(); w=dusk(float(E_("SKYK",".5")))
 # ---------------------------------------------------------------- light
-s_=num("SUN","-.75,.35,.34"); lamp("SUN",(0,0,50),float(E_("SUNK","2.8")),(1,.64,.40),look=V((0,0,50))-(eye.r*s_[0]+eye.f*s_[1]+V((0,0,s_[2]))))
+s_=num("SUN","-.75,.35,.34"); lamp("SUN",(0,0,50),float(E_("SUNK","1.6")),(1,.64,.40),look=V((0,0,50))-(eye.r*s_[0]+eye.f*s_[1]+V((0,0,s_[2]))))
 lamp("AREA",hd+toE(hd)*1.35*S+eye.r*.12*S+V((0,0,.45*S)),float(E_("KEY","150")),(1,.85,.70),1.4,hd-V((0,0,.25*S)))
-ch=RW("spine_03"); lamp("AREA",ch-toE(ch)*1.0*S-eye.r*1.0*S+V((0,0,1.0*S)),float(E_("RIM","420")),(1,.55,.24),.8,ch+V((0,0,.1*S)))      # the fire on his back and shoulders
+ch=RW("spine_03"); lamp("AREA",ch-toE(ch)*1.0*S-eye.r*1.0*S+V((0,0,1.0*S)),float(E_("RIM","800")),(1,.55,.24),.8,ch+V((0,0,.1*S)))      # the fire on his back and shoulders
 th=FW("spine_03"); lamp("AREA",th+toE(th)*1.45*S+eye.r*.35*S+V((0,0,.35*S)),float(E_("KEY2","170")),(.92,.94,1),1.3,th)
 gm_=GW@V((0,-.12,.04)); o=lamp("AREA",gm_+toE(gm_)*.8*S+V((0,0,.6*S))+shot*.3*S,float(E_("GUNK","95")),(1,.80,.56),.55,gm_); o.visible_glossy=True
 jh=JU[1].matrix_world@JU[3].at("spine_03"); lamp("AREA",jh+toE(jh)*1.6*S+V((0,0,.5*S)),float(E_("KEY3","70")),(1,.92,.84),1.4,jh)
-o=lamp("AREA",at(1.6,7.5,2.6),float(E_("BACK","2200")),(1,.56,.30),3,at(2.6,15,1.6)); o.data.spread=math.radians(120)      # the last sun on the walls behind
+o=lamp("AREA",at(1.6,7.5,2.6),float(E_("BACK","1100")),(1,.56,.30),3,at(2.6,15,1.6)); o.data.spread=math.radians(120)      # the last sun on the walls behind
 picture(eye,OUT,width,samples,(hd-eye.P).length*.97,float(E_("FSTOP","6")),w,(("head",hd),("muzzle",mz),("hit",hit),("palm",RW("hand_l")),("ball",bz if not E_("NOFIRE") else hit),("foe head",FW("head")),("jumper",jh),("zemlya",ZE[1].matrix_world@ZE[3].at("head"))))
