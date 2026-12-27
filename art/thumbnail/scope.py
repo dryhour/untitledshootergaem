@@ -28,7 +28,7 @@ a2=q.reach("upperarm_l","lowerarm_l","hand_l",g(.050,-.215,-.010),(1,.1,-.9),(0,
 enemy=[o for o in sc.objects if o.parent in(ea,rr)]
 # ---------------------------------------------------------------- the player: Jumper's arms, the AWPer, a bigger eyepiece
 CANT=math.radians(float(os.environ.get("CANT","-16"))); view=LOOK.to_track_quat("-Z","Y").to_matrix(); right,upv,back=[view@V(a) for a in((1,0,0),(0,1,0),(0,0,1))]
-ROLL=math.radians(-3); D_=.285; SX,SY=.012,.004        # the eyepiece: how far from the eye, where from the middle of the picture (metres)
+ROLL=math.radians(-3); D_,SX,SY=[float(v) for v in os.environ.get("SCOPE",".180,.004,.012").split(",")]        # the eyepiece: how far from the eye, where from the middle of the picture (metres)
 def gunframe(): 
     """gun space (muzzle -Y, up Z, right -X) into the world: the eyepiece in front of the eye, the barrel a little to the left"""
     R=Matrix((-right,back,upv)).transposed()@Matrix.Rotation(CANT,3,"Y")@Matrix.Rotation(math.radians(-5),3,"Z")@Matrix.Rotation(math.radians(1.5),3,"X"); at=EYE+(right*SX+upv*SY-back*D_)*S; return Matrix.Translation(at)@R.to_4x4()@Matrix.Scale(S,4)@Matrix.Translation((0,-.058,-.125))
@@ -48,7 +48,7 @@ if STAGE=="main":
     rub=gun.mat("Eyepiece",(.022,.024,.028),.36,.25,Coat_Weight=.6,Coat_Roughness=.15); inn=gun.mat("Eyepiece inside",(.004,.004,.005),.6)
     ring("eyepiece",[(-.060,.036),(-.050,.052),(-.040,.0575),(-.010,.0575),(-.008,.0555),(-.002,.0555),(0,.0585),(.030,.0585),(.034,.0570),(.036,.0560),(.036,.0545),(.033,.0530)],rub); ring("inside",[(.033,.0530),(.020,.0522),(.004,.0516)],inn)
     [ring("knurl",[(-.036+.0055*k,.0578),(-.0345+.0055*k,.0590),(-.0330+.0055*k,.0578)],rub) for k in range(5)]
-    n=96; me=bpy.data.meshes.new("lens"); R_=.0518; me.from_pydata([(R_*math.sin(2*math.pi*i/n),.006,.125+R_*math.cos(2*math.pi*i/n)) for i in range(n)],[],[tuple(range(n))]); uv=me.uv_layers.new()
+    n=96; me=bpy.data.meshes.new("lens"); R_=.0528; me.from_pydata([(R_*math.sin(2*math.pi*i/n),.0315,.125+R_*math.cos(2*math.pi*i/n)) for i in range(n)],[],[tuple(range(n))]); uv=me.uv_layers.new()
     up(); toe=(GW.to_3x3().inverted()@(view@Matrix.Rotation(ROLL,3,"Z")@V((0,1,0)))); tl=math.atan2(-toe.x,toe.z); ct_,st_=math.cos(tl),math.sin(tl)      # the picture stays upright however the gun is turned
     for l,k in zip(uv.data,me.loops): v=me.vertices[k.vertex_index].co; x_,z_=-v.x/R_/2,(v.z-.125)/R_/2; l.uv=(.5+x_*ct_-z_*st_,.5+x_*st_+z_*ct_)
     lm=bpy.data.materials.new("Lens view"); lm.use_nodes=True; t=lm.node_tree; t.nodes.clear(); im=t.nodes.new("ShaderNodeTexImage"); im.image=bpy.data.images.load(OUT+"lens_"+os.environ.get("LENS","plain")+".exr"); im.image.colorspace_settings.name="Linear Rec.709"; im.interpolation="Cubic"; e=t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value=1.6; t.links.new(im.outputs[0],e.inputs[0]); gl=t.nodes.new("ShaderNodeBsdfGlossy"); gl.inputs["Roughness"].default_value=.04; mx=t.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value=0; t.links.new(e.outputs[0],mx.inputs[1]); t.links.new(gl.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0]); me.materials.append(lm); o=bpy.data.objects.new("lens",me); link(o); o.parent=root; o.location.y=.022; lens_o=o; o.visible_diffuse=False
@@ -129,7 +129,7 @@ else:
         P=EYE+(LOOK+right*tx+upv*ty)*d; go=(P-mzE).normalized(); fxkit.bullet(sc,copper,P,go,size*1.25)
         T=P-go*size*1.75; L=min((T-mzE).length*.8,17); strips("air",[(T-go*L,T,.05,.24,.0,.42)],air,7); strips("trail",[(T-go*L*.85,T,.012,.075,.0,.85)],trail,7); strips("hot",[(T-go*L*.30,T,.006,.026,.0,.95)],hot,5)
     for _ in range(9):      # and some farther off, only streaks
-        a_=rnd(0,6.28); tx,ty=math.cos(a_)*rnd(.36,.62),math.sin(a_)*rnd(.30,.40); P=EYE+(LOOK+right*tx+upv*ty)*rnd(9,20); go=(P-mzE).normalized(); strips("trail",[(P-go*5,P,.02,.09,.0,.9)],trail,5)
+        a_=rnd(0,6.28); tx,ty=math.cos(a_)*rnd(.42,.66),math.sin(a_)*rnd(.37,.42); P=EYE+(LOOK+right*tx+upv*ty)*rnd(9,20); go=(P-mzE).normalized(); strips("trail",[(P-go*5,P,.02,.09,.0,.9)],trail,5)
     # water on the gun, the scope and the gloves
     fxkit.beads(sc,[o for o in sc.objects if (o.parent==root and o.name not in("lens","inside")) or o.name.startswith("PlayerBase_Hands")],EYE,LOOK,620,S)
 # ---------------------------------------------------------------- picture

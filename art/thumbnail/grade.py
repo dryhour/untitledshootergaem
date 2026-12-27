@@ -2,8 +2,8 @@
    nice -n 19 blender -b --factory-startup -t 4 --python grade.py -- raw.exr out.png      (seconds; scene.py calls it too)"""
 import bpy,sys
 import OpenImageIO as oiio
-def grade(exr,out,at=(.345,.73),day=False,clear=False):
-    """`at`: where the shot flashes in the picture (from the left, from the bottom); clear: no haze over the sky"""
+def grade(exr,out,at=(.345,.73),day=False,clear=False,fire=True):
+    """`at`: where the shot flashes in the picture (from the left, from the bottom); clear: no haze over the sky; fire: beams out of the fire at the bottom"""
     sc=bpy.data.scenes.new("Grade"); bpy.context.window.scene=sc if bpy.context.window else sc; im=bpy.data.images.load(exr); sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); N=t.nodes.new; L=t.links.new
     s=N("CompositorNodeImage"); s.image=im; q=oiio.ImageInput.open(exr).spec(); W,H_=q.width,q.height; o=s.outputs
     sc.render.resolution_x,sc.render.resolution_y,sc.render.resolution_percentage=W,H_,100; sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - Medium High Contrast" if day else "AgX - High Contrast"; sc.view_settings.exposure=.35 if day else .22; k=W/1920
@@ -37,7 +37,7 @@ def grade(exr,out,at=(.345,.73),day=False,clear=False):
     hot=mix("SUBTRACT",c,(1.5,1.5,1.5)); hot=mix("LIGHTEN",hot,(0,0,0))
     def beams(x,y,mask,length,tint,f):
         b=N("CompositorNodeSunBeams"); b.source=(x,y); b.ray_length=length; L(mix("MULTIPLY",hot,mask),b.inputs[0]); return mix("MULTIPLY",b.outputs[0],tint),f
-    for x,y,mask,ln,tint,f in() if day else((*at,spot(at[0],at[1],.26,.42,60),.40,(.62,.82,1.15),.20),(.62,.06,spot(.72,.22,.62,.55,60),.40,(1.1,.62,.16),.22)):
+    for x,y,mask,ln,tint,f in() if day else((*at,spot(at[0],at[1],.26,.42,60),.40,(.62,.82,1.15),.20),(.62,.06,spot(.72,.22,.62,.55,60),.40,(1.1,.62,.16),.22))[:2 if fire else 1]:
         b,f=beams(x,y,mask,ln,tint,f); c=mix("ADD",c,b,f)
     # bloom: a tight one and a wide one
     for size,thr,m in((6,2.4,-.74),(8,1.6,-.92)):
@@ -49,4 +49,4 @@ def grade(exr,out,at=(.345,.73),day=False,clear=False):
     c=mix("MULTIPLY",c,remap(spot(.5,.5,1.0,1.0,380),0,1,.80,1) if day else remap(spot(.54,.58,.86,.84,380),0,1,.55,1))
     d=N("CompositorNodeLensdist"); d.inputs["Dispersion"].default_value=.006; L(c,d.inputs[0]); L(d.outputs[0],N("CompositorNodeComposite").inputs[0])
     sc.camera=bpy.data.objects.new("c",bpy.data.cameras.new("c")); sc.collection.objects.link(sc.camera); sc.render.image_settings.file_format="PNG"; sc.render.image_settings.color_mode="RGB"; sc.render.filepath=out; bpy.ops.render.render(write_still=True,scene=sc.name)
-if __name__=="__main__": a=sys.argv[sys.argv.index("--")+1:]; grade(*a[:2],day="day" in a,clear="clear" in a)
+if __name__=="__main__": a=sys.argv[sys.argv.index("--")+1:]; grade(*a[:2],day="day" in a,clear="clear" in a,fire="nofire" not in a)
