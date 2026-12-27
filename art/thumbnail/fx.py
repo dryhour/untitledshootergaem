@@ -1,3 +1,4 @@
+FIRE,FIRE2,SMOKE=[os.environ.get(k_,H+f_) for k_,f_ in(("FIRE","fire.npz"),("FIRE2","fire_tall.npz"),("SMOKE","smoke.npz"))]
 # the shot and the electricity (run inside scene.py)
 def card(at,size,img,k,look=None,spin=0,aspect=1):
     """a flat picture turned to the camera; img: H x W x 4 array, light added by its alpha"""
@@ -66,17 +67,30 @@ for A_,T_ in((hd_+V((0,.10,.16)),(-.25,.4,.75)),(hd_+V((-.08,.10,.10)),(-.75,.3,
 for x_,z_,tx,tz in((.05,.04,.16,-.85),(.60,.10,.78,-.62)): bolt(je_(x_,-.12,z_)+see,je_(tx,-.32,tz)+see*2.2,.017,None,5)
 for b0,b1 in(("lowerarm_l","upperarm_l"),("lowerarm_r","spine_01")): bolt(J(b0)+see,J(b1)+see*1.6,.012,.3,3)
 # fire across Mid behind them
-fire=bpy.data.materials.new("Fire"); fire.use_nodes=True; t=fire.node_tree; t.nodes.clear(); uv=t.nodes.new("ShaderNodeUVMap"); im=t.nodes.new("ShaderNodeTexImage"); im.image=bpy.data.images.load(H+"../vfx/tex/FireSheet.png"); t.links.new(uv.outputs[0],im.inputs[0])
-cl=t.nodes.new("ShaderNodeAttribute"); cl.attribute_name="keep"; mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(im.outputs[1],mu.inputs[0]); t.links.new(cl.outputs["Fac"],mu.inputs[1]); e=t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value=1.35; wm=t.nodes.new("ShaderNodeMix"); wm.data_type="RGBA"; wm.blend_type="MULTIPLY"; wm.inputs[0].default_value=1; wm.inputs[7].default_value=(1,1.28,.40,1); t.links.new(im.outputs[0],wm.inputs[6]); t.links.new(wm.outputs[2],e.inputs[0]); tr=t.nodes.new("ShaderNodeBsdfTransparent"); mx=t.nodes.new("ShaderNodeMixShader"); t.links.new(mu.outputs[0],mx.inputs[0]); t.links.new(tr.outputs[0],mx.inputs[1]); t.links.new(e.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0])
 WA=V((-14.6,355.5,F)); WB=V((9.5,WA.y-4.5,F))
-def sheet(off,hgt,u0,wide,lean):
-    nx,nz_=60,14; vs=[];uvs=[];ks=[]
-    for i in range(nx+1):
-        k_=i/nx; b_=WA+(WB-WA)*k_; hh=hgt*S*(.72+.28*math.sin(k_*11+u0*5)+.16*math.sin(k_*27+u0))*min(1,k_*5+.55)
-        for j_ in range(nz_+1): z_=j_/nz_; vs.append((b_.x+lean*z_*z_,b_.y+off+.35*math.sin(k_*14+z_*3+u0),F+hh*z_)); uvs.append((u0+k_*(WB-WA).length/wide,z_*.95+u0*.37)); ks.append(min(1,z_*14+.35)*(1-z_)**.75*min(1,k_*30+.2)*min(1,(1-k_)*16)*1.7)
-    fs=[(i*(nz_+1)+j_,(i+1)*(nz_+1)+j_,(i+1)*(nz_+1)+j_+1,i*(nz_+1)+j_+1) for i in range(nx) for j_ in range(nz_)]; me=bpy.data.meshes.new("fire"); me.from_pydata(vs,[],fs); ul=me.uv_layers.new(); [setattr(d_,"uv",uvs[l_.vertex_index]) for d_,l_ in zip(ul.data,me.loops)]; at=me.attributes.new("keep","FLOAT","POINT"); at.data.foreach_set("value",ks); me.materials.append(fire); o=bpy.data.objects.new("fire",me); sc.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
 FL=WB-WA
-for i,(o_,h_,u_,w_) in enumerate(((0,2.2,.0,6),(.8,2.7,.37,8),(-.8,1.5,.71,4.5),(1.7,2.3,.55,5),(-1.5,.9,.18,3.2),(2.6,1.7,.83,6))): sheet(o_,h_,u_,w_,rnd(-1.2,1.2))
+import tempfile
+try: import openvdb as vdb
+except ImportError: import pyopenvdb as vdb
+def gas(npz,at,turn,size,mat,flip=1):
+    """what burn.py simulated, as a volume standing on the ground at `at`"""
+    d_=np.load(npz); D_=d_["size"]; gs=[]
+    for n_ in("heat","dens"): A_=d_[n_].astype(np.float32)[::flip].copy(); vx=D_[0]/A_.shape[0]; g_=vdb.FloatGrid(); g_.copyFromArray(A_,tolerance=.004); g_.name=n_; g_.gridClass=vdb.GridClass.FOG_VOLUME; g_.transform=vdb.createLinearTransform([[vx,0,0,0],[0,vx,0,0],[0,0,vx,0],[-D_[0]/2+vx/2,-D_[1]/2+vx/2,vx/2,1]]); gs.append(g_)
+    f_=tempfile.mkstemp(suffix=".vdb")[1]; vdb.write(f_,grids=gs); vo=bpy.data.volumes.new("gas"); vo.filepath=f_; vo.materials.append(mat); vo.render.step_size=0; o=bpy.data.objects.new("gas",vo); sc.collection.objects.link(o); o.location=at; o.rotation_euler=(0,0,turn); o.scale=(size,)*3 if not hasattr(size,"__len__") else size; return o
+def smoke_mat(name,thick,col):
+    """smoke of colour `col` that light passes through"""
+    m=bpy.data.materials.new(name); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); v_=t.nodes.new("ShaderNodeVolumeScatter"); v_.inputs["Color"].default_value=(*col,1); v_.inputs["Anisotropy"].default_value=.25; a_=t.nodes.new("ShaderNodeAttribute"); a_.attribute_name="dens"; mr_=t.nodes.new("ShaderNodeMapRange"); mr_.interpolation_type="SMOOTHSTEP"; mr_.inputs[1].default_value=.07; mr_.inputs[2].default_value=.9; mr_.inputs[4].default_value=thick; t.links.new(a_.outputs["Fac"],mr_.inputs[0]); t.links.new(mr_.outputs[0],v_.inputs["Density"]); t.links.new(v_.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[1]); return m
+def fire_mat(name,flame,thick,cut):
+    """glows by its heat, dark red at the skin to yellow inside, never brighter than `flame`; as thick as it is hot, so near flames hide far ones"""
+    m=bpy.data.materials.new(name); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); h_=t.nodes.new("ShaderNodeAttribute"); h_.attribute_name="heat"; rp=t.nodes.new("ShaderNodeValToRGB"); el_=rp.color_ramp.elements; el_[0].position=.16; el_[0].color=(.30,.022,0,1); el_[1].position=1; el_[1].color=(2.3,1.75,.22,1)
+    for q_,c_ in((.34,(.72,.13,0,1)),(.56,(1.10,.40,.003,1)),(.76,(1.45,.88,.03,1))): e_=el_.new(q_); e_.color=c_
+    hs=t.nodes.new("ShaderNodeMath"); hs.operation="MULTIPLY"; hs.inputs[1].default_value=.74; t.links.new(h_.outputs["Fac"],hs.inputs[0]); t.links.new(hs.outputs[0],rp.inputs[0])
+    d_=t.nodes.new("ShaderNodeMapRange"); d_.interpolation_type="SMOOTHSTEP"; d_.inputs[1].default_value=cut; d_.inputs[2].default_value=.75; d_.inputs[4].default_value=thick; t.links.new(h_.outputs["Fac"],d_.inputs[0]); k_=t.nodes.new("ShaderNodeMath"); k_.operation="MULTIPLY"; k_.inputs[1].default_value=flame; t.links.new(d_.outputs[0],k_.inputs[0])
+    e=t.nodes.new("ShaderNodeEmission"); t.links.new(rp.outputs[0],e.inputs[0]); t.links.new(k_.outputs[0],e.inputs[1]); b_=t.nodes.new("ShaderNodeVolumeAbsorption"); b_.inputs[0].default_value=(0,0,0,1); t.links.new(d_.outputs[0],b_.inputs[1]); ad_=t.nodes.new("ShaderNodeAddShader"); t.links.new(e.outputs[0],ad_.inputs[0]); t.links.new(b_.outputs[0],ad_.inputs[1]); t.links.new(ad_.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[1]); return m
+TURN=math.atan2(FL.y,FL.x); fm=fire_mat("Fire",1.0,8,.22)
+for at_f,sz_,fl_,npz_ in () if "NOFIRE" in os.environ else ((WA+FL*.5,(1,1,1.0),1,FIRE),(WA+FL*.5+V((1.5,4,0)),(1.1,1,.80),1,FIRE2)): fo=gas(npz_,at_f,TURN,sz_,fm,fl_); fo.visible_diffuse=False; fo.visible_shadow=False
+# smoke rolling along the ground beside it, at the foot of the wall
+sm_=smoke_mat("Ground smoke",5,(.86,.84,.82)); gas(SMOKE,V((-12.0,350.2,F)),math.radians(-42),(.84,.60,.80),sm_,-1)
 for i in range(8): k_=(i+.5)/8; fl=bpy.data.lights.new("fire","POINT"); fl.energy=330*rnd(.7,1.3); fl.color=(1,.47,.15); fl.shadow_soft_size=1.6; o=bpy.data.objects.new("fire",fl); sc.collection.objects.link(o); o.location=WA+FL*k_+V((0,-.8,rnd(1.6,3.4)))      # the flames light the street
 # what it stands on: burnt ground, with embers in it
 sm=bpy.data.materials.new("Scorch"); sm.use_nodes=True; t=sm.node_tree; b_=t.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.008,.007,.006,1); b_.inputs["Roughness"].default_value=.9; ka=t.nodes.new("ShaderNodeAttribute"); ka.attribute_name="keep"; ge=t.nodes.new("ShaderNodeNewGeometry"); nn=t.nodes.new("ShaderNodeTexNoise"); nn.inputs["Scale"].default_value=.9; nn.inputs["Detail"].default_value=8; t.links.new(ge.outputs["Position"],nn.inputs[0]); mm=t.nodes.new("ShaderNodeMapRange"); mm.inputs[1].default_value=.30; mm.inputs[2].default_value=.62; t.links.new(nn.outputs[0],mm.inputs[0]); mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(mm.outputs[0],mu.inputs[0]); t.links.new(ka.outputs["Fac"],mu.inputs[1]); t.links.new(mu.outputs[0],b_.inputs["Alpha"])

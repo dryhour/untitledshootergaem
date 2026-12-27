@@ -1,6 +1,6 @@
 """The sniper thumbnail: Jumper prone on Nuked Town's catwalk, the bullet on its way to Sailor, who runs and looks back at it; the street burns behind them.
    nice -n 19 blender -b ../towers/towers.blend -t 4 --python scene.py -- out.png width samples [save.blend]      (NOFX=1: people and map only)
-Everything of a person is in metres in its own space (facing -Y); the map is in studs. fx.py holds the shot, the electricity and the fire."""
+Everything of a person is in metres in its own space (facing -Y); the map is in studs. fx.py holds the shot, the electricity and the fire; burn.py simulated the fire and smoke in the .npz files."""
 import bpy,sys,os,math,random
 import numpy as np
 from mathutils import Vector as V,Matrix,noise
@@ -90,10 +90,11 @@ def lamp(kind,at,e,col,size=.3,look=None):
 lamp("SUN",(.62,-.50,.72),4.2,(1,.80,.60),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
 lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),190,(1,.88,.76),1.8,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),300,(.42,.70,1),1.1,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),420,(1,.50,.18),1.1,hd)
 lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),120,(.80,.90,1),1.0,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); lamp("AREA",jh+(C-jh)*.42+V((0,0,1.5))-s_*2.2,210,(.86,.93,1),1.6,jh-V((0,0,.6))); lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
-sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
+sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.volume_bounces=2; c.volume_step_rate=3; c.volume_max_steps=256; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
 sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.25
-cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=1.8
+cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=5
 sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); el=t.nodes.new("CompositorNodeEllipseMask"); el.x,el.y,el.mask_width,el.mask_height=.54,.60,.86,.84; bl=t.nodes.new("CompositorNodeBlur"); bl.filter_type="FAST_GAUSS"; bl.size_x=bl.size_y=width//5; t.links.new(el.outputs[0],bl.inputs[0]); mr=t.nodes.new("CompositorNodeMapRange"); mr.inputs[3].default_value=.66; t.links.new(bl.outputs[0],mr.inputs[0]); vg=t.nodes.new("CompositorNodeMixRGB"); vg.blend_type="MULTIPLY"; t.links.new(g.outputs[0],vg.inputs[1]); t.links.new(mr.outputs[0],vg.inputs[2]); t.links.new(vg.outputs[0],co.inputs[0])      # darker toward the corners
+if "CROP" in os.environ: r_=sc.render; r_.use_border=r_.use_crop_to_border=True; r_.border_min_x,r_.border_max_x,r_.border_min_y,r_.border_max_y=[float(v) for v in os.environ["CROP"].split(",")]      # only a part, to check it at full size
 sc.render.image_settings.file_format="PNG"; sc.render.filepath=out
 for n_,q_ in(("head",hd),("jumper",J("head")),("muzzle",mz)): w_=wcv(sc,cam,q_); print("AT",n_,round(w_.x,3),round(1-w_.y,3),round(w_.z/S,2))
 if len(a)>3: bpy.ops.wm.save_as_mainfile(filepath=a[3],copy=True)
