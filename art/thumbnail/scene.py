@@ -86,9 +86,10 @@ def skyglow(sky,to,col,wide,k,cloudy):
     fa=t.nodes.new("ShaderNodeMapRange"); fa.inputs[1].default_value=math.radians(wide); fa.inputs[2].default_value=0; t.links.new(ac.outputs[0],fa.inputs[0]); pw=t.nodes.new("ShaderNodeMath"); pw.operation="POWER"; pw.inputs[1].default_value=2.2; t.links.new(fa.outputs[0],pw.inputs[0])
     cm=t.nodes.new("ShaderNodeMapRange"); cm.inputs[1].default_value=.36; cm.inputs[2].default_value=.66; cm.inputs[3].default_value=1-cloudy; cm.inputs[4].default_value=1+cloudy; t.links.new(n.outputs[0],cm.inputs[0]); mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(pw.outputs[0],mu.inputs[0]); t.links.new(cm.outputs[0],mu.inputs[1])
     ad=t.nodes.new("ShaderNodeMix"); ad.data_type="RGBA"; ad.blend_type="ADD"; ad.clamp_factor=False; t.links.new(mu.outputs[0],ad.inputs[0]); t.links.new(sky,ad.inputs[6]); ad.inputs[7].default_value=tuple(q_*k for q_ in col)+(1,); return ad.outputs[2]
+num_=lambda k_,d_:float(os.environ.get(k_,d_))      # knobs to try things with
 dk=t.nodes.new("ShaderNodeMix"); dk.data_type="RGBA"; dk.blend_type="MULTIPLY"; dk.inputs[0].default_value=1; dk.inputs[7].default_value=(.30,.34,.46,1); t.links.new(sky,dk.inputs[6]); day=sky; sky=dk.outputs[2]      # what we see is a darker sky than the one that lights the street, so the glow shows
-sky=skyglow(sky,(J("head")+mz)/2+V((0,0,2.2)),(.04,.25,1),34,.78,.85); sky=skyglow(sky,TP+(TP-C)*3+V((0,0,24)),(1,.22,.03),36,.55,.7)      # blue by the lightning, orange over the fire
-lp=t.nodes.new("ShaderNodeLightPath"); sw=t.nodes.new("ShaderNodeMix"); sw.data_type="RGBA"; t.links.new(lp.outputs["Is Camera Ray"],sw.inputs[0]); t.links.new(day,sw.inputs[6]); t.links.new(sky,sw.inputs[7]); t.links.new(sw.outputs[2],bg.inputs[0]); bg.inputs[1].default_value=1.6
+sky=skyglow(sky,(J("head")+mz)/2+V((0,0,2.2)),(.04,.25,1),34,num_("GLOWB",2.1),.85); sky=skyglow(sky,TP+(TP-C)*3+V((0,0,24)),(1,.20,.02),36,num_("GLOWF",2.0),.7)      # blue by the lightning, orange over the fire
+lp=t.nodes.new("ShaderNodeLightPath"); sw=t.nodes.new("ShaderNodeMix"); sw.data_type="RGBA"; t.links.new(lp.outputs["Is Camera Ray"],sw.inputs[0]); t.links.new(day,sw.inputs[6]); t.links.new(sky,sw.inputs[7]); t.links.new(sw.outputs[2],bg.inputs[0]); bg.inputs[1].default_value=num_("SKYK",.45)
 def lamp(kind,at,e,col,size=.3,look=None):
     d=bpy.data.lights.new("l",kind); d.energy=e; d.color=col; o=bpy.data.objects.new("l",d); sc.collection.objects.link(o); o.location=at
     if kind=="AREA": d.size=size
@@ -96,10 +97,10 @@ def lamp(kind,at,e,col,size=.3,look=None):
     else: d.angle=.02
     if look is not None: o.rotation_euler=(V(look)-V(at)).to_track_quat("-Z","Y").to_euler()
     return o
-lamp("SUN",(.62,-.50,.72),4.2,(1,.80,.60),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
-lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),190,(1,.88,.76),1.8,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),300,(.42,.70,1),1.1,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),420,(1,.50,.18),1.1,hd)
+lamp("SUN",(.62,-.50,.72),num_("SUNK",1.15),(1,.76,.54),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
+lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),240,(1,.88,.76),1.8,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),480,(.36,.66,1),1.1,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),num_("RIM",1000),(1,.42,.10),1.1,hd)
 lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),120,(.80,.90,1),1.0,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); lamp("AREA",jh+(C-jh)*.42+V((0,0,1.5))-s_*2.2,210,(.86,.93,1),1.6,jh-V((0,0,.6))); lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
-lamp("POINT",W(.25,-.55,-.55),560,(.32,.62,1),.35); lamp("POINT",V((-9.5,346.0,5.2)),380,(1,.42,.12),.8)      # the bolts and the fire on the wall
+lamp("POINT",W(.25,-.55,-.55),560,(.32,.62,1),.35); lamp("POINT",V((-9.5,346.0,5.2)),600,(1,.36,.08),.8)      # the bolts and the fire on the wall
 sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.volume_bounces=2; c.volume_step_rate=3; c.volume_max_steps=256; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
 sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.25
 cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=5
@@ -109,4 +110,4 @@ raw=os.path.splitext(out)[0]+".exr"; sc.render.image_settings.file_format="OPEN_
 for n_,q_ in(("head",hd),("jumper",J("head")),("muzzle",mz)): w_=wcv(sc,cam,q_); print("AT",n_,round(w_.x,3),round(1-w_.y,3),round(w_.z/S,2))
 if len(a)>3: bpy.ops.wm.save_as_mainfile(filepath=a[3],copy=True)
 bpy.ops.render.render(write_still=True)
-import grade; grade.grade(raw,out,(w_.x,w_.y))
+import grade; grade.grade(raw,out,(w_.x,w_.y),punch=True)

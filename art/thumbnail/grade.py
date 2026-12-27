@@ -31,7 +31,7 @@ def grade(exr,out,at=(.345,.73),day=False,clear=False,fire=True,punch=False):
     c=mix("MULTIPLY",c,mix("MIX",(.50,.52,.62),(1,1,1),mix("LIGHTEN",remap(o["AO"],.15,.95,0,1),far) if day else remap(o["AO"],.15,.95,0,1)),.55)
     # air in the street: blue by the lightning, orange by the fire, thicker with distance
     if day: at=None
-    air=(.62,.78,1.0) if day else mix("MIX",(.10,.20,.52),(.50,.24,.10),remap(blur(spot(.80,.25,.75,.9,260),1),.15,.85,0,1)); haze=remap(o["Mist"],.10 if day else .14,1,0,0 if clear else .20 if day else .17)
+    air=(.62,.78,1.0) if day else mix("MIX",(.10,.20,.52),(.50,.24,.10),remap(blur(spot(.80,.25,.75,.9,260),1),.15,.85,0,1)); haze=remap(o["Mist"],.10 if day else .14,1,0,0 if clear else .20 if day else .07 if punch else .17)
     if day: m_=N("CompositorNodeMath"); m_.operation="MULTIPLY"; L(blur(haze,13),m_.inputs[0]); L(far,m_.inputs[1]); haze=m_.outputs[0]
     c=mix("SCREEN",c,air,haze)
     # light beams out of the flash and out of the fire
@@ -39,9 +39,9 @@ def grade(exr,out,at=(.345,.73),day=False,clear=False,fire=True,punch=False):
     def beams(x,y,mask,length,tint,f):
         b=N("CompositorNodeSunBeams"); b.source=(x,y); b.ray_length=length; L(mix("MULTIPLY",hot,mask),b.inputs[0]); return mix("MULTIPLY",b.outputs[0],tint),f
     for x,y,mask,ln,tint,f in() if day else((*at,spot(at[0],at[1],.26,.42,60),.40,(.62,.82,1.15),.20),(.62,.06,spot(.72,.22,.62,.55,60),.40,(1.1,.62,.16),.22))[:2 if fire else 1]:
-        b,f=beams(x,y,mask,ln,tint,f); c=mix("ADD",c,b,f)
+        b,f=beams(x,y,mask,ln,tint,f*.45 if punch else f); c=mix("ADD",c,b,f)
     # bloom: a tight one and a wide one
-    for size,thr,m in((6,2.4,-.74),(8,1.6,-.92)):
+    for size,thr,m in((6,2.4,-.74),(8,1.6,-.92)) if clear or not punch else((6,4,-.90),(8,3,-.97)):
         g=N("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=thr; g.size=size; g.mix=m; L(c,g.inputs[0]); c=g.outputs[0]
     if punch:      # the fire lights the air round it
         m_=mix("SUBTRACT",c,(.9,.35,.05)); m_=mix("LIGHTEN",m_,(0,0,0)); m_=mix("DARKEN",m_,(3,1.6,.25))
