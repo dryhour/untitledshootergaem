@@ -65,10 +65,10 @@ HP=p.at("pelvis"); SP=p.at("spine_03"); hd_=p.at("head")
 for A_,T_ in((hd_+V((0,.10,.16)),(-.25,.4,.75)),(hd_+V((-.08,.10,.10)),(-.75,.3,.50)),(hd_+V((-.1,.10,0)),(-.95,.2,.10)),(SP+V((0,.05,.16)),(.10,.4,.85)),(HP+V((0,0,.12)),(.30,.3,.70)),(HP+V((.1,.1,.10)),(.75,.3,.45)),(p.at("calf_l")+V((0,0,.05)),(.55,.3,.42)),(p.at("upperarm_r"),(-.75,.1,-.12))): bolt(je_(*A_),je_(*(A_+V(T_))),rnd(.018,.028),None,6)
 for x_,z_,tx,tz in((.05,.04,.16,-.85),(.60,.10,.78,-.62)): bolt(je_(x_,-.12,z_)+see,je_(tx,-.32,tz)+see*2.2,.017,None,5)
 for b0,b1 in(("lowerarm_l","upperarm_l"),("lowerarm_r","spine_01")): bolt(J(b0)+see,J(b1)+see*1.6,.012,.3,3)
-# Recruit's flame wall, across Mid behind them
+# fire across Mid behind them
 fire=bpy.data.materials.new("Fire"); fire.use_nodes=True; t=fire.node_tree; t.nodes.clear(); uv=t.nodes.new("ShaderNodeUVMap"); im=t.nodes.new("ShaderNodeTexImage"); im.image=bpy.data.images.load(H+"../vfx/tex/FireSheet.png"); t.links.new(uv.outputs[0],im.inputs[0])
 cl=t.nodes.new("ShaderNodeAttribute"); cl.attribute_name="keep"; mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(im.outputs[1],mu.inputs[0]); t.links.new(cl.outputs["Fac"],mu.inputs[1]); e=t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value=1.35; wm=t.nodes.new("ShaderNodeMix"); wm.data_type="RGBA"; wm.blend_type="MULTIPLY"; wm.inputs[0].default_value=1; wm.inputs[7].default_value=(1,1.28,.40,1); t.links.new(im.outputs[0],wm.inputs[6]); t.links.new(wm.outputs[2],e.inputs[0]); tr=t.nodes.new("ShaderNodeBsdfTransparent"); mx=t.nodes.new("ShaderNodeMixShader"); t.links.new(mu.outputs[0],mx.inputs[0]); t.links.new(tr.outputs[0],mx.inputs[1]); t.links.new(e.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0])
-hp=aa.matrix_world@u.at("hand_l"); WA=V((hp.x,hp.y,F))+V((.5,.4,0)); WB=V((9.5,WA.y-4.5,F))
+WA=V((-14.6,355.5,F)); WB=V((9.5,WA.y-4.5,F))
 def sheet(off,hgt,u0,wide,lean):
     nx,nz_=60,14; vs=[];uvs=[];ks=[]
     for i in range(nx+1):
@@ -87,12 +87,3 @@ for i in range(nx+1):
     for j_ in range(ny+1): v_=j_/ny*2-1; pt=WA+FL*(k_*1.06-.03); vs.append((pt.x,pt.y+.6+v_*4.6,F+.03)); ks.append((1-v_*v_)**.8*min(1,k_*9)*1.25)
 me=bpy.data.meshes.new("scorch"); me.from_pydata(vs,[],[(i*(ny+1)+j_,(i+1)*(ny+1)+j_,(i+1)*(ny+1)+j_+1,i*(ny+1)+j_+1) for i in range(nx) for j_ in range(ny)]); me.attributes.new("keep","FLOAT","POINT").data.foreach_set("value",ks); me.materials.append(sm); o=bpy.data.objects.new("scorch",me); sc.collection.objects.link(o)
 for i in range(90): k_=rnd(0,1); A_=WA+(WB-WA)*k_+V((rnd(-1.5,1.5),rnd(-1.5,1),rnd(.5,3.6)*S)); line([A_,A_+V((rnd(-.2,.2),0,rnd(.05,.28)))],rnd(.012,.026),glow("ember",(1,.42,.10),6))
-def lick(P_,h_,w_,u0,spin):
-    """a small flame of the same fire, standing at P_"""
-    nx,nz_=8,10; c_,s__=math.cos(spin),math.sin(spin); vs=[];uvs=[];ks=[]
-    for i in range(nx+1):
-        for j_ in range(nz_+1): a_=i/nx*2-1; z_=j_/nz_; x_=a_*w_/2*(1-.65*z_); vs.append((P_.x+x_*c_+.10*math.sin(z_*5+u0*9),P_.y+x_*s__,P_.z-h_*.18+h_*z_)); uvs.append((u0+i/nx*.32,u0*1.7+z_*.5)); ks.append((1-a_*a_)*min(1,z_*6)*(1-z_)**.7*2.2)
-    me=bpy.data.meshes.new("lick"); me.from_pydata(vs,[],[(i*(nz_+1)+j_,(i+1)*(nz_+1)+j_,(i+1)*(nz_+1)+j_+1,i*(nz_+1)+j_+1) for i in range(nx) for j_ in range(nz_)]); ul=me.uv_layers.new(); [setattr(d_,"uv",uvs[l_.vertex_index]) for d_,l_ in zip(ul.data,me.loops)]; me.attributes.new("keep","FLOAT","POINT").data.foreach_set("value",ks); me.materials.append(fire); o=bpy.data.objects.new("lick",me); sc.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
-for i in range(7): lick(hp+V((rnd(-.1,.1),rnd(-.1,.1),-.05)),rnd(1.1,1.9),rnd(.7,1.1),.13*i,.3+.45*i)                 # round his hand
-for i in range(12): k_=(i+1)/12; lick(hp+(WA+V((1.2,0,.4))-hp)*k_+V((0,rnd(-.2,.2),rnd(-.1,.1))),rnd(1.0,1.8)*(1+k_),rnd(.8,1.3)*(1+.6*k_),.31*i,rnd(-.6,.6))      # and down into the wall
-fl=bpy.data.lights.new("f","POINT"); fl.energy=60; fl.color=(1,.47,.15); fl.shadow_soft_size=.5; o=bpy.data.objects.new("f",fl); sc.collection.objects.link(o); o.location=hp+V((.3,-.7,.3))
