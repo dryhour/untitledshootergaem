@@ -2,8 +2,8 @@
    nice -n 19 blender -b --factory-startup -t 4 --python grade.py -- raw.exr out.png      (seconds; scene.py calls it too)"""
 import bpy,sys
 import OpenImageIO as oiio
-def grade(exr,out,at=(.345,.73),day=False):
-    """`at`: where the shot flashes in the picture (from the left, from the bottom)"""
+def grade(exr,out,at=(.345,.73),day=False,clear=False):
+    """`at`: where the shot flashes in the picture (from the left, from the bottom); clear: no haze over the sky"""
     sc=bpy.data.scenes.new("Grade"); bpy.context.window.scene=sc if bpy.context.window else sc; im=bpy.data.images.load(exr); sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); N=t.nodes.new; L=t.links.new
     s=N("CompositorNodeImage"); s.image=im; q=oiio.ImageInput.open(exr).spec(); W,H_=q.width,q.height; o=s.outputs
     sc.render.resolution_x,sc.render.resolution_y,sc.render.resolution_percentage=W,H_,100; sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - Medium High Contrast" if day else "AgX - High Contrast"; sc.view_settings.exposure=.35 if day else .22; k=W/1920
@@ -30,7 +30,7 @@ def grade(exr,out,at=(.345,.73),day=False):
     c=mix("MULTIPLY",c,mix("MIX",(.50,.52,.62),(1,1,1),mix("LIGHTEN",remap(o["AO"],.15,.95,0,1),far) if day else remap(o["AO"],.15,.95,0,1)),.55)
     # air in the street: blue by the lightning, orange by the fire, thicker with distance
     if day: at=None
-    air=(.62,.78,1.0) if day else mix("MIX",(.10,.20,.52),(.50,.24,.10),remap(blur(spot(.80,.25,.75,.9,260),1),.15,.85,0,1)); haze=remap(o["Mist"],.10 if day else .14,1,0,.20 if day else .17)
+    air=(.62,.78,1.0) if day else mix("MIX",(.10,.20,.52),(.50,.24,.10),remap(blur(spot(.80,.25,.75,.9,260),1),.15,.85,0,1)); haze=remap(o["Mist"],.10 if day else .14,1,0,0 if clear else .20 if day else .17)
     if day: m_=N("CompositorNodeMath"); m_.operation="MULTIPLY"; L(blur(haze,13),m_.inputs[0]); L(far,m_.inputs[1]); haze=m_.outputs[0]
     c=mix("SCREEN",c,air,haze)
     # light beams out of the flash and out of the fire
@@ -49,4 +49,4 @@ def grade(exr,out,at=(.345,.73),day=False):
     c=mix("MULTIPLY",c,remap(spot(.5,.5,1.0,1.0,380),0,1,.80,1) if day else remap(spot(.54,.58,.86,.84,380),0,1,.55,1))
     d=N("CompositorNodeLensdist"); d.inputs["Dispersion"].default_value=.006; L(c,d.inputs[0]); L(d.outputs[0],N("CompositorNodeComposite").inputs[0])
     sc.camera=bpy.data.objects.new("c",bpy.data.cameras.new("c")); sc.collection.objects.link(sc.camera); sc.render.image_settings.file_format="PNG"; sc.render.image_settings.color_mode="RGB"; sc.render.filepath=out; bpy.ops.render.render(write_still=True,scene=sc.name)
-if __name__=="__main__": a=sys.argv[sys.argv.index("--")+1:]; grade(*a[:2],day="day" in a)
+if __name__=="__main__": a=sys.argv[sys.argv.index("--")+1:]; grade(*a[:2],day="day" in a,clear="clear" in a)
