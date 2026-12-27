@@ -133,7 +133,8 @@ else:
     # water on the gun, the scope and the gloves
     fxkit.beads(sc,[o for o in sc.objects if (o.parent==root and o.name not in("lens","inside")) or o.name.startswith("PlayerBase_Hands")],EYE,LOOK,620,S)
 # ---------------------------------------------------------------- picture
-cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); link(cam); sc.camera=cam; cam.location=EYE; cam.data.clip_start=.05; cam.data.clip_end=6000; cam.rotation_euler=(view@Matrix.Rotation(ROLL if STAGE=="main" else 0,3,"Z")).to_euler(); cam.data.angle=math.radians(74 if STAGE=="main" else 12.5)
+cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); link(cam); sc.camera=cam; cam.location=EYE; cam.data.clip_start=.05; cam.data.clip_end=6000; cam.rotation_euler=(view@Matrix.Rotation(ROLL,3,"Z") if STAGE=="main" else (EN+V((0,0,float(os.environ.get("AIM","1.27"))*S))-EYE).to_track_quat("-Z","Y").to_matrix()).to_euler();      # the scope aims at her chest
+cam.data.angle=math.radians(74 if STAGE=="main" else 12.5)
 sc.render.resolution_x=width; sc.render.resolution_y=width*9//16 if STAGE=="main" else width; sc.render.resolution_percentage=100
 if STAGE=="main": cam.data.dof.use_dof=True; cam.data.dof.focus_distance=2.2; cam.data.dof.aperture_fstop=7
 sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=32; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02

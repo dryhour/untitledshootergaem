@@ -12,10 +12,12 @@ def make(D):
     def finish(a):
         a=a*(1-np.clip((r-.80)/.20,0,1)**1.8*.93)[...,None]; line=np.zeros((N,N))
         def bar(d,w,on): nonlocal line; line=np.maximum(line,np.clip(w*u/2+.5-np.abs(d)*N/2,0,1)*on)
-        for p,q in((x,y),(y,x)):
-            bar(p,4.0,(np.abs(q)>.035)&(np.abs(q)<.42)); bar(p,10,np.abs(q)>.82)
-            for k in(.12,.21,.30,.39): bar(np.abs(q)-k,3.6,np.abs(p)<.017)
-        a=a*(1-line*.93)[...,None]; dot=np.clip(5*u-r*N/2+.5,0,1)[...,None]; return a*(1-dot)+np.array((2.6,.10,.05))*dot
+        # bold enough for a small picture: fine lines near the middle, posts farther out, three marks a side; the line up stops under her chin
+        for p,q,end,post in((y,x,.56,.54),(y,-x,.56,.54),(x,y,.66,.64),(x,-y,.225,.62)):
+            bar(p,10,(q>.095)&(q<end)); bar(p,28,q>post)
+            for k in(.17,.30,.43):
+                if k<end: bar(q-k,8,np.abs(p)<.036)
+        a=a*(1-line*.95)[...,None]; dot=np.clip(27*u-r*N/2+.5,0,1)[...,None]; ring=np.exp(-(np.maximum(r*N/2-27*u,0)/(9*u))**2)[...,None]*.55; red_=np.array((.62,.0,.0)); return (a*(1-ring)+red_*.8*ring)*(1-dot)+red_*dot
     save(D+"lens_plain.exr",finish(a))
     b=np.clip(blur(m,5.5*u)*1.0,0,1); near=np.clip((blur(m,3.8*u)-.03)/.22,0,1); edge=near*(1-m); halo=np.clip(blur(m,16*u)*1.25,0,1)*(1-m)
     red=np.array((3.2,.045,.03)); h=a*(1-edge[...,None]*.96)+red*edge[...,None]+red*.42*halo[...,None]**1.4*(1-edge[...,None]); save(D+"lens_red.exr",finish(h)); print("LENS art done")
