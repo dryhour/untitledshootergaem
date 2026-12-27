@@ -19,20 +19,19 @@ def flash(seed=3):
 def puff(seed,col,dens=.8):
     n1,n2=cloud(seed),cloud(seed+50); q_=rr+.42*n1; al=soft(.95,.15,q_)*soft(1,.72,rr); sh=np.clip(.80+.9*(np.roll(n1,(-16,12),(0,1))-n1)+.35*yy+.12*n2,.3,1.6); im=np.zeros((N,N,4)); im[...,:3]=np.array(col)*sh[...,None]; im[...,3]=al*dens*(.75+.25*np.clip(n2,-1,1)); return im
 far=(hit-mz).length/S
-card(mz+shot*.17*S,.44*S,flash(),3.0,look=shot)
+card(mz+shot*.27*S,.50*S,flash(),3.2,look=shot)
 for i,(dd,s_,kk) in enumerate(((.10,.40,.17),(.28,.46,.13))): card(mz+shot*dd*S+V((0,0,rnd(.05,.2)*S)),s_*S,puff(5+i,(.66,.60,.56),kk),.5,spin=rnd(0,6))
 # the bullet, and the air it tears
-brass=bpy.data.materials.new("Copper"); brass.use_nodes=True; b_=brass.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.85,.42,.20,1); b_.inputs["Metallic"].default_value=1; b_.inputs["Roughness"].default_value=.22
+brass=bpy.data.materials.new("Copper"); brass.use_nodes=True; b_=brass.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.85,.42,.20,1); b_.inputs["Metallic"].default_value=1; b_.inputs["Roughness"].default_value=.20; tx=brass.node_tree; tc_=tx.nodes.new("ShaderNodeTexCoord"); mp_=tx.nodes.new("ShaderNodeMapping"); mp_.inputs["Scale"].default_value=(9,9,1.2); ns=tx.nodes.new("ShaderNodeTexNoise"); ns.inputs["Scale"].default_value=3; ns.inputs["Detail"].default_value=6; bu=tx.nodes.new("ShaderNodeBump"); bu.inputs["Strength"].default_value=.16; bu.inputs["Distance"].default_value=.03; tx.links.new(tc_.outputs["Object"],mp_.inputs[0]); tx.links.new(mp_.outputs[0],ns.inputs[0]); tx.links.new(ns.outputs[0],bu.inputs["Height"]); tx.links.new(bu.outputs[0],b_.inputs["Normal"])
 def spun(rows,n=40):
     vs=[];fs=[]
     for y_,r_ in rows: vs+=[(r_*math.cos(2*math.pi*i/n),r_*math.sin(2*math.pi*i/n),y_) for i in range(n)]
     for k in range(len(rows)-1): fs+=[(k*n+i,k*n+(i+1)%n,(k+1)*n+(i+1)%n,(k+1)*n+i) for i in range(n)]
     fs+=[tuple(range(n))[::-1],tuple(range((len(rows)-1)*n,len(rows)*n))]; me=bpy.data.meshes.new("spun"); me.from_pydata(vs,[],fs); [setattr(f,"use_smooth",True) for f in me.polygons]; return me
 def put(me,m,at,d_,s_): me.materials.append(m); o=bpy.data.objects.new("spun",me); sc.collection.objects.link(o); o.matrix_world=Matrix.Translation(at)@d_.to_track_quat("Z","Y").to_matrix().to_4x4()@Matrix.Scale(s_,4); return o
-B0=mz+shot*far*.60*S; BL=C+(B0-C)*.52; aimb=(hit-BL).normalized(); go=(BL-mz).normalized(); lead=(go*.75+aimb*.25).normalized(); LB=.105*S      # nearer to us than the straight line: from here it still lies on it
-put(spun([(-1.0,.40),(-.95,.44),(-.7,.47),(-.68,.44),(-.62,.44),(-.60,.47),(.0,.47),(.3,.44),(.6,.35),(.85,.22),(1.02,.10),(1.08,.03)]),brass,BL,lead,LB)
+B0=mz+shot*far*.56*S; BL=C+(B0-C)*.50; aimb=(hit-BL).normalized(); go=(BL-mz).normalized(); lead=(go*.75+aimb*.25).normalized(); LB=.140*S      # nearer to us than the straight line: from here it still lies on it
+put(spun([(-1.30,.30),(-1.27,.34),(-.95,.40),(-.93,.40),(-.42,.40),(-.40,.365),(-.36,.36),(-.32,.36),(-.28,.365),(-.26,.40),(.02,.40),(.25,.385),(.50,.345),(.75,.275),(.95,.195),(1.12,.115),(1.22,.065),(1.25,.03)],96),brass,BL,lead,LB)
 side=lead.cross(V((0,0,1))).normalized(); upb=side.cross(lead); L=(BL-mz).length/S; at_=lambda k_:mz+(BL-mz)*k_     # k_: 0 at the muzzle, 1 at the bullet
-line([at_(.10),at_(.97)],.020,glow("Trace",(1,.62,.30),5),False)
 def soft_mat(name,col,k):
     """light that fades by the mesh's own "keep" values"""
     m=bpy.data.materials.new(name); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); c_=t.nodes.new("ShaderNodeAttribute"); c_.attribute_name="keep"; e=t.nodes.new("ShaderNodeEmission"); e.inputs[0].default_value=(*col,1); e.inputs[1].default_value=k; tr=t.nodes.new("ShaderNodeBsdfTransparent"); mx=t.nodes.new("ShaderNodeMixShader"); t.links.new(c_.outputs["Fac"],mx.inputs[0]); t.links.new(tr.outputs[0],mx.inputs[1]); t.links.new(e.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0]); return m
@@ -43,12 +42,20 @@ def ring(k_,rad,w_,al):
     for rf,af,bk in((.55,0,.10),(.82,.30,.03),(.95,1,0),(1.0,.35,0),(1.06,0,0)):
         for i in range(n_): a_=2*math.pi*i/n_; w1=1+.02*math.sin(a_*5+ph); vs.append(tuple(c0+(side*math.cos(a_)+upb*math.sin(a_))*rad*rf*w1*S+go*bk*rad*S)); ks.append(af*al*(.7+.3*math.sin(a_*3+ph)))
     me=bpy.data.meshes.new("ring"); me.from_pydata(vs,[],[(q_*n_+i,q_*n_+(i+1)%n_,(q_+1)*n_+(i+1)%n_,(q_+1)*n_+i) for q_ in range(4) for i in range(n_)]); me.attributes.new("keep","FLOAT","POINT").data.foreach_set("value",ks); me.materials.append(airm); o=bpy.data.objects.new("ring",me); sc.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
-for k_,rad,al in((.975,.082,.55),(.90,.115,.34),(.78,.125,.22),(.62,.12,.14)): ring(k_,rad,.05,al)
-def helix(a0,r0,m,rad,turns,k0,k1):
-    n_=260; line([at_(k0+(k1-k0)*i/n_)+(side*math.cos(a0+turns*2*math.pi*i/n_)+upb*math.sin(a0+turns*2*math.pi*i/n_))*r0*S*(1.25-.75*i/n_)+V((rnd(-1,1),rnd(-1,1),rnd(-1,1)))*.014 for i in range(n_+1)],rad,m,False)
-for a0 in(0,2.1,4.2): helix(a0,.050,thin if a0 else core,.0075,6,.30,1.0)
-for i in range(9): bolt(BL-lead*rnd(.2,1.0)*LB,BL-lead*rnd(.6,2.6)*LB+(side*rnd(-1,1)+upb*rnd(-1,1))*.17*S,.0075,None,2,core if i<4 else thin,5)
-lamp_=bpy.data.lights.new("b","POINT"); lamp_.energy=60; lamp_.color=(.4,.7,1); lamp_.shadow_soft_size=.2; o=bpy.data.objects.new("b",lamp_); sc.collection.objects.link(o); o.location=BL-lead*.25*S+upb*.18*S
+for k_,rad,al in((.93,.150,.42),(.80,.185,.30),(.64,.20,.20)): ring(k_,rad,.05,al)
+def ribbon(A,B,wa,wb,ka,kb,m,edge=2.2,n_=40,wob=0):
+    """a soft streak from A to B that faces us: widths and strengths at both ends"""
+    vs=[];ks=[]; c_=9
+    for i in range(n_+1):
+        k_=i/n_; P_=A+(B-A)*k_; x_=(B-A).cross(C-P_).normalized(); w_=(wa+(wb-wa)*k_)*S*(1+wob*math.sin(k_*31)*.5+wob*math.sin(k_*13+1)); a_=(ka+(kb-ka)*k_)*min(1,k_*8,(1-k_)*14)
+        for j_ in range(c_): u=j_/(c_-1)*2-1; vs.append(tuple(P_+x_*w_*u/2)); ks.append(a_*(1-u*u)**edge)
+    me=bpy.data.meshes.new("ribbon"); me.from_pydata(vs,[],[(i*c_+j_,i*c_+j_+1,(i+1)*c_+j_+1,(i+1)*c_+j_) for i in range(n_) for j_ in range(c_-1)]); me.attributes.new("keep","FLOAT","POINT").data.foreach_set("value",ks); me.materials.append(m); o=bpy.data.objects.new("ribbon",me); sc.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
+base=BL-lead*LB*1.2
+ribbon(mz,base,.30,.15,.14,.55,soft_mat("Vapor",(.70,.84,1),.9),1.2,60,.10); ribbon(mz,base,.10,.115,.35,.95,soft_mat("Hot air",(1,.55,.22),3.2),2.0); ribbon(at_(.30),base,.03,.065,.0,1,soft_mat("White hot",(1,.88,.70),5),2.0)
+for i in range(3): bolt(at_(.25+.1*i),BL-lead*LB*.8,.010,.16,4,core,6)      # the charge that follows it
+for i in range(38): k_=rnd(.0,.55); d_=(shot*1.0+V((rnd(-1,1),rnd(-1,1),rnd(-1,1)))*.55).normalized(); A_=mz+d_*rnd(.10,1.0)*S; line([A_,A_+d_*rnd(.05,.22)*S],rnd(.006,.013),glow("hot",(1,.62,.25),8))      # burning powder
+for i in range(7): bolt(BL-lead*rnd(.2,1.0)*LB,BL-lead*rnd(.6,2.6)*LB+(side*rnd(-1,1)+upb*rnd(-1,1))*.17*S,.0075,None,2,core if i<4 else thin,5)
+lamp_=bpy.data.lights.new("b","POINT"); lamp_.energy=22; lamp_.color=(.4,.7,1); lamp_.shadow_soft_size=.2; o=bpy.data.objects.new("b",lamp_); sc.collection.objects.link(o); o.location=BL-lead*.25*S+upb*.18*S
 # case thrown out of the rifle
 put(spun([(-1,.42),(-.92,.42),(-.90,.36),(-.86,.36),(-.84,.42),(.45,.40),(.62,.28),(1,.28),(1,.24),(.6,.24),(-.8,.36)]),brass,root.matrix_world@V((.13,-.03,.27)),V((.5,.2,.8)),.045*S)
 # electricity on him: all over the ledge he lies on
@@ -60,8 +67,8 @@ for x_,z_,tx,tz in((.05,.04,.16,-.85),(.60,.10,.78,-.62)): bolt(je_(x_,-.12,z_)+
 for b0,b1 in(("lowerarm_l","upperarm_l"),("lowerarm_r","spine_01")): bolt(J(b0)+see,J(b1)+see*1.6,.012,.3,3)
 # Recruit's flame wall, across Mid behind them
 fire=bpy.data.materials.new("Fire"); fire.use_nodes=True; t=fire.node_tree; t.nodes.clear(); uv=t.nodes.new("ShaderNodeUVMap"); im=t.nodes.new("ShaderNodeTexImage"); im.image=bpy.data.images.load(H+"../vfx/tex/FireSheet.png"); t.links.new(uv.outputs[0],im.inputs[0])
-cl=t.nodes.new("ShaderNodeAttribute"); cl.attribute_name="keep"; mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(im.outputs[1],mu.inputs[0]); t.links.new(cl.outputs["Fac"],mu.inputs[1]); e=t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value=2.6; wm=t.nodes.new("ShaderNodeMix"); wm.data_type="RGBA"; wm.blend_type="MULTIPLY"; wm.inputs[0].default_value=1; wm.inputs[7].default_value=(1,.86,.42,1); t.links.new(im.outputs[0],wm.inputs[6]); t.links.new(wm.outputs[2],e.inputs[0]); tr=t.nodes.new("ShaderNodeBsdfTransparent"); mx=t.nodes.new("ShaderNodeMixShader"); t.links.new(mu.outputs[0],mx.inputs[0]); t.links.new(tr.outputs[0],mx.inputs[1]); t.links.new(e.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0])
-hp=aa.matrix_world@u.at("hand_l"); WA=V((hp.x,hp.y,F))+V((-.4,.5,0)); WB=V((-13.6,WA.y+3.5,F))
+cl=t.nodes.new("ShaderNodeAttribute"); cl.attribute_name="keep"; mu=t.nodes.new("ShaderNodeMath"); mu.operation="MULTIPLY"; t.links.new(im.outputs[1],mu.inputs[0]); t.links.new(cl.outputs["Fac"],mu.inputs[1]); e=t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value=1.35; wm=t.nodes.new("ShaderNodeMix"); wm.data_type="RGBA"; wm.blend_type="MULTIPLY"; wm.inputs[0].default_value=1; wm.inputs[7].default_value=(1,.86,.42,1); t.links.new(im.outputs[0],wm.inputs[6]); t.links.new(wm.outputs[2],e.inputs[0]); tr=t.nodes.new("ShaderNodeBsdfTransparent"); mx=t.nodes.new("ShaderNodeMixShader"); t.links.new(mu.outputs[0],mx.inputs[0]); t.links.new(tr.outputs[0],mx.inputs[1]); t.links.new(e.outputs[0],mx.inputs[2]); t.links.new(mx.outputs[0],t.nodes.new("ShaderNodeOutputMaterial").inputs[0])
+hp=aa.matrix_world@u.at("hand_l"); WA=V((hp.x,hp.y,F))+V((.5,.4,0)); WB=V((9.5,WA.y-4.5,F))
 def sheet(off,hgt,u0,wide,lean):
     nx,nz_=60,14; vs=[];uvs=[];ks=[]
     for i in range(nx+1):
@@ -70,4 +77,4 @@ def sheet(off,hgt,u0,wide,lean):
     fs=[(i*(nz_+1)+j_,(i+1)*(nz_+1)+j_,(i+1)*(nz_+1)+j_+1,i*(nz_+1)+j_+1) for i in range(nx) for j_ in range(nz_)]; me=bpy.data.meshes.new("fire"); me.from_pydata(vs,[],fs); ul=me.uv_layers.new(); [setattr(d_,"uv",uvs[l_.vertex_index]) for d_,l_ in zip(ul.data,me.loops)]; at=me.attributes.new("keep","FLOAT","POINT"); at.data.foreach_set("value",ks); me.materials.append(fire); o=bpy.data.objects.new("fire",me); sc.collection.objects.link(o); o.visible_shadow=False; o.visible_diffuse=False
 for i,(o_,h_,u_,w_) in enumerate(((0,2.7,.0,6),(.7,3.1,.37,8),(-.6,2.0,.71,4.5),(1.3,2.8,.55,5))): sheet(o_,h_,u_,w_,rnd(-1,1))
 for i in range(90): k_=rnd(0,1); A_=WA+(WB-WA)*k_+V((rnd(-1.5,1.5),rnd(-1.5,1),rnd(.5,3.6)*S)); line([A_,A_+V((rnd(-.2,.2),0,rnd(.05,.28)))],rnd(.012,.026),glow("ember",(1,.42,.10),6))
-card(hp+V((-.25,-.1,.15)),.34*S,(lambda f_:np.dstack((np.ones((N,N)),.25+.6*f_,.04+.5*f_**2,soft(.0,1,f_)**1.3*.9)))(np.clip((1-rr/(.62+.30*cloud(77)))*1.6,0,1)),2.6); fl=bpy.data.lights.new("f","POINT"); fl.energy=260; fl.color=(1,.45,.12); fl.shadow_soft_size=.4; o=bpy.data.objects.new("f",fl); sc.collection.objects.link(o); o.location=hp+V((-.6,-.7,.4))
+card(hp+V((.2,-.15,.15)),.34*S,(lambda f_:np.dstack((np.ones((N,N)),.25+.6*f_,.04+.5*f_**2,soft(.0,1,f_)**1.3*.9)))(np.clip((1-rr/(.62+.30*cloud(77)))*1.6,0,1)),2.6); fl=bpy.data.lights.new("f","POINT"); fl.energy=260; fl.color=(1,.45,.12); fl.shadow_soft_size=.4; o=bpy.data.objects.new("f",fl); sc.collection.objects.link(o); o.location=hp+V((.5,-.8,.4))

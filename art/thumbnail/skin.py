@@ -10,7 +10,8 @@ def paint(objs,folder,name,sat=1.05,val=1.0):
     g=None
     if os.path.exists(T+f"{name}_Eye.png"): g=bpy.data.materials.new(name+" eye"); g.use_nodes=True; q=g.node_tree.nodes["Principled BSDF"]; q.inputs["Roughness"].default_value=.08; g.node_tree.links.new(img(g.node_tree,"Eye","sRGB"),q.inputs["Base Color"])
     w=bpy.data.materials.new(name+" glow"); w.use_nodes=True; q=w.node_tree.nodes["Principled BSDF"]; q.inputs["Base Color"].default_value=(.8,.95,1,1); q.inputs["Emission Color"].default_value=(.62,.88,1,1); q.inputs["Emission Strength"].default_value=14
+    k=bpy.data.materials.new(name+" mouth"); k.use_nodes=True; q=k.node_tree.nodes["Principled BSDF"]; q.inputs["Roughness"].default_value=.3; i=k.node_tree.nodes.new("ShaderNodeTexImage"); i.image=bpy.data.images.load(A+"agents/Mouth.png",check_existing=True); k.node_tree.links.new(i.outputs[0],q.inputs["Base Color"])
     for o in objs:
         if o.type!="MESH": continue
         n=o.name.split("PlayerBase_")[-1]
-        for i,x in enumerate(list(o.data.materials)): o.data.materials[i]=w if n.startswith("Glow") else g if n.startswith("Eye") and g else m
+        for i,x in enumerate(list(o.data.materials)): o.data.materials[i]=w if n.startswith("Glow") else k if n.startswith("Mouth") else g if n.startswith("Eye") and g else m

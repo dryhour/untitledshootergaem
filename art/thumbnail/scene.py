@@ -1,11 +1,11 @@
-"""The sniper thumbnail: Jumper prone on Nuked Town's catwalk, the bullet on its way to Sailor, Recruit raising his flame wall behind.
+"""The sniper thumbnail: Jumper prone on Nuked Town's catwalk, the bullet on its way to Sailor, who runs and looks back at it; Recruit's flame wall behind.
    nice -n 19 blender -b ../towers/towers.blend -t 4 --python scene.py -- out.png width samples [save.blend]      (NOFX=1: people and map only)
 Everything of a person is in metres in its own space (facing -Y); the map is in studs. fx.py holds the shot, the electricity and the fire."""
 import bpy,sys,os,math,random
 import numpy as np
 from mathutils import Vector as V,Matrix,noise
 from bpy_extras.object_utils import world_to_camera_view as wcv
-H=os.path.dirname(os.path.abspath(__file__))+"/"; sys.path.insert(0,H); import gun,skin,pose
+H=os.path.dirname(os.path.abspath(__file__))+"/"; sys.path.insert(0,H); import gun,skin,pose,scared
 a=sys.argv[sys.argv.index("--")+1:]; out,width,samples=a[0],int(a[1]),int(a[2]); S=3.483333; sc=bpy.context.scene; random.seed(11); rnd=random.uniform
 up=lambda:bpy.context.view_layer.update()
 def ground(x,y,z=20): return sc.ray_cast(bpy.context.evaluated_depsgraph_get(),V((x,y,z)),V((0,0,-1)))[1].z
@@ -14,10 +14,10 @@ for i in bpy.data.images:
     if os.path.exists(f): i.filepath=f; i.reload()
 [bpy.data.objects.remove(o) for o in list(bpy.data.objects) if o.type in("LIGHT","CAMERA")]
 # ---------------------------------------------------------------- places: Mid, below the catwalk ("heaven")
-C=V((-2.4,335.4,1+1.12*S)); YAW=22; PITCH=10.5; FOV=64; F=1.0
+C=V((-6.3,334.6,1+1.06*S)); YAW=9; PITCH=12; ROLL=-6; FOV=66; F=1.0
 def spot(bear,d,z=F): b=math.radians(bear-YAW); return V((C.x+math.sin(b)*d*S,C.y+math.cos(b)*d*S,z))
-JP=V((-14.4,349.6,9.30)); TP=spot(10,1.66); AP=spot(27.5,5.6)
-cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); sc.collection.objects.link(cam); sc.camera=cam; cam.location=C; cam.rotation_euler=(math.radians(90+PITCH),0,math.radians(YAW)); cam.data.angle=math.radians(FOV); cam.data.clip_start=.05; cam.data.clip_end=3000
+JP=V((-14.4,349.6,9.30)); TP=spot(15.8,1.55); AP=spot(-1.5,6.6)
+cam=bpy.data.objects.new("Cam",bpy.data.cameras.new("Cam")); sc.collection.objects.link(cam); sc.camera=cam; cam.location=C; cam.rotation_euler=(Matrix.Rotation(math.radians(YAW),3,"Z")@Matrix.Rotation(math.radians(90+PITCH),3,"X")@Matrix.Rotation(math.radians(ROLL),3,"Z")).to_euler(); cam.data.angle=math.radians(FOV); cam.data.clip_start=.05; cam.data.clip_end=3000
 sc.render.resolution_x=width; sc.render.resolution_y=width*9//16; sc.render.resolution_percentage=100
 def person(blend,name,at,face):
     """an agent's rig under an empty that stands at `at` looking along `face`"""
@@ -27,10 +27,12 @@ def person(blend,name,at,face):
         if o.parent is None: o.parent=e
     e.location=at; e.scale=(S,)*3; e.rotation_euler=(0,0,math.atan2(face.x,-face.y)); up(); return e,ao,ms
 flat=lambda v:V((v.x,v.y,0)).normalized()
-# ---------------------------------------------------------------- the one about to be hit: just standing there
-toC=flat(C-TP); face=Matrix.Rotation(math.radians(14),3,"Z")@toC; te,ta,tm=person("water/sailor.blend","Target",TP,face); skin.paint(tm,"water","Sailor"); q=pose.Pose(ta)
-q.turn("pelvis","Y",2); q.turn("spine_02","Z",-4); q.turn("neck_01","Z",-6); q.turn("head","Z",-9); q.turn("head","X",3)
-for s_,k in(("_l",1),("_r",-1)): q.reach("upperarm"+s_,"lowerarm"+s_,"hand"+s_,(k*.245,-.11,.915),(k*.05,1,0),(0,1,0)); q.hand(s_,(k*-.10,-.25,-1),(k*-1,.1,0)); q.curl(s_,(14,20,12))
+# ---------------------------------------------------------------- the one about to be hit: running for it, looking back at the bullet
+toC=flat(C-TP); face=Matrix.Rotation(math.radians(34),3,"Z")@toC; te,ta,tm=person("water/sailor.blend","Target",TP,face); scared.make(next(o for o in tm if o.name.startswith("PlayerBase_Head")),ta); tm=[o for o in sc.objects if o.type=="MESH" and o.parent==ta]; skin.paint(tm,"water","Sailor"); q=pose.Pose(ta)
+q.move("pelvis",(0,0,.93)); q.turn("pelvis","X",12); q.turn("pelvis","Z",14); q.turn("spine_01","Z",-9); q.turn("spine_02","X",5); q.turn("spine_02","Z",-13); q.turn("spine_03","Z",-14); q.turn("neck_01","Z",-15); q.turn("neck_01","X",-8); q.turn("head","Z",-20); q.turn("head","X",-6); q.turn("head","Y",6)
+q.reach("thigh_l","calf_l","foot_l",(.10,-.36,.36),(.1,-1,.55),(0,-1,0)); q.turn("foot_l","X",-14); q.reach("thigh_r","calf_r","foot_r",(-.12,.62,.30),(-.1,-1,-.5),(0,-1,0)); q.turn("foot_r","X",38)
+q.reach("upperarm_r","lowerarm_r","hand_r",(-.20,-.45,1.16),(-.75,.25,-1),(0,1,0)); q.hand("_r",(.25,-.35,.9),(1,.1,-.1)); q.curl("_r",(55,70,45),(10,25,20)); q.reach("upperarm_l","lowerarm_l","hand_l",(.36,.16,1.02),(.35,1,.25),(0,1,0)); q.hand("_l",(-.05,-.9,-.35),(-1,0,0)); q.curl("_l",(50,65,45),(10,25,20))
+[q.turn(b,"Z",-14) for b in("eye_l","eye_r") if b in q.P]
 hd=ta.matrix_world@q.at("head"); hit=hd+V((0,0,.085*S))
 # ---------------------------------------------------------------- Jumper, flat on the edge of the catwalk, facing us
 BIG=1.5; d=flat(hit-JP); je,ja,jm=person("jumper/jumper.blend","Jumper",JP,d); je.scale=(S*BIG,)*3; up(); skin.paint(jm,"jumper","Jumper"); p=pose.Pose(ja)
@@ -46,7 +48,7 @@ e1=p.reach("upperarm_r","lowerarm_r","hand_r",G(-.036,.088,-.062),(-1,.1,-.75),(
 e2=p.reach("upperarm_l","lowerarm_l","hand_l",G(.066,-.245,-.066),(1,.1,-.75),(0,1,0)); p.hand("_l",D(-.62,-.78,.06),D(.05,-.05,1)); p.curl("_l",(28,42,30),(-12,-8,-5)); print("ARMS miss",round(e1,3),round(e2,3))
 for s_,k in(("_l",1),("_r",-1)): p.reach("thigh"+s_,"calf"+s_,"foot"+s_,p.at("pelvis")+Matrix.Rotation(math.radians(OFF),3,"Z")@V((k*.24,.86,-.05)),(k*.4,0,-1),(0,-1,0))
 # ---------------------------------------------------------------- Recruit, throwing up his flame wall
-ae,aa,am=person("recruit/recruit.blend","Caster",AP,flat(V((-.75,-.55,0)))); skin.paint(am,"recruit","Recruit"); u=pose.Pose(aa)
+ae,aa,am=person("recruit/recruit.blend","Caster",AP,flat(V((.85,-.50,0)))); skin.paint(am,"recruit","Recruit"); u=pose.Pose(aa)
 u.move("pelvis",(0,0,.90)); u.turn("spine_01","X",6); u.turn("spine_03","Z",-14); u.turn("neck_01","Z",8)
 u.reach("upperarm_l","lowerarm_l","hand_l",(.20,-.60,1.42),(.4,0,-1),(0,1,0)); u.hand("_l",(.1,-.5,1),(0,-1,-.4)); u.curl("_l",(6,8,6)); u.reach("upperarm_r","lowerarm_r","hand_r",(-.38,.05,.95),(-.4,1,0),(0,1,0)); u.hand("_r",(0,-.4,-1),(1,0,0)); u.curl("_r",(50,60,40))
 u.reach("thigh_l","calf_l","foot_l",(.14,-.34,.08),(.15,-1,0),(0,-1,0)); u.reach("thigh_r","calf_r","foot_r",(-.17,.30,.08),(-.2,-1,0),(0,-1,0))
@@ -83,11 +85,11 @@ def lamp(kind,at,e,col,size=.3,look=None):
     return o
 lamp("SUN",(.75,-.30,.55),2.6,(1,.66,.42),look=(0,0,0)); W1=lambda x,y,z:te.matrix_world@V((x,y,z)); f_=flat(C-TP); s_=V((-f_.y,f_.x,0))          # s_: to the right of the picture
 lamp("AREA",hd+f_*1.3*S+s_*1.1*S+V((0,0,.55*S)),330,(1,.84,.68),1.5,hd-V((0,0,1))); lamp("AREA",hd-f_*.9*S-s_*1.0*S+V((0,0,.6*S)),620,(.32,.66,1),.9,hd); lamp("AREA",hd-f_*1.0*S+s_*1.1*S+V((0,0,.3*S)),700,(1,.45,.14),.9,hd)
-jh=J("head"); [lamp("AREA",WA+(WB-WA)*k_+V((0,0,3.2))+f_*.6,1500,(1,.42,.10),3,WA+(WB-WA)*k_+V((0,0,3))+f_*9) for k_ in(.15,.5,.85)] if "WA" in globals() else None; lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
+lamp("AREA",hd+f_*1.0*S-s_*1.0*S+V((0,0,.1*S)),170,(.75,.88,1),.6,hd); [setattr(o,"visible_glossy",False) for o in sc.objects if o.type=="LIGHT" and o.data.type=="AREA"]; jh=J("head"); [lamp("AREA",WA+(WB-WA)*k_+V((0,0,3.2))+f_*.6,850,(1,.42,.10),3,WA+(WB-WA)*k_+V((0,0,3))+f_*9) for k_ in(.15,.5,.85)] if "WA" in globals() else None; lamp("POINT",jh+V((1.2,-.6,2.4)),420,(.35,.68,1),.5); lamp("POINT",jh+V((-2.5,1.5,3.2)),520,(.30,.62,1),.5)
 sc.render.engine="CYCLES"; c=sc.cycles; c.samples=samples; c.use_denoising=True; c.max_bounces=5; c.transparent_max_bounces=24; c.sample_clamp_indirect=4; c.use_adaptive_sampling=True; c.adaptive_threshold=.02; sc.render.use_persistent_data=False
 sc.view_settings.view_transform="AgX"; sc.view_settings.look="AgX - High Contrast"; sc.view_settings.exposure=.5
-cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=2.6
-sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); t.links.new(g.outputs[0],co.inputs[0])
+cam.data.dof.use_dof=True; cam.data.dof.focus_distance=(hd-C).length; cam.data.dof.aperture_fstop=1.8
+sc.use_nodes=True; t=sc.node_tree; t.nodes.clear(); rl=t.nodes.new("CompositorNodeRLayers"); g=t.nodes.new("CompositorNodeGlare"); g.glare_type="BLOOM"; g.quality="HIGH"; g.threshold=2.2; g.size=6; g.mix=-.62; t.links.new(rl.outputs[0],g.inputs[0]); co=t.nodes.new("CompositorNodeComposite"); el=t.nodes.new("CompositorNodeEllipseMask"); el.x,el.y,el.mask_width,el.mask_height=.54,.60,.86,.84; bl=t.nodes.new("CompositorNodeBlur"); bl.filter_type="FAST_GAUSS"; bl.size_x=bl.size_y=width//5; t.links.new(el.outputs[0],bl.inputs[0]); mr=t.nodes.new("CompositorNodeMapRange"); mr.inputs[3].default_value=.42; t.links.new(bl.outputs[0],mr.inputs[0]); vg=t.nodes.new("CompositorNodeMixRGB"); vg.blend_type="MULTIPLY"; t.links.new(g.outputs[0],vg.inputs[1]); t.links.new(mr.outputs[0],vg.inputs[2]); t.links.new(vg.outputs[0],co.inputs[0])      # darker toward the corners
 sc.render.image_settings.file_format="PNG"; sc.render.filepath=out
 for n_,q_ in(("head",hd),("jumper",J("head")),("muzzle",mz),("caster",aa.matrix_world@u.at("head"))): w_=wcv(sc,cam,q_); print("AT",n_,round(w_.x,3),round(1-w_.y,3),round(w_.z/S,2))
 if len(a)>3: bpy.ops.wm.save_as_mainfile(filepath=a[3],copy=True)
