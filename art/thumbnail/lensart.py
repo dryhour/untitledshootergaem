@@ -17,8 +17,8 @@ def make(D):
             for k in(.12,.21,.30,.39): bar(np.abs(q)-k,3.6,np.abs(p)<.017)
         a=a*(1-line*.93)[...,None]; dot=np.clip(5*u-r*N/2+.5,0,1)[...,None]; return a*(1-dot)+np.array((2.6,.10,.05))*dot
     save(D+"lens_plain.exr",finish(a))
-    b=np.clip(blur(m,5.5*u)*1.0,0,1); near=np.clip((blur(m,3.8*u)-.03)/.22,0,1); edge=near*(1-m); halo=np.clip(blur(m,16*u)*1.25,0,1)*(1-m); inner=np.clip(1-blur(m,4*u),0,1)*m*1.5
-    red=np.array((3.2,.045,.03)); h=a*(1-edge[...,None]*.96)+red*edge[...,None]+red*.42*halo[...,None]**1.4*(1-edge[...,None]); h=h*(1-(m*.12+np.clip(inner,0,1)*.40)[...,None])+red*.55*(m*.12+np.clip(inner,0,1)*.52)[...,None]; save(D+"lens_red.exr",finish(h)); print("LENS art done")
+    b=np.clip(blur(m,5.5*u)*1.0,0,1); near=np.clip((blur(m,3.8*u)-.03)/.22,0,1); edge=near*(1-m); halo=np.clip(blur(m,16*u)*1.25,0,1)*(1-m)
+    red=np.array((3.2,.045,.03)); h=a*(1-edge[...,None]*.96)+red*edge[...,None]+red*.42*halo[...,None]**1.4*(1-edge[...,None]); save(D+"lens_red.exr",finish(h)); print("LENS art done")
 def merge(D,box):
     """main_red.exr was only rendered around the scope (box: x0,x1,y0,y1 as Blender counts them): the rest comes from main_plain.exr"""
     a,n=load(D+"main_plain.exr"); b,k=load(D+"main_red.exr"); assert n==k; a=a.copy(); H,W=a.shape[:2]; x0,x1,y0,y1=[int(v) for v in(box[0]*W+2,box[1]*W-2,(1-box[3])*H+2,(1-box[2])*H-2)]; a[y0:y1,x0:x1]=b[y0:y1,x0:x1]
