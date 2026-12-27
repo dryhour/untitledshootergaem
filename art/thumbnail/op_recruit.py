@@ -6,7 +6,7 @@ from opkit import *
 import m4,ak,scar
 OUT,width,samples=sys.argv[-3],int(sys.argv[-2]),int(sys.argv[-1]); town()
 ex,ey,eh,yaw,pit,roll,fov=num("EYE","-131,371,1.12,45,1.2,-2,62"); eye=Eye(ex,ey,eh,yaw,pit,roll,fov); at,toE=eye.at,eye.to
-R_=num("REC","-.08,3.1"); F_=num("FOE","1.66,3.7"); J_=num("JUM","-2.50,4.8"); Z_=num("ZEM","-1.00,4.35"); RP,FP,JP,ZP=[at(*q[:2]) for q in(R_,F_,J_,Z_)]; turned=lambda v,a:Matrix.Rotation(math.radians(a),3,"Z")@flat(v)
+R_=num("REC","-.08,3.1"); F_=num("FOE","1.66,3.7"); J_=num("JUM","-2.50,4.8"); Z_=num("ZEM","-1.00,4.35"); RP,FP,JP,ZP=[at(*q[:2]) for q in(R_,F_,J_,Z_)]
 curl=dict(index=(14,20,14),middle=(20,28,18),ring=(26,34,22),pinky=(18,26,16))
 # ---------------------------------------------------------------- Reaper: hit in the chest, off his feet
 fe,fa,fm_=person("reaper/out/Reaper_Game.fbx","Reaper",FP,turned(RP-FP,float(E_("FOET","30")))); skin.paint(fm_,"reaper","Reaper",1.05,1.35); q=pose.Pose(fa); LB=float(E_("LEAN","-46"))
@@ -17,14 +17,9 @@ for b in q.P:      # cloak and hair stay behind while he goes down
     if b.name.startswith("swing_") and b.name.endswith("_a"): q.turn(b.name,"X",{"loc":-26}.get(b.name.split("_")[1],-12))
 FW=lambda b:fa.matrix_world@q.at(b); hit=fa.matrix_world@(q.at("spine_03")+Matrix.Rotation(math.radians(LB+25),3,"X")@V((-.03,-.17,.04)))
 fg=ak.build(); fg.scale=(S,)*3; fg.location=FW("hand_r")+(at(0,0)-at(0,0))+V((0,0,float(E_("DROPZ",".50"))*S))+eye.r*float(E_("DROPX",".34"))*S-eye.f*.12*S; fg.rotation_euler=[math.radians(v) for v in num("DROP","38,24,70")]
-# ---------------------------------------------------------------- one of ours, running with a gun at the shoulder
-def runner(blend,name,folder,p0,to,G,keys,front,blade,off,line,sat=1.0,val=1.0):
-    e,a,m=person(blend,name,p0,turned(to-p0,-blade*.45)); skin.paint(m,folder,name,sat,val); p=pose.Pose(a); s="l" if front=="l" else "r"; o="r" if s=="l" else "l"; k=1 if s=="l" else -1
-    p.move("pelvis",(0,.02,.88)); p.turn("pelvis","X",15); p.turn("pelvis","Z",blade*.4); [p.turn(b,"Z",blade*.2) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",3); p.turn("neck_01","Z",-blade*.3); p.turn("neck_01","X",-9); p.turn("head","Z",-blade*.3); p.turn("head","X",-9); p.turn("head","Y",-7)
-    p.reach(f"thigh_{s}",f"calf_{s}",f"foot_{s}",(.12*k,-.48,.14),(.12*k,-1,.25),(0,-1,0)); p.turn(f"foot_{s}","X",-14); p.reach(f"thigh_{o}",f"calf_{o}",f"foot_{o}",(-.12*k,.60,.40),(-.1*k,-1,.05),(0,-1,0)); p.turn(f"foot_{o}","X",52); p.turn(f"ball_{o}","X",-16); p.turn("clavicle_l","Z",-10)
-    g=G[0]; g.parent=e; g.location=p.at("upperarm_r")+V(off); up(); aim(g,e,to,-5,line); print(name,"arms miss",round(hold(g,e,p,"_r",keys[1],(-1,.25,-.8)),3),round(hold(g,e,p,"_l",keys[0],(.7,.1,-1)),3)); return e,a,m,p,g,g.matrix_world@G[1],g.matrix_world@G[2]
+# ---------------------------------------------------------------- the two behind him
 G=m4.build(); JU=runner("jumper/jumper.blend","Jumper","jumper",JP,hit+V((0,0,.25*S)),G,("m4 left","m4 right"),"l",-22,(.040,-.435,-.012),.042,1.05,1.05)
-sk=bpy.data.materials.new("Kalash black"); sk.use_nodes=True; b_=sk.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.030,.031,.035,1); b_.inputs["Roughness"].default_value=.5; G=ak.build12(sk); ZE=runner("scanner/scanner.blend","Zemlya","scanner",ZP,hit+V((0,0,.35*S)),(G,V((0,-.335,0)),V((-.03,.17,.02))),("left","right"),"r",-22,num("ZOFF",".040,-.62,.03"),0,1.0,1.1)
+sk=bpy.data.materials.new("Kalash black"); sk.use_nodes=True; b_=sk.node_tree.nodes["Principled BSDF"]; b_.inputs["Base Color"].default_value=(.030,.031,.035,1); b_.inputs["Roughness"].default_value=.5; G=ak.build12(sk); ZE=runner("scanner/scanner.blend","Zemlya","scanner",ZP,hit+V((0,0,.35*S)),(G,V((0,-.335,0)),V((-.03,.17,.02))),("left","k12 right"),"r",-22,num("ZOFF",".040,-.62,.03"),0,1.0,1.1)
 # ---------------------------------------------------------------- Recruit: the ball has just left his left hand, the rifle in his right
 BL=float(E_("BLADE","-26")); re_,ra,rm=person("recruit/recruit.blend","Recruit",RP,turned(hit-RP,float(E_("FACE","-34")))); skin.paint(rm,"recruit","Recruit",1.05,1.12); p=pose.Pose(ra)
 p.move("pelvis",(0,.02,.87)); p.turn("pelvis","X",16); p.turn("pelvis","Z",BL*.3); [p.turn(b,"Z",BL*.23) for b in("spine_01","spine_02","spine_03")]; p.turn("spine_02","X",4); p.turn("spine_03","X",3); hz_,hx_,hy_=num("HEAD","22,-9,-3"); p.turn("neck_01","Z",hz_*.4); p.turn("neck_01","X",hx_); p.turn("head","Z",hz_*.6); p.turn("head","X",hx_); p.turn("head","Y",hy_)
