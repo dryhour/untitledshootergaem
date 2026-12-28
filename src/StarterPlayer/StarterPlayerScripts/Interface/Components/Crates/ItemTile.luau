@@ -1,0 +1,120 @@
+-- A weapon with its skin on a card: a checkered footer with two lines, and a line in its rarity's colour. It is a button,
+-- or only a picture with `still`.
+--   ItemTile.new({ name, title, line, still, flat (see WeaponView), foot (false: only the weapon) })
+--   tile.fit(width, height, foot, words, side): how high the footer is, and how big its name. `side`: the share of the
+--     width, on the right, that the weapon has, over the footer too; without it the weapon is above the footer.
+--   tile.set(reward): the weapon, or nothing. tile.tone(color), tile.badge(text, color), tile.pick(on), tile.dim(on)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
+local WeaponView = require(script.Parent.WeaponView)
+
+local offset, scale = UDim2.fromOffset, UDim2.fromScale
+local MIDDLE = Vector2.new(0.5, 0.5)
+local ASPECT = 2 -- of the weapon's picture, which is made as big as there is room for
+local GLOW = "rbxassetid://6673021984"
+local PLAIN = Color3.fromRGB(125, 129, 137) -- the line of one without a skin
+
+local ItemTile = {}
+ItemTile.Plain = PLAIN
+
+function ItemTile.new(info: any)
+	local view = WeaponView.new(ASPECT, { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1, 1) }, info.flat)
+	Parts.aspect(ASPECT).Parent = view.frame
+	local light = New "ImageLabel" { -- behind the weapon, so that a dark one can be seen
+		Name = "Light",
+		Image = GLOW,
+		ImageTransparency = 0.72,
+		AnchorPoint = MIDDLE,
+		Position = scale(0.5, 0.5),
+		Size = scale(1.5, 1.9),
+		ZIndex = 0,
+	}
+	local room = Kit.holder("Room", { ZIndex = 4, light, view.frame })
+	local title = Kit.text(17, { Name = "Title", Text = info.title, TextTruncate = Enum.TextTruncate.AtEnd })
+	local line = Kit.text(14, { Name = "Line", Text = info.line, TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
+	local words = Kit.holder("Words", { Size = scale(1, 1), title, line })
+	local foot = Kit.foot(56)
+	words.Parent = foot
+	local wash = Kit.wash(PLAIN, 0.2)
+	local bar = New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), BackgroundColor3 = PLAIN, ZIndex = 5 }
+	local badge = Kit.text(14, {
+		Name = "Badge",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = scale(1, 0),
+		Size = offset(0, 24),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.15,
+		Visible = false,
+		ZIndex = 6,
+		New "UIPadding" { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) },
+	})
+	local shade = New "Frame" { Name = "Shade", Size = scale(1, 1), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.45, Visible = false, ZIndex = 7 }
+	local edge, rim = Kit.rim(1)
+	edge.ZIndex = 8
+	local spec: { [any]: any } = {
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.45,
+		ClipsDescendants = true,
+		wash,
+		Kit.checks(0.94),
+		foot,
+		bar,
+		room,
+		badge,
+		shade,
+		edge,
+	}
+	foot.Visible, bar.Visible = info.foot ~= false, info.foot ~= false
+	local place: Frame, button: TextButton? = nil, nil
+	if info.still then
+		spec.Name = info.name or "Item"
+		place = New "Frame" (spec)
+	else
+		place, button = Kit.pressable(info.name or "Item", spec)
+		Button.animate(button)
+	end
+	local tile = { frame = place, button = button :: any, title = title, line = line }
+
+	function tile.fit(width: number, height: number, high: number, size: number, side: number?)
+		place.Size = offset(width, height)
+		foot.Size = UDim2.new(1, 0, 0, high)
+		local thick, inset = if size < 14 then 3 else 4, if size < 14 then 7 else 14
+		bar.Size = UDim2.new(1, 0, 0, thick)
+		words.Position, words.Size = offset(inset, 0), UDim2.new(if side then 1 - side * 0.72 else 1, -inset * 2, 1, -thick)
+		title.TextSize, line.TextSize = size, math.max(math.round(size * 0.8), 9)
+		title.Position, title.Size = scale(0, 0.1), scale(1, 0.46)
+		line.Position, line.Size = scale(0, 0.54), scale(1, 0.36)
+		badge.TextSize, badge.Size = if size < 14 then 10 else 14, offset(0, if size < 14 then 16 else 24)
+		if high == 0 and not side then
+			room.Position, room.Size = scale(-0.08, 0), scale(1.16, 1)
+		elseif side then
+			room.Position, room.Size = UDim2.new(1 - side, 0, 0, 5), UDim2.new(side, -8, 1, -thick - 10)
+		else
+			room.Position, room.Size = offset(8, 6), UDim2.new(1, -16, 1, -high - 10)
+		end
+	end
+	function tile.set(reward: any)
+		view.set(reward)
+	end
+	function tile.tone(color: Color3?)
+		bar.BackgroundColor3, wash.BackgroundColor3 = color or PLAIN, color or PLAIN
+	end
+	function tile.badge(text: string?, color: Color3?)
+		badge.Visible = text ~= nil
+		badge.Text, badge.TextColor3 = text or "", color or Parts.White
+	end
+	function tile.pick(on: boolean)
+		rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.6, if on then 4 else 1
+	end
+	function tile.dim(on: boolean)
+		shade.Visible = on
+	end
+	return tile
+end
+
+return ItemTile

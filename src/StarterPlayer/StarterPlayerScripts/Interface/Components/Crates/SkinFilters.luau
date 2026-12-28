@@ -1,17 +1,17 @@
 -- The bar over the player's skins that picks which are shown: by name, case, rarity and pack.
---   SkinFilters.new(props, layer, changed) -> { frame, matches(id), active(), clear() }: `props` are the bar's own, `layer` is
---   what a list of choices opens over, and changed() is called when what is picked changes. `id` is a skin's (Skins).
+--   SkinFilters.new(props, layer, changed) -> { frame, fit(width, height, small), matches(id), active(), clear(), search(text),
+--   words() }: `props` are the bar's own, `layer` is what a list of choices opens over, and changed() is called when what is
+--   picked changes. `id` is a skin's (Skins). clear() leaves the words typed as they are; search() types others.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
-local Style = require(script.Parent.Style)
 
 local SkinFilters = {}
 
-SkinFilters.HEIGHT = 40
-local SEARCH, CLEAR, GAP = 290, 90, 10 -- how wide the box to type in is, and the button that clears it all
-local ROW = 34 -- how high each choice is
+local SEARCH = 0.31 -- of the bar's width: the box to type in. The lists share the rest
 local MOST = 8 -- choices seen at once: the rest are scrolled to
 
 type Choice = { name: string, color: Color3?, has: (number) -> boolean }
@@ -94,43 +94,12 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 	local picked: { [string]: Choice } = {} -- by the list's title
 	local drawn: { () -> () } = {} -- draws each list's button again
 
-	local bar = New "Frame" { Name = "Filters", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, SkinFilters.HEIGHT) }
+	local bar = Kit.holder("Filters", {})
 	for key, value in props do
 		bar[key] = value
 	end
-
-	local box = New "TextBox" {
-		Name = "Search",
-		Size = UDim2.new(0, SEARCH, 1, 0),
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.4,
-		Text = "",
-		PlaceholderText = "SEARCH BY NAME",
-		PlaceholderColor3 = Style.Soft,
-		ClearTextOnFocus = false,
-		FontFace = Parts.Bold,
-		TextSize = 14,
-		TextColor3 = Parts.White,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = bar,
-		New "UIPadding" { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) },
-		New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.6, LineJoinMode = Enum.LineJoinMode.Miter },
-	}
-	local lists = New "Frame" {
-		Name = "Lists",
-		Position = UDim2.fromOffset(SEARCH + GAP, 0),
-		Size = UDim2.new(1, -SEARCH - CLEAR - GAP * 2, 1, 0),
-		BackgroundTransparency = 1,
-		Parent = bar,
-	}
-	local clear = Style.button("CLEAR", false, {
-		Name = "Clear",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0, CLEAR, 1, 0),
-		Parent = bar,
-	})
+	local box = Kit.search("SEARCH BY NAME", { Parent = bar })
+	local small = false
 
 	local function active(): boolean
 		return #words > 0 or next(picked) ~= nil
@@ -139,12 +108,12 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		for _, draw in drawn do
 			draw()
 		end
-		clear.TextTransparency = if active() then 0 else 0.6
 		changed()
 	end
 
 	-- The list of choices under a button, over the rest of the page. Pressing anywhere else closes it.
-	local function open(button: GuiButton, all: string, title: string, list: { Choice })
+	local function open(button: GuiObject, all: string, title: string, list: { Choice })
+		local ROW = if small then 26 else 36 -- how high each choice is
 		local scale = layer:FindFirstChildOfClass("UIScale")
 		local zoom = if scale then scale.Scale else 1
 		local at = (button.AbsolutePosition - layer.AbsolutePosition) / zoom
@@ -165,9 +134,9 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		local rows = New "ScrollingFrame" {
 			Name = "Rows",
 			Position = UDim2.fromOffset(at.X, at.Y + size.Y + 4),
-			Size = UDim2.fromOffset(size.X, math.min(#list + 1, MOST) * ROW),
+			Size = UDim2.fromOffset(math.max(size.X, 112), math.min(#list + 1, MOST) * ROW),
 			CanvasSize = UDim2.fromOffset(0, (#list + 1) * ROW),
-			BackgroundColor3 = Color3.fromRGB(18, 20, 24),
+			BackgroundColor3 = Kit.Bar,
 			BackgroundTransparency = 0.04,
 			ScrollBarThickness = 5,
 			Parent = cover,
@@ -180,8 +149,8 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 				Name = name,
 				LayoutOrder = order,
 				Text = name,
-				FontFace = Parts.Bold,
-				TextSize = 13,
+				FontFace = Parts.Roboto,
+				TextSize = if small then 11 else 15,
 				TextColor3 = choice and choice.color or Parts.White,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextTruncate = Enum.TextTruncate.AtEnd,
@@ -215,35 +184,47 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		end
 	end
 
-	local all = choices()
-	for order, each in all do
-		local button = Style.button(each.all, false, {
-			Name = each.title,
-			Position = UDim2.new((order - 1) / #all, if order == 1 then 0 else GAP / 2, 0, 0),
-			Size = UDim2.new(1 / #all, if order == 1 or order == #all then -GAP / 2 else -GAP, 1, 0),
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = lists,
+	local places: { { place: Frame, label: TextLabel, arrow: TextLabel } } = {}
+	for _, each in choices() do
+		local label = Kit.text(16, { Name = "Label", Text = each.all, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -36, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
+		local arrow = Kit.text(12, { Name = "Arrow", Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -12, 1, 0) })
+		local place, button = Kit.pressable(each.title, {
+			BackgroundTransparency = 0.4,
+			label,
+			arrow,
+			New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter },
 		})
-		New "UIPadding" { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 30), Parent = button }
-		Style.text(18, {
-			Name = "Arrow",
-			Text = "▼",
-			TextColor3 = Style.Soft,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(1, 6, 0.5, 0),
-			Size = UDim2.fromOffset(16, 16),
-			Parent = button,
-		})
+		place.Parent = bar
+		Button.animate(button)
 		button.Activated:Connect(function()
-			open(button, each.all, each.title, each.list)
+			open(place, each.all, each.title, each.list)
 		end)
+		table.insert(places, { place = place, label = label, arrow = arrow })
 		table.insert(drawn, function()
 			local choice = picked[each.title]
-			button.Text = if choice then choice.name else each.all
-			button.TextColor3 = choice and choice.color or Parts.White
+			label.Text = if choice then choice.name elseif small then each.title else each.all
+			label.TextColor3 = choice and choice.color or Parts.White
 		end)
+	end
+
+	local function fit(width: number, height: number, compact: boolean)
+		small = compact
+		local gap = if small then 5 else 9
+		bar.Size = UDim2.fromOffset(width, height)
+		local first = math.floor(width * SEARCH)
+		box.Size, box.TextSize = UDim2.fromOffset(first, height), if small then 11 else 16
+		box.PlaceholderText = if small then "SEARCH" else "SEARCH BY NAME"
+		local each = (width - first) / #places - gap
+		for order, list in places do
+			list.place.Position = UDim2.fromOffset(math.floor(first + gap + (order - 1) * (each + gap)), 0)
+			list.place.Size = UDim2.fromOffset(math.floor(each), height)
+			list.label.TextSize, list.arrow.TextSize = if small then 11 else 16, if small then 8 else 12
+			list.label.Position, list.label.Size = UDim2.fromOffset(if small then 7 else 14, 0), UDim2.new(1, if small then -20 else -36, 1, 0)
+			list.arrow.Size = UDim2.new(1, if small then -6 else -12, 1, 0)
+		end
+		for _, draw in drawn do
+			draw()
+		end
 	end
 
 	box:GetPropertyChangedSignal("Text"):Connect(function()
@@ -256,16 +237,15 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		update()
 	end)
 
-	local function reset()
+	local function clear()
 		table.clear(picked)
-		if box.Text ~= "" then
-			box.Text = "" -- which updates
-		else
-			update()
+		update()
+	end
+	local function search(text: string)
+		if box.Text ~= text then
+			box.Text = text -- which updates
 		end
 	end
-	clear.Activated:Connect(reset)
-	clear.TextTransparency = 0.6
 
 	-- Whether a skin is one of those picked. Its name has its condition and its weapon in it too.
 	local function matches(id: number): boolean
@@ -283,7 +263,17 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		return true
 	end
 
-	return { frame = bar, matches = matches, active = active, clear = reset }
+	return {
+		frame = bar,
+		fit = fit,
+		matches = matches,
+		active = active,
+		clear = clear,
+		search = search,
+		words = function(): string
+			return box.Text
+		end,
+	}
 end
 
 return SkinFilters

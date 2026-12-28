@@ -35,6 +35,8 @@ local gui: ScreenGui? = nil
 local shades: ScreenGui
 local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame
 local listeners: { () -> () } = {}
+local goBack: (() -> ())? = nil -- what the header's button does, while it has one
+local tall = 60 -- the header
 
 local function arrange()
 	local screen = (gui :: ScreenGui).AbsoluteSize
@@ -60,9 +62,9 @@ local function arrange()
 	local y = top + high + (if small then 20 else 30)
 	Stage.top = y
 	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 52 else RAIL))
-	local tall = if small then 36 else 60
+	tall = if small then 36 else 60
 	header.frame.Position, header.frame.Size = UDim2.fromOffset(edge, y), UDim2.fromOffset(wide, tall)
-	header.title.TextSize, header.note.TextSize = if small then 23 else 38, if small then 17 else 26
+	header.fit(tall, small, goBack ~= nil)
 	local from = y + tall + (if small then 6 else 10)
 	window.Position = UDim2.fromOffset(edge, from)
 	local deep = math.floor(Stage.height - from - (if small then 8 else 28))
@@ -94,13 +96,15 @@ function Stage.place(page: GuiObject)
 	page.Size = UDim2.fromOffset(math.floor(at.width * size), math.floor(at.height * size))
 end
 
--- The window, with what it says over it; nil for the home page, which has none.
-function Stage.window(title: string?, note: string?)
+-- The window, with what it says over it; nil for the home page, which has none. With `back`, a button that does that.
+function Stage.window(title: string?, note: string?, back: (() -> ())?)
 	local on = title ~= nil
 	window.Visible, Stage.header.frame.Visible = on, on
 	dark.Visible, side.Visible = on, not on
 	if title then
 		Stage.header.title.Text, Stage.header.note.Text = title, note or ""
+		goBack = back
+		Stage.header.fit(tall, Stage.small, back ~= nil)
 	end
 end
 
@@ -132,6 +136,11 @@ function Stage.build(): (ScreenGui, ScreenGui)
 	end
 	Stage.nav = NavBar.new(LEFT, RIGHT)
 	Stage.header = Kit.header()
+	Stage.header.back.Activated:Connect(function()
+		if goBack then
+			goBack()
+		end
+	end)
 	window = Kit.panel({ Name = "Window", Visible = false })
 	Stage.header.frame.Visible = false
 	Stage.body = Kit.holder("Body", { Size = UDim2.fromScale(1, 1), ZIndex = 2 })

@@ -1,154 +1,263 @@
--- One crate, in the shop (what it costs) or among the player's own (how many, and Open).
---   CrateCard.new(crate, { owned: boolean, buy, buyRobux, open, odds }) -> { frame, count(n), allowed(bool), robux(price), refuse() }
+-- One case on the cases' page: what it looks like, what it costs, three of the skins in it, and the buttons.
+--   CrateCard.new(crate, { buy, buyRobux, open, inside }) -> { frame, fit(width, height, small), count(n), allowed(bool),
+--   robux(price), refuse() }. The main button buys one, or opens one while they have any.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
+local Config = require(Shared:WaitForChild("CrateConfig")) :: any
+local CrateView = require(script.Parent.CrateView)
+local ItemTile = require(script.Parent.ItemTile)
+local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
-local CrateView = require(script.Parent.CrateView)
-local Style = require(script.Parent.Style)
+local Rarities = require(Shared:WaitForChild("Rarities")) :: any
+local Skins = require(Shared:WaitForChild("Skins")) :: any
+
+local offset, scale = UDim2.fromOffset, UDim2.fromScale
 
 local CrateCard = {}
 
 local ROBUX = utf8.char(0xE002)
-local HOVER = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local SAMPLES = 3
+
+-- What its knives are like, in a few words.
+local function knifeWords(crate: any): string
+	if not crate.Knives then
+		return "NO KNIVES IN THIS ONE"
+	end
+	local names = {}
+	for _, id in crate.Knives.Wraps do
+		table.insert(names, string.upper(Skins.Wraps[id].Name))
+	end
+	if #names == 0 then
+		return "KNIVES IN THE SAME SKINS"
+	end
+	local last = table.remove(names)
+	return (if #names > 0 then `{table.concat(names, ", ")} OR {last}` else last) .. " KNIVES"
+end
+
+-- The rarest of what is in it: its best wraps on guns, and a knife in place of the last if it has any.
+local function samples(crate: any): { any }
+	local drops = table.clone(crate.Wraps)
+	table.sort(drops, function(a, b)
+		local first, second = Rarities[Skins.Wraps[a.Id].Rarity].Order, Rarities[Skins.Wraps[b.Id].Rarity].Order
+		return first > second or first == second and a.Id < b.Id
+	end)
+	local shown = {}
+	for i = 1, SAMPLES do
+		local drop = drops[math.min(i, #drops)]
+		local gun = crate.Guns[(drop.Id * 5 + i) % #crate.Guns + 1]
+		if Skins.Weapons[gun].Knife then
+			gun = crate.Guns[1]
+		end
+		shown[i] = Skins.id(gun, drop.Id)
+	end
+	local knives = crate.Knives
+	if knives then
+		shown[SAMPLES] = Skins.id(knives.Ids[(crate.Points // 500) % #knives.Ids + 1], knives.Wraps[1] or drops[1].Id)
+	end
+	return shown
+end
 
 function CrateCard.new(crate: any, actions: { [string]: any })
-	local view = CrateView.new(crate, {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, 86),
-		Size = UDim2.new(1, -20, 0, 160),
-		ZIndex = 2,
+	local view = CrateView.new(crate, { AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.5), Size = scale(1.32, 1.32) }) -- (the card cuts off what is empty round it)
+	Parts.aspect(1.15).Parent = view.frame
+	local picture = Kit.holder("Picture", { ZIndex = 2, view.frame })
+	local press = New "TextButton" { Name = "Look", Text = "", AutoButtonColor = false, Selectable = false, BackgroundTransparency = 1, Size = scale(1, 1), ZIndex = 3, Parent = picture }
+	press.Activated:Connect(actions.inside)
+
+	local name = Kit.text(30, { Name = "Title", Text = crate.Name })
+	local price = Kit.text(20, { Name = "Price", Text = `{Kit.comma(crate.Points)} SP`, TextXAlignment = Enum.TextXAlignment.Right })
+	local foot = Kit.foot(64)
+	foot.AnchorPoint = Vector2.zero
+	local words = New "Frame" { Name = "Words", BackgroundTransparency = 1, Size = scale(1, 1), Parent = foot, name, price }
+	local about = Kit.text(17, { Name = "About", Text = string.match(crate.Description, "^[^%.]+%.") or crate.Description, TextColor3 = Color3.fromRGB(214, 217, 222), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3 })
+	about.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
+	local knives = Kit.text(15, {
+		Name = "Knives",
+		Text = knifeWords(crate),
+		TextColor3 = if crate.Knives then Rarities.Mythic.Color else Kit.Soft,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 3,
 	})
-	local badge = Style.text(13, {
+	local tiles = {}
+	for i, id in samples(crate) do
+		local tile = ItemTile.new({ name = "Sample", foot = false, still = true, flat = true })
+		tile.set(Config.describe({ Type = "skin", Id = id, Chance = 0 }))
+		tile.tone(Rarities[Skins.All[id].Rarity].Color)
+		tile.frame.ZIndex = 3
+		tiles[i] = tile
+	end
+	local badge = Kit.text(15, {
 		Name = "Badge",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 10),
-		Size = UDim2.fromOffset(0, 24),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Style.Good,
-		BackgroundTransparency = 0.1,
+		BackgroundColor3 = Parts.White,
+		BackgroundTransparency = 0,
 		TextColor3 = Parts.Black,
-		TextXAlignment = Enum.TextXAlignment.Center,
+		AutomaticSize = Enum.AutomaticSize.X,
 		Visible = false,
 		ZIndex = 4,
-		New "UIPadding" { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) },
+		New "UIPadding" { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) },
 		New "UIScale" {},
 	})
+	local inside, main = Kit.button("SEE WHAT'S INSIDE", false, 18), Kit.button("", true, 21)
+	inside.button.Activated:Connect(actions.inside)
+	inside.frame.ZIndex, main.frame.ZIndex = 4, 4
+	local robux: any = nil
+	if crate.ProductId ~= 0 then
+		robux = Kit.button(ROBUX, false, 20)
+		robux.frame.ZIndex = 4
+		robux.button.Activated:Connect(actions.buyRobux)
+	end
+	local edge, rim = Kit.rim(4)
 	local wash = New "Frame" {
 		Name = "Wash",
-		Size = UDim2.new(1, 0, 0, 170),
+		Size = scale(1, 1),
 		BackgroundColor3 = crate.Color,
-		BackgroundTransparency = 0.72,
-		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0, 1, 1) },
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.78, 0.3, 0.55, 0.62, 1, 1, 1) },
 	}
-	local row = New "Frame" {
-		Name = "Buttons",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 14, 1, -14),
-		Size = UDim2.new(1, -28, 0, 38),
-		BackgroundTransparency = 1,
-		New "UIListLayout" {
-			FillDirection = Enum.FillDirection.Horizontal,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			HorizontalFlex = Enum.UIFlexAlignment.Fill,
-			Padding = UDim.new(0, 8),
-		},
-	}
-	local frame = Style.panel {
+	local frame: Frame = New "Frame" {
 		Name = crate.Id,
-		StrokeColor = crate.Color,
+		BackgroundColor3 = Parts.Black,
+		BackgroundTransparency = 0.45,
+		ClipsDescendants = true,
 		wash,
-		view.frame,
+		picture,
+		foot,
+		about,
+		knives,
 		badge,
-		Style.text(19, {
-			Name = "Title",
-			Text = crate.Name,
-			Position = UDim2.fromOffset(14, 172),
-			Size = UDim2.new(1, -28, 0, 24),
-		}),
-		Style.text(13, {
-			Name = "Description",
-			Text = crate.Description,
-			FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium),
-			TextColor3 = Style.Soft,
-			TextWrapped = true,
-			TextYAlignment = Enum.TextYAlignment.Top,
-			Position = UDim2.fromOffset(14, 198),
-			Size = UDim2.new(1, -28, 0, 36),
-		}),
-		row,
+		inside.frame,
+		main.frame,
+		Kit.marks(10),
+		edge,
 	}
-
-	local main: TextButton
-	local robux: TextButton? = nil
-	if actions.owned then
-		main = Style.button("OPEN", true, { Size = UDim2.new(0, 100, 1, 0), LayoutOrder = 1, Parent = row })
-		main.Activated:Connect(actions.open)
-	else
-		main = Style.button(`{crate.Points} SP`, true, { Size = UDim2.new(0, 90, 1, 0), LayoutOrder = 1, Parent = row })
-		main.Activated:Connect(actions.buy)
-		if crate.ProductId ~= 0 then
-			local button = Style.button(ROBUX, false, { Size = UDim2.new(0, 70, 1, 0), LayoutOrder = 2, Parent = row })
-			button.Activated:Connect(actions.buyRobux)
-			robux = button
-		end
+	for _, tile in tiles do
+		tile.frame.Parent = frame
 	end
-	local odds = Style.button("DROP ODDS", false, { Size = UDim2.new(0, 90, 1, 0), LayoutOrder = 3, TextSize = 13, Parent = row })
-	odds.Activated:Connect(actions.odds)
-
+	Button.animate(inside.button)
+	Button.animate(main.button)
+	if robux then
+		robux.frame.Parent = frame
+		Button.animate(robux.button)
+	end
 	frame.MouseEnter:Connect(function()
-		TweenService:Create(wash, HOVER, { BackgroundTransparency = 0.45 }):Play()
-		TweenService:Create(view.frame, HOVER, { Size = UDim2.new(1, 0, 0, 176) }):Play()
+		rim.Color, rim.Transparency = Parts.White, 0
 	end)
 	frame.MouseLeave:Connect(function()
-		TweenService:Create(wash, HOVER, { BackgroundTransparency = 0.72 }):Play()
-		TweenService:Create(view.frame, HOVER, { Size = UDim2.new(1, -20, 0, 160) }):Play()
+		rim.Color, rim.Transparency = Parts.Line, 0.5
 	end)
 
 	local card = { frame = frame }
-	local shown = 0
+	local owned, may = 0, true
+	local at = offset(0, 0)
+
+	function card.fit(width: number, height: number, small: boolean)
+		frame.Size = offset(width, height)
+		local pad, gap = if small then 8 else 24, if small then 5 else 6
+		local press1, press2 = if small then 32 else 64, if small then 26 else 48
+		local across = width - pad * 2
+		local y = height - pad - press1
+		at = offset(pad, y)
+		main.frame.Position, main.frame.Size = at, offset(if robux then across * 0.62 else across, press1)
+		main.label.TextSize = if small then 14 else 21
+		if robux then
+			robux.frame.Position, robux.frame.Size = offset(pad + across * 0.62 + gap, y), offset(across * 0.38 - gap, press1)
+			robux.label.TextSize = if small then 13 else 20
+		end
+		y -= gap + press2
+		inside.frame.Position, inside.frame.Size = offset(pad, y), offset(across, press2)
+		inside.label.TextSize = if small then 11 else 18
+		local line = if small then 32 else 64
+		-- what doesn't fit is left out: first the samples, then the words
+		local withSamples, withWords = not small and height >= 700, not small and height >= 540
+		if withSamples then
+			local each = math.floor((across - gap * 2 * (SAMPLES - 1)) / SAMPLES)
+			local tall = math.floor(each * 1.15)
+			y -= 34 + tall
+			for i, tile in tiles do
+				tile.frame.Position = offset(pad + (i - 1) * (each + gap * 2), y)
+				tile.fit(each, tall, 0, 12)
+			end
+			y -= 6
+		else
+			y -= if small then 6 else 16
+		end
+		for _, tile in tiles do
+			tile.frame.Visible = withSamples
+		end
+		about.Visible, knives.Visible = withWords, withWords
+		if withWords then
+			y -= 44
+			knives.Position, knives.Size = offset(pad, y), offset(across, 42)
+			y -= 48
+			about.Position, about.Size = offset(pad, y), offset(across, 42)
+			y -= 20
+		end
+		y -= line
+		foot.Position, foot.Size = offset(0, y), UDim2.new(1, 0, 0, line)
+		words.Position, words.Size = offset(pad, 0), UDim2.new(1, -pad * 2, 1, 0)
+		name.TextSize, price.TextSize = if small then 17 else 30, if small then 12 else 20
+		picture.Position, picture.Size = offset(pad * 0.5, if small then 4 else 12), offset(width - pad, y - (if small then 6 else 20))
+		badge.TextSize = if small then 11 else 15
+		badge.Position, badge.Size = offset(4, if small then 16 else 40), offset(0, if small then 19 else 33)
+	end
+
+	local function draw()
+		badge.Visible = owned > 0
+		badge.Text = `YOU OWN {owned}`
+		local can = may or owned > 0
+		main.label.Text = if owned > 0 then "OPEN" elseif may then `{Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
+		main.button.BackgroundTransparency = if can then 0 else 0.6
+		if robux then
+			robux.frame.Visible = may
+		end
+	end
 
 	-- How many the player owns. The badge jumps when that goes up.
 	function card.count(count: number)
-		badge.Visible = count > 0
-		badge.Text = if actions.owned then `x{count}` else `OWNED x{count}`
-		if count > shown then
-			local scale = badge:FindFirstChildOfClass("UIScale") :: UIScale
-			scale.Scale = 1.5
-			TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		if count > owned then
+			local grow = badge:FindFirstChildOfClass("UIScale") :: UIScale
+			grow.Scale = 1.4
+			TweenService:Create(grow, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 		end
-		shown = count
+		owned = count
+		draw()
 	end
 
-	-- Whether they may buy crates at all.
+	-- Whether they may buy cases at all.
 	function card.allowed(allowed: boolean)
-		if not allowed and not actions.owned then
-			main.Text = "UNAVAILABLE"
-			main.BackgroundTransparency = 0.6
-			if robux then
-				robux.Visible = false
-			end
-		end
+		may = allowed
+		draw()
 	end
 
-	function card.robux(price: number)
+	function card.robux(amount: number)
 		if robux then
-			robux.Text = `{ROBUX} {price}`
+			robux.label.Text = `{ROBUX} {amount}`
 		end
 	end
 
 	-- The main button turns red for a moment: it couldn't be done.
 	function card.refuse()
-		main.BackgroundColor3 = Style.Bad
-		TweenService:Create(main, TweenInfo.new(0.6), { BackgroundColor3 = Parts.White }):Play()
-		local at = UDim2.new(0, 14, 1, -14)
+		main.button.BackgroundColor3 = Kit.Bad
+		TweenService:Create(main.button, TweenInfo.new(0.6), { BackgroundColor3 = Parts.White }):Play()
 		for i = 1, 6 do
-			row.Position = at + UDim2.fromOffset(if i % 2 == 0 then 6 else -6, 0)
+			main.frame.Position = at + offset(if i % 2 == 0 then 6 else -6, 0)
 			task.wait(0.035)
 		end
-		row.Position = at
+		main.frame.Position = at
 	end
 
+	main.button.Activated:Connect(function()
+		if owned > 0 then
+			actions.open()
+		elseif may then
+			actions.buy()
+		end
+	end)
+	draw()
 	return card
 end
 

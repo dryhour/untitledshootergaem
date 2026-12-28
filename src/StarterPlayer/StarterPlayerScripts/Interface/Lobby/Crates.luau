@@ -1,5 +1,6 @@
--- The crates page: the shop, the crates the player owns and opening them, and putting on the skins that came out of
--- them. The server (CrateService, EquipService) decides everything; this asks it and shows what it answered. Pages shows and hides `Crates.build()`'s frame.
+-- The cases and the locker: buying and opening cases, what is inside them, and putting on the skins that came out of
+-- them. The server (CrateService, EquipService) decides everything; this asks it and shows what it answered. Pages shows
+-- and hides `Crates.build()`'s frame.
 local ContentProvider = game:GetService("ContentProvider")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -7,74 +8,110 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
+local Stage = require(script.Parent.Stage)
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("CrateConfig")) :: any
+local Skins = require(Shared:WaitForChild("Skins")) :: any
+
+local components = script.Parent.Parent:WaitForChild("Components")
+local New = require(components:WaitForChild("New")) :: any
+local Kit = require(components:WaitForChild("Menu"):WaitForChild("Kit")) :: any
+local folder = components:WaitForChild("Crates")
+local CrateCard = require(folder:WaitForChild("CrateCard")) :: any
+local InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
+local OddsPanel = require(folder:WaitForChild("OddsPanel")) :: any
+local Opening = require(folder:WaitForChild("Opening")) :: any
+local SkinFilters = require(folder:WaitForChild("SkinFilters")) :: any
+local SkinList = require(folder:WaitForChild("SkinList")) :: any
+local SkinPage = require(folder:WaitForChild("SkinPage")) :: any
+local WeaponView = require(folder:WaitForChild("WeaponView")) :: any
+local Weapons = require(folder:WaitForChild("Weapons")) :: any
 
 local player = Players.LocalPlayer
 
 local Crates = {
 	networker = nil :: any,
 	equips = nil :: any, -- the same for EquipService
-	onTab = nil :: ((string) -> ())?, -- called with the tab that is shown now
+	onTitle = nil :: ((string) -> ())?, -- called with the tab ("shop" or "skins") when what title() says changes
 	onSkins = nil :: ((number) -> ())?, -- and with how many skins they have
+	onSell = nil :: ((number) -> ())?, -- a skin is to be sold (Market)
 }
 
-local TOP = 70 -- pixels taken by the bar along the top of the menu
-local CARD_WIDTH, CARD_HEIGHT, GAP = 290, 300, 14
-local DESIGN = Vector2.new(1040, 620) -- the room the page is drawn for; it is scaled to what there is
-local MIN_SCALE, MAX_SCALE = 0.6, 4
+local NARROW = 128 -- the least a case's card can be wide; more of them than fit are scrolled to
 
 local page: Frame? = nil
-local root: Frame, toast: TextLabel, empty: Frame
-local layer: Frame -- over the whole menu, its top bar too: the odds and the opening
-local tabs: { [string]: { button: TextButton, list: ScrollingFrame, line: Frame, top: number } } = {}
-local shopCards: { [string]: any } = {}
-local ownCards: { [string]: any } = {}
+local root: Frame
+local layer: Frame -- over the whole menu, its bar and the friends too: the lists of filters, a skin up close and the opening
+local shop: ScrollingFrame
+local find: TextBox -- in the window's header
+local inside: any, guns: any, gun: any, filters: any
+local cards: { [string]: any } = {}
+local view = "shop" -- or "inside" a case, "guns" or one "gun"
+local crateOpen: any = nil -- whose inside is shown
+local slotOpen: string? = nil -- whose skins are
+
 local owned: { [string]: number } = {}
-local skinList: any
-local skins: { [string]: number }, equipped: { [string]: number } = {}, {} -- as the server last said
+local points, allowed = 0, true
+local mine = { -- their skins, as the server last said. SkinList and SkinPage look in here
+	counts = {} :: { [number]: number }, -- how many of each
+	slots = {} :: { [string]: { number } }, -- the ones they have for each gun, by Skins.slot
+	on = {} :: { [string]: number }, -- what is on, by the same
+	total = 0,
+}
 local busy = false -- waiting for the server, or opening
 
--- These need modules only the menu place has, so they are fetched when the page is first made.
-local Config: any, New: any, Style: any, CrateCard: any, OddsPanel: any, Opening: any, SkinList: any, SkinFilters: any, InspectPanel: any
-local Skins: any, Rarities: any, WeaponView: any
-
-local toastId = 0
-local function say(text: string, color: Color3)
-	toastId += 1
-	local mine = toastId
-	toast.Text = text
-	toast.TextColor3 = color
-	toast.Visible = true
-	toast.Position = UDim2.new(0.5, 0, 1, 10)
-	TweenService:Create(toast, TweenInfo.new(0.2, Enum.EasingStyle.Quad), { Position = UDim2.new(0.5, 0, 1, -14) }):Play()
-	task.delay(3, function()
-		if toastId == mine then
-			toast.Visible = false
-		end
-	end)
+local function say(text: string)
+	Stage.news(text, 3)
 end
 
 local function drawSkins()
-	skinList.set(skins, equipped)
-	local count = 0
-	for id, copies in skins do
-		count += if Skins.slot(tonumber(id)) then copies else 0
-	end
-	tabs.skins.button.Text = `MY SKINS ({count})`
-	if Crates.onSkins then
-		Crates.onSkins(count)
+	if view == "guns" then
+		guns.draw()
+	elseif view == "gun" then
+		gun.draw()
 	end
 end
 
--- Asks for their skins again: opening a crate, or the market, can have changed them.
+local function retitle()
+	if Crates.onTitle then
+		Crates.onTitle(if view == "guns" or view == "gun" then "skins" else "shop")
+	end
+end
+
+local function setSkins(skins: { [string]: number }?, on: { [string]: number })
+	mine.on = on
+	if skins then
+		table.clear(mine.counts)
+		table.clear(mine.slots)
+		mine.total = 0
+		for key, count in skins do
+			local id = tonumber(key)
+			local slot = id and Skins.slot(id)
+			if id and slot then -- (not the starter, which is for nothing in particular)
+				mine.counts[id] = count
+				mine.slots[slot] = mine.slots[slot] or {}
+				table.insert(mine.slots[slot], id)
+				mine.total += count
+			end
+		end
+		if Crates.onSkins then
+			Crates.onSkins(mine.total)
+		end
+	end
+	drawSkins()
+	retitle()
+end
+
+-- Asks for their skins again: opening a case, or the market, can have changed them.
 local function loadSkins()
 	local equips = Crates.equips
 	if not equips then
 		return
 	end
-	local ok, mine, on = pcall(equips.fetch, equips, "ready")
-	if ok and mine then
-		skins, equipped = mine, on or {}
-		drawSkins()
+	local ok, skins, on = pcall(equips.fetch, equips, "ready")
+	if ok and skins then
+		setSkins(skins, on or {})
 	end
 end
 
@@ -88,16 +125,15 @@ local function toggleSkin(id: number)
 	local ok, on = pcall(equips.fetch, equips, "toggle", id)
 	toggling = false
 	if ok and on then
-		equipped = on
-		drawSkins()
+		setSkins(nil, on)
 	else
-		say("COULDN'T DO THAT, TRY AGAIN", Style.Bad)
+		say("COULDN'T DO THAT, TRY AGAIN")
 		loadSkins()
 	end
 end
 
 local function isOn(id: number): boolean
-	return equipped[Skins.slot(id)] == id
+	return mine.on[Skins.slot(id)] == id
 end
 
 -- Puts a skin on, if it isn't already. Returns whether it is on now.
@@ -108,82 +144,72 @@ local function equip(id: number): boolean
 	return isOn(id)
 end
 
-local function show(name: string)
-	for other, tab in tabs do
-		local on = other == name
-		tab.list.Visible = on
-		tab.line.Visible = on
-		tab.button.TextTransparency = if on then 0 else 0.45
-		if on then -- slides up into place
-			tab.list.Position = UDim2.fromOffset(0, tab.top + 20)
-			TweenService:Create(tab.list, TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, tab.top) }):Play()
-		end
-	end
+-- Goes to one of the views: a case's inside, or a gun's skins, with which.
+local function go(to: string, what: any)
+	view = to
+	crateOpen = if to == "inside" then what else nil
+	slotOpen = if to == "gun" then what else nil
+	shop.Visible = to == "shop"
+	inside.show(crateOpen)
+	guns.show(to == "guns")
+	gun.show(slotOpen)
+	find.Visible = to == "guns" and page ~= nil and page.Visible
+	-- slides up into place
+	root.Position = UDim2.fromOffset(0, 18)
+	TweenService:Create(root, TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, 0) }):Play()
+	retitle()
+end
+
+-- "shop" (the cases) or "skins" (the locker), once it is built.
+function Crates.tab(name: string)
 	if name == "skins" then
-		skinList.home()
-		drawSkins()
+		find.Text = ""
+		filters.search("")
+		filters.clear()
+		go("guns")
 		task.spawn(loadSkins)
-	end
-	if Crates.onTab then
-		Crates.onTab(name)
+	else
+		go("shop")
 	end
 end
-Crates.tab = show -- ("shop", "own" or "skins", once it is built)
+
+-- What the window says over it: the title, a note, and where its button goes back to if it has one.
+function Crates.title(): (string, string, (() -> ())?)
+	if view == "inside" then
+		local name = crateOpen.Name
+		return string.upper(string.sub(name, 1, 1)) .. string.lower(string.sub(name, 2)), `{Kit.comma(crateOpen.Points)} SP`, function()
+			go("shop")
+		end
+	elseif view == "gun" then
+		local count = 0
+		for _, id in mine.slots[slotOpen] or {} do
+			count += mine.counts[id]
+		end
+		local name = if slotOpen == Skins.KNIFE_SLOT then "Knives" else Weapons.short(Skins.Weapons[tonumber(slotOpen)].Name)
+		return name, if count == 1 then "1 skin" else `{count} skins`, function()
+			filters.clear()
+			find.Text = filters.words()
+			go("guns")
+		end
+	elseif view == "guns" then
+		return "Locker", if mine.total == 1 then "1 skin" else `{mine.total} skins`
+	end
+	return "Cases", `{#Config.List} cases`
+end
 
 local function refresh()
-	local total = 0
 	for _, crate in Config.List do
-		local count = owned[crate.Id] or 0
-		total += count
-		shopCards[crate.Id].count(count)
-		ownCards[crate.Id].count(count)
-		ownCards[crate.Id].frame.Visible = count > 0
+		cards[crate.Id].count(owned[crate.Id] or 0)
 	end
-	tabs.own.button.Text = `MY CASES ({total})`
-	empty.Visible = total == 0
+	inside.state(crateOpen and owned[crateOpen.Id] or 0, points, allowed)
 end
 
-
-local function namesOf(weapons: { number }): string
-	local names = {}
-	for _, id in weapons do
-		table.insert(names, Skins.Weapons[id].Name)
+-- How many Seige Points they have (Pages says).
+function Crates.points(amount: number)
+	points = amount
+	if page then
+		refresh()
 	end
-	return table.concat(names, ", ")
-end
-
--- What can come out of a crate, for its odds: a row for each wrap on a gun, and one for the knives.
-local function showOdds(crate: any)
-	local groups = {}
-	for _, drop in crate.Wraps do
-		local wrap = Skins.Wraps[drop.Id]
-		table.insert(groups, {
-			name = wrap.Name,
-			info = `{Config.percent(drop.Chance / #crate.Guns)} FOR EACH WEAPON`,
-			chance = Config.percent(drop.Chance),
-			rarity = Rarities[wrap.Rarity],
-			image = wrap.Image,
-		})
-	end
-	local conditions = {}
-	for _, condition in Skins.Conditions do
-		table.insert(conditions, `{condition.Name} {Config.percent(condition.Chance)}`)
-	end
-	local note = `Whatever comes out is in one of these conditions: {table.concat(conditions, ", ")}.`
-	note ..= `\n\nWeapons, each as likely as the others: {namesOf(crate.Guns)}.`
-	local knives = crate.Knives
-	if knives then
-		local last = Config.describe(crate.Rewards[#crate.Rewards])
-		table.insert(groups, {
-			name = "Any rare knife",
-			info = "ANY OF THEM, IN ANY WRAP",
-			chance = Config.percent(knives.Chance),
-			rarity = last.Rarity,
-			shown = Config.describe(crate.Rewards[#crate.Guns * #crate.Wraps + 1]),
-		})
-		note ..= `\n\nRare knives, each as likely as the others and in any of the wraps above or one that only knives get: {namesOf(knives.Ids)}.`
-	end
-	OddsPanel.show(layer, crate, groups, note)
 end
 
 -- Runs a request to the server, one at a time. Returns what it answered, or nothing if one is still going.
@@ -201,23 +227,24 @@ local function ask(self, method: string, id: string): (any, any, any, any)
 	return first, second, third, fourth
 end
 
-local function buy(self, crate: any, method: string)
+-- Returns whether it was bought.
+local function buy(self, crate: any, method: string): boolean
 	local ok, why = ask(self, method, crate.Id)
-	if ok and method == "buy" then
-		say(`{crate.Name} BOUGHT: IT'S IN MY CASES`, Style.Good)
-	elseif ok == false then
-		say(why or "TRY AGAIN IN A MOMENT", Style.Bad)
-		shopCards[crate.Id].refuse()
+	if ok == false then
+		say(why or "TRY AGAIN IN A MOMENT")
+		task.spawn(if view == "inside" then inside.refuse else cards[crate.Id].refuse)
 	end
+	return ok == true
 end
 
+-- Opens one, and buys it first if they have none.
 local function open(self, crate: any)
-	if busy then
+	if busy or (owned[crate.Id] or 0) < 1 and not buy(self, crate, "buy") then
 		return
 	end
 	local index, condition, have, left = ask(self, "open", crate.Id)
 	if not index then
-		say("COULDN'T OPEN IT, TRY AGAIN", Style.Bad)
+		say("COULDN'T OPEN IT, TRY AGAIN")
 		return
 	end
 	busy = true
@@ -231,10 +258,19 @@ local function open(self, crate: any)
 		index = index,
 		condition = condition,
 		have = have,
-		left = left,
+		small = Stage.small,
 		on = isOn(id),
 		equip = function()
 			return equip(id)
+		end,
+		next = function(): string?
+			if left > 0 then
+				return `OPEN ANOTHER ({left})`
+			end
+			return if allowed and points >= crate.Points then `OPEN ANOTHER  ·  {Kit.comma(crate.Points)} SP` else nil
+		end,
+		inspect = function(reward)
+			InspectPanel.show(layer, reward, Stage.small)
 		end,
 		done = done,
 		again = function()
@@ -244,7 +280,7 @@ local function open(self, crate: any)
 	})
 end
 
--- From the server: how many of each crate the player has.
+-- From the server: how many of each case the player has.
 function Crates.owned(_self, crates: { [string]: number })
 	owned = crates
 	if page then
@@ -255,135 +291,63 @@ end
 -- From the server: a Robux purchase arrived.
 function Crates.bought(_self, id: string)
 	if page then
-		say(`{Config.ById[id].Name} BOUGHT: IT'S IN MY CASES`, Style.Good)
+		say(`{Config.ById[id].Name} BOUGHT`)
 	end
 end
 
--- `top`: pixels over its list, for the tabs themselves and what else is there.
-local TABS = 54
-local function addTab(name: string, text: string, order: number, parent: Frame, layout: any, top: number)
-	local button = Style.button(text, false, { Size = UDim2.fromOffset(170, 40), Position = UDim2.fromOffset((order - 1) * 178, 0), TextSize = 16, Parent = parent })
-	local line = New "Frame" { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), Parent = button }
-	local list = New "ScrollingFrame" {
-		Name = name,
-		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.new(1, 0, 1, -top),
-		BackgroundTransparency = 1,
-		ScrollBarThickness = 5,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		Parent = parent,
-		layout,
-		New "UIPadding" { PaddingTop = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 60) },
-	}
-	button.Activated:Connect(function()
-		show(name)
-	end)
-	tabs[name] = { button = button, list = list, line = line, top = top }
+local function fit()
+	local size, at, small = Stage.scale, Stage.inside, Stage.small
+	for _, frame in { root, layer } do
+		(frame:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
+	end
+	root.Size = UDim2.fromOffset(at.width, at.height)
+	layer.Size = UDim2.fromScale(1 / size, 1 / size)
+	guns.fit(at.width, at.height, small)
+	gun.fit(at.width, at.height, small)
+	inside.fit(at.width, at.height, small)
+	-- the cases side by side, all of them if they fit
+	local gap, count = if small then 8 else 19, #Config.List
+	local wide = math.min(math.floor((at.width - gap * (count - 1)) / count), if small then 190 else 420)
+	local scrolls = wide < NARROW
+	wide = math.max(wide, NARROW)
+	local high = at.height - (if scrolls then 8 else 0)
+	for i, crate in Config.List do
+		local card = cards[crate.Id]
+		card.frame.Position = UDim2.fromOffset((i - 1) * (wide + gap), 0)
+		card.fit(wide, high, small)
+	end
+	shop.Size = UDim2.fromOffset(at.width, at.height)
+	shop.CanvasSize = UDim2.fromOffset(if scrolls then (wide + gap) * count - gap else 0, 0)
+	find.TextSize = if small then 11 else 17
+	find.Position = UDim2.fromScale(0.5, 0.5)
+	find.Size = UDim2.new(0, if small then 180 else 400, 0, if small then 24 else 42)
 end
 
-local function newGrid(): UIGridLayout
-	return New "UIGridLayout" { CellPadding = UDim2.fromOffset(GAP, GAP), SortOrder = Enum.SortOrder.LayoutOrder }
-end
-
--- Makes the page, hidden, in a gui of its own, and returns it. The menu's own gui draws by ZIndex alone, which would
--- mix this page's layers up with its others.
+-- Makes the page, hidden, in a gui of its own, and returns it: what is opened from it goes over the menu's top bar.
 function Crates.build(): Frame
 	if page then
 		return page
 	end
-	Config = require(ReplicatedStorage.Shared:WaitForChild("CrateConfig")) :: any
-	Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins")) :: any
-	Rarities = require(ReplicatedStorage.Shared:WaitForChild("Rarities")) :: any
-	local components = script.Parent.Parent:WaitForChild("Components")
-	New = require(components:WaitForChild("New")) :: any
-	local folder = components:WaitForChild("Crates")
-	Style = require(folder:WaitForChild("Style")) :: any
-	CrateCard = require(folder:WaitForChild("CrateCard")) :: any
-	OddsPanel = require(folder:WaitForChild("OddsPanel")) :: any
-	Opening = require(folder:WaitForChild("Opening")) :: any
-	WeaponView = require(folder:WaitForChild("WeaponView")) :: any
-	SkinList = require(folder:WaitForChild("SkinList")) :: any
-	SkinFilters = require(folder:WaitForChild("SkinFilters")) :: any
-	InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
+	root = Kit.holder("Root", { New "UIScale" {} })
+	layer = Kit.holder("Layer", { ZIndex = 2, New "UIScale" {} })
+	local frame = Kit.holder("CratesPage", { Visible = false, root })
 
-	local frame = New "Frame" {
-		Name = "CratesPage",
-		Position = UDim2.new(0, 20, 0, TOP),
-		Size = UDim2.new(1, -40, 1, -TOP - 10),
-		BackgroundTransparency = 1,
-		Visible = false,
-	}
-	local scale = New "UIScale" {}
-	root = New "Frame" {
-		Name = "Root",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		BackgroundTransparency = 1,
-		Parent = frame,
-		scale,
-	}
-	local layerScale = New "UIScale" {}
-	layer = New "Frame" { Name = "Layer", BackgroundTransparency = 1, ZIndex = 2, layerScale }
-	local grids = { newGrid(), newGrid() }
-	addTab("shop", "CASE SHOP", 1, root, grids[1], TABS)
-	addTab("own", "MY CASES (0)", 2, root, grids[2], TABS)
-	addTab("skins", "MY SKINS (0)", 3, root, New "UIListLayout" { Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder }, TABS + SkinFilters.HEIGHT + 12)
-	local filters = SkinFilters.new({ Position = UDim2.fromOffset(0, TABS), Visible = false, Parent = root }, layer, function()
-		skinList.draw()
+	find = Kit.search("SEARCH YOUR SKINS", { AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, Parent = Stage.header.frame })
+	filters = SkinFilters.new({}, layer, drawSkins)
+	find:GetPropertyChangedSignal("Text"):Connect(function()
+		filters.search(find.Text)
 	end)
-	tabs.skins.list:GetPropertyChangedSignal("Visible"):Connect(function()
-		filters.frame.Visible = tabs.skins.list.Visible
+	frame:GetPropertyChangedSignal("Visible"):Connect(function()
+		find.Visible = frame.Visible and view == "guns"
 	end)
-	skinList = SkinList.new(tabs.skins.list, toggleSkin, function(reward)
-		InspectPanel.show(layer, reward)
-	end, filters.matches, filters.active)
 
-	empty = New "Frame" {
-		Name = "Empty",
-		Size = UDim2.new(1, 0, 0, 200),
-		BackgroundTransparency = 1,
-		Style.text(18, {
-			Text = "YOU DON'T HAVE ANY CASES",
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(0, 60),
-			Size = UDim2.new(1, 0, 0, 24),
-		}),
-	}
-	local go = Style.button("GO TO THE SHOP", true, {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 100),
-		Size = UDim2.fromOffset(180, 38),
-		Parent = empty,
-	})
-	go.Activated:Connect(function()
-		show("shop")
-	end)
-	-- over the list rather than in it, where the grid would treat it as a card
-	local holder = New "Frame" { Name = "EmptyHolder", Position = UDim2.fromOffset(0, 54), Size = UDim2.new(1, 0, 0, 200), BackgroundTransparency = 1, Parent = root, empty }
-	local function holderShown()
-		holder.Visible = tabs.own.list.Visible
-	end
-	tabs.own.list:GetPropertyChangedSignal("Visible"):Connect(holderShown)
-
-	toast = Style.text(15, {
-		Name = "Toast",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Size = UDim2.fromOffset(0, 40),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.15,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Visible = false,
-		ZIndex = 15,
-		Parent = root,
-		New "UIPadding" { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) },
-	})
-
-	for order, crate in Config.List do
-		local actions = {
+	shop = New "ScrollingFrame" { Name = "Cases", BackgroundTransparency = 1, ScrollBarThickness = 4, ScrollingDirection = Enum.ScrollingDirection.X, Parent = root }
+	for _, crate in Config.List do
+		local card = CrateCard.new(crate, {
 			buy = function()
-				buy(Crates, crate, "buy")
+				if buy(Crates, crate, "buy") then
+					say(`{crate.Name} BOUGHT`)
+				end
 			end,
 			buyRobux = function()
 				buy(Crates, crate, "buyRobux")
@@ -391,58 +355,61 @@ function Crates.build(): Frame
 			open = function()
 				open(Crates, crate)
 			end,
-			odds = function()
-				showOdds(crate)
+			inside = function()
+				go("inside", crate)
+				refresh()
 			end,
-		}
-		local card = CrateCard.new(crate, actions)
-		card.frame.LayoutOrder = order
-		card.frame.Parent = tabs.shop.list
-		shopCards[crate.Id] = card
-
-		local own = CrateCard.new(crate, { owned = true, open = actions.open, odds = actions.odds })
-		own.frame.LayoutOrder = order
-		own.frame.Parent = tabs.own.list
-		ownCards[crate.Id] = own
+		})
+		card.frame.Parent = shop
+		cards[crate.Id] = card
 	end
-
-	-- the whole page is scaled to the screen, and as many cards put in a row as then fit
-	local function fit()
-		local room = frame.AbsoluteSize
-		if room.X <= 0 or room.Y <= 0 then
-			return
-		end
-		local size = math.clamp(math.min(room.X / DESIGN.X, room.Y / DESIGN.Y), MIN_SCALE, MAX_SCALE)
-		scale.Scale, layerScale.Scale = size, size
-		root.Size = UDim2.fromScale(1 / size, 1 / size)
-		layer.Size = root.Size
-		local width = room.X / size - 14
-		local columns = math.clamp(math.floor((width + GAP) / (CARD_WIDTH + GAP)), 1, #Config.List)
-		local cell = math.floor((width - GAP * (columns - 1)) / columns)
-		for _, grid in grids do
-			grid.CellSize = UDim2.fromOffset(math.min(cell, CARD_WIDTH * 2), CARD_HEIGHT)
-		end
+	inside = OddsPanel.new(function(crate)
+		open(Crates, crate)
+	end)
+	local function toCases()
+		go("shop")
 	end
-	frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	guns = SkinList.new(mine, {
+		open = function(slot)
+			go("gun", slot)
+		end,
+		cases = toCases,
+	}, filters)
+	gun = SkinPage.new(mine, {
+		toggle = toggleSkin,
+		inspect = function(reward)
+			InspectPanel.show(layer, reward, Stage.small)
+		end,
+		sell = function(id)
+			if Crates.onSell then
+				Crates.onSell(id)
+			end
+		end,
+		cases = toCases,
+	}, filters)
+	for _, each in { inside, guns, gun } do
+		each.frame.Parent = root
+	end
 
 	page = frame
-	New "ScreenGui" {
-		Name = "Crates",
-		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 1,
-		Parent = player:WaitForChild("PlayerGui"),
-		frame,
-		layer,
-	}
-	fit()
+	for order, what in { [1] = frame, [3] = layer } do -- (the friends are on 2)
+		New "ScreenGui" {
+			Name = if order == 1 then "Crates" else "CratesOver",
+			ResetOnSpawn = false,
+			ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+			DisplayOrder = order,
+			Parent = player:WaitForChild("PlayerGui"),
+			what,
+		}
+	end
+	Stage.arranged(fit)
 	refresh()
-	show("shop")
+	go("shop")
 	return frame
 end
 
--- Gets the weapons and the wraps now, so that they are there by the time a crate is opened.
+-- Gets the weapons and the wraps now, so that they are there by the time a case is opened.
 local function preload()
 	local models, pictures = {}, {}
 	for _, weapon in Skins.Weapons do
@@ -462,17 +429,20 @@ function Crates.start(self)
 	Crates.build()
 	task.spawn(preload)
 	self.networker = Networker.client.new("CrateService", self)
-	local crates, allowed = self.networker:fetch("ready")
+	local crates, may = self.networker:fetch("ready")
+	allowed = may == true
+	for _, card in cards do
+		card.allowed(allowed)
+	end
 	Crates.owned(self, crates or {})
 	self.equips = Networker.client.new("EquipService", {})
 	task.spawn(loadSkins)
 	for _, crate in Config.List do
-		shopCards[crate.Id].allowed(allowed == true)
 		if crate.ProductId ~= 0 then
 			task.spawn(function()
 				local ok, info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, crate.ProductId, Enum.InfoType.Product)
 				if ok and info.PriceInRobux then
-					shopCards[crate.Id].robux(info.PriceInRobux)
+					cards[crate.Id].robux(info.PriceInRobux)
 				end
 			end)
 		end

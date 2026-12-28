@@ -308,6 +308,22 @@ local function show(name: string)
 	drawSoon()
 end
 
+-- Opens SELL A SKIN with that one chosen (the locker's SELL button).
+function Market.sell(id: number)
+	show("sell")
+	if not Market.equips then
+		return
+	end
+	task.spawn(function()
+		loadSkins()
+		if not mine and skins[tostring(id)] then
+			chosen = id
+			suggestPrice()
+			drawSell()
+		end
+	end)
+end
+
 local function addTab(name: string, text: string, place: number, root: Frame): Frame
 	local button = New "TextButton" {
 		Position = UDim2.fromOffset((place - 1) * 190, 0),

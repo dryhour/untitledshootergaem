@@ -17,6 +17,12 @@ Kit.Bad = Color3.fromRGB(255, 96, 96)
 Kit.Rim = Color3.fromRGB(150, 154, 162) -- the outer one of a double frame
 Kit.Bar, Kit.Diamond = Color3.fromRGB(20, 22, 26), Color3.fromRGB(34, 37, 43)
 
+-- 14,250
+function Kit.comma(number: number): string
+	local text = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (text:gsub("^,", ""))
+end
+
 -- A see-through frame to put things in.
 function Kit.holder(name: string, spec: { [any]: any }): Frame
 	spec.Name = name
@@ -101,10 +107,14 @@ local function edge(rotation: number, far: number): UIStroke
 	}
 end
 
--- A window's header: what the page is, and a note on the right.
+-- A window's header: what the page is, a note on the right, and a button to go back that comes and goes.
+-- header.fit(height, small, back): `back` says whether that button is there.
 function Kit.header()
 	local title = Kit.text(38, { Name = "Title", Position = offset(24, 0), Size = UDim2.new(0.6, 0, 1, 0) })
 	local note = Kit.text(26, { Name = "Note", TextTransparency = 0.4, TextXAlignment = Enum.TextXAlignment.Right, Position = scale(0.4, 0), Size = UDim2.new(0.6, -26, 1, 0) })
+	local arrow = Kit.text(26, { Name = "Arrow", Text = "‹", TextXAlignment = Enum.TextXAlignment.Center })
+	local back, button = Kit.pressable("Back", { BackgroundColor3 = Parts.White, BackgroundTransparency = 0.82, arrow })
+	back.Visible = false
 	local frame: Frame = New "Frame" {
 		Name = "Header",
 		BackgroundColor3 = Parts.Black,
@@ -113,8 +123,54 @@ function Kit.header()
 		edge(165, 0.22),
 		title,
 		note,
+		back,
 	}
-	return { frame = frame, title = title, note = note }
+	local function fit(height: number, small: boolean, on: boolean)
+		local size, from = if small then 26 else 40, if small then 8 else 24
+		back.Visible = on
+		back.Size, back.Position = offset(size, size), offset(from, (height - size) / 2)
+		title.Position = offset(if on then from + size + (if small then 10 else 16) else 24, 0)
+		title.TextSize, note.TextSize, arrow.TextSize = if small then 23 else 38, if small then 17 else 26, if small then 20 else 30
+	end
+	return { frame = frame, title = title, note = note, back = button, fit = fit }
+end
+
+-- A box to type in.
+function Kit.search(words: string, spec: { [any]: any }): TextBox
+	spec.Name = "Search"
+	spec.Text = ""
+	spec.PlaceholderText = words
+	spec.PlaceholderColor3 = Kit.Soft
+	spec.ClearTextOnFocus = false
+	spec.FontFace = Parts.Roboto
+	spec.TextSize = spec.TextSize or 16
+	spec.TextColor3 = Parts.White
+	spec.TextXAlignment = Enum.TextXAlignment.Left
+	spec.TextTruncate = Enum.TextTruncate.AtEnd
+	spec.BackgroundColor3 = Parts.Black
+	spec.BackgroundTransparency = 0.4
+	table.insert(spec, New "UIPadding" { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 10) })
+	table.insert(spec, New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter })
+	return New "TextBox" (spec)
+end
+
+-- A colour that rises from the bottom of a card, `most` at its strongest.
+function Kit.wash(color: Color3, most: number): Frame
+	return New "Frame" {
+		Name = "Wash",
+		Size = scale(1, 1),
+		BackgroundColor3 = color,
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 1, 0.35, 1, 1, 1 - most) },
+	}
+end
+
+-- A small title with a line under it.
+function Kit.heading(words: string, size: number): Frame
+	return Kit.holder("Heading", {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Kit.text(size, { Name = "Words", Text = words, Size = scale(0, 1), AutomaticSize = Enum.AutomaticSize.X }),
+		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 2), Size = UDim2.new(0, size * 2.4, 0, 2) },
+	})
 end
 
 -- The dotted panel, with one round corner. `far`: how far along it the white line reaches.

@@ -1,30 +1,36 @@
 -- Opening a crate, over the whole page: the crate shakes and bursts, a row of its rewards runs past and stops on the
--- one that came out, and then that one is shown. Pressing anywhere skips to the end.
---   Opening.play(parent, { crate, index, condition, have, left, on, equip, again, done })
+-- one that came out, and then that one is shown. Pressing anywhere skips to the end, and there goes back.
+--   Opening.play(parent, { crate, index, condition, have, left, small, on, equip, next, again, inspect, done })
 -- `index` is which of the crate's Rewards came out, `condition` in which of Skins.Conditions, `have` how many of it the
--- player now has, `left` how many more of the crate they have. `on`: whether they already have it on. equip() puts it on, and
--- returns whether it is (yields). It, `again` and `done` are run by the buttons at the end.
+-- player now has. `on`: whether they already have it on. equip() puts it on, and returns whether it is (yields). next() is
+-- what the button for another one says, or nothing if they can't have one. It is run by `again`, inspect(reward) looks at it
+-- up close, and `done` is run when they go back.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Audio = require(Shared:WaitForChild("Audio"))
+local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
+local Config = require(Shared:WaitForChild("CrateConfig"))
+local CrateView = require(script.Parent.CrateView)
+local ItemTile = require(script.Parent.ItemTile)
+local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
-local CrateView = require(script.Parent.CrateView)
-local RewardTile = require(script.Parent.RewardTile)
-local Style = require(script.Parent.Style)
-local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CrateConfig"))
-local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins"))
+local Pictures = require(script.Parent.Parent.Menu:WaitForChild("Pictures"))
+local Skins = require(Shared:WaitForChild("Skins"))
+local WeaponView = require(script.Parent.WeaponView)
 
 local Opening = {}
 
-local TILE, GAP = Vector2.new(210, 160), 10
+local BIG, SMALL, GAP = Vector2.new(300, 236), Vector2.new(150, 112), 10
 local COUNT, WINNER = 44, 38 -- tiles in the row, and which one it stops on
 local AHEAD = 9 -- how many tiles before they are seen the weapons are put in: a wrap takes a moment to show on one
 local SHAKE = 0.9 -- seconds
 local RUN = TweenInfo.new(5.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local HUSH = 0.4 -- seconds: how the hiss ends when it is skipped
 local GLOW = "rbxassetid://6673021984"
+local GRACE = 0.8 -- seconds before a press goes back: it may have been meant to skip
 
 local function tick()
 	Audio.play("UITick")
@@ -55,75 +61,106 @@ local function scaleOf(gui: GuiObject): number
 	return if scale then scale.Scale else 1
 end
 
+-- What is behind it all: the menu, dark and out of focus, past the edges and under Roblox's own bar too.
+local function backdrop(): Frame
+	return New "Frame" {
+		Name = "Back",
+		Position = UDim2.fromScale(-0.25, -0.25),
+		Size = UDim2.fromScale(1.5, 1.5),
+		BackgroundColor3 = Color3.fromRGB(8, 9, 11),
+		BackgroundTransparency = 1,
+		ZIndex = 0,
+	}
+end
+
 -- The page at the end: what they got.
 local function reveal(cover: GuiObject, info: any)
+	local small = info.small
 	local reward = info.crate.Rewards[info.index]
 	local shown = Config.describe(reward, info.condition)
 	local color = shown.Rarity.Color
+	local MIDDLE = Vector2.new(0.5, 0.5)
 
-	local card = RewardTile.new(shown, Vector2.new(420, 220), {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, -70),
-		ZIndex = 3,
-	}, true)
-	card.draw(true)
-	local tile = card.frame
-	New "UIStroke" { Color = color, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter, Parent = tile }
-	local scale = New "UIScale" { Scale = 0.4, Parent = tile }
-	local glow = New "ImageLabel" {
-		Name = "Glow",
-		Image = GLOW,
-		ImageColor3 = color,
-		ImageTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, -70),
-		Size = UDim2.fromOffset(300, 300),
-		ZIndex = 2,
-		Parent = cover,
-	}
-	tile.Parent = cover
+	-- the light behind it: a glow, and rays that turn slowly
+	local light = Kit.holder("Light", { AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.47), Size = UDim2.fromScale(1.9, 1.9), ZIndex = 1, Parent = cover, Parts.aspect() })
+	local glow = New "ImageLabel" { Name = "Glow", Image = GLOW, ImageColor3 = color, ImageTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.5, 0.5), Parent = light }
+	local rays = New "ImageLabel" { Name = "Rays", Image = Pictures.Rays, ImageColor3 = color:Lerp(Parts.White, 0.25), ImageTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = light }
+	Kit.marks(if small then 14 else 34, true).Parent = cover
 
+	local view = WeaponView.new(1.7, { AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.49), Size = UDim2.fromScale(0.62, 0.46), ZIndex = 3, Parent = cover })
+	view.set(shown)
+	local scale = New "UIScale" { Scale = 0.4, Parent = view.frame }
+
+	-- its name over it
+	local big, line = if small then 27 else 60, if small then 15 else 30
+	local top = if small then 14 else 60
 	local text = New "CanvasGroup" {
 		Name = "Text",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.5, 66),
-		Size = UDim2.new(1, 0, 0, 122),
+		Position = UDim2.new(0.5, 0, 0, top),
+		Size = UDim2.new(1, 0, 0, big * 1.5 + line * 3.6),
 		BackgroundTransparency = 1,
 		GroupTransparency = 1,
-		ZIndex = 3,
+		ZIndex = 4,
 		Parent = cover,
 	}
-	local function line(size: number, y: number, words: string, tint: Color3)
-		Style.text(size, {
-			Text = words,
-			TextColor3 = tint,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(0, y),
-			Size = UDim2.new(1, 0, 0, size + 6),
-			Parent = text,
-		})
-	end
-	line(15, 0, shown.Rarity.Name, color)
-	line(30, 20, shown.Name, Parts.White)
-	line(17, 54, `{shown.Weapon}  •  {Skins.Conditions[info.condition].Name}`, Parts.White)
-	line(13, 80, `{shown.Info}  •  {info.crate.Name}  •  {Config.percent(Config.chanceIn(reward, info.condition))} CHANCE`, Style.Soft)
-	line(13, 100, if info.have > 1 then `DUPLICATE: YOU NOW HAVE {info.have}` else "NEW", if info.have > 1 then Style.Soft else Style.Good)
-
-	local buttons = New "Frame" {
-		Name = "Buttons",
+	local fade = Parts.fade(0, 1, 0.35, 0, 0.65, 0, 1, 1)
+	New "Frame" {
+		Name = "Strip",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.5, 198),
-		Size = UDim2.new(1, 0, 0, 42),
-		BackgroundTransparency = 1,
-		ZIndex = 3,
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(if small then 420 else 900, big * 1.5),
+		BackgroundColor3 = Color3.fromRGB(58, 60, 66),
+		BackgroundTransparency = 0.35,
+		Parent = text,
+		New "UIGradient" { Transparency = fade },
+		Kit.checks(0.85, New "UIGradient" { Transparency = fade }),
+		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, if small then 2 else 3), New "UIGradient" { Transparency = fade } },
+	}
+	local function words(size: number, y: number, what: string, tint: Color3)
+		Kit.text(size, { Text = what, TextColor3 = tint, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, size * 1.2), Parent = text })
+	end
+	words(big, big * 0.15, string.upper(shown.Weapon), Parts.White)
+	words(line, big * 1.5 + line * 0.45, string.upper(`{shown.Name}  ·  {Skins.Conditions[info.condition].Name}`), Parts.White)
+	local less = if small then 11 else 19
+	words(less, big * 1.5 + line * 1.8, `{shown.Rarity.Name}  ·  {Config.percent(Config.chanceIn(reward, info.condition))} CHANCE`, color)
+	words(less, big * 1.5 + line * 1.8 + less * 1.4, if info.have > 1 then `YOU NOW HAVE {info.have}` else "NEW", if info.have > 1 then Kit.Soft else Kit.Good)
+
+	-- and what to do with it
+	local high = if small then 36 else 72
+	local buttons = Kit.holder("Buttons", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, if small then -34 else -106),
+		Size = UDim2.new(1, 0, 0, high),
+		ZIndex = 5,
 		Parent = cover,
 		New "UIListLayout" {
 			FillDirection = Enum.FillDirection.Horizontal,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
 			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 12),
+			Padding = UDim.new(0, if small then 8 else 16),
 		},
-	}
+	})
+	Kit.text(if small then 10 else 15, {
+		Name = "Hint",
+		Text = "It's in your locker. Press anywhere to go back.",
+		TextColor3 = Kit.Soft,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, if small then -12 else -62),
+		Size = UDim2.new(1, 0, 0, 20),
+		ZIndex = 5,
+		Parent = cover,
+	})
+	local function add(order: number, what: string, solid: boolean, wide: number): any
+		local button = Kit.button(what, solid, if small then 14 elseif solid then 26 else 20)
+		button.frame.Size = UDim2.new(0, if small then wide * 0.52 else wide, 1, 0)
+		button.frame.LayoutOrder = order
+		button.frame.Parent = buttons
+		Button.animate(button.button)
+		return button
+	end
+	local opened = os.clock()
 	local pressed = false
 	local function finish(callback: () -> ())
 		if not pressed then
@@ -132,43 +169,39 @@ local function reveal(cover: GuiObject, info: any)
 			callback()
 		end
 	end
-	local equip = Style.button("EQUIP", true, { Name = "Equip", Size = UDim2.new(0, 150, 1, 0), LayoutOrder = 0, Parent = buttons })
 	local on = info.on
-	local function drawEquip()
-		equip.Text = if on then "EQUIPPED" else "EQUIP"
-		equip.BackgroundColor3 = if on then Style.Good else Parts.White
-	end
-	drawEquip()
+	local equip = add(1, if on then "EQUIPPED" else "EQUIP", true, 262)
 	local equipping = false
-	equip.Activated:Connect(function()
+	equip.button.Activated:Connect(function()
 		if on or equipping then
 			return
 		end
 		equipping = true
-		equip.Text = "EQUIPPING..."
+		equip.label.Text = "EQUIPPING..."
 		on = info.equip()
 		equipping = false
-		drawEquip()
-		if not on then
-			equip.Text = "TRY AGAIN"
-		end
+		equip.label.Text = if on then "EQUIPPED" else "TRY AGAIN"
 	end)
-	if info.left > 0 then
-		local again = Style.button(`OPEN ANOTHER ({info.left})`, true, { Size = UDim2.new(0, 190, 1, 0), LayoutOrder = 1, Parent = buttons })
-		again.Activated:Connect(function()
+	add(2, "INSPECT", false, 197).button.Activated:Connect(function()
+		info.inspect(shown)
+	end)
+	local another = info.next()
+	if another then
+		add(3, another, false, 312).button.Activated:Connect(function()
 			finish(info.again)
 		end)
 	end
-	local done = Style.button("DONE", false, { Size = UDim2.new(0, 130, 1, 0), LayoutOrder = 2, Parent = buttons })
-	done.Activated:Connect(function()
-		finish(info.done)
+	(cover :: any).Activated:Connect(function()
+		if os.clock() - opened > GRACE then
+			finish(info.done)
+		end
 	end)
 
 	TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	TweenService:Create(glow, TweenInfo.new(0.6, Enum.EasingStyle.Quad), {
-		Size = UDim2.fromOffset(900, 700),
-		ImageTransparency = 1 - shown.Rarity.Glow * 0.8,
-	}):Play()
+	local rise = TweenInfo.new(0.6, Enum.EasingStyle.Quad)
+	TweenService:Create(glow, rise, { Size = UDim2.fromScale(1, 1), ImageTransparency = 1 - shown.Rarity.Glow * 0.5 }):Play()
+	TweenService:Create(rays, rise, { ImageTransparency = 1 - shown.Rarity.Glow * 0.4 }):Play()
+	TweenService:Create(rays, TweenInfo.new(90, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }):Play()
 	TweenService:Create(text, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2), { GroupTransparency = 0 }):Play()
 	local weapon = Skins.All[reward.Id].Weapon
 	if weapon.Knife and not weapon.Plain then
@@ -177,23 +210,26 @@ local function reveal(cover: GuiObject, info: any)
 end
 
 function Opening.play(parent: GuiObject, info: any)
+	local TILE = if info.small then SMALL else BIG
 	local cover = New "TextButton" {
 		Name = "Opening",
 		Text = "",
 		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(8, 9, 11),
 		BackgroundTransparency = 1,
-		ClipsDescendants = true,
+		Selectable = false,
 		ZIndex = 30,
 		Parent = parent,
 	}
-	TweenService:Create(cover, TweenInfo.new(0.25), { BackgroundTransparency = 0.06 }):Play()
+	local back = backdrop()
+	back.Parent = cover
+	New "UIBlur" { Strength = Enum.UIBlurStrength.Medium, Parent = back }
+	TweenService:Create(back, TweenInfo.new(0.25), { BackgroundTransparency = 0.04 }):Play()
 
 	local stage = New "Frame" { Name = "Stage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = cover }
-	Style.text(13, {
+	Kit.text(if info.small then 11 else 16, {
 		Text = "PRESS ANYWHERE TO SKIP",
-		TextColor3 = Parts.Muted,
+		TextColor3 = Kit.Soft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 0, 1, -20),
@@ -202,6 +238,7 @@ function Opening.play(parent: GuiObject, info: any)
 	})
 
 	local over = false
+	local skipping: RBXScriptConnection
 	local running: Tween? = nil
 	local hiss: AudioPlayer? = nil
 	local function finish()
@@ -216,14 +253,15 @@ function Opening.play(parent: GuiObject, info: any)
 			Audio.fade(hiss, HUSH)
 		end
 		stage:Destroy()
+		skipping:Disconnect()
 		reveal(cover, info)
 	end
-	cover.Activated:Connect(finish)
+	skipping = cover.Activated:Connect(finish)
 
 	local view = CrateView.new(info.crate, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(420, 320),
+		Size = if info.small then UDim2.fromOffset(300, 230) else UDim2.fromOffset(640, 490),
 		Parent = stage,
 	})
 	view.open(SHAKE, function()
@@ -239,7 +277,13 @@ function Opening.play(parent: GuiObject, info: any)
 	local tiles = {}
 	for i = 1, COUNT do
 		local shown = if i == WINNER then Config.describe(info.crate.Rewards[info.index], info.condition) else filler(info.crate.Rewards)
-		tiles[i] = RewardTile.new(shown, TILE, { Position = UDim2.fromOffset((i - 1) * (TILE.X + GAP), 0), Parent = strip }, false, true)
+		local tile = ItemTile.new({ title = string.upper(shown.Name), line = string.upper(shown.Weapon), still = true, flat = true })
+		tile.fit(TILE.X, TILE.Y, if info.small then 30 else 56, if info.small then 11 else 16)
+		tile.tone(shown.Rarity.Color)
+		tile.badge(string.upper(shown.Condition.Name), Kit.Soft)
+		tile.frame.Position = UDim2.fromOffset((i - 1) * (TILE.X + GAP), 0)
+		tile.frame.Parent = strip
+		tiles[i] = { tile = tile, shown = shown }
 	end
 	New "Frame" {
 		Name = "Window",
@@ -267,7 +311,7 @@ function Opening.play(parent: GuiObject, info: any)
 	local function drawn(middle: number)
 		local reach = math.ceil(cover.AbsoluteSize.X / scaleOf(cover) / 2 / (TILE.X + GAP)) + 1
 		for i, tile in tiles do
-			tile.draw(i - 1 >= middle - reach and i - 1 <= middle + reach + AHEAD)
+			tile.tile.set(if i - 1 >= middle - reach and i - 1 <= middle + reach + AHEAD then tile.shown else nil)
 		end
 	end
 	drawn(0)

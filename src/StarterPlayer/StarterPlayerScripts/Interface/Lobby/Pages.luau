@@ -18,7 +18,7 @@ local player = Players.LocalPlayer
 
 local Pages = {}
 
-local TITLES = { agents = "Agents", locker = "Locker", cases = "Cases", market = "Market", career = "Career" }
+local TITLES = { agents = "Agents", market = "Market", career = "Career" }
 local TABS = { locker = "skins", cases = "shop" } -- both are the crates' page
 
 local now = "home"
@@ -66,6 +66,8 @@ function Pages.start(_self)
 			Stage.window(nil)
 		elseif now == "play" then
 			Stage.window(Play.title())
+		elseif TABS[now] then
+			Stage.window(Crates.title())
 		else
 			Stage.window(TITLES[now], note)
 		end
@@ -85,7 +87,7 @@ function Pages.start(_self)
 		for _, page in pages do
 			page.Visible = page == pages[name]
 		end
-		if TABS[name] and Crates.tab then
+		if TABS[name] then
 			Crates.tab(TABS[name])
 		end
 		if mode then
@@ -105,12 +107,16 @@ function Pages.start(_self)
 		nav.select(name)
 		title()
 	end
-	Crates.onTab = function(tab: string) -- the crates' page has tabs of its own
+	Crates.onTitle = function(tab: string) -- it goes from the one to the other by itself, too
 		if pages.cases.Visible then
 			now = if tab == "skins" then "locker" else "cases"
 			nav.select(now)
 			title()
 		end
+	end
+	Crates.onSell = function(skin: number)
+		show("market")
+		Market.sell(skin)
 	end
 	Crates.onSkins = Home.skins
 	Home.onOpen = show
@@ -145,6 +151,7 @@ function Pages.start(_self)
 		local level, xp, max = data.AccountLevel.Value, data.AccountXP.Value, data.MaxAccountXP.Value
 		note = `{comma(data.SeigePoints.Value)} SP`
 		nav.points(note)
+		Crates.points(data.SeigePoints.Value)
 		nav.level(level, xp / math.max(max, 1))
 		Home.level(level, xp, max, comma)
 		title()

@@ -6,6 +6,7 @@ return {
 	GunGameWide = "rbxassetid://96273601139405",
 	Case = "rbxassetid://98645007198054",
 	Locker = "rbxassetid://120072881894556",
+	Rays = "rbxassetid://126487855879431", -- light, behind what comes out of a case (up/rays.py)
 	-- each agent from the hips up on nothing, by their id in Agents
 	Agents = {
 		Striker1 = "rbxassetid://73797784240247", -- Ace
