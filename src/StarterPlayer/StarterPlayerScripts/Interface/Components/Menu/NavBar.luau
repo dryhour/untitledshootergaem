@@ -7,7 +7,6 @@ local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
-local MIDDLE = Vector2.new(0.5, 0.5)
 
 local NavBar = {}
 
