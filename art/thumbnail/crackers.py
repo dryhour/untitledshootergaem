@@ -3,7 +3,7 @@
    nice -n 19 python3 crackers.py fine in.npz frame out.npz [times=1.5] [crease=1.0]      one frame made finer for a blast close to the eye: torn along small swirls, its creases darker
    nice -n 19 python3 crackers.py torn in.npz frame out.npz seed [width=288] [gaps=1]      one frame torn into tongues of flame, white hot inside, dark gaps and a thin veil of smoke between them
    nice -n 19 python3 crackers.py view plan.json out.npy width      what the eye sees of all of them, without noise (op_pigeon.py writes the plan): light and how much it hides, for a picture as wide as `width`
-   nice -n 19 python3 crackers.py burn in.npy out.npy      that view with the fire brighter and its gaps black (BURN: gain, steepness, local contrast, glow, fine tearing)
+   nice -n 19 python3 crackers.py burn in.npy out.npy      that view with the fire brighter: hot hearts, dark rims (BURN: gain, folds, how round the balls look, how much darker the far ones, glow)
 Per frame: heat_N how much still burns, dens_N smoke; x across, y deep, z up."""
 import sys,time
 import numpy as np
@@ -34,19 +34,23 @@ if sys.argv[1]=="torn":      # (the way of tear.py, for these blasts: a noise dr
         H[x0:x0+48]=np.clip(e,0,1.9); thin=soft(e+.55*b*(t-.25),.02,.32); G[x0:x0+48]=np.clip(b*(.10+.90*thin)*(.6+.6*(1-t))+.10*s_*(b>.05),0,2.2)      # where nothing burns only a thin veil of smoke is left
     H,G=[gaussian_filter(q.astype(f4),.65).astype(np.float16) for q in(H,G)]
     np.savez_compressed(out,size=np.array(n,float)/n[0],**{f"heat_{fr}":H,f"dens_{fr}":G}); print("torn",out.split("/")[-1],n,round(time.time()-t0),"s, heat",[round(float(x),2) for x in np.percentile(H[H>.05].astype(f4),(50,90,99))]); sys.exit()
-if sys.argv[1]=="burn":      # the same picture with the fire burning harder: gaps to black, orange round white-yellow cores, and the cores light the air round them
-    import os; GAIN,STEEP,LOCAL,GLOW,FINE=[float(v) for v in os.environ.get("BURN","1.0,.74,.5,.09,.8").split(",")]; L=np.load(sys.argv[2]).astype(np.float32); k=L.shape[1]/1920; a=np.maximum(L[...,3],1e-3); Y=L[...,0]*.6+L[...,1]*.8+L[...,2]*.2+1e-4
-    g=np.log(Y); m=(L[...,3]>.3).astype(np.float32); near=lambda px:gaussian_filter(g*m,px*k)/np.maximum(gaussian_filter(m,px*k),.02); lo=near(55); h=.5+STEEP*(.155*(lo-np.log(.30))+.235*(1+LOCAL)*(g-lo)*np.where(m>0,1,.5))      # what is brighter than the fire round it gets brighter, what is darker gets darker
-    h+=FINE*.235*(np.clip(g-near(16),-1.2,1.2)*.6+np.clip(g-near(5),-.6,.6)*1.1)*np.clip(L[...,3]*1.4-.4,0,1); h=np.clip(h*GAIN,0,None); h=np.where(h>.9,.9+.36*(1-np.exp(-(h-.9)/.36)),h)      # and never flat
+if sys.argv[1]=="burn":      # the same picture with the fire burning harder, each blast a ball with a white-yellow heart, deep red and soot at its rim, the far ones darker; the folds stay soft
+    import os; GAIN,FOLDS,BALL,DEEP,GLOW=[float(v) for v in os.environ.get("BURN","0.96,.92,1.05,.11,.065").split(",")]; SHADE=[float(v) for v in os.environ.get("SHADE",".605,.30,.13,.30,.14").split(",")]      # SHADE: where in the picture it is a little darker (from the left, from the top, how wide, how high) and by how much
+    L=np.load(sys.argv[2]).astype(np.float32); K=np.load(sys.argv[2][:-4]+"_balls.npy"); k=L.shape[1]/1920; sm=np.clip(gaussian_filter(K[...,2],1.5*k),.02,None); r,far=[gaussian_filter(K[...,i],1.5*k)/sm for i in(0,1)]; deep=np.clip((far-far[K[...,2]>.5].min())/12,0,1)
+    g=np.log(L[...,0]*.6+L[...,1]*.8+L[...,2]*.2+1e-4); m=(L[...,3]>.3).astype(np.float32); near=lambda px:gaussian_filter(g*m,px*k)/np.maximum(gaussian_filter(m,px*k),.02); lo=near(60)
+    y,x=np.mgrid[0:L.shape[0],0:L.shape[1]].astype(np.float32); x=x/L.shape[1]; y=y/L.shape[0]; dark=np.exp(-((x-SHADE[0])/SHADE[2])**2-((y-SHADE[1])/SHADE[3])**2)
+    r=r+.10*np.clip(near(60)-near(140),-1,1)*-1; ball=np.interp(r,[0,.2,.45,.7,.95,1.2,1.5],[1.0,.86,.67,.50,.33,.19,.12]); h=.55+BALL*(ball-.55)+.06*np.clip(lo-np.log(.30),-1.5,1.5)+.235*FOLDS*np.clip(g-lo,-2,1.3)*np.where(m>0,1,.5)-DEEP*deep-SHADE[4]*dark
+    h=np.clip(h*GAIN,0,None); h=np.where(h>.85,.85+.36*(1-np.exp(-(h-.85)/.36)),h)      # and never flat
     X=[0,.12,.26,.42,.60,.80,.98,1.10,1.25]; C=np.array([(0,0,0),(.012,.001,0),(.13,.010,.001),(.70,.085,.004),(1.6,.32,.015),(2.5,.72,.05),(3.8,1.9,.36),(5.2,3.6,1.5),(7.0,5.9,3.6)])
     o=np.stack([np.interp(h,X,C[:,i]) for i in range(3)],-1)*np.clip(L[...,3:]*1.05,0,1)**1.3; hot=np.clip(o-np.array((2.2,.8,.05)),0,None); o+=GLOW*sum(np.stack([gaussian_filter(hot[...,i],p*k) for i in range(3)],-1)*w for p,w in((14,1.0),(60,1.3)))
     L[...,:3]=o; np.save(sys.argv[3],L.astype(np.float32)); sys.exit()
 if sys.argv[1]=="view":
-    import json; f4=np.float32; p=json.load(open(sys.argv[2])); w=int(sys.argv[4]); h=w*9//16; R=np.array(p["turn"]); E_=np.array(p["eye"]); tn=np.tan(p["angle"]/2); L=np.zeros((h,w,4),f4); t0=time.time()      # columns of R: right, up, back
+    import json; f4=np.float32; p=json.load(open(sys.argv[2])); w=int(sys.argv[4]); h=w*9//16; R=np.array(p["turn"]); E_=np.array(p["eye"]); tn=np.tan(p["angle"]/2); L=np.zeros((h,w,4),f4); K=np.zeros((h,w,3),f4); t0=time.time()      # columns of R: right, up, back
     XS=[0,.10,.28,.50,.72,.92,1.15]; CS=np.array([(0,0,0),(.08,.004,0),(.50,.035,.001),(1.3,.19,.008),(2.1,.62,.05),(2.8,1.45,.24),(3.2,2.35,.95)])
     for b in sorted(p["bangs"],key=lambda b:-np.linalg.norm(np.array(b["at"])-E_)):      # the far ones first, each laid over what is behind it
         z=np.load(b["file"]); B,D=[z[f"{k}_{b['frame']}"].astype(f4) for k in("heat","dens")]; n=np.array(B.shape); up=np.exp(-np.cumsum(D[:,:,::-1],2)[:,:,::-1]*(19.2*.8/n[0])).astype(f4)
         M=np.array(b["turn"]).T/b["size"]; size=n/n[0]; lo=np.array((-.5,-size[1]/2,-.45)); o=M@(E_-np.array(b["at"])); half=size/2; c=lo+half; corner=np.array([[(i>>k&1)*2-1 for k in range(3)] for i in range(8)])*half+c; q=(np.array(b["at"])+corner@M*b["size"]**2-E_)@R; q=q[:,:2]/-q[:,2:]/tn; x0,x1=np.clip([(q[:,0].min()+1)/2*w,(q[:,0].max()+1)/2*w+1],0,w).astype(int); y0,y1=np.clip([(1-q[:,1].max()*w/h)/2*h,(1-q[:,1].min()*w/h)/2*h+1],0,h).astype(int)
+        pc=(np.array(b['at'])-E_)@R; far=-pc[2]; bx,by=(pc[0]/far/tn+1)/2*w,(1-pc[1]/far/tn*w/h)/2*h; br=b['size']*.40/far/tn*w/2      # its heart in the picture and how big it is there
         for ya in range(y0,y1,64):
             Y,X=np.meshgrid(np.arange(ya,min(ya+64,y1)),np.arange(x0,x1),indexing="ij"); d=np.stack([(X+.5)/w*2-1,(1-(Y+.5)/h*2)*h/w,np.full(X.shape,-1/tn)],-1).reshape(-1,3)@R.T; d/=np.linalg.norm(d,axis=1)[:,None]; d=d@M.T*b["size"]      # one step of `d` is one width of the whole blast
             with np.errstate(divide="ignore",invalid="ignore"): a,e=(lo-o)/d,(lo+size-o)/d
@@ -56,9 +60,9 @@ if sys.argv[1]=="view":
                 if len(J):
                     P=P[:,on]; he=map_coordinates(B,P,order=1,mode="constant",output=f4)*b["heat"]; li=map_coordinates(up,P,order=1,mode="nearest",output=f4); x=19.2*b["soot"]*de[on]*st; em=np.stack([np.interp(he,XS,CS[:,i]) for i in range(3)],1)*(np.minimum(he,1.5)**.7*20.5*b["flame"]*st)[:,None]+(x*(.10+.5*li))[:,None]*np.array((.12,.07,.05)); col[J]+=em*(T[J]*np.exp(-x/2))[:,None]; T[J]*=np.exp(-x)
                 t=t+st; go=(t<tf[I])&(T[I]>.004); I=I[go]; t=t[go]
-            V_=L[ya:ya+64,x0:x1][:Y.shape[0]]; V_[...]=V_*T.reshape(X.shape)[...,None]; V_[...,:3]+=col.reshape(*X.shape,3); V_[...,3]+=1-T.reshape(X.shape)
+            V_=L[ya:ya+64,x0:x1][:Y.shape[0]]; V_[...]=V_*T.reshape(X.shape)[...,None]; V_[...,:3]+=col.reshape(*X.shape,3); V_[...,3]+=1-T.reshape(X.shape); v_=K[ya:ya+64,x0:x1][:Y.shape[0]]; o_=1-T.reshape(X.shape); v_[...]=v_*(1-o_)[...,None]+np.stack([np.hypot(X-bx,Y-by)/br,np.full(X.shape,far),np.ones(X.shape)],-1)*o_[...,None]
         print("blast",b["file"].split("/")[-1],b["frame"],round(time.time()-t0),"s",flush=True)
-    np.save(sys.argv[3],L); sys.exit()
+    np.save(sys.argv[3],L); np.save(sys.argv[3][:-4]+"_balls.npy",K); sys.exit()      # K: how far from the heart of its blast (1 at the rim), how far from the eye, how much there is
 out,seed=sys.argv[1],int(sys.argv[2]); K=float(sys.argv[3]) if len(sys.argv)>3 else 1.5; keep=[int(v) for v in (sys.argv[4] if len(sys.argv)>4 else "6,12,20,32").split(",")]
 f4=np.float32; Z,X,Y=[int(round(v*K/2))*2 for v in(128,128,112)]; rng=np.random.default_rng(seed); zz,xx,yy=[a.astype(f4) for a in np.meshgrid(np.arange(Z),np.arange(X),np.arange(Y),indexing="ij")]; grid=np.stack([zz,xx,yy]); W=np.zeros((3,Z,X,Y),f4)
 kz,kx,ky=np.meshgrid(fft.fftfreq(Z),fft.fftfreq(X),fft.rfftfreq(Y),indexing="ij"); Q=np.stack([np.sin(2*np.pi*k) for k in(kz,kx,ky)]).astype(f4); Q2=(Q**2).sum(0); Q2[Q2<1e-6]=1e9

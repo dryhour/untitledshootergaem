@@ -15,8 +15,8 @@ fi
 # the blasts as the eye sees them: Blender says where they are, crackers.py draws them (kept as blasts_<width>.npy; NEW=1 draws them again)
 RAW=$BLASTS/blasts_${2:-1920}.npy
 if [ -z "$NOFX$LAYER" ]; then
-    if [ -n "$NEW" ] || [ ! -f "$RAW" ]; then PLAN="$BLASTS/plan.json" $B -b ../towers/towers.blend -t 2 --python op_pigeon.py -- x 1920 1 2>&1 | grep -i "error\|Trace\|line [0-9]"; nice -n 19 python3 crackers.py view "$BLASTS/plan.json" "$RAW" ${2:-1920}; fi
-    export LAYER=$BLASTS/burn_${2:-1920}.npy; nice -n 19 python3 crackers.py burn "$RAW" "$LAYER"      # brighter cores, black gaps
+    if [ -n "$NEW" ] || [ ! -f "${RAW%.npy}_balls.npy" ]; then PLAN="$BLASTS/plan.json" $B -b ../towers/towers.blend -t 2 --python op_pigeon.py -- x 1920 1 2>&1 | grep -i "error\|Trace\|line [0-9]"; nice -n 19 python3 crackers.py view "$BLASTS/plan.json" "$RAW" ${2:-1920}; fi
+    export LAYER=$BLASTS/burn_${2:-1920}.npy; nice -n 19 python3 crackers.py burn "$RAW" "$LAYER"      # hot hearts, dark rims
 fi
 [ -n "$ONLY" ] && exit
 nice -n 19 $B -b ../towers/towers.blend -t ${THREADS:-4} --python op_pigeon.py -- "$D/$NAME.exr" ${2:-1920} ${3:-64} 2>&1 | q
