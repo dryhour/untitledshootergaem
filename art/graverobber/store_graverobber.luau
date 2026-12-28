@@ -3,7 +3,7 @@
 -- Replaces those already there. Bone `jaw` in `head` opens her mouth: jaw.Transform = CFrame.Angles(math.rad(-15),0,0) is wide, -20 the limit. (After ../agents/store_lite.luau.)
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
 local MOUTH="rbxassetid://126053922803350"
-local AGENT={name="Graverobber",model=113862338717501,pieces=109730773771511,base="Female",maps={113796456662391,103373081473565,97442526347260,72944245227761},eyes=75622823560190}
+local AGENT={name="Graverobber",model=113862338717501,pieces=109730773771511,base="Female",maps={113796456662391,134951783054228,97442526347260,72944245227761},eyes=75622823560190}
 local LIMB={PlayerBase_Head="Head",PlayerBase_Glow="Head",PlayerBase_Eye_L="Head",PlayerBase_Eye_R="Head",PlayerBase_Mouth="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}
 local NEW={"jaw","lip_l","lip_r"} -- bones the base bodies do not have
 local out={}
