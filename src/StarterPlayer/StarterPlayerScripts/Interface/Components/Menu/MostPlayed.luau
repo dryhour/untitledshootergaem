@@ -38,7 +38,7 @@ function MostPlayed.new()
 			end
 		end)
 	end
-	local frame = Kit.holder("MostPlayed", { AnchorPoint = Vector2.new(1, 1), Size = offset(430, 176), Visible = false, title, name, row, scale, button })
+	local frame = Kit.holder("MostPlayed", { AnchorPoint = Vector2.new(0.5, 1), Size = offset(430, 176), Visible = false, title, name, row, scale, button })
 	local card = { frame = frame, scale = scale, button = button, agent = nil :: string? }
 
 	function card.set(id: string, stats: any)

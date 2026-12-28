@@ -39,7 +39,6 @@ function NavBar.new(left: { { string } }, right: { { string } })
 
 	local frame = Kit.holder("NavBar", { -- (what is behind it is Stage's, which goes on up to the edge of the screen)
 		ZIndex = 5,
-		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.84 },
 		badge,
 		levelText,
 		progress.frame,

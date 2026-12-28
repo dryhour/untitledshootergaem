@@ -5,10 +5,10 @@ local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
 
-
 local Rail = {}
 
 Rail.WIDTH = 72
+Rail.SMALL = 40 -- on a phone, where there is only a tab to press
 local HEAD = 42
 local MOST = 7 -- heads at most, or they would run off a low screen
 
@@ -22,14 +22,8 @@ function Rail.new()
 		New "UIListLayout" { Padding = UDim.new(0, 12), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder },
 		New "UIPadding" { PaddingTop = UDim.new(0, 16) },
 	})
-	local frame: Frame = New "Frame" {
-		Name = "Rail",
-		BackgroundColor3 = Kit.Night,
-		BackgroundTransparency = 0.28,
-		Size = UDim2.new(0, Rail.WIDTH, 1, 0),
-		New "Frame" { Name = "Edge", BackgroundTransparency = 0.86, Size = UDim2.new(0, 1, 1, 0) },
-		list,
-	}	local rail = { frame = frame }
+	local frame = Kit.holder("Rail", { Size = UDim2.new(0, Rail.WIDTH, 1, 0), list }) -- (the dark behind it is Stage's)
+	local rail = { frame = frame }
 	local before = ""
 
 	function rail.set(now: any)

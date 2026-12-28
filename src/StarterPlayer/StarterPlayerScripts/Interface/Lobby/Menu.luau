@@ -8,6 +8,7 @@ local Play = require(script.Parent.Play)
 local Stage = require(script.Parent.Stage)
 
 local OLD = "MainMenu" -- the menu before this one is still drawn there
+local BAND = "Topbar" -- and the dark band it had along the top: Stage draws its own
 
 local Menu = {}
 
@@ -23,7 +24,7 @@ function Menu.init(_self)
 	shades.Parent = playerGui
 	screen.Parent = playerGui
 	for _, gui in StarterGui:GetChildren() do
-		if gui:IsA("ScreenGui") and gui.Name ~= OLD and not playerGui:FindFirstChild(gui.Name) then
+		if gui:IsA("ScreenGui") and gui.Name ~= OLD and gui.Name ~= BAND and not playerGui:FindFirstChild(gui.Name) then
 			local copy = gui:Clone()
 			copy.ResetOnSpawn = false
 			copy.Parent = playerGui

@@ -10,6 +10,7 @@ local Pop = require(components:WaitForChild("Pop")) :: any
 local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
 local NavBar = require(menu:WaitForChild("NavBar")) :: any
+local Rail = require(menu:WaitForChild("Rail")) :: any
 
 local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for (without Roblox's own bar), and the smallest it gets
 local SMALL_HIGH = 470 -- and on a phone
@@ -28,6 +29,7 @@ local Stage = {
 	top = 80, -- where a page may start, under the bar
 	row = 54, -- what a page with tabs leaves free for them at its top (none on a phone: they are beside the title)
 	inside = { x = 64, y = 200, width = 1744, height = 796 },
+	free = nil :: Rect?, -- what the home page leaves free of buttons: you stand in the middle of that (MenuCamera)
 	nav = nil :: any,
 	header = nil :: any,
 	body = nil :: any, -- the pages go in here
@@ -36,7 +38,7 @@ local Stage = {
 
 local gui: ScreenGui? = nil
 local shades: ScreenGui
-local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame, low: Frame, head: Frame
+local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame, low: Frame, head: Frame, flank: Frame
 local listeners: { () -> () } = {}
 local goBack: (() -> ())? = nil -- what the header's button does, while it has one
 local tall = 60 -- the header
@@ -79,8 +81,14 @@ local function arrange()
 	local nav = Stage.nav
 	nav.frame.Size = UDim2.new(1, 0, 0, high)
 	nav.fit(Stage.width, small)
-	-- its dark goes on up behind Roblox's own buttons
-	head.Size = UDim2.new(1, 0, 0, (gui :: ScreenGui).AbsolutePosition.Y - shades.AbsolutePosition.Y + high * size)
+	-- its dark goes on up behind Roblox's own buttons, and down the right behind the friends, all one piece with one line
+	-- along it
+	local from = (gui :: ScreenGui).AbsolutePosition - shades.AbsolutePosition
+	local down = math.floor(from.Y + high * size)
+	local right = math.floor(from.X + screen.X - (if small then Rail.SMALL else Rail.WIDTH) * size)
+	head.Size = UDim2.new(1, 0, 0, down);
+	(head:FindFirstChild("Under") :: Frame).Size = UDim2.fromOffset(right, 1)
+	flank.Position, flank.Size = UDim2.fromOffset(right, down), UDim2.new(1, -right, 1, -down)
 
 	local edge = if small then 16 else EDGE
 	local y = high + (if small then 10 else 28)
@@ -88,11 +96,11 @@ local function arrange()
 	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 60 else RAIL))
 	tall = if small then 30 else 64
 	header.frame.Position = UDim2.fromOffset(edge, y)
-	local from = y + tall + (if small then 6 else 20)
-	window.Position = UDim2.fromOffset(edge, from)
-	full, deep = wide, math.floor(Stage.height - from - (if small then 10 else FOOT))
+	local start = y + tall + (if small then 6 else 20)
+	window.Position = UDim2.fromOffset(edge, start)
+	full, deep = wide, math.floor(Stage.height - start - (if small then 10 else FOOT))
 	shape()
-	Stage.inside = { x = edge, y = from, width = wide, height = deep }
+	Stage.inside = { x = edge, y = start, width = wide, height = deep }
 
 	local thick = if small then 30 else 40
 	strip.Position = UDim2.new(0.5, 0, 0, y + (tall - thick) / 2) -- on the header, when there is one
@@ -108,6 +116,17 @@ function Stage.arranged(listener: () -> ())
 	if gui then
 		listener()
 	end
+end
+
+-- Stage.free as a share of the whole screen, Roblox's bar and all.
+function Stage.open(): Rect?
+	local free = Stage.free
+	local whole = if shades then shades.AbsoluteSize else Vector2.zero
+	if not free or whole.X <= 0 or whole.Y <= 0 then
+		return nil
+	end
+	local from = (gui :: ScreenGui).AbsolutePosition - shades.AbsolutePosition
+	return Rect.new((from + free.Min * Stage.scale) / whole, (from + free.Max * Stage.scale) / whole)
 end
 
 -- Puts a page that has a gui of its own (the crates', the market's) where the window's inside is.
@@ -239,7 +258,20 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		Visible = false,
 		New "UIBlur" { Strength = Enum.UIBlurStrength.Medium },
 	}
-	head = New "Frame" { Name = "Head", BackgroundColor3 = Color3.fromRGB(5, 6, 8), ZIndex = 5, New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.08, 1, 0.26) } }
+	head = New "Frame" {
+		Name = "Head",
+		BackgroundColor3 = Kit.Night,
+		ZIndex = 5,
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.08, 1, 0.26) },
+		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), BackgroundTransparency = 0.8 },
+	}
+	flank = New "Frame" {
+		Name = "Flank",
+		BackgroundColor3 = Kit.Night,
+		BackgroundTransparency = 0.26,
+		ZIndex = 5,
+		New "Frame" { Name = "Edge", BackgroundTransparency = 0.8, Position = UDim2.fromOffset(0, -1), Size = UDim2.new(0, 1, 1, 1) },
+	}
 	shades = New "ScreenGui" {
 		Name = "MenuShade",
 		DisplayOrder = -1,
@@ -249,6 +281,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		low,
 		dark,
 		head,
+		flank,
 	}
 	Stage.shades = shades
 	gui = screen

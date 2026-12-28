@@ -74,7 +74,7 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 		Name = "Strip",
 		Text = "",
 		AutoButtonColor = false,
-		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1, -- (the dark behind it is Stage's)
 		AnchorPoint = Vector2.new(1, 0),
 		Selectable = false, -- Y opens it
 		label,
@@ -208,7 +208,6 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 		padding.PaddingRight = UDim.new(0, inset + 4)
 		layout.Padding = UDim.new(0, if small then 10 else 16)
 		strip.Position, strip.Size = UDim2.new(1, 0, 0, top), UDim2.new(0, shown, 1, -top)
-		strip.BackgroundTransparency = if railed then 1 else 0.45
 		label.Visible, rail.Visible = not railed, railed
 		place(false)
 	end

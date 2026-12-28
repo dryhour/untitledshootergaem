@@ -110,8 +110,13 @@ function Home.build(): Frame
 		level.Visible = not small
 		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
 
-		card.scale.Scale = if small then 0.6 else 1
-		card.frame.Position = UDim2.new(1, if small then -60 else -Rail.WIDTH - 40, 1, if small then -14 else -46)	end)
+		-- you, in the middle of what is left, and what you play under your feet
+		local left, right = x + wide, Stage.width - (if small then Rail.SMALL else Rail.WIDTH)
+		local size, foot = if small then 0.6 else 1, if small then 14 else 46
+		card.scale.Scale = size
+		card.frame.Position = UDim2.new(0, math.floor((left + right) / 2), 1, -foot)
+		Stage.free = Rect.new(left, Stage.bar, right, Stage.height - foot - card.frame.Size.Y.Offset * size)
+	end)
 	return frame
 end
 

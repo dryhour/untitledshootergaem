@@ -159,11 +159,14 @@ function MenuCharacter.start(_self)
 		model:PivotTo(body)
 
 		-- where the mouse is in the world, as seen from where the camera rests; with none (a phone), into the camera
-		local point = home.Position
+		local rest, fov = MenuCamera.rest()
+		tall = math.tan(math.rad(fov / 2))
+		wide = tall * size.X / size.Y
+		local point = rest.Position
 		if UserInputService.MouseEnabled then
 			local x = math.clamp(mouse.X / size.X * 2 - 1, -1, 1)
 			local y = math.clamp(1 - mouse.Y / size.Y * 2, -1, 1)
-			point = home:PointToWorldSpace(Vector3.new(x * wide, y * tall, -1) * NEAR)
+			point = rest:PointToWorldSpace(Vector3.new(x * wide, y * tall, -1) * NEAR)
 		end
 		local way = anglesTo(body.Rotation + head.Position, point)
 		chestLook.target = within(way * CHEST, CHEST_MOST)

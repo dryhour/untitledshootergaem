@@ -10,11 +10,16 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Dogfight = require(script.Parent.Dogfight)
+local Stage = require(script.Parent.Stage) :: any
 local Springs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("Springs"))
 
 local MAX_YAW, MAX_PITCH = math.rad(4), math.rad(2.5) -- with the mouse at the edge of the screen
 local SPEED, DAMPING = 6, 0.9 -- of the spring the view follows on
 local DEFAULT = CFrame.lookAt(Vector3.new(0, 8, 18), Vector3.new(0, 6, 0))
+
+local TALL, BROAD = 6.3, 4.4 -- studs: you, with room for the gun
+local FILL = 0.92 -- how much of what the buttons leave free you fill
+local EYE = 3 -- studs over your feet that it looks from, so that the city is behind you and not the ground
 
 local REST = { 14, 20 } -- seconds on you between two shots
 local WAIT = 8 -- seconds more it waits for a dogfight to come, when it is the turn of one
@@ -80,12 +85,41 @@ local LONGEST = 20 -- seconds on one dogfight at most
 
 local MenuCamera = {}
 
-MenuCamera.FOV = 70 -- at rest
+MenuCamera.FOV = 70 -- at rest, where there is no part to stand at
 
--- Where it rests.
+-- Where it rests, before it turns to you.
 function MenuCamera.home(): CFrame
 	local part = workspace:FindFirstChild("MenuCamera")
 	return if part and part:IsA("BasePart") then part.CFrame else DEFAULT
+end
+
+-- What it sees at rest, and how wide: you (standing at the part called MenuPlayer), all of you, as big as fits in the
+-- middle of what the home page's buttons leave free. It comes down to
+-- your height and zooms.
+function MenuCamera.rest(): (CFrame, number)
+	local home = MenuCamera.home()
+	local spot, open = workspace:FindFirstChild("MenuPlayer"), Stage.open()
+	local size = workspace.CurrentCamera.ViewportSize
+	if not spot or not spot:IsA("BasePart") or not open or open.Width <= 0 or open.Height <= 0 or size.Y <= 0 then
+		return home, MenuCamera.FOV
+	end
+	local feet = (spot.CFrame * CFrame.new(0, -spot.Size.Y / 2, 0)).Position
+	local from = Vector3.new(home.Position.X, math.min(home.Position.Y, feet.Y + EYE), home.Position.Z)
+	local way = feet + Vector3.yAxis * TALL / 2 - from
+	local wide = size.X / size.Y
+	local x, y = open.Min.X + open.Max.X - 1, 1 - open.Min.Y - open.Max.Y -- the middle, from -1 to 1
+	local most = math.tan(math.rad(MenuCamera.FOV / 2))
+	local half, toward = most, -Vector3.zAxis
+	for _ = 1, 4 do -- (how far off the middle you are changes how big you look)
+		toward = Vector3.new(x * half * wide, y * half, -1).Unit
+		local needs = math.max(TALL / open.Height, BROAD / open.Width / wide) / FILL
+		half = math.min(needs / (2 * way.Magnitude * -toward.Z), most)
+	end
+	-- turned so that you are there, and level
+	local pitch = math.asin(math.clamp(way.Unit.Y / math.sqrt(toward.Y ^ 2 + toward.Z ^ 2), -1, 1)) - math.atan2(toward.Y, -toward.Z)
+	local tipped = CFrame.Angles(pitch, 0, 0) * toward
+	local yaw = math.atan2(-way.X, -way.Z) - math.atan2(-tipped.X, -tipped.Z)
+	return CFrame.new(from) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0), 2 * math.deg(math.atan(half))
 end
 
 local function smooth(t: number): number
@@ -130,11 +164,14 @@ local function fly(flight: Flight, on: CFrame?): Shot
 			local fov = flight.fov
 			if flight.leaves then
 				local gone = smooth(since / 3)
-				now, fov = home:Lerp(now, gone), MenuCamera.FOV + (fov - MenuCamera.FOV) * gone
+				local rest, wide = MenuCamera.rest()
+				now, fov = rest:Lerp(now, gone), wide + (fov - wide) * gone
 			end
 			if on then -- turned off you a little, so you are beside the buttons and not behind them
 				local size = workspace.CurrentCamera.ViewportSize
-				now *= CFrame.Angles(0, math.atan(ASIDE * math.tan(math.rad(fov / 2)) * size.X / size.Y), 0)
+				local open = Stage.open()
+				local aside = if open then open.Min.X + open.Max.X - 1 else ASIDE
+				now *= CFrame.Angles(0, math.atan(aside * math.tan(math.rad(fov / 2)) * size.X / size.Y), 0)
 			end
 			return now, fov, t >= 1
 		end,
@@ -159,8 +196,8 @@ local function follow(target: () -> (Vector3, boolean)): Shot
 				up = math.min(up, 1 - smooth((since - endsAt) / RISE))
 			end
 			local perch = CFrame.lookAt(place(level(home), PERCH), looking :: Vector3)
-			local fov = MenuCamera.FOV + (PERCH_FOV - MenuCamera.FOV) * up
-			return home:Lerp(perch, up), fov, endsAt ~= nil and since > endsAt + RISE
+			local rest, wide = MenuCamera.rest()
+			return rest:Lerp(perch, up), wide + (PERCH_FOV - wide) * up, endsAt ~= nil and since > endsAt + RISE
 		end,
 	}
 end
@@ -264,7 +301,7 @@ function MenuCamera.start(_self)
 			end
 		end
 
-		local view, fov = MenuCamera.home(), MenuCamera.FOV
+		local view, fov = MenuCamera.rest()
 		if shot then
 			since += dt
 			local over

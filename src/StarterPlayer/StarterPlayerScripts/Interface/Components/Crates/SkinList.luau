@@ -101,7 +101,7 @@ function SkinList.new(mine: any, actions: any, filters: any)
 
 	function self.fit(width: number, height: number, small: boolean)
 		local between, gap, head = if small then 10 else 24, if small then 6 else 12, if small then 25 else 36
-		local least, words, foot = if small then 62 else 84, if small then 11 else 15, if small then 31 else 48
+		local least, words, foot = if small then 36 else 60, if small then 11 else 15, if small then 31 else 48
 		local most = 0 -- what the fullest column needs
 		for _, column in columns do
 			local need = 0
