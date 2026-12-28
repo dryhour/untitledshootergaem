@@ -102,7 +102,7 @@ return {
 			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",
 			Passive = { Id = "SelfDestruct", Name = "Self-Destruct", Text = "Press fire just after you die to blow up. Electricity hurts you more" },
-			Role = "Scanner",
+			Role = "Fragger",
 			Color = Color3.fromRGB(150, 165, 75),
 			Guns = {
 				{ Gun = "Bernadetta M92FS", Kind = "Pistol" },
