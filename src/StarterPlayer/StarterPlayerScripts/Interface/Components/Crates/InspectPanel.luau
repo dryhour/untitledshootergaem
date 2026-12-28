@@ -1,11 +1,12 @@
 -- A skin looked at up close, over everything: drag to turn it round, drag with the right button to move it, and scroll (or
--- pinch) to zoom (Turning). InspectPanel.show(parent, reward, small): `reward` is what CrateConfig.describe gives.
+-- pinch) to zoom (Turning); on a controller, the right stick and the bumpers. InspectPanel.show(parent, reward, small): `reward` is what CrateConfig.describe gives.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Turning = require(script.Parent.Turning)
@@ -26,6 +27,7 @@ function InspectPanel.show(parent: GuiObject, reward: any, small: boolean?)
 	})
 	view.set(reward)
 	local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	local pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
 	local edge = if small then 16 else 44
 	local back = New "Frame" { -- past the edges, under Roblox's own bar too
 		Name = "Back",
@@ -55,7 +57,7 @@ function InspectPanel.show(parent: GuiObject, reward: any, small: boolean?)
 		line("Rarity", reward.Rarity.Name, reward.Rarity.Color, less, edge + big + less + 16),
 		Kit.text(if small then 10 else 15, {
 			Name = "Hint",
-			Text = if touch then "DRAG TO ROTATE  ·  PINCH TO ZOOM" else "DRAG TO ROTATE  ·  RIGHT-DRAG TO MOVE  ·  SCROLL TO ZOOM",
+			Text = if pad then "RIGHT STICK TO ROTATE  ·  BUMPERS TO ZOOM" elseif touch then "DRAG TO ROTATE  ·  PINCH TO ZOOM" else "DRAG TO ROTATE  ·  RIGHT-DRAG TO MOVE  ·  SCROLL TO ZOOM",
 			TextColor3 = Kit.Soft,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(0, 1),
@@ -64,7 +66,11 @@ function InspectPanel.show(parent: GuiObject, reward: any, small: boolean?)
 			ZIndex = 2,
 		}),
 	}
-	local putBack = Turning.on(cover, view)
+	local putBack = Turning.on(cover, view, nil, true)
+	local layer = Layers.add(cover, function()
+		cover:Destroy()
+	end, "CLOSE")
+	layer.stick = true
 
 	local wide, high = if small then 120 else 220, if small then 34 else 60
 	for i, words in { "RESET VIEW", "CLOSE" } do
@@ -75,6 +81,11 @@ function InspectPanel.show(parent: GuiObject, reward: any, small: boolean?)
 		button.frame.ZIndex = 2
 		button.frame.Parent = cover
 		Button.animate(button.button)
+		if i == 2 then
+			layer.first = function()
+				return button.button
+			end
+		end
 		button.button.Activated:Connect(function()
 			if i == 1 then
 				putBack()

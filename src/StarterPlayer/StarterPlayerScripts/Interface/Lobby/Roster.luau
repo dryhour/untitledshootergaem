@@ -355,6 +355,11 @@ function Roster.build(): Frame
 	return frame
 end
 
+-- What a controller's X goes through on one agent's page (Pages.tabs).
+function Roster.tabs(): any
+	return if opened then panel else nil
+end
+
 function Roster.title(): (string, string?, any, any)
 	if opened then
 		local agent = Agents.All[opened]

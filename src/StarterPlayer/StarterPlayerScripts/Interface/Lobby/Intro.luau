@@ -17,7 +17,9 @@ local COLOR = Color3.new(1, 1, 1)
 local TRANSPARENCY = 0.45 -- of a square at its brightest
 local TICK_GAP = 0.045 -- seconds at least between ticks, however many squares appear
 
-local Intro = {}
+local Intro = {
+	over = false, -- the buttons can be seen
+}
 
 type Faded = { object: any, property: string, value: number }
 
@@ -153,6 +155,7 @@ function Intro.start(_self)
 	end
 	task.delay(longest + SWEEP + APPEAR + 0.1, function()
 		layer:Destroy()
+		Intro.over = true
 	end)
 end
 

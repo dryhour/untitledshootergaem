@@ -140,6 +140,15 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 	end
 end
 
+-- What goes back from here, if anything does; and the tabs in the header, if it has any.
+function Stage.way(): (() -> ())?
+	return if window.Visible then goBack else nil
+end
+
+function Stage.tabs(): any
+	return if window.Visible then tabs else nil
+end
+
 -- A line of news under the bar, for `seconds` if they are given; nil takes it away.
 local newsId = 0
 function Stage.news(text: string?, seconds: number?)

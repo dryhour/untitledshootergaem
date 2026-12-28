@@ -1,7 +1,6 @@
 -- The friends panel on the right of the menu: your party, your friends, and who else is in this server, with invites to a party,
 -- friend requests and careers. The server (PartyService, CareerService) decides everything that matters: what is worked
 -- out here, such as who is a friend, is only for showing.
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
@@ -12,6 +11,7 @@ local UserService = game:GetService("UserService")
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MenuConfig")) :: any
+local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds")) :: any
 local Careers = require(script.Parent.Careers)
 local Stage = require(script.Parent.Stage)
 
@@ -112,7 +112,6 @@ local function career(id: number, display: string)
 	if closeCareer then
 		closeCareer()
 	end
-	local before = GuiService.SelectedObject
 	sidebar.hold(true)
 	closeCareer = CareerPanel.show(layer, {
 		id = id,
@@ -127,19 +126,19 @@ local function career(id: number, display: string)
 	end, function()
 		closeCareer = nil
 		sidebar.hold(false)
-		if before and before:IsDescendantOf(game) then
-			GuiService.SelectedObject = before
-		end
 	end, Vector2.new(Stage.width, Stage.height), Stage.small)
-	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
-		GuiService:Select(layer)
-	end
 end
 
 -- For the other pages: opens the panel, or someone's career.
 function Social.open()
 	if sidebar then
 		sidebar.open()
+	end
+end
+
+function Social.toggle()
+	if sidebar then
+		sidebar.toggle()
 	end
 end
 
@@ -283,7 +282,7 @@ function refresh()
 		friends = there,
 		online = count,
 		full = #Social.now.members >= Config.MaxPlayers or not mayInvite,
-		pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad,
+		pad = if Keybinds.device() == "Pad" then Keybinds.label("Swap") else nil,
 	})
 	for _, listener in listeners do
 		listener()

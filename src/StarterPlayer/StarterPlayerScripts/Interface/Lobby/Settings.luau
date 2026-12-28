@@ -29,6 +29,7 @@ local Pop = require(components:WaitForChild("Pop")) :: any
 local menu = components:WaitForChild("Menu")
 local KeyList = require(menu:WaitForChild("KeyList")) :: any
 local Kit = require(menu:WaitForChild("Kit")) :: any
+local Layers = require(menu:WaitForChild("Layers")) :: any
 local SettingRow = require(menu:WaitForChild("SettingRow")) :: any
 local Stage = require(script.Parent.Stage)
 
@@ -306,6 +307,20 @@ local function pick(id: string)
 	end
 end
 
+-- For a controller's X (Pages.tabs): the section after this one, and its button, which is then selected.
+Settings.sections = {
+	next = function(): GuiButton
+		local after = 1
+		for index, button in buttons do
+			if button.id == picked then
+				after = index % #buttons + 1
+			end
+		end
+		pick(buttons[after].id)
+		return buttons[after].button
+	end,
+}
+
 -- Asks before something is turned on. `accept` is only called for a yes.
 local function ask(words: { string }, accept: () -> ())
 	shade.Visible = true
@@ -413,6 +428,9 @@ function Settings.build(): Frame
 					end
 				end
 			else
+				if entry.whole then
+					row.step = 1 / (entry.max - entry.min)
+				end
 				row.onSlide = function(along: number)
 					change(entry, entry.min + (entry.max - entry.min) * along)
 				end
@@ -501,7 +519,7 @@ function Settings.build(): Frame
 	end)
 
 	-- the crosshair editor (the one in a match) and the questions, over everything
-	shade = New "TextButton" { Name = "Shade", Text = "", AutoButtonColor = false, Modal = true, BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.4, Size = scale(1, 1), Visible = false }
+	shade = New "TextButton" { Name = "Shade", Text = "", AutoButtonColor = false, Modal = true, Selectable = false, BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.4, Size = scale(1, 1), Visible = false }
 	box = Confirm.box()
 	box.Active = true
 	box.BackgroundTransparency = 0.08 -- (there is more to see through it here than in a match)
@@ -525,6 +543,21 @@ function Settings.build(): Frame
 	edit.button.Activated:Connect(function()
 		editing(true)
 	end)
+	-- on a controller, B closes each of these
+	local editor = over:FindFirstChild("CrosshairEditor") :: GuiObject
+	local dialog = editor:FindFirstChild("Dialog") :: GuiButton
+	dialog.Selectable = false;
+	(editor:FindFirstChild("Close") :: GuiButton).SelectionOrder = 2
+	Layers.add(editor, function()
+		editing(false)
+	end, "CLOSE")
+	Layers.add(dialog, function()
+		dialog.Visible = false
+	end, "CLOSE")
+	Layers.add(box, function()
+		Pop.close(box)
+		shade.Visible = false
+	end, "CANCEL")
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if frame.Visible then
 			drawLook()

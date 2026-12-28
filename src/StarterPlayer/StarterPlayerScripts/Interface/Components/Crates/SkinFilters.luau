@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 
@@ -188,6 +189,12 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		for order, choice in list do
 			row(order, choice.name, choice)
 		end
+		Layers.add(cover, function()
+			cover:Destroy()
+		end, "CLOSE").first = function()
+			local choice = picked[title]
+			return rows:FindFirstChild(if choice then choice.name else all) :: GuiObject?
+		end
 	end
 
 	local places: { { place: Frame, label: TextLabel, arrow: TextLabel } } = {}
@@ -201,6 +208,7 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 			New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter },
 		})
 		place.Parent = bar
+		button.SelectionOrder = 1 -- a controller starts on the skins
 		Button.animate(button)
 		button.Activated:Connect(function()
 			open(place, each.all, each.title, each.list)

@@ -10,6 +10,7 @@ local Keybinds = require(Shared:WaitForChild("Keybinds")) :: any
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
+local Layers = require(script.Parent.Layers)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
 local REGULAR = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
@@ -30,6 +31,7 @@ function KeyList.new(changed: () -> ())
 		AutoButtonColor = false,
 		BackgroundTransparency = 1,
 		Modal = true,
+		Selectable = false,
 		Position = scale(-1, -1),
 		Size = scale(3, 3),
 		Text = "",
@@ -37,6 +39,7 @@ function KeyList.new(changed: () -> ())
 		ZIndex = 50,
 	}
 	local keys = { frame = Kit.holder("KeyList", { status, reset.frame, list, cover }) }
+	Layers.add(cover, function() end) -- (any button of a controller stops it: below)
 
 	local function say(words: string?, color: Color3?)
 		status.Text, status.TextColor3 = words or HELP, color or Kit.Soft

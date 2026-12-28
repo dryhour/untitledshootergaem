@@ -3,11 +3,10 @@
 --   Mouse: it opens when the mouse comes near the edge and closes when it has left the panel. The area that keeps it open
 --     reaches further than the one that opens it, and both take a moment, so it doesn't flicker at the edge.
 --   Touch: the tab is pressed to open it; pressing its X, or anywhere else, closes it.
---   Gamepad: Y opens and closes it, B closes it.
+--   Gamepad: Y opens and closes it, B closes it (Lobby/PadMenu).
 -- Sidebar.new(gui, rail), where `gui` is all of the screen in the menu's pixels (Stage), returns { content (put things in it),
--- badge(text), shape(...), open(), isOpen(), hold(on) (stays as it is), WIDTH and SMALL (of the content, and on a phone),
+-- badge(text), shape(...), open(), toggle(), isOpen(), hold(on) (stays as it is), WIDTH and SMALL (of the content, and on a phone),
 -- onMoved (called with whether it is open now) }.
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
 
 local Sidebar = {}
@@ -122,10 +122,6 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 					panel.Visible = false
 				end
 			end)
-			local selected = GuiService.SelectedObject
-			if selected and selected:IsDescendantOf(panel) then
-				GuiService.SelectedObject = nil
-			end
 		end
 		place(true)
 		if self.onMoved then
@@ -182,32 +178,13 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 		end
 	end)
 
-	local context = Instance.new("InputContext")
-	context.Name = "SocialContext"
-	local function action(name: string, key: Enum.KeyCode, pressed: () -> ())
-		local new = Instance.new("InputAction")
-		new.Name = name
-		local binding = Instance.new("InputBinding")
-		binding.KeyCode = key
-		binding.Parent = new
-		new.Parent = context
-		new.Pressed:Connect(pressed)
+	local layer = Layers.add(panel, function()
+		set(false)
+	end, "CLOSE")
+	layer.friends = true
+	layer.open = function()
+		return open
 	end
-	action("Toggle", Enum.KeyCode.ButtonY, function()
-		if held then
-			return
-		end
-		set(not open)
-		if open then
-			GuiService:Select(content)
-		end
-	end)
-	action("Close", Enum.KeyCode.ButtonB, function()
-		if not held then
-			set(false)
-		end
-	end)
-	context.Parent = gui
 
 	-- What the tab says after its name.
 	function self.badge(text: string)
@@ -241,6 +218,12 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 		if not held and not open then
 			asked = byMouse()
 			set(true)
+		end
+	end
+
+	function self.toggle()
+		if not held then
+			set(not open)
 		end
 	end
 

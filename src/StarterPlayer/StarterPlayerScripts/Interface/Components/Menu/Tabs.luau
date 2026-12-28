@@ -1,6 +1,6 @@
 -- A row of tabs: the one picked has a line under it.
---   Tabs.new({ { id, words }, ... }, pressed) -> { frame, select(id), fit(height, size, width) }: pressed(id) is called when
---   one is pressed, but only select() picks it. With a `width` they share it; without, each is as wide as its words. fit()
+--   Tabs.new({ { id, words }, ... }, pressed) -> { frame, select(id), next(), fit(height, size, width) }: pressed(id) is
+--   called when one is pressed (or by next(), the one after), but only select() picks it. With a `width` they share it; without, each is as wide as its words. fit()
 --   returns how wide they are together.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -28,9 +28,14 @@ function Tabs.new(list: { { string } }, pressed: (string) -> ())
 	end
 
 	local tabs = { frame = frame }
+	local now = 0
+	function tabs.next()
+		pressed(items[now % #items + 1].id)
+	end
 	function tabs.select(id: string)
-		for _, item in items do
+		for index, item in items do
 			local on = item.id == id
+			now = if on then index else now
 			item.under.Visible = on
 			item.label.TextColor3 = if on then Parts.White else Kit.Soft
 			item.button.BackgroundTransparency = if on then 0.1 else 0.6

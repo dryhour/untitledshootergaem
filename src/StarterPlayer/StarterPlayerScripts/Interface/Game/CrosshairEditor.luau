@@ -1,6 +1,7 @@
 -- The crosshair editor, opened from the Settings panel: a live preview and the saved profiles on the left, and on the
 -- right everything that can be set (Shared/CrosshairSettings) in four tabs. Changes show at once and are saved by
 -- Settings. The whole of it is laid out for a WIDTH by HEIGHT panel and scaled to the screen.
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -174,6 +175,7 @@ end
 -- A slider with its value beside it, which can be typed in too. `percent` shows it as one. `after` runs with each change.
 -- `label`: what it is called now, if that changes.
 type SliderSpec = { from: () -> any, field: string, percent: boolean?, when: (() -> boolean)?, after: ((any) -> ())?, label: (() -> string)? }
+local STEP = 1 / 20 -- of a slider, for each press of a controller's d-pad
 local function addSlider(page: number, name: string, spec: SliderSpec): Frame
 	local frame, row = addRow(page, ROW, name, spec.when)
 	local limits = CrosshairSettings.Limits[spec.field]
@@ -245,6 +247,15 @@ local function addSlider(page: number, name: string, spec: SliderSpec): Frame
 				set(low + (high - low) * along)
 			end;
 			(dragging :: any)(input.Position.X)
+		end
+	end)
+	grab.NextSelectionLeft, grab.NextSelectionRight = grab, grab
+	UserInputService.InputBegan:Connect(function(input)
+		local way = if input.KeyCode == Enum.KeyCode.DPadRight then 1 elseif input.KeyCode == Enum.KeyCode.DPadLeft then -1 else 0
+		if way ~= 0 and GuiService.SelectedObject == grab then
+			local value = spec.from()[spec.field]
+			local to = CrosshairSettings.limit(spec.field, value + way * STEP * (high - low))
+			set(if to == value then value + way else to) -- (in whole pixels, a small step can come to nothing)
 		end
 	end)
 	box.FocusLost:Connect(function()

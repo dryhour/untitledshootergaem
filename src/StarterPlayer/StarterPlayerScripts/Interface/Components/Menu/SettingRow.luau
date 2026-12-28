@@ -1,6 +1,6 @@
 -- A setting's row: its name, a slider with a square knob, and a box with what it is. A switch is a slider with only two ends.
 --   SettingRow.new(name, isSwitch) -> row; row.show(part, words); row.fit(y, width, height, small); row.hold(on): it can't
---   be changed for now; row.onSlide(part), row.onType(text) and, for a switch, row.onFlip() are called
+--   be changed for now; row.step: how much of it one press of a controller's d-pad is; row.onSlide(part), row.onType(text) and, for a switch, row.onFlip() are called
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -12,7 +12,7 @@ local offset, scale = UDim2.fromOffset, UDim2.fromScale
 local MIDDLE = Vector2.new(0.5, 0.5)
 local REGULAR = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
 local HELD = 0.6 -- how see-through one that can't be changed is
-local STEP = 1 / 20 -- of the slider, for each press of a controller's d-pad
+local STEP = 1 / 20 -- row.step, unless it is set
 
 local SettingRow = {}
 
@@ -111,7 +111,7 @@ function SettingRow.new(name: string, switch: boolean?)
 		UserInputService.InputBegan:Connect(function(input)
 			local way = if input.KeyCode == Enum.KeyCode.DPadRight then 1 elseif input.KeyCode == Enum.KeyCode.DPadLeft then -1 else 0
 			if way ~= 0 and not held and row.onSlide and GuiService.SelectedObject == grab then
-				row.onSlide(math.clamp(part + way * STEP, 0, 1))
+				row.onSlide(math.clamp(part + way * (row.step or STEP), 0, 1))
 			end
 		end)
 		value.FocusLost:Connect(function()

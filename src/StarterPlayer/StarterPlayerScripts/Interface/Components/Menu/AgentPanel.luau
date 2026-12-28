@@ -1,6 +1,7 @@
 -- One agent, in the window (Lobby/Roster): a row of tabs, and under it everything about them, one of their abilities, or
 -- their guns. Under the overview is how you do with them, or the button that buys them.
 --   panel.set(id, stats of CareerStats.agents, or nil); panel.pick(tab: "info", "gadget", "ability", "expensive" or "guns")
+--   panel.next(): to the tab after this one, returns its button
 --   panel.fit(width, height, small); panel.owned(whether they are yours); panel.buy is a Kit.button; panel.onTab(tab)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -62,7 +63,7 @@ function AgentPanel.new()
 				panel.onTab(id)
 			end
 		end)
-		tabs[index] = { id = id, place = place, art = art, label = label, rim = rim, icon = icon, gun = gun, face = face }
+		tabs[index] = { id = id, place = place, button = button, art = art, label = label, rim = rim, icon = icon, gun = gun, face = face }
 	end
 
 	-- everything about them
@@ -252,6 +253,13 @@ function AgentPanel.new()
 		wide, high, compact = math.floor(width), height, isSmall
 		panel.frame.Size = offset(wide, height)
 		shape()
+	end
+	function panel.next(): GuiButton
+		local after = tabs[(table.find(TABS, picked) :: number) % #TABS + 1]
+		if panel.onTab then
+			panel.onTab(after.id)
+		end
+		return after.button
 	end
 	function panel.pick(id: string)
 		local same = picked == id

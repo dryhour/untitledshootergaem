@@ -7,6 +7,7 @@
 -- up close, and `done` is run when they go back.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Audio = require(Shared:WaitForChild("Audio"))
@@ -15,6 +16,7 @@ local Config = require(Shared:WaitForChild("CrateConfig"))
 local CrateView = require(script.Parent.CrateView)
 local ItemTile = require(script.Parent.ItemTile)
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Pictures = require(script.Parent.Parent.Menu:WaitForChild("Pictures"))
@@ -74,7 +76,7 @@ local function backdrop(): Frame
 end
 
 -- The page at the end: what they got.
-local function reveal(cover: GuiObject, info: any)
+local function reveal(cover: GuiObject, info: any, layer: any)
 	local small = info.small
 	local reward = info.crate.Rewards[info.index]
 	local shown = Config.describe(reward, info.condition)
@@ -143,7 +145,7 @@ local function reveal(cover: GuiObject, info: any)
 	})
 	Kit.text(if small then 10 else 15, {
 		Name = "Hint",
-		Text = "It's in your locker. Press anywhere to go back.",
+		Text = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "It's in your locker." else "It's in your locker. Press anywhere to go back.",
 		TextColor3 = Kit.Soft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0, 1),
@@ -191,11 +193,14 @@ local function reveal(cover: GuiObject, info: any)
 			finish(info.again)
 		end)
 	end
-	(cover :: any).Activated:Connect(function()
+	local function leave()
 		if os.clock() - opened > GRACE then
 			finish(info.done)
 		end
-	end)
+	end
+	(cover :: any).Activated:Connect(leave)
+	cover.Selectable = false -- now it is the buttons
+	layer.back, layer.words, layer.ready = leave, "GO BACK", opened + GRACE
 
 	TweenService:Create(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 	local rise = TweenInfo.new(0.6, Enum.EasingStyle.Quad)
@@ -217,7 +222,7 @@ function Opening.play(parent: GuiObject, info: any)
 		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
-		Selectable = false,
+		SelectionImageObject = New "Frame" { BackgroundTransparency = 1 }, -- on a controller all of it is selected, for A to skip
 		ZIndex = 30,
 		Parent = parent,
 	}
@@ -228,7 +233,7 @@ function Opening.play(parent: GuiObject, info: any)
 
 	local stage = New "Frame" { Name = "Stage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = cover }
 	Kit.text(if info.small then 11 else 16, {
-		Text = "PRESS ANYWHERE TO SKIP",
+		Text = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "" else "PRESS ANYWHERE TO SKIP",
 		TextColor3 = Kit.Soft,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0, 1),
@@ -241,6 +246,7 @@ function Opening.play(parent: GuiObject, info: any)
 	local skipping: RBXScriptConnection
 	local running: Tween? = nil
 	local hiss: AudioPlayer? = nil
+	local layer: any
 	local function finish()
 		if over or not cover.Parent then
 			return
@@ -254,9 +260,10 @@ function Opening.play(parent: GuiObject, info: any)
 		end
 		stage:Destroy()
 		skipping:Disconnect()
-		reveal(cover, info)
+		reveal(cover, info, layer)
 	end
 	skipping = cover.Activated:Connect(finish)
+	layer = Layers.add(cover, finish, "SKIP")
 
 	local view = CrateView.new(info.crate, {
 		AnchorPoint = Vector2.new(0.5, 0.5),

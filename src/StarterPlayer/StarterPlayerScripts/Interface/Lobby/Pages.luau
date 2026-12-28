@@ -19,7 +19,34 @@ local Pages = {}
 
 local TABS = { locker = "skins", cases = "shop" } -- both are the crates' page
 
+local ORDER = { "home", "agents", "locker", "play", "cases", "market", "career", "settings" } -- as the bar along the top has them
+
 local now = "home"
+local pages: { [string]: GuiObject } = {}
+
+-- For a controller (PadMenu): the page that is open, its frame, and the one before or after it.
+function Pages.now(): string
+	return now
+end
+
+function Pages.frame(): GuiObject?
+	return pages[now]
+end
+
+-- What X goes through: the tabs in the header, or the page's own.
+function Pages.tabs(): any
+	return Stage.tabs() or (if now == "settings" then Settings.sections elseif now == "agents" then Roster.tabs() else nil)
+end
+
+function Pages.show(name: string)
+	if Stage.nav.onTab then
+		Stage.nav.onTab(name)
+	end
+end
+
+function Pages.step(way: number)
+	Pages.show(ORDER[((table.find(ORDER, now) or 1) - 1 + way) % #ORDER + 1])
+end
 
 local function comma(number: number): string
 	local text = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
@@ -28,7 +55,7 @@ end
 
 function Pages.start(_self)
 	local nav = Stage.nav
-	local pages: { [string]: GuiObject } = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), cases = Crates.build(), agents = Roster.build(), settings = Settings.build() }
+	pages = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), cases = Crates.build(), agents = Roster.build(), settings = Settings.build() }
 	pages.locker = pages.cases
 
 	local function title()

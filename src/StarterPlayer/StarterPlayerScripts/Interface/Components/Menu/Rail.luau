@@ -1,6 +1,6 @@
 -- What the social bar shows while it is closed: who is in your party, a + to ask someone, and the friends who are online.
 -- It is all one button (the bar's strip): pressing it opens the bar.
---   rail.set({ members, friends (online), online (how many), full, pad (says that Y opens it) })
+--   rail.set({ members, friends (online), online (how many), full, pad (what opens it on a controller) })
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
@@ -45,7 +45,7 @@ function Rail.new()
 				item:Destroy()
 			end
 		end
-		words(if now.pad then "PARTY (Y)" else "PARTY", 1).Parent = list
+		words(if now.pad and #now.pad == 1 then `PARTY ({now.pad})` else "PARTY", 1).Parent = list
 		local shown = 0
 		for index, person in now.members do
 			if index <= 5 then

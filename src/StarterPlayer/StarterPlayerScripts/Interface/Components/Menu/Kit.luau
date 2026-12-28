@@ -266,6 +266,7 @@ function Kit.close(size: number): (Frame, TextButton)
 		New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Parts.White, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter },
 	})
 	place.Size = offset(size, size)
+	button.SelectionOrder = 2 -- a controller starts on what is in the window
 	return place, button
 end
 

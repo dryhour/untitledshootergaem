@@ -71,8 +71,14 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}),
 	}
-	for _, button in buttons do
-		button.Parent = row
+	local before: GuiButton = row -- on a controller, the buttons are to the right of the row they are in
+	for index = #buttons, 1, -1 do
+		local button = buttons[index]:FindFirstChildWhichIsA("GuiButton") :: GuiButton
+		buttons[index].Parent = row
+		if button.Interactable then
+			before.NextSelectionRight, button.NextSelectionLeft = button, before
+			before = button
+		end
 	end
 	for signal, on in { [row.MouseEnter] = true, [row.SelectionGained] = true, [row.MouseLeave] = false, [row.SelectionLost] = false } do
 		signal:Connect(function()

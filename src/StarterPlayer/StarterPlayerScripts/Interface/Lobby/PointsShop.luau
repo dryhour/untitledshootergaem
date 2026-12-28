@@ -11,6 +11,7 @@ local New = require(components:WaitForChild("New")) :: any
 local Parts = require(components:WaitForChild("Parts")) :: any
 local Pop = require(components:WaitForChild("Pop")) :: any
 local Kit = require(components:WaitForChild("Menu"):WaitForChild("Kit")) :: any
+local Layers = require(components:WaitForChild("Menu"):WaitForChild("Layers")) :: any
 local Stage = require(script.Parent.Stage)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
@@ -95,6 +96,7 @@ local function build(): ScreenGui
 	local panel = Kit.panel({ Name = "Window", BackgroundTransparency = 0.12 }, 0.24)
 	local inner = Kit.holder("Inner", { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), header.frame, panel })
 	box = Kit.holder("Box", { Active = true, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Visible = false, inner })
+	Layers.add(box, close, "CLOSE")
 	local cards: { Card } = {}
 	for place, bundle in Config.Bundles do
 		cards[place] = newCard(place, bundle)

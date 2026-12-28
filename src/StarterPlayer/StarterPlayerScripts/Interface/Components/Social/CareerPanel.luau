@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local CareerView = require(script.Parent.CareerView)
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Pop = require(script.Parent.Parent.Pop)
@@ -69,6 +70,7 @@ function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?
 	end
 	cover.Activated:Connect(close)
 	cross.Activated:Connect(close)
+	Layers.add(cover, close, "CLOSE").tabs = shown.tabs
 	TweenService:Create(cover, TweenInfo.new(0.15), { BackgroundTransparency = 0.4 }):Play()
 	Pop.open(box, fit())
 
