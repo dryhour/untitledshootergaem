@@ -12,7 +12,6 @@ local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Rarities = require(Shared:WaitForChild("Rarities")) :: any
-local SkinPacks = require(Shared:WaitForChild("SkinPacks")) :: any
 local Skins = require(Shared:WaitForChild("Skins")) :: any
 local Turning = require(script.Parent.Turning)
 local WeaponView = require(script.Parent.WeaponView)
@@ -60,14 +59,6 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 	}
 	local putBack = Turning.on(surface, view, 1)
 	local hint = Kit.text(14, { Name = "Hint", Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center })
-	local facts: { { frame: Frame, name: TextLabel, value: TextLabel } } = {}
-	local panel = Kit.panel({ Name = "Facts" })
-	for i, name in { "CONDITION", "COMES FROM", "YOU HAVE", "PACK", "USED BY" } do
-		local small = Kit.text(14, { Name = "Name", Text = name, TextColor3 = Kit.Soft })
-		local value = Kit.text(21, { Name = "Value", TextTruncate = Enum.TextTruncate.AtEnd })
-		facts[i] = { name = small, value = value, frame = Kit.holder(name, { Parent = panel, small, value }) }
-	end
-	local face = New "ImageLabel" { Name = "Face", BackgroundTransparency = 1, Parent = facts[5].frame }
 	local equip, look, sell = Kit.button("EQUIP", true, 34), Kit.button("INSPECT", false, 22), Kit.button("SELL", false, 22)
 
 	local frame = Kit.holder("Skins", {
@@ -81,7 +72,6 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		glow,
 		surface,
 		hint,
-		panel,
 		equip.frame,
 		look.frame,
 		sell.frame,
@@ -146,25 +136,8 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		title.Text = string.upper(if skin then skin.Wrap.Name else "No skins yet")
 		rarity.Text = if not skin then "THEY COME OUT OF CASES" elseif at == Skins.KNIFE_SLOT then `{Rarities[skin.Rarity].Name}  ·  {string.upper(skin.Weapon.Name)}` else Rarities[skin.Rarity].Name
 		rarity.TextColor3, glow.ImageColor3 = if skin then color else Kit.Soft, color
-		panel.Visible, look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil, skin ~= nil
-		if not id or not skin then
-			equip.label.Text = "SEE CASES"
-			return
-		end
-		local user = Weapons.user(skin.Weapon.Model)
-		for i, value in {
-			skin.Condition.Name,
-			Weapons.cases(id),
-			tostring(mine.counts[id] or 0),
-			SkinPacks.of(id % 100),
-			if user then user.Name else "All",
-		} do
-			facts[i].value.Text = string.upper(value)
-		end
-		face.Image = user and user.Icon or ""
-		face.Visible = user ~= nil
-		facts[5].value.Position = UDim2.new(0, if user then 44 else 0, 0.42, 0)
-		equip.label.Text = if mine.on[at] == id then "TAKE OFF" else "EQUIP"
+		look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil
+		equip.label.Text = if not skin then "SEE CASES" elseif mine.on[at] == id then "TAKE OFF" else "EQUIP"
 	end
 
 	local function pick(id: number?)
@@ -283,7 +256,6 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		rarity.Position, rarity.Size, rarity.TextSize = offset(x, 0), offset(wide, if small then 14 else 20), if small then 12 else 15
 		title.Position, title.Size, title.TextSize = offset(x, if small then 13 else 20), offset(wide, if small then 24 else 58), if small then 20 else 54
 		local press = if small then 36 else 58
-		local high = if small then 42 else 76
 		local y = height - press
 		local two = math.floor(wide * 0.277)
 		local each = if small then 6 else 14
@@ -291,21 +263,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		look.frame.Position, look.frame.Size = offset(x + wide - two * 2 - each, y), offset(two, press)
 		sell.frame.Position, sell.frame.Size = offset(x + wide - two, y), offset(two, press)
 		equip.label.TextSize, look.label.TextSize, sell.label.TextSize = if small then 15 else 20, if small then 13 else 16, if small then 13 else 16
-		y -= high + (if small then 8 else 16)
-		panel.Position, panel.Size = offset(x, y), offset(wide, high)
-		local count = if small then 3 else 5 -- there is no room for the rest on a phone
-		local pad = if small then 8 else 18
-		for i, fact in facts do
-			fact.frame.Visible = i <= count
-			fact.frame.Position = offset(math.floor(pad + (i - 1) * (wide - pad) / count), 0)
-			fact.frame.Size = offset(math.floor((wide - pad) / count - 8), high)
-			fact.name.TextSize, fact.value.TextSize = if small then 9 else 12, if small then 13 else 16
-			fact.name.Position, fact.name.Size = scale(0, 0.16), scale(1, 0.28)
-			fact.value.Position, fact.value.Size = scale(0, 0.42), scale(1, 0.4)
-		end
-		face.Position, face.Size = UDim2.new(0, 0, 0.62, -15), offset(30, 30)
-		facts[5].value.Size = UDim2.new(1, -44, 0.4, 0)
-		y -= if small then 13 else 34
+		y -= if small then 16 else 34
 		hint.Position, hint.Size, hint.TextSize = offset(x, y), offset(wide, if small then 11 else 16), if small then 9 else 12
 		local top = if small then 40 else 88
 		surface.Position, surface.Size = offset(x, top), offset(wide, y - top - 4)

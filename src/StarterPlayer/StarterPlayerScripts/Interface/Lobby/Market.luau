@@ -1,5 +1,5 @@
--- The market page: skins other players have for sale, putting up one of your own, for Seige Points or for Robux, and the one
--- you have up. The server (MarketService) decides everything; this asks it and shows what it answered. Pages shows and hides
+-- The market page: skins players have for sale, the one you have up first, and putting up one of your own, for Seige Points
+-- or for Robux. The server (MarketService) decides everything; this asks it and shows what it answered. Pages shows and hides
 -- `Market.build()`'s frame, and Market.title() is what the window says over it.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,8 +45,6 @@ local filters: any, browse: ScrollingFrame, nothing: TextLabel
 -- sell
 local choose: ScrollingFrame, noSkins: TextLabel, sellNamed: Named, currencies: any
 local priceBox: TextBox, unit: TextLabel, lowest: TextLabel, highest: TextLabel, listButton: any, small: TextLabel
--- your listing
-local mineNamed: Named, minePrice: TextLabel, mineLeft: TextLabel, mineBox: Frame, mineNone: Frame
 
 local listings: { any } = {} -- as the server last said
 local mine: any = nil -- the player's own listing
@@ -197,7 +195,8 @@ local function makeCard(listing: any): Card
 	local tile = ItemTile.new({ name = "Skin", title = string.upper(skin.Wrap.Name), line = lineOf(skin), still = true })
 	tile.tone(Rarities[skin.Rarity].Color)
 	local own = listing.seller == player.UserId
-	local seller = Kit.text(15, { Name = "Seller", Text = if own then "YOU" else listing.name, TextColor3 = if own then Parts.White else Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
+	tile.pick(own)
+	local seller = Kit.text(15, { Name = "Seller", Text = if own then "YOURS" else listing.name, TextColor3 = if own then Parts.White else Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
 	local left = Kit.text(15, { Name = "Left", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right })
 	local buy = Kit.button("", false, 20)
 	Button.animate(buy.button)
@@ -227,7 +226,15 @@ end
 
 local function drawListings()
 	local wanted, order = {}, {}
-	for place, listing in listings do
+	local all, listed = listings, mine == nil
+	for _, listing in listings do
+		listed = listed or listing.id == mine.id
+	end
+	if not listed then -- (the server only sends so many)
+		all = table.clone(listings)
+		table.insert(all, 1, { id = mine.id, seller = player.UserId, name = player.Name, skin = mine.skin, price = mine.price, currency = mine.currency, expires = mine.expires })
+	end
+	for place, listing in all do
 		if Skins.slot(listing.skin) then
 			wanted[listing.id] = true
 			table.insert(order, { listing = listing, place = place, key = 0 })
@@ -248,8 +255,9 @@ local function drawListings()
 		local card = cards[listing.id] or makeCard(listing)
 		cards[listing.id] = card
 		card.left.Text = timeLeft(listing.expires)
-		card.frame.LayoutOrder = place
-		card.frame.Visible = filters.matches(listing.skin, listing)
+		local own = listing.seller == player.UserId
+		card.frame.LayoutOrder = if own then 0 else place -- theirs is always there, and first
+		card.frame.Visible = own or filters.matches(listing.skin, listing)
 		some += if card.frame.Visible then 1 else 0
 	end
 	for id, card in cards do
@@ -331,26 +339,11 @@ local function drawSell()
 	drawSoon()
 end
 
-local shownMine: string? = nil
-local function drawMine()
-	mineBox.Visible, mineNone.Visible = mine ~= nil, mine == nil
-	local id = mine and mine.id
-	if id ~= shownMine or not mine then
-		shownMine = id
-		mineNamed.set(mine and mine.skin)
-	end
-	if mine then
-		minePrice.Text, mineLeft.Text = priceText(mine.price, mine.currency), timeLeft(mine.expires)
-	end
-end
-
 local function draw()
 	if tab == "browse" then
 		drawListings()
-	elseif tab == "sell" then
-		drawSell()
 	else
-		drawMine()
+		drawSell()
 	end
 end
 
@@ -381,27 +374,21 @@ local function pressList()
 	local price = typed()
 	local low, high = limits()
 	if mine then
-		show("mine")
+		show("browse")
 	elseif not chosen then
 		say("PICK A SKIN FIRST")
 	elseif not price or price % 1 ~= 0 or price < low or price > high then
 		say(`THE PRICE HAS TO BE FROM {Kit.comma(low)} TO {Kit.comma(high)}`)
 	elseif ask("post", chosen, currency, price) then
 		choice(nil)
-		show("mine")
+		show("browse")
 		loadSkins()
 	end
 end
 
 -- What the window says over the page (Stage.window).
 function Market.title(): (string, string, any, any)
-	local note = "ONE AT A TIME"
-	if tab == "browse" then
-		note = `{#listings} FOR SALE`
-	elseif tab == "mine" then
-		note = if mine then "FOR SALE IN EVERY SERVER" else ""
-	end
-	return "Market", note, nil, { tabs = tabs }
+	return "Market", if tab == "browse" then `{#listings} FOR SALE` else "ONE AT A TIME", nil, { tabs = tabs }
 end
 
 -- Opens SELL with that one picked (the locker's SELL button).
@@ -542,11 +529,11 @@ function Market.build(): Frame
 	if page then
 		return page
 	end
-	tabs = Tabs.new({ { "browse", "BROWSE" }, { "sell", "SELL" }, { "mine", "YOUR LISTING" } }, show)
+	tabs = Tabs.new({ { "browse", "BROWSE" }, { "sell", "SELL" } }, show)
 	local zoom = New "UIScale" {}
 	local root = Kit.holder("Root", { zoom })
 	local frame = Kit.holder("MarketPage", { Visible = false, root })
-	for _, name in { "browse", "sell", "mine" } do
+	for _, name in { "browse", "sell" } do
 		views[name] = Kit.holder(name, { Size = scale(1, 1), Visible = false, Parent = root })
 	end
 
@@ -595,26 +582,6 @@ function Market.build(): Frame
 		end
 	end)
 
-	mineBox = box("Listing", views.mine)
-	local minePad = Kit.holder("Inside", { Parent = mineBox })
-	mineNamed = named(minePad)
-	minePrice = Kit.text(34, { Name = "Price", Parent = minePad })
-	mineLeft = Kit.text(20, { Name = "Left", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Parent = minePad })
-	local down = Kit.button("TAKE DOWN", true, 27)
-	down.frame.Parent = minePad
-	Button.animate(down.button)
-	down.button.Activated:Connect(function()
-		ask("cancel")
-	end)
-	local mineSmall = Kit.text(16, { Name = "Small", Text = "Everyone can see it, in every server.\nIf nobody buys it, it comes back to you.", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center, Parent = minePad })
-	local noneText = Kit.text(24, { Name = "Words", Text = "YOU HAVE NOTHING UP FOR SALE", TextXAlignment = Enum.TextXAlignment.Center })
-	local sellOne = Kit.button("SELL A SKIN", true, 22)
-	Button.animate(sellOne.button)
-	sellOne.button.Activated:Connect(function()
-		show("sell")
-	end)
-	mineNone = Kit.holder("None", { Size = scale(1, 1), noneText, sellOne.frame, Parent = views.mine })
-
 	-- everything is drawn in the stage's pixels, and scaled with it
 	local function fit()
 		local compact, width, height = Stage.small, Stage.inside.width, Stage.inside.height
@@ -638,9 +605,7 @@ function Market.build(): Frame
 			fitCard(card)
 		end
 
-		for _, name in { "sell", "mine" } do
-			views[name].Position, views[name].Size = offset(0, Stage.row), UDim2.new(1, 0, 1, -Stage.row)
-		end
+		views.sell.Position, views.sell.Size = offset(0, Stage.row), UDim2.new(1, 0, 1, -Stage.row)
 		height -= Stage.row
 		gap = if compact then 6 else 12
 		local left = math.floor(width * (if compact then 0.62 else 0.64))
@@ -689,24 +654,6 @@ function Market.build(): Frame
 		lowest.TextSize, highest.TextSize = if compact then 10 else 13, if compact then 10 else 13
 		priceBox.TextSize, unit.TextSize = if compact then 18 else 32, if compact then 12 else 16
 
-		local mineWide = math.min(width, if compact then 420 else 560)
-		mineBox.AnchorPoint, mineBox.Position, mineBox.Size = Vector2.new(0.5, 0), scale(0.5, 0), offset(mineWide, deep)
-		wide = mineWide - inset * 2
-		minePad.Position, minePad.Size = pad.Position, offset(wide, high)
-		y = high
-		mineSmall.Visible = not compact
-		if not compact then
-			up(mineSmall, 46, 16)
-		end
-		up(down.frame, if compact then 34 else 52, if compact then 6 else 18)
-		up(minePrice, if compact then 22 else 44, if compact then 4 else 10)
-		mineLeft.Position, mineLeft.Size = minePrice.Position, minePrice.Size
-		mineNamed.frame.Size = offset(wide, y)
-		mineNamed.fit(y, compact)
-		down.label.TextSize, minePrice.TextSize, mineLeft.TextSize = if compact then 15 else 18, if compact then 18 else 26, if compact then 12 else 15
-		noneText.TextSize, noneText.Position, noneText.Size = if compact then 15 else 18, scale(0, 0.36), scale(1, 0.08)
-		sellOne.frame.Position, sellOne.frame.Size = UDim2.new(0.5, if compact then -70 else -130, 0.48, 0), if compact then offset(140, 34) else offset(260, 48)
-		sellOne.label.TextSize = if compact then 14 else 16
 		drawSoon()
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -752,7 +699,7 @@ end
 function Market.mine(_self, listing: any)
 	mine = listing
 	if page then
-		drawMine()
+		drawListings()
 		drawPrice()
 		titled()
 		if Market.equips then

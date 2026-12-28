@@ -111,7 +111,8 @@ function Kit.bar(spec: { [any]: any })
 	}
 end
 
--- A window's header: what the page is, a note on the right, and a button to go back that comes and goes.
+-- A window's header: what the page is, a note on the right or a button there (header.act), and a button to go back that
+-- comes and goes.
 -- header.fit(height, small, back): `back` says whether that button is there. With words in header.crumb, they are over
 -- the title: the way here.
 function Kit.header()
@@ -121,7 +122,10 @@ function Kit.header()
 	local arrow = Kit.text(26, { Name = "Arrow", Text = "‹", TextXAlignment = Enum.TextXAlignment.Center })
 	local back, button = Kit.pressable("Back", { BackgroundTransparency = 0.5, arrow, Kit.line(0.55) })
 	back.Visible = false
-	local frame = Kit.holder("Header", { title, crumb, note, back })
+	local act = Kit.button("", true, 16)
+	act.frame.Name, act.frame.Visible = "Act", false
+	act.frame.AnchorPoint, act.frame.Position = Vector2.new(1, 0.5), scale(1, 0.5)
+	local frame = Kit.holder("Header", { title, crumb, note, back, act.frame })
 	local function fit(height: number, small: boolean, on: boolean)
 		local two = crumb.Text ~= "" and not small
 		local size = if small then 26 elseif two then 46 else 34
@@ -133,8 +137,10 @@ function Kit.header()
 		title.Position, title.Size = offset(x, if two then 20 else 0), UDim2.new(0.6, 0, 1, if two then -20 else 0)
 		title.TextSize = if small then 20 elseif two then (if on then 34 else 42) else 26
 		note.TextSize, arrow.TextSize = if small then 13 else 16, if small then 20 else 28
+		act.label.TextSize = if small then 12 else 16
+		act.frame.Size = if small then offset(#act.label.Text * 8 + 20, 26) else offset(#act.label.Text * 11 + 48, 48)
 	end
-	return { frame = frame, title = title, crumb = crumb, note = note, back = button, fit = fit }
+	return { frame = frame, title = title, crumb = crumb, note = note, back = button, act = act, fit = fit }
 end
 
 -- A box to type in.

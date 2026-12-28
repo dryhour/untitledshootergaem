@@ -1,7 +1,7 @@
--- What is inside a case: the case itself, the button that opens one (buying it first if they have none), and every skin
--- that can come out of it with its chance, by rarity.
---   OddsPanel.new(open) -> { frame, fit(width, height, small), show(crate or nil), state(owned, points, allowed), refuse() }
---   open(crate) is run by the button.
+-- What is inside a case: the case itself, the button that buys one, and every wrap that can come out of it with its
+-- chance, by rarity.
+--   OddsPanel.new(buy) -> { frame, fit(width, height, small), show(crate or nil), state(owned, points, allowed), refuse() }
+--   buy(crate) is run by the button.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -24,7 +24,7 @@ local OddsPanel = {}
 local LEFT = 0.42 -- of the width, for the case
 local ROWS = 3 -- the rarities are put in this many rows, as even as they go
 
-type Group = { name: string, color: Color3, chance: number, items: { { id: number, name: string, line: string } } }
+type Group = { name: string, color: Color3, chance: number, items: { { wrap: number, name: string, line: string } } }
 
 local function namesOf(weapons: { number }): string
 	local names = {}
@@ -41,12 +41,11 @@ local function groupsOf(crate: any): { Group }
 	if knives then
 		local each = knives.Chance / (#crate.Wraps + #knives.Wraps)
 		local items = {}
-		for i, wrap in knives.Wraps do
-			table.insert(items, { id = Skins.id(knives.Ids[(i * 2) % #knives.Ids + 1], wrap), name = Skins.Wraps[wrap].Name, line = `ANY KNIFE  ·  {Config.percent(each)}` })
+		for _, wrap in knives.Wraps do
+			table.insert(items, { wrap = wrap, name = Skins.Wraps[wrap].Name, line = `ANY KNIFE  ·  {Config.percent(each)}` })
 		end
 		if #items == 0 then
-			local best = crate.Wraps[#crate.Wraps].Id
-			table.insert(items, { id = Skins.id(knives.Ids[2] or knives.Ids[1], best), name = "Any skin here", line = `ANY KNIFE  ·  {Config.percent(each)} EACH` })
+			table.insert(items, { wrap = crate.Wraps[#crate.Wraps].Id, name = "Any skin here", line = `ANY KNIFE  ·  {Config.percent(each)} EACH` })
 		end
 		table.insert(groups, { name = "KNIVES", color = Rarities.Mythic.Color, chance = knives.Chance, items = items })
 	end
@@ -57,20 +56,12 @@ local function groupsOf(crate: any): { Group }
 	table.sort(order, function(a, b)
 		return a.rarity.Order > b.rarity.Order
 	end)
-	local guns = {}
-	for _, gun in crate.Guns do
-		if not Skins.Weapons[gun].Knife then
-			table.insert(guns, gun)
-		end
-	end
-	local at = crate.Points // 500 -- so that each case starts with another gun
 	for _, tier in order do
 		local group: Group = { name = tier.rarity.Name, color = tier.rarity.Color, chance = 0, items = {} }
 		for _, drop in crate.Wraps do
 			if Skins.Wraps[drop.Id].Rarity == tier.key then
-				at += 4
 				group.chance += drop.Chance
-				table.insert(group.items, { id = Skins.id(guns[at % #guns + 1], drop.Id), name = Skins.Wraps[drop.Id].Name, line = `ANY GUN  ·  {Config.percent(drop.Chance)}` })
+				table.insert(group.items, { wrap = drop.Id, name = Skins.Wraps[drop.Id].Name, line = `ANY GUN  ·  {Config.percent(drop.Chance)}` })
 			end
 		end
 		if #group.items > 0 then
@@ -106,7 +97,7 @@ local function rowsOf(groups: { Group }): { { Group } }
 	return best or {}
 end
 
-function OddsPanel.new(open: (any) -> ())
+function OddsPanel.new(buy: (any) -> ())
 	local crate: any = nil
 	local view: any = nil
 	local rows: { { { group: Group, head: Frame, tiles: { any } } } } = {}
@@ -199,9 +190,8 @@ function OddsPanel.new(open: (any) -> ())
 		if not crate then
 			return
 		end
-		local can = allowed or owned > 0
-		main.label.Text = if owned > 0 then "OPEN" elseif allowed then `OPEN  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
-		main.button.BackgroundTransparency = if can then 0 else 0.6
+		main.label.Text = if allowed then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
+		main.button.BackgroundTransparency = if allowed then 0 else 0.6
 		have.Text = (if owned > 0 then `You own {owned}.` else `You have {Kit.comma(points)} SP.`) .. " The same skin can come out twice."
 	end
 
@@ -252,9 +242,8 @@ function OddsPanel.new(open: (any) -> ())
 				})
 				local tiles = {}
 				for k, item in group.items do
-					local tile = ItemTile.new({ name = item.name, title = string.upper(item.name), line = item.line, still = true })
+					local tile = ItemTile.new({ name = item.name, title = string.upper(item.name), line = item.line, still = true, wrap = Skins.Wraps[item.wrap].Image })
 					tile.tone(group.color)
-					tile.set(Weapons.reward(item.id))
 					tile.frame.Parent = list
 					tiles[k] = tile
 				end
@@ -288,8 +277,8 @@ function OddsPanel.new(open: (any) -> ())
 	end
 
 	main.button.Activated:Connect(function()
-		if crate and (allowed or owned > 0) then
-			open(crate)
+		if crate and allowed then
+			buy(crate)
 		end
 	end)
 	return self

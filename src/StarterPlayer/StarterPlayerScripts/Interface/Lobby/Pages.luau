@@ -76,7 +76,7 @@ function Pages.start(_self)
 		end
 	end
 	local show: (string, string?) -> ()
-	function show(name: string, mode: string?) -- `mode`: of PLAY, or the agent whose page it is
+	function show(name: string, mode: string?) -- `mode`: of PLAY
 		now = name
 		for _, page in pages do
 			page.Visible = page == pages[name]
@@ -89,7 +89,7 @@ function Pages.start(_self)
 		elseif name == "career" then
 			Career.open()
 		elseif name == "agents" then
-			Roster.open(mode)
+			Roster.open()
 		end
 		nav.select(name)
 		title()

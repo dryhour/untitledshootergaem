@@ -1,21 +1,16 @@
--- The home page: the modes, CASES and LOCKER on the left, how far you are to the next level under them, and the agent you play
--- most on the right, beside you (MenuCharacter). Pages says what the buttons open.
-local Players = game:GetService("Players")
+-- The home page: the modes, CASES and LOCKER on the left, how far you are to the next level under them, and you on the
+-- right (MenuCharacter). Pages says what the buttons open.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local CareerStats = require(Shared:WaitForChild("CareerStats"))
 local CrateConfig = require(Shared:WaitForChild("CrateConfig")) :: any
-local MapPools = require(Shared:WaitForChild("MapPools")) :: any
 local MapViews = require(Shared:WaitForChild("MapViews")) :: any
 local components = script.Parent.Parent:WaitForChild("Components")
 local Parts = require(components:WaitForChild("Parts")) :: any
 local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
-local MostPlayed = require(menu:WaitForChild("MostPlayed")) :: any
 local Pictures = require(menu:WaitForChild("Pictures")) :: any
 local Tile = require(menu:WaitForChild("Tile")) :: any
-local Careers = require(script.Parent.Careers)
 local Stage = require(script.Parent.Stage)
 
 local GAP = 14
@@ -27,7 +22,6 @@ local Home = {
 }
 
 local page: Frame? = nil
-local card: any
 local locker: any
 local progress: any, badge: TextLabel, toNext: TextLabel
 
@@ -48,11 +42,7 @@ function Home.build(): Frame
 		end)
 		return new
 	end
-	local names = { "5V5" }
-	for _, map in MapPools.match do
-		table.insert(names, string.upper(map))
-	end
-	local play = tile({ id = "PlayButton", name = "PLAY", note = table.concat(names, "  ·  "), picture = MapViews.image("Oilrig") }, "play", "match")
+	local play = tile({ id = "PlayButton", name = "PLAY", picture = MapViews.image("Oilrig") }, "play", "match")
 	play.pick(true)
 	local modes = {
 		tile({ id = "PracticeButton", name = "DEATHMATCH", picture = MapViews.image("La Vida") }, "play", "practice"),
@@ -60,8 +50,8 @@ function Home.build(): Frame
 		tile({ id = "GunGameButton", name = "GUN GAME", picture = Pictures.GunGame }, "play", "gungame"),
 	}
 	local newest = CrateConfig.List[#CrateConfig.List]
-	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), over = true, noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
-	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", over = true, picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
+	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
+	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
 
 	-- the level
 	local square
@@ -70,14 +60,6 @@ function Home.build(): Frame
 	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(1, -88, 0, 18) })
 	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(1, -88, 0, 4) })
 	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame })
-
-	card = MostPlayed.new()
-	card.frame.Parent = frame
-	card.button.Activated:Connect(function()
-		if Home.onOpen then
-			Home.onOpen("agents", card.agent)
-		end
-	end)
 
 	Stage.arranged(function()
 		local small = Stage.small
@@ -112,12 +94,8 @@ function Home.build(): Frame
 		level.Visible = not small
 		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
 
-		-- you, in the middle of what is left, and what you play under your feet
-		local left, right = x + wide, Stage.width - Stage.side
-		local size, foot = if small then 0.6 else 1, if small then 14 else 46
-		card.scale.Scale = size
-		card.frame.Position = UDim2.new(0, math.floor((left + right) / 2), 1, -foot)
-		Stage.free = Rect.new(left, Stage.bar, right, Stage.height - foot - card.frame.Size.Y.Offset * size)
+		-- you, in the middle of what is left
+		Stage.free = Rect.new(x + wide, Stage.bar, Stage.width - Stage.side, Stage.height - (if small then 14 else 46))
 	end)
 	return frame
 end
@@ -133,20 +111,6 @@ function Home.level(level: number, xp: number, most: number, words: (number) -> 
 	badge.Text = tostring(level)
 	toNext.Text = `{words(math.max(most - xp, 0))} XP TO LEVEL {level + 1}`
 	progress.set(xp / math.max(most, 1))
-end
-
-function Home.career(career: any)
-	if not career then
-		return
-	end
-	local most = career.most or CareerStats.most(career.modes)
-	if most then
-		card.set(most.agent, most)
-	end
-end
-
-function Home.start(_self)
-	Careers.get(Players.LocalPlayer.UserId, Home.career)
 end
 
 return Home

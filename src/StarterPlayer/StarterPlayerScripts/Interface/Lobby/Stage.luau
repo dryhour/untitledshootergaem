@@ -4,7 +4,9 @@
 --   Stage.arranged(f): f is called now, and again whenever the screen changes. Stage.width, height, scale and small say how
 --     big the stage is then, and Stage.inside where the window's inside is (x, y, width, height).
 local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local components = script.Parent.Parent:WaitForChild("Components")
 local New = require(components:WaitForChild("New")) :: any
 local Parts = require(components:WaitForChild("Parts")) :: any
@@ -46,6 +48,7 @@ local shades: ScreenGui
 local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame, low: Frame, head: Frame, flank: Frame
 local listeners: { () -> () } = {}
 local goBack: (() -> ())? = nil -- what the header's button does, while it has one
+local doAct: (() -> ())? = nil -- and the one on its right
 local tall = 60 -- the header
 local full, deep = 1792, 844 -- the window at its widest, and how high it is
 local share = 1 -- of that width: a page may leave the world beside it
@@ -157,9 +160,9 @@ function Stage.place(page: GuiObject)
 end
 
 -- The window, with what it says over it; nil for the home page, which has none. With `back`, a button that does that.
--- `more` can have tabs (Tabs), and whether they are on the right on a phone; the way here (`crumb`); and a share of the width, to leave the world beside it
+-- `more` can have tabs (Tabs), and whether they are on the right on a phone; the way here (`crumb`); a button in place of the note (`act`: its words, and what it does); and a share of the width, to leave the world beside it
 -- (`dark`: and still have it dark and out of focus).
-function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean?, crumb: string? }?)
+function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean?, crumb: string?, act: { words: string, run: () -> () }? }?)
 	local on = title ~= nil
 	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
@@ -179,6 +182,9 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 		Stage.header.title.Text, Stage.header.note.Text = title, note or ""
 		Stage.header.crumb.Text = more and more.crumb or `HOME / {title}`
 		goBack = back
+		local act = more and more.act
+		Stage.header.act.frame.Visible, Stage.header.act.label.Text = act ~= nil, if act then act.words else ""
+		doAct = act and act.run
 		shape()
 	end
 end
@@ -223,6 +229,12 @@ function Stage.build(): (ScreenGui, ScreenGui)
 	Stage.header.back.Activated:Connect(function()
 		if goBack then
 			goBack()
+		end
+	end)
+	Button.animate(Stage.header.act.button)
+	Stage.header.act.button.Activated:Connect(function()
+		if doAct then
+			doAct()
 		end
 	end)
 	window = Kit.holder("Window", { Visible = false })

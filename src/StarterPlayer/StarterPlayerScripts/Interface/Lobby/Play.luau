@@ -161,14 +161,7 @@ function Play.build(): Frame
 	end
 	local frame = Kit.holder("PlayPage", { Size = UDim2.fromScale(1, 1), Visible = false })
 	for _, mode in MODES do
-		local pool = MapPools[mode.id] or {}
-		local tile = Tile.new({
-			id = mode.id,
-			name = mode.name,
-			line = mode.line,
-			picture = mode.picture,
-			note = if #pool == 1 then string.upper(pool[1]) else `{#pool} MAPS`,
-		})
+		local tile = Tile.new({ id = mode.id, name = mode.name, line = mode.line, picture = mode.picture })
 		tile.shade = New "Frame" { Name = "Shade", BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.45, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 6, Parent = tile.button }
 		tile.button.Activated:Connect(function()
 			Play.choose(mode.id)

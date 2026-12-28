@@ -1,12 +1,11 @@
--- One case on the cases' page: what it looks like, what it costs, three of the skins in it, and the buttons.
---   CrateCard.new(crate, { buy, buyRobux, open, inside }) -> { frame, fit(width, height, small), count(n), allowed(bool),
---   robux(price), refuse() }. The main button buys one, or opens one while they have any.
+-- One case on the cases' page: what it looks like, three of the wraps in it, and the buttons.
+--   CrateCard.new(crate, { buy, buyRobux, inside }) -> { frame, fit(width, height, small), count(n), allowed(bool),
+--   robux(price), refuse() }. The main button buys one: they are opened on a screen of their own (OpenPanel).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
-local Config = require(Shared:WaitForChild("CrateConfig")) :: any
 local CrateView = require(script.Parent.CrateView)
 local ItemTile = require(script.Parent.ItemTile)
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
@@ -38,8 +37,8 @@ local function knifeWords(crate: any): string
 	return (if #names > 0 then `{table.concat(names, ", ")} OR {last}` else last) .. " KNIVES"
 end
 
--- The rarest of what is in it: its best wraps on guns, and a knife in place of the last if it has any.
-local function samples(crate: any): { any }
+-- Three of its wraps: the rarest, and one that only its knives get in place of the last if it has any.
+local function samples(crate: any): { number }
 	local drops = table.clone(crate.Wraps)
 	table.sort(drops, function(a, b)
 		local first, second = Rarities[Skins.Wraps[a.Id].Rarity].Order, Rarities[Skins.Wraps[b.Id].Rarity].Order
@@ -47,16 +46,10 @@ local function samples(crate: any): { any }
 	end)
 	local shown = {}
 	for i = 1, SAMPLES do
-		local drop = drops[math.min(i, #drops)]
-		local gun = crate.Guns[(drop.Id * 5 + i) % #crate.Guns + 1]
-		if Skins.Weapons[gun].Knife then
-			gun = crate.Guns[1]
-		end
-		shown[i] = Skins.id(gun, drop.Id)
+		shown[i] = drops[math.min(i, #drops)].Id
 	end
-	local knives = crate.Knives
-	if knives then
-		shown[SAMPLES] = Skins.id(knives.Ids[(crate.Points // 500) % #knives.Ids + 1], knives.Wraps[1] or drops[1].Id)
+	if crate.Knives and crate.Knives.Wraps[1] then
+		shown[SAMPLES] = crate.Knives.Wraps[1]
 	end
 	return shown
 end
@@ -69,10 +62,9 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 	press.Activated:Connect(actions.inside)
 
 	local name = Kit.text(30, { Name = "Title", Text = crate.Name })
-	local price = Kit.text(20, { Name = "Price", Text = `{Kit.comma(crate.Points)} SP`, TextXAlignment = Enum.TextXAlignment.Right })
 	local foot = Kit.foot(64)
 	foot.AnchorPoint, foot.BackgroundTransparency = Vector2.zero, 1
-	local words = New "Frame" { Name = "Words", BackgroundTransparency = 1, Size = scale(1, 1), Parent = foot, name, price }
+	local words = New "Frame" { Name = "Words", BackgroundTransparency = 1, Size = scale(1, 1), Parent = foot, name }
 	local about = Kit.text(14, { Name = "About", Text = string.match(crate.Description, "^[^%.]+%.") or crate.Description, TextColor3 = Color3.fromRGB(214, 217, 222), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3 })
 	about.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
 	local knives = Kit.text(15, {
@@ -85,9 +77,7 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 	})
 	local tiles = {}
 	for i, id in samples(crate) do
-		local tile = ItemTile.new({ name = "Sample", foot = false, still = true, flat = true })
-		tile.set(Config.describe({ Type = "skin", Id = id, Chance = 0 }))
-		tile.tone(Rarities[Skins.All[id].Rarity].Color)
+		local tile = ItemTile.new({ name = "Sample", foot = false, still = true, wrap = Skins.Wraps[id].Image })
 		tile.frame.ZIndex = 3
 		tiles[i] = tile
 	end
@@ -201,18 +191,16 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 		y -= line
 		foot.Position, foot.Size = offset(0, y), UDim2.new(1, 0, 0, line)
 		words.Position, words.Size = offset(pad, 0), UDim2.new(1, -pad * 2, 1, 0)
-		name.TextSize, price.TextSize = if small then 17 else 26, if small then 12 else 15
+		name.TextSize = if small then 17 else 26
 		picture.Position, picture.Size = offset(pad * 0.5, if small then 4 else 12), offset(width - pad, y - (if small then 6 else 20))
 		badge.TextSize = if small then 11 else 13
 		badge.Position, badge.Size = offset(0, if small then 16 else 20), offset(0, if small then 19 else 26)
 	end
 
 	local function draw()
-		badge.Visible, price.Visible = owned > 0, owned > 0 -- (or the button says what it costs)
-		badge.Text = `YOU OWN {owned}`
-		local can = may or owned > 0
-		main.label.Text = if owned > 0 then "OPEN" elseif may then `{Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
-		main.button.BackgroundTransparency = if can then 0 else 0.6
+		badge.Visible, badge.Text = owned > 0, `YOU OWN {owned}`
+		main.label.Text = if may then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
+		main.button.BackgroundTransparency = if may then 0 else 0.6
 		if robux then
 			robux.frame.Visible = may
 		end
@@ -253,9 +241,7 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 	end
 
 	main.button.Activated:Connect(function()
-		if owned > 0 then
-			actions.open()
-		elseif may then
+		if may then
 			actions.buy()
 		end
 	end)

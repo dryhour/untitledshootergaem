@@ -1,7 +1,7 @@
 -- A button that is a picture, with its name over the foot of it: the modes, CASES and LOCKER on the home page, and the modes
 -- on PLAY.
---   Tile.new({ id, name, note (small), noteColor, over (the note is over the name, not under it), line (in place of the
---     note, which goes in the corner; and all of it on the left), picture, color (behind a picture that isn't cropped) })
+--   Tile.new({ id, name, note (small, over the name), noteColor, line (small, under it, and then all of it is on the left),
+--     picture, color (behind a picture that isn't cropped) })
 --   tile.fit(size, words, small): how big it is, and how big its name; tile.pick(on): the white line round the one that is picked.
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
@@ -57,10 +57,9 @@ function Tile.new(info: any)
 		local across = UDim2.new(1, -pad * 2, 0, less + 4)
 		name.TextSize, note.TextSize, line.TextSize = words, less, less
 		name.Size, note.Size, line.Size = UDim2.new(1, -pad * 2, 0, words), across, across
-		local under = left or info.note ~= nil and not info.over
-		note.Position = UDim2.new(0, pad, 1, if info.over then -foot - words - 2 else -foot)
+		note.Position = UDim2.new(0, pad, 1, -foot - words - 2)
 		line.Position = UDim2.new(0, pad, 1, -foot)
-		name.Position = UDim2.new(0, pad, 1, if under then -foot - less - 8 else -foot + 2)
+		name.Position = UDim2.new(0, pad, 1, if left then -foot - less - 8 else -foot + 2)
 		if info.color then
 			picture.Position, picture.Size = scale(0.04, 0.05), scale(0.92, if small then 0.66 else 0.72)
 		end

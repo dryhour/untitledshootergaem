@@ -12,6 +12,7 @@ local CrosshairSettings = require(Shared:WaitForChild("CrosshairSettings")) :: a
 local GunConfig = require(Shared:WaitForChild("GunConfig")) :: any
 local GunSpread = require(Shared:WaitForChild("GunSpread")) :: any
 local Keybinds = require(Shared:WaitForChild("Keybinds")) :: any
+local MapViews = require(Shared:WaitForChild("MapViews")) :: any
 local MinimapSettings = require(Shared:WaitForChild("MinimapSettings")) :: any
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity")) :: any
@@ -275,6 +276,7 @@ local page: Frame? = nil
 local list: ScrollingFrame
 local keys: any, cross: Frame, look: any, lookZoom: UIScale, edit: any
 local buttons: { any } = {}
+local sections: Frame -- what they are in, on the left
 local parts: { any } = {} -- the sections: their heading, their rows, and where they are
 local picked = "SOUND"
 local shade: TextButton, box: Frame
@@ -282,9 +284,11 @@ local shade: TextButton, box: Frame
 local function paint()
 	for _, button in buttons do
 		local on = button.id == picked
-		button.edge.Enabled = not on
 		button.label.TextColor3 = if on then Parts.Black else Parts.White
-		button.button.BackgroundColor3, button.button.BackgroundTransparency = if on then Parts.White else Kit.Night, if on then 0 else 0.4
+		button.button.BackgroundTransparency = if on then 0 else 1
+		button.tip.Visible, button.rule.Visible = on, not on
+		button.mark.BackgroundTransparency = if on then 0 else 1
+		button.line.Color = if on then Parts.Black else Parts.White
 	end
 	local own = picked == "KEYBINDS" or picked == "CROSSHAIR"
 	list.Visible = not own
@@ -341,13 +345,17 @@ end
 local function layout()
 	local small, inside = Stage.small, Stage.inside
 	local wide = if small then 128 else 300
-	local gap = if small then 3 else 8
-	local count = #buttons
-	local each = math.min((inside.height - gap * (count - 1)) / count, 52)
+	sections.Size = offset(wide, inside.height)
+	local pad = if small then 6 else 14
+	local each = (inside.height - pad * 2) / #buttons
 	for index, button in buttons do
-		button.frame.Position, button.frame.Size = offset(0, math.floor((index - 1) * (each + gap))), offset(wide, math.floor(each))
-		button.label.TextSize = if small then 11 else 16
-		button.label.Position = offset(if small then 10 else 20, 0)
+		button.frame.Position = offset(pad, math.floor(pad + (index - 1) * each))
+		button.frame.Size = offset(wide - pad * 2, math.floor(each))
+		button.label.TextSize = if small then 11 else 21
+		button.label.Position = offset(if small then 22 else 52, 0)
+		local side = if small then 6 else 12
+		button.mark.Position, button.mark.Size = UDim2.new(0, if small then 11 else 26, 0.5, 0), offset(side, side)
+		button.tip.Size = if small then offset(9, 9) else offset(20, 20)
 	end
 	local panel = list.Parent :: Frame
 	local edge = if small then 12 else 28
@@ -469,7 +477,15 @@ function Settings.build(): Frame
 		edit.frame,
 	})
 
-	local left = Kit.holder("Sections", { Size = scale(1, 1) })
+	sections = New "Frame" { -- steel, as behind the operators and the weapons
+		Name = "Sections",
+		BackgroundColor3 = Parts.White,
+		BackgroundTransparency = 0.12,
+		New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(58, 63, 73), Color3.fromRGB(16, 18, 22)) },
+		New "ImageLabel" { Name = "Picture", Image = MapViews.image("Oilrig"), ImageTransparency = 0.86, ScaleType = Enum.ScaleType.Crop, Size = scale(1, 1) },
+		Kit.line(0.7),
+		Kit.marks(8),
+	}
 	local names = {}
 	for _, section in SECTIONS do
 		table.insert(names, section[1])
@@ -477,15 +493,27 @@ function Settings.build(): Frame
 	table.insert(names, "KEYBINDS")
 	table.insert(names, "CROSSHAIR")
 	for _, name in names do
-		local label = Kit.text(18, { Name = "Label", Text = name })
-		local edge = Kit.line(0.8)
-		local place, button = Kit.pressable(name, { label, edge })
-		place.Parent = left
+		local label = Kit.text(18, { Name = "Label", Text = name, ZIndex = 2 })
+		label.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
+		-- a diamond, as PLAY's; and the one picked points at what is on the right
+		local line = New "UIStroke" { Color = Parts.White, Thickness = 1.5, LineJoinMode = Enum.LineJoinMode.Miter }
+		local mark = New "Frame" { Name = "Mark", AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Parts.Black, Rotation = 45, ZIndex = 2, line }
+		local tip = New "Frame" { Name = "Tip", AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(1, 0.5), Rotation = 45 }
+		local rule = New "Frame" { Name = "Rule", AnchorPoint = Vector2.new(0, 1), BackgroundTransparency = 0.88, Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 1) }
+		local place, button = Kit.pressable(name, { BackgroundColor3 = Parts.White, tip, mark, label, rule })
+		place.Parent = sections
 		Button.animate(button)
+		for way, see in { MouseEnter = 0.88, MouseLeave = 1 } do
+			(button :: any)[way]:Connect(function()
+				if name ~= picked then
+					button.BackgroundTransparency = see
+				end
+			end)
+		end
 		button.Activated:Connect(function()
 			pick(name)
 		end)
-		table.insert(buttons, { id = name, frame = place, button = button, label = label, edge = edge })
+		table.insert(buttons, { id = name, frame = place, button = button, label = label, line = line, mark = mark, tip = tip, rule = rule })
 	end
 	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 		if going or not list.Visible then
@@ -506,7 +534,7 @@ function Settings.build(): Frame
 	local zoom = New "UIScale" {}
 	local root = Kit.holder("Root", {
 		zoom,
-		left,
+		sections,
 		Kit.panel({ Name = "Panel", list, keys.frame, cross }),
 	})
 	local frame = Kit.holder("SettingsPage", { Visible = false, root })

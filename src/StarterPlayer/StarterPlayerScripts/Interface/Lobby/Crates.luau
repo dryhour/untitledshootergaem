@@ -1,5 +1,5 @@
--- The cases and the locker: buying and opening cases, what is inside them, and putting on the skins that came out of
--- them. The server (CrateService, EquipService) decides everything; this asks it and shows what it answered. Pages shows
+-- The cases and the locker: buying cases and what is inside them, opening them on a screen of their own, and putting on the
+-- skins that came out of them. The server (CrateService, EquipService) decides everything; this asks it and shows what it answered. Pages shows
 -- and hides `Crates.build()`'s frame.
 local ContentProvider = game:GetService("ContentProvider")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -21,6 +21,7 @@ local folder = components:WaitForChild("Crates")
 local CrateCard = require(folder:WaitForChild("CrateCard")) :: any
 local InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
 local OddsPanel = require(folder:WaitForChild("OddsPanel")) :: any
+local OpenPanel = require(folder:WaitForChild("OpenPanel")) :: any
 local Opening = require(folder:WaitForChild("Opening")) :: any
 local SkinFilters = require(folder:WaitForChild("SkinFilters")) :: any
 local SkinList = require(folder:WaitForChild("SkinList")) :: any
@@ -45,9 +46,9 @@ local root: Frame
 local layer: Frame -- over the whole menu, its bar and the friends too: the lists of filters, a skin up close and the opening
 local shop: ScrollingFrame
 local find: TextBox -- in the window's header
-local inside: any, guns: any, gun: any, filters: any
+local inside: any, opener: any, guns: any, gun: any, filters: any
 local cards: { [string]: any } = {}
-local view = "shop" -- or "inside" a case, "guns" or one "gun"
+local view = "shop" -- or "inside" a case, "open" (where they are opened), "guns" or one "gun"
 local crateOpen: any = nil -- whose inside is shown
 local slotOpen: string? = nil -- whose skins are
 
@@ -151,6 +152,7 @@ local function go(to: string, what: any)
 	slotOpen = if to == "gun" then what else nil
 	shop.Visible = to == "shop"
 	inside.show(crateOpen)
+	opener.show(to == "open")
 	guns.show(to == "guns")
 	gun.show(slotOpen)
 	find.Visible = to == "guns" and page ~= nil and page.Visible
@@ -173,11 +175,25 @@ function Crates.tab(name: string)
 	end
 end
 
--- What the window says over it: the title, a note, and where its button goes back to if it has one.
+-- How many cases they have to open.
+local function unopened(): number
+	local count = 0
+	for _, crate in Config.List do
+		count += owned[crate.Id] or 0
+	end
+	return count
+end
+
+-- What the window says over it: the title, a note, where its button goes back to if it has one, and what else it has.
 function Crates.title(): (string, string, (() -> ())?, any)
 	if view == "inside" then
 		local name = crateOpen.Name
 		return name, `{Kit.comma(crateOpen.Points)} SP`, function()
+			go("shop")
+		end, { crumb = "HOME / CASES" }
+	elseif view == "open" then
+		local count = unopened()
+		return "Open cases", if count == 1 then "1 CASE" else `{count} CASES`, function()
 			go("shop")
 		end, { crumb = "HOME / CASES" }
 	elseif view == "gun" then
@@ -194,7 +210,11 @@ function Crates.title(): (string, string, (() -> ())?, any)
 	elseif view == "guns" then
 		return "Locker", if mine.total == 1 then "1 SKIN" else `{mine.total} SKINS`
 	end
-	return "Cases", `{#Config.List} CASES`
+	local count = unopened()
+	local function toOpen()
+		go("open")
+	end
+	return "Cases", "", nil, { act = { words = if count > 0 then `OPEN CASES ({count})` else "OPEN CASES", run = toOpen } }
 end
 
 local function refresh()
@@ -202,6 +222,7 @@ local function refresh()
 		cards[crate.Id].count(owned[crate.Id] or 0)
 	end
 	inside.state(crateOpen and owned[crateOpen.Id] or 0, points, allowed)
+	opener.count(owned)
 end
 
 -- How many Seige Points they have (Pages says).
@@ -213,46 +234,41 @@ function Crates.points(amount: number)
 end
 
 -- Runs a request to the server, one at a time. Returns what it answered, or nothing if one is still going.
-local function ask(self, method: string, id: string): (any, any, any, any)
+local function ask(self, method: string, id: string): (any, any, any)
 	if busy or not self.networker then
-		return nil, nil, nil, nil
+		return nil, nil, nil
 	end
 	busy = true
-	local ok, first, second, third, fourth = pcall(self.networker.fetch, self.networker, method, id)
+	local ok, first, second, third = pcall(self.networker.fetch, self.networker, method, id)
 	busy = false
 	if not ok then
 		warn(`Crates: {method} failed: {first}`)
-		return false, "SOMETHING WENT WRONG, TRY AGAIN", nil, nil
+		return false, "SOMETHING WENT WRONG, TRY AGAIN", nil
 	end
-	return first, second, third, fourth
+	return first, second, third
 end
 
--- Returns whether it was bought.
-local function buy(self, crate: any, method: string): boolean
+local function buy(self, crate: any, method: string)
 	local ok, why = ask(self, method, crate.Id)
 	if ok == false then
 		say(why or "TRY AGAIN IN A MOMENT")
 		task.spawn(if view == "inside" then inside.refuse else cards[crate.Id].refuse)
+	elseif ok and method == "buy" then
+		say(`{crate.Name} BOUGHT`)
 	end
-	return ok == true
 end
 
--- Opens one, and buys it first if they have none.
 local function open(self, crate: any)
-	if busy or (owned[crate.Id] or 0) < 1 and not buy(self, crate, "buy") then
+	if busy or (owned[crate.Id] or 0) < 1 then
 		return
 	end
-	local index, condition, have, left = ask(self, "open", crate.Id)
+	local index, condition, have = ask(self, "open", crate.Id)
 	if not index then
 		say("COULDN'T OPEN IT, TRY AGAIN")
 		return
 	end
 	busy = true
 	local id = Skins.inCondition(crate.Rewards[index].Id, condition)
-	local function done()
-		busy = false
-		task.spawn(loadSkins)
-	end
 	Opening.play(layer, {
 		crate = crate,
 		index = index,
@@ -263,19 +279,12 @@ local function open(self, crate: any)
 		equip = function()
 			return equip(id)
 		end,
-		next = function(): string?
-			if left > 0 then
-				return `OPEN ANOTHER ({left})`
-			end
-			return if allowed and points >= crate.Points then `OPEN ANOTHER  ·  {Kit.comma(crate.Points)} SP` else nil
-		end,
 		inspect = function(reward)
 			InspectPanel.show(layer, reward, Stage.small)
 		end,
-		done = done,
-		again = function()
-			done()
-			open(self, crate)
+		done = function()
+			busy = false
+			task.spawn(loadSkins)
 		end,
 	})
 end
@@ -285,6 +294,7 @@ function Crates.owned(_self, crates: { [string]: number })
 	owned = crates
 	if page then
 		refresh()
+		retitle()
 	end
 end
 
@@ -305,6 +315,7 @@ local function fit()
 	guns.fit(at.width, at.height, small)
 	gun.fit(at.width, at.height, small)
 	inside.fit(at.width, at.height, small)
+	opener.fit(at.width, at.height, small)
 	-- the cases side by side, all of them if they fit
 	local gap, count = if small then 8 else 16, #Config.List
 	local wide = math.min(math.floor((at.width - gap * (count - 1)) / count), if small then 190 else 400)
@@ -345,15 +356,10 @@ function Crates.build(): Frame
 	for _, crate in Config.List do
 		local card = CrateCard.new(crate, {
 			buy = function()
-				if buy(Crates, crate, "buy") then
-					say(`{crate.Name} BOUGHT`)
-				end
+				buy(Crates, crate, "buy")
 			end,
 			buyRobux = function()
 				buy(Crates, crate, "buyRobux")
-			end,
-			open = function()
-				open(Crates, crate)
 			end,
 			inside = function()
 				go("inside", crate)
@@ -364,17 +370,17 @@ function Crates.build(): Frame
 		cards[crate.Id] = card
 	end
 	inside = OddsPanel.new(function(crate)
-		open(Crates, crate)
+		buy(Crates, crate, "buy")
 	end)
 	local function toCases()
 		go("shop")
 	end
-	guns = SkinList.new(mine, {
-		open = function(slot)
-			go("gun", slot)
-		end,
-		cases = toCases,
-	}, filters)
+	opener = OpenPanel.new(function(crate)
+		open(Crates, crate)
+	end, toCases)
+	guns = SkinList.new(mine, function(slot)
+		go("gun", slot)
+	end, filters)
 	gun = SkinPage.new(mine, {
 		toggle = toggleSkin,
 		inspect = function(reward)
@@ -387,7 +393,7 @@ function Crates.build(): Frame
 		end,
 		cases = toCases,
 	}, filters)
-	for _, each in { inside, guns, gun } do
+	for _, each in { inside, opener, guns, gun } do
 		each.frame.Parent = root
 	end
 

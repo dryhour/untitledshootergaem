@@ -2,6 +2,7 @@
 -- picture of what they do. The ones with a Price (Shared/Agents) are bought here: OperatorService decides, this asks it.
 -- Pages shows and hides it. Roster.title() is what the window says (Stage.window), Roster.open(id) shows an agent, or all
 -- of them without an id.
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -27,7 +28,7 @@ local Stage = require(script.Parent.Stage)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
 
-local ROLES = { { "all", "ALL" }, { "Duelist", "DUELIST" }, { "Initiator", "INITIATOR" }, { "Sentinel", "SENTINEL" }, { "Controller", "CONTROLLER" } }
+local ROLES = { { "all", "ALL" }, { "Fragger", "FRAGGER" }, { "Scanner", "SCANNER" }, { "Anchor", "ANCHOR" }, { "Smokes", "SMOKES" } }
 local SMALL_GRID, SMALL_ONE = 0.6, 0.53 -- the page's share of its width on a phone, with all of them and with one
 local ONE = 700 -- and how wide it is with one on a big screen
 local COLUMNS = 5
@@ -330,6 +331,16 @@ function Roster.build(): Frame
 		layout()
 	end)
 	draw()
+	-- all their pictures now, so that each is there as soon as it is picked
+	task.spawn(function()
+		local pictures = {}
+		for _, list in { Pictures.Agents, Pictures.Scenes } do
+			for _, image in list do
+				table.insert(pictures, New "ImageLabel" { Image = image })
+			end
+		end
+		ContentProvider:PreloadAsync(pictures)
+	end)
 	New "ScreenGui" {
 		Name = "Roster",
 		DisplayOrder = 1,

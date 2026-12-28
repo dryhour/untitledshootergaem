@@ -54,7 +54,7 @@ function Standing.new(parent: Instance)
 		name.Text = string.upper(Agents.All[id].Name)
 		sized()
 		picture.Image = Pictures.Agents[id] or ""
-		picture.ImageTransparency = 1
+		picture.ImageTransparency = 0.5
 		TweenService:Create(picture, FADE, { ImageTransparency = 0 }):Play()
 	end
 	function standing.show(on: boolean)

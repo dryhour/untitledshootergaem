@@ -16,7 +16,7 @@ return {
 			Short = "JP",
 			Icon = "rbxassetid://116310509085473",
 			Kit = "Electricity",
-			Role = "Duelist",
+			Role = "Fragger",
 			Color = Color3.fromRGB(235, 95, 75),
 			Guns = {
 				{ Gun = "Charlie and Satina USP .45", Kind = "Pistol" },
@@ -33,7 +33,7 @@ return {
 			Icon = "rbxassetid://87855454844472",
 			Kit = "Fire",
 			Passive = { Id = "OrbHeal", Name = "Feed the Fire", Text = "Shooting out an enemy's flame armor ball heals you" },
-			Role = "Duelist",
+			Role = "Fragger",
 			Color = Color3.fromRGB(240, 140, 60),
 			Guns = {
 				{ Gun = "Klobb M1911", Kind = "Pistol" },
@@ -51,7 +51,7 @@ return {
 			Icon = "rbxassetid://88806590525101",
 			Kit = "Earth",
 			Passive = { Id = "ScanSlow", Name = "Aftershock", Text = "Whoever your scan catches moves and shoots slower" },
-			Role = "Initiator",
+			Role = "Scanner",
 			Color = Color3.fromRGB(60, 175, 120),
 			Guns = {
 				{ Gun = "Bloxxing Hi-Power", Kind = "Pistol" },
@@ -67,7 +67,7 @@ return {
 			Short = "SR",
 			Icon = "rbxassetid://95333877009506",
 			Kit = "Water",
-			Role = "Controller",
+			Role = "Smokes",
 			Color = Color3.fromRGB(130, 100, 220),
 			Guns = {
 				{ Gun = "Hawk & Little P226", Kind = "Pistol" },
@@ -83,7 +83,7 @@ return {
 			Short = "PG",
 			Icon = "rbxassetid://129461628142027",
 			Kit = "Explosion",
-			Role = "Sentinel",
+			Role = "Anchor",
 			Color = Color3.fromRGB(70, 140, 230),
 			Guns = {
 				{ Gun = "Tecci", Kind = "Machine Pistol" },
@@ -102,7 +102,7 @@ return {
 			Icon = "rbxassetid://117263645229098",
 			Kit = "Military",
 			Passive = { Id = "SelfDestruct", Name = "Self-Destruct", Text = "Press fire just after you die to blow up. Electricity hurts you more" },
-			Role = "Initiator",
+			Role = "Scanner",
 			Color = Color3.fromRGB(150, 165, 75),
 			Guns = {
 				{ Gun = "Bernadetta M92FS", Kind = "Pistol" },
@@ -120,7 +120,7 @@ return {
 			Icon = "rbxassetid://132840917945610",
 			Kit = "Theft",
 			Passive = { Id = "Reinforce", Name = "Reinforce", Text = "Hold the pick up key at cover to armor it" },
-			Role = "Sentinel",
+			Role = "Anchor",
 			Color = Color3.fromRGB(225, 105, 35),
 			Guns = {
 				{ Gun = "Makarova", Kind = "Pistol" },
@@ -137,7 +137,7 @@ return {
 			Icon = "rbxassetid://71330798144681",
 			Kit = "Smoke",
 			Passive = { Id = "SmokeSight", Name = "Smoke Sight", Text = "You see much further through smoke" },
-			Role = "Controller",
+			Role = "Smokes",
 			Color = Color3.fromRGB(150, 140, 120),
 			Guns = {
 				{ Gun = "L35", Kind = "Pistol" },
@@ -153,7 +153,7 @@ return {
 			Short = "GH",
 			Icon = "rbxassetid://99048832352046",
 			Kit = "Spirit",
-			Role = "Initiator",
+			Role = "Scanner",
 			Color = Color3.fromRGB(205, 220, 235),
 			Guns = {
 				{ Gun = "Geist 17", Kind = "Pistol" },

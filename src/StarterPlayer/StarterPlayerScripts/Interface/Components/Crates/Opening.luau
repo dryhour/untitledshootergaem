@@ -1,10 +1,9 @@
 -- Opening a crate, over the whole page: the crate shakes and bursts, a row of its rewards runs past and stops on the
 -- one that came out, and then that one is shown. Pressing anywhere skips to the end, and there goes back.
---   Opening.play(parent, { crate, index, condition, have, left, small, on, equip, next, again, inspect, done })
+--   Opening.play(parent, { crate, index, condition, have, small, on, equip, inspect, done })
 -- `index` is which of the crate's Rewards came out, `condition` in which of Skins.Conditions, `have` how many of it the
--- player now has. `on`: whether they already have it on. equip() puts it on, and returns whether it is (yields). next() is
--- what the button for another one says, or nothing if they can't have one. It is run by `again`, inspect(reward) looks at it
--- up close, and `done` is run when they go back.
+-- player now has. `on`: whether they already have it on. equip() puts it on, and returns whether it is (yields).
+-- inspect(reward) looks at it up close, and `done` is run when they go back.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -162,13 +161,6 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 	end
 	local opened = os.clock()
 	local pressed = false
-	local function finish(callback: () -> ())
-		if not pressed then
-			pressed = true
-			cover:Destroy()
-			callback()
-		end
-	end
 	local on = info.on
 	local equip = add(1, if on then "EQUIPPED" else "EQUIP", true, 262)
 	local equipping = false
@@ -185,15 +177,11 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 	add(2, "INSPECT", false, 197).button.Activated:Connect(function()
 		info.inspect(shown)
 	end)
-	local another = info.next()
-	if another then
-		add(3, another, false, 312).button.Activated:Connect(function()
-			finish(info.again)
-		end)
-	end
 	local function leave()
-		if os.clock() - opened > GRACE then
-			finish(info.done)
+		if not pressed and os.clock() - opened > GRACE then
+			pressed = true
+			cover:Destroy()
+			info.done()
 		end
 	end
 	(cover :: any).Activated:Connect(leave)

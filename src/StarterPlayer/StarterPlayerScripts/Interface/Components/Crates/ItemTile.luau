@@ -1,9 +1,11 @@
 -- A weapon with its skin on a card: two small lines under it, and a line in its rarity's colour. It is a button,
 -- or only a picture with `still`.
---   ItemTile.new({ name, title, line, still, flat (see WeaponView), foot (false: only the weapon) })
+--   ItemTile.new({ name, title, line, still, flat (see WeaponView), foot (false: only the weapon), wrap (a wrap's picture,
+--     to show that by itself instead of a weapon) })
 --   tile.fit(width, height, foot, words, side): how high the footer is, and how big its name. `side`: the share of the
 --     width, on the right, that the weapon has, over the footer too; without it the weapon is above the footer.
 --   tile.set(reward): the weapon, or nothing. tile.tone(color), tile.badge(text, color), tile.pick(on), tile.dim(on)
+--   tile.users(agents): who carry it, their heads in a black box in the corner
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
@@ -36,9 +38,13 @@ function ItemTile.new(info: any)
 	local room = Kit.holder("Room", { ZIndex = 4, light, view.frame })
 	local title = Kit.text(17, { Name = "Title", Text = info.title, TextTruncate = Enum.TextTruncate.AtEnd })
 	local line = Kit.text(14, { Name = "Line", Text = info.line, TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
+	local wrap: ImageLabel? = nil
+	if info.wrap then
+		wrap = New "ImageLabel" { Name = "Wrap", Image = info.wrap, ScaleType = Enum.ScaleType.Crop, ZIndex = 2 }
+	end
 	local words = Kit.holder("Words", { Size = scale(1, 1), title, line })
 	local foot = Kit.foot(56)
-	foot.BackgroundTransparency = 1
+	foot.BackgroundTransparency = if wrap then 0.1 else 1
 	words.Parent = foot
 	local wash = Kit.wash(PLAIN, 0.45)
 	local bar = New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), BackgroundColor3 = PLAIN, ZIndex = 5 }
@@ -55,6 +61,11 @@ function ItemTile.new(info: any)
 		New "UIPadding" { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) },
 	})
 	local shade = New "Frame" { Name = "Shade", Size = scale(1, 1), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.45, Visible = false, ZIndex = 7 }
+	local heads = Kit.holder("Users", {
+		AnchorPoint = Vector2.new(1, 1),
+		ZIndex = 6,
+		New "UIListLayout" { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 3) },
+	})
 	local edge, rim = Kit.rim(1.5)
 	edge.ZIndex = 8
 	local spec: { [any]: any } = {
@@ -62,15 +73,16 @@ function ItemTile.new(info: any)
 		ClipsDescendants = true,
 		Kit.steel(),
 		wash,
-		Kit.rise(0.45, 0.72),
+		if wrap then wrap else Kit.rise(0.45, 0.72),
 		foot,
 		bar,
 		room,
 		badge,
+		heads,
 		shade,
 		edge,
 	}
-	foot.Visible, bar.Visible = info.foot ~= false, info.foot ~= false
+	foot.Visible, bar.Visible, room.Visible = info.foot ~= false, info.foot ~= false, wrap == nil
 	local place: Frame, button: TextButton? = nil, nil
 	if info.still then
 		spec.Name = info.name or "Item"
@@ -91,6 +103,16 @@ function ItemTile.new(info: any)
 		title.Position, title.Size = scale(0, 0.1), scale(1, 0.46)
 		line.Position, line.Size = scale(0, 0.54), scale(1, 0.36)
 		badge.TextSize, badge.Size = if size < 12 then 10 else 12, offset(0, if size < 12 then 16 else 20)
+		if wrap then
+			wrap.Size = UDim2.new(1, 0, 1, -high)
+		end
+		local head = math.clamp(math.floor(height * 0.46), 20, 58)
+		heads.Position, heads.Size = UDim2.new(1, -inset * 0.6, 1, -thick - inset * 0.6), UDim2.new(1, 0, 0, head)
+		for _, box in heads:GetChildren() do
+			if box:IsA("Frame") then
+				box.Size = offset(head, head)
+			end
+		end
 		if high == 0 and not side then
 			room.Position, room.Size = scale(-0.08, 0), scale(1.16, 1)
 		elseif side then
@@ -111,6 +133,18 @@ function ItemTile.new(info: any)
 	end
 	function tile.pick(on: boolean)
 		rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.82, if on then 3 else 1.5
+	end
+	function tile.users(agents: { any })
+		for _, agent in agents do
+			New "Frame" {
+				Name = agent.Name,
+				BackgroundColor3 = Parts.Black,
+				BackgroundTransparency = 0.25,
+				Parent = heads,
+				New "ImageLabel" { Name = "Face", Image = agent.Icon, ScaleType = Enum.ScaleType.Crop, Size = scale(1, 1) },
+				Kit.line(0.55),
+			}
+		end
 	end
 	function tile.dim(on: boolean)
 		shade.Visible = on

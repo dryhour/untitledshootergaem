@@ -1,4 +1,5 @@
--- An agent's card in the grid (Lobby/Roster): their face, their signature ability, and what they cost if they aren't yours.
+-- An agent's card in the grid (Lobby/Roster): their face, their signature ability, and what they cost if they aren't yours: then
+-- they are only a shadow.
 --   card.fit(size, small); card.pick(on); card.price(text, or nil)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -64,7 +65,7 @@ function AgentCard.new(id: string)
 	end
 	function card.price(text: string?)
 		tag.Visible, cost.Text = text ~= nil, text or ""
-		picture.ImageColor3 = if text then Color3.fromRGB(150, 152, 158) else Parts.White
+		picture.ImageColor3 = if text then Parts.Black else Parts.White
 	end
 	return card
 end
