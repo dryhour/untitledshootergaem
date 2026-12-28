@@ -29,7 +29,7 @@ local Home = {
 local page: Frame? = nil
 local card: any
 local locker: any
-local progress: any, badge: TextLabel, toNext: TextLabel, lastMatch: TextLabel
+local progress: any, badge: TextLabel, toNext: TextLabel
 
 function Home.build(): Frame
 	if page then
@@ -63,14 +63,13 @@ function Home.build(): Frame
 	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), over = true, noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
 	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", over = true, picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
 
-	-- the level, and how the last match went
+	-- the level
 	local square
 	square, badge = Kit.square(36, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0) })
 	badge.TextSize = 15
-	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(0.5, 0, 0, 18) })
-	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(0.48, 0, 0, 4) })
-	lastMatch = Kit.text(14, { Name = "LastMatch", RichText = true, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -20, 1, 0) })
-	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame, lastMatch })
+	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(1, -88, 0, 18) })
+	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(1, -88, 0, 4) })
+	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame })
 
 	card = MostPlayed.new()
 	card.frame.Parent = frame
@@ -143,11 +142,6 @@ function Home.career(career: any)
 	local most = career.most or CareerStats.most(career.modes)
 	if most then
 		card.set(most.agent, most)
-	end
-	local last = CareerStats.last(career.modes)
-	if last then
-		local won = last.result == "win"
-		lastMatch.Text = `LAST MATCH  <font color="#{(if won then Kit.Good else Kit.Bad):ToHex()}">{if won then "VICTORY" else "DEFEAT"} {last.mine} : {last.theirs}</font>`
 	end
 end
 

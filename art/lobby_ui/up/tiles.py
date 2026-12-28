@@ -1,4 +1,4 @@
-"""The pictures the lobby's own UI needs, out of img/: agent cards, and the tiles that aren't a map. python3 up/tiles.py, then look at up/sheet.png"""
+"""The pictures the lobby's own UI needs, out of img/: agent cards, and the tiles that aren't a map (1v1's are duel.py's). python3 up/tiles.py, then look at up/sheet.png"""
 import os
 from PIL import Image, ImageDraw, ImageFilter
 os.chdir(os.path.dirname(os.path.abspath(__file__))+"/.."); I=lambda n:Image.open("img/"+n).convert("RGBA")
@@ -15,13 +15,6 @@ def put(im,p,h,x,y,rot=0):
     p=p.resize((round(p.width*h/p.height),round(h)),Image.LANCZOS)
     if rot: p=p.rotate(rot,Image.BICUBIC,expand=True)
     sh=Image.new("RGBA",im.size); sh.paste((0,0,0,170),(round(x),round(y+8)),p.getchannel("A")); im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8))); l=Image.new("RGBA",im.size); l.paste(p,(round(x),round(y)),p); im.alpha_composite(l)
-red,green=(235,95,75),(60,175,120)
-def duel(w,h,who,k,dx,dy):
-    b=cover(up(I("map_scrims.jpg")),w,h,.1); L=tint(b.crop((0,0,w//2,h)),red,.55); R=tint(b.crop((w//2,0,w,h)),green,.5)
-    for side,n in((L,who[0]),(R,who[1])):
-        p=I(n); p=p.crop(p.getchannel("A").getbbox()); hh=h*k; ww=p.width*hh/p.height; put(side,p,hh,side.width/2-ww/2+(dx if side is L else -dx),h*dy)
-    o=Image.new("RGBA",(w,h)); o.paste(L,(0,0)); o.paste(R,(w//2,0)); ImageDraw.Draw(o).rectangle((w//2-4,0,w//2+4,h),fill=(255,255,255,255)); return o
-save(duel(840,420,("face_jumper.png","face_zemlya.png"),1.12,0,.05),"tile_1v1"); save(duel(1180,220,("face_jumper.png","face_zemlya.png"),1.9,0,.03),"wide_1v1")
 def guns(w,h,l):
     b=tint(cover(I("map_nuked.jpg").crop((0,0,I("map_nuked.jpg").width,round(I("map_nuked.jpg").height*.5))),w,h,.3),(8,9,12),.5)
     for n,ww,x,y in l: p=I(n+".png"); put(b,p,ww*p.height/p.width,x,y,7)

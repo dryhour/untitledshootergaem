@@ -353,10 +353,10 @@ function Roster.title(): (string, string?, any, any)
 		local small = Stage.small -- (on a big screen the panel has their name, larger)
 		return if small then agent.Name else "", if small then string.upper(agent.Role) else nil, function()
 			Roster.open()
-		end, { share = if small then SMALL_ONE else ONE / Stage.inside.width, dark = true, crumb = `HOME / AGENTS / {string.upper(agent.Name)}` }
+		end, { share = if small then SMALL_ONE else ONE / Stage.inside.width, dark = true, crumb = `HOME / OPERATORS / {string.upper(agent.Name)}` }
 	end
 	-- (a phone has no room for the words beside the roles)
-	return if Stage.small then "" else "Agents", nil, nil, { tabs = tabs, share = if Stage.small then SMALL_GRID else 1, dark = true }
+	return if Stage.small then "" else "Operators", nil, nil, { tabs = tabs, share = if Stage.small then SMALL_GRID else 1, dark = true }
 end
 
 function Roster.open(id: string?)

@@ -13,6 +13,7 @@ local NavBar = {}
 NavBar.HEIGHT, NavBar.SMALL = 44, 38 -- where Roblox has no bar to be as high as
 local TIP = 3 -- free over the diamond, which hangs from the top of the screen
 local EDGE = 64 -- free at both ends, as the pages have it
+local LETTER = 7 -- about how wide one is where there is little room
 
 -- `left` and `right`: { { id, words }, ... } on either side of the diamond.
 function NavBar.new(left: { { string } }, right: { { string } })
@@ -115,32 +116,52 @@ function NavBar.new(left: { { string } }, right: { { string } })
 		local side, start = if compact then 24 else 30, math.max(edge, taken)
 		badge.Position, badge.Size = UDim2.new(0, start, 0.5, 0), offset(side, side)
 		local x = start + side + (if compact then 8 else 12)
-		local wide = math.clamp((width / 2 - size / 2 - x - (if compact then 90 else 172)) / 3, if compact then 57 else 74, 124)
+		local wide = math.clamp((width / 2 - size / 2 - x - (if compact then 90 else 172)) / 3, if compact then 66 else 74, 124)
+		-- where Roblox's buttons leave too little for that (a phone): smaller words, each only as wide as it needs, the diamond
+		-- further on, and no points
+		local tightly = width / 2 - size / 2 - 10 - wide * #left < start - 12
 		local room = math.min(width / 2 - size / 2 - 10 - wide * #left - x - 16, 130)
 		badge.Visible, levelText.Visible, progress.frame.Visible = room > -20, room >= 44, room >= 44 -- (a narrow phone has none)
 		levelText.Position, levelText.Size, levelText.TextSize = UDim2.new(0, x, 0.5, if compact then -12 else -14), offset(room, 16), if compact then 11 else 13
 		progress.frame.Position, progress.frame.Size = UDim2.new(0, x, 0.5, 6), offset(room, 4)
 
-		local last = if compact then 66 else 96 -- SETTINGS
+		local last = if tightly then 54 elseif compact then 66 else 96 -- SETTINGS
 		local place = tabs.settings.place
 		place.AnchorPoint, place.Position, place.Size = Vector2.new(1, 0), UDim2.new(1, -edge + 8, 0, 0), UDim2.new(0, last, 1, 0)
 		plusPlace.Position = UDim2.new(1, -edge - last - (if compact then 0 else 12), 0.5, 0)
 		plusPlace.Size = if compact then offset(22, 22) else offset(24, 24)
 		points.Position = UDim2.new(1, plusPlace.Position.X.Offset - (if compact then 28 else 38), 0, 0)
 		points.TextSize = if compact then 13 else 17
+		points.Visible = not tightly
 		tight = compact
 		bar.points(have)
 		for id, tab in tabs do
-			tab.label.TextSize = if id == "settings" then (if compact then 12 else 15) elseif compact then 13 else 17
+			tab.label.TextSize = if tightly then 11 elseif id == "settings" then (if compact then 12 else 15) elseif compact then 13 else 17
 		end
-		for order, tab in left do
-			local at = tabs[tab[1]].place
-			at.Position, at.Size = UDim2.new(0.5, math.floor(-size / 2 - 10 - wide * (#left - order + 1)), 0, 0), UDim2.new(0, math.floor(wide), 1, 0)
+		local spare = 0
+		if tightly then
+			spare = width - edge - last - 26 - (start - 12) - size - 8
+			for _, side in { left, right } do
+				for _, tab in side do
+					spare -= #tab[2] * LETTER
+				end
+			end
+			spare = math.max(spare / (#left + #right), 0)
 		end
-		for order, tab in right do
-			local at = tabs[tab[1]].place
-			at.Position, at.Size = UDim2.new(0.5, math.floor(size / 2 + 10 + wide * (order - 1)), 0, 0), UDim2.new(0, math.floor(wide), 1, 0)
+		local at = if tightly then start - 12 else width / 2 - size / 2 - 10 - wide * #left
+		local function row(side: { { string } })
+			for _, tab in side do
+				local this = if tightly then #tab[2] * LETTER + spare else wide
+				local place = tabs[tab[1]].place
+				place.Position, place.Size = offset(math.floor(at), 0), UDim2.new(0, math.floor(this), 1, 0)
+				at += this
+			end
 		end
+		row(left)
+		at += if tightly then 4 else 10
+		diamond.Position = offset(math.floor(at + size / 2), TIP)
+		at += size + (if tightly then 4 else 10)
+		row(right)
 	end
 	bar.frame = frame
 	return bar

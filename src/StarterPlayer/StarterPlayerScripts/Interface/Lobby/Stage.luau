@@ -17,11 +17,11 @@ local Rail = require(menu:WaitForChild("Rail")) :: any
 local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for, and the smallest it gets
 local SMALL_HIGH = 470 -- and on a phone
 local EDGE, BESIDE, FOOT = 64, 42, 48 -- free at the left, beside the social bar on the right, and at the bottom
-local GAP, CURVE = 10, 0.8 -- pixels between Roblox's buttons and the bar, and how round its end there is, of its height
+local GAP, CORNER, PAD = 10, 12, 16 -- in pixels: between Roblox's buttons and the bar, how round its end there is, and free inside that
 local TAB = 44 -- the social bar on a phone, at most: as wide as the bar along the top is high
 local ROW = 34 -- how high the tabs under the title are
 -- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
-local LEFT = { { "home", "HOME" }, { "agents", "AGENTS" }, { "locker", "LOCKER" } }
+local LEFT = { { "home", "HOME" }, { "agents", "OPERATORS" }, { "locker", "LOCKER" } }
 local RIGHT = { { "cases", "CASES" }, { "market", "MARKET" }, { "career", "CAREER" } }
 
 local Stage = {
@@ -100,13 +100,11 @@ local function arrange()
 	local from = (gui :: ScreenGui).AbsolutePosition - shades.AbsolutePosition
 	local down = math.floor(from.Y + high * size)
 	local right = math.floor(from.X + screen.X - Stage.side * size)
-	local curve = math.floor(down * CURVE)
-	local left = if reach > 0 then math.floor(from.X + reach + GAP) else -curve
-	nav.fit(Stage.width, high, small, if reach > 0 then (reach + GAP + curve * 0.6) / size else 0)
+	local left = if reach > 0 then math.floor(from.X + reach + GAP) else -CORNER
+	nav.fit(Stage.width, high, small, if reach > 0 then (reach + GAP + PAD) / size else 0)
 	-- (its other three corners are off the screen)
-	local long = math.max(shades.AbsoluteSize.X - left + curve, 1)
-	head.Position, head.Size = UDim2.fromOffset(left, -down), UDim2.fromOffset(long, down * 2);
-	(head:FindFirstChildOfClass("UICorner") :: UICorner).CornerRadius = UDim.new(0, curve)
+	local long = math.max(shades.AbsoluteSize.X - left + CORNER, 1)
+	head.Position, head.Size = UDim2.fromOffset(left, -down), UDim2.fromOffset(long, down * 2)
 	local ends = math.clamp((right - left) / long, 0.01, 0.98);
 	(head:FindFirstChildOfClass("UIStroke") :: any).UIGradient.Transparency = Parts.fade(0, 0, ends, 0, ends + 0.001, 1, 1, 1)
 	flank.Position, flank.Size = UDim2.fromOffset(right, down), UDim2.new(1, -right, 1, -down)
@@ -284,7 +282,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		BackgroundColor3 = Kit.Night,
 		ZIndex = 5,
 		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.08, 0.5, 0.08, 1, 0.26) }, -- (only its lower half is on the screen)
-		New "UICorner" {},
+		New "UICorner" { CornerRadius = UDim.new(0, CORNER) },
 		New "UIStroke" { BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Parts.White, Transparency = 0.8, New "UIGradient" {} },
 	}
 	flank = New "Frame" {

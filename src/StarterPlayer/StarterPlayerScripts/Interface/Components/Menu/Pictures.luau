@@ -1,7 +1,7 @@
--- The menu's own pictures: made by art/lobby_ui/up/tiles.py and scenes.py, and uploaded to the group. The maps' are in Shared/MapViews.
+-- The menu's own pictures: made by art/lobby_ui/up/tiles.py, duel.py and scenes.py, and uploaded to the group. The maps' are in Shared/MapViews.
 return {
-	Duel = "rbxassetid://91583040958885",
-	DuelWide = "rbxassetid://95117943085146",
+	Duel = "rbxassetid://89212955419422",
+	DuelWide = "rbxassetid://103215193693470",
 	GunGame = "rbxassetid://137237327084716",
 	GunGameWide = "rbxassetid://96273601139405",
 	Case = "rbxassetid://98645007198054",
