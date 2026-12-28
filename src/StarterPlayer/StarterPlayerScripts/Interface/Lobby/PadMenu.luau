@@ -389,7 +389,7 @@ function PadMenu.start(_self)
 		Name = "PadHints",
 		DisplayOrder = 30, -- over everything
 		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		canvas,
 		context,

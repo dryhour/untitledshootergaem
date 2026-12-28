@@ -1,7 +1,7 @@
 -- The bar along the top of the menu: your level, the pages, PLAY in the diamond (which shows how long you have been in the
 -- queue), your points, and SETTINGS.
 --   bar.onTab(name) and bar.onPlus() are called when they are pressed; bar.select(name) lights one up
---   bar.level(level, part), bar.points(text), bar.queue(time, or nil), bar.fit(width, small)
+--   bar.level(level, part), bar.points(text), bar.queue(time, or nil), bar.fit(width, small, taken)
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
@@ -11,7 +11,8 @@ local MIDDLE = Vector2.new(0.5, 0.5)
 
 local NavBar = {}
 
-NavBar.HEIGHT, NavBar.SMALL = 52, 40
+NavBar.HEIGHT, NavBar.SMALL = 44, 34
+local TIP = 3 -- free over the diamond, which hangs from the top of the screen
 local EDGE = 64 -- free at both ends, as the pages have it
 
 -- `left` and `right`: { { id, words }, ... } on either side of the diamond.
@@ -72,7 +73,7 @@ function NavBar.new(left: { { string } }, right: { { string } })
 	local face, small, big = gem.face, gem.small, gem.big
 	small.Visible = false
 	local diamond, play = Kit.pressable("Play", { BackgroundTransparency = 1, gem.back, face, small, big })
-	diamond.AnchorPoint, diamond.Position, diamond.ZIndex = MIDDLE, scale(0.5, 0.5), 3
+	diamond.AnchorPoint, diamond.Position, diamond.ZIndex = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, TIP), 3
 	diamond.Parent = frame
 	play.Activated:Connect(function()
 		if bar.onTab then
@@ -106,25 +107,26 @@ function NavBar.new(left: { { string } }, right: { { string } })
 		have = text
 		points.Text = if tight then (string.gsub(text, " SP$", "")) else text
 	end
-	function bar.fit(width: number, compact: boolean)
-		local size = if compact then 58 else 88 -- (on a phone its tip would be over the title)
+	-- `taken`: how much of its left end Roblox's own buttons are on.
+	function bar.fit(width: number, compact: boolean, taken: number)
+		local size = if compact then 44 else 72 -- (any bigger and its tip would be over the title)
 		diamond.Size = offset(size, size)
-		small.TextSize, big.TextSize = if compact then 8 else 11, if compact then 14 else 19
+		small.TextSize, big.TextSize = if compact then 7 else 10, if compact then 12 else 16
 		local edge = if compact then 14 else EDGE
 		local wide = math.clamp((width / 2 - size / 2 - (if compact then 190 else 330)) / 3, if compact then 57 else 74, 124)
 
-		local side = if compact then 26 else 34
-		badge.Position, badge.Size = UDim2.new(0, edge, 0.5, 0), offset(side, side)
-		local x = edge + side + (if compact then 8 else 12)
+		local side, start = if compact then 22 else 30, math.max(edge, taken + 8)
+		badge.Position, badge.Size = UDim2.new(0, start, 0.5, 0), offset(side, side)
+		local x = start + side + (if compact then 8 else 12)
 		local room = math.clamp(width / 2 - size / 2 - 10 - wide * #left - x - 16, 30, 130)
-		levelText.Position, levelText.Size, levelText.TextSize = UDim2.new(0, x, 0.5, if compact then -13 else -16), offset(room, 16), if compact then 11 else 13
+		levelText.Position, levelText.Size, levelText.TextSize = UDim2.new(0, x, 0.5, if compact then -12 else -14), offset(room, 16), if compact then 11 else 13
 		progress.frame.Position, progress.frame.Size = UDim2.new(0, x, 0.5, 6), offset(room, 4)
 
 		local last = if compact then 66 else 96 -- SETTINGS
 		local place = tabs.settings.place
 		place.AnchorPoint, place.Position, place.Size = Vector2.new(1, 0), UDim2.new(1, -edge + 8, 0, 0), UDim2.new(0, last, 1, 0)
 		plusPlace.Position = UDim2.new(1, -edge - last - (if compact then 0 else 12), 0.5, 0)
-		plusPlace.Size = if compact then offset(22, 22) else offset(26, 26)
+		plusPlace.Size = if compact then offset(20, 20) else offset(24, 24)
 		points.Position = UDim2.new(1, plusPlace.Position.X.Offset - (if compact then 28 else 38), 0, 0)
 		points.TextSize = if compact then 13 else 17
 		tight = compact

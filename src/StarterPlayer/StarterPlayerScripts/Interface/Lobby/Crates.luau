@@ -396,7 +396,7 @@ function Crates.build(): Frame
 		New "ScreenGui" {
 			Name = if order == 1 then "Crates" else "CratesOver",
 			ResetOnSpawn = false,
-			ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+			ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 			DisplayOrder = order,
 			Parent = player:WaitForChild("PlayerGui"),

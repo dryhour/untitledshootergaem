@@ -20,7 +20,8 @@ local Careers = require(script.Parent.Careers)
 local Stage = require(script.Parent.Stage)
 
 local GAP = 14
-local WIDE, HIGH = 810, 900 -- the buttons, all together
+local SHARE = 0.33 -- of the screen's width: the buttons, all together
+local WIDE, SHAPE = 620, 1.12 -- and at most, and how high they are for that
 
 local Home = {
 	onOpen = nil :: ((string, string?) -> ())?, -- a page, and the mode for PLAY's
@@ -82,10 +83,13 @@ function Home.build(): Frame
 
 	Stage.arranged(function()
 		local small = Stage.small
-		local x, y = if small then 16 else Stage.inside.x, Stage.top
+		local x = if small then 16 else Stage.inside.x
 		local gap = if small then 6 else GAP
-		local wide = if small then math.floor(Stage.width * 0.42) else math.min(WIDE, Stage.width * 0.42)
-		local high = if small then Stage.height - y - 14 - gap * 2 else math.min(HIGH, Stage.height - y - 44) - gap * 3
+		local wide = math.floor(math.min(WIDE, Stage.width * SHARE))
+		local room = Stage.height - Stage.top - (if small then 14 else 44)
+		local all = math.floor(math.min(wide * SHAPE, room))
+		local y = Stage.top + math.floor((room - all) / 2) -- in the middle, up and down
+		local high = all - gap * (if small then 2 else 3)
 		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.41, 0.215, 0.295 } -- (the rest is the level's)
 		local rows = {}
 		for index, share in shares do
@@ -93,18 +97,18 @@ function Home.build(): Frame
 		end
 
 		play.frame.Position = UDim2.fromOffset(x, y)
-		play.fit(Vector2.new(wide, rows[1]), if small then 30 else 60, small)
+		play.fit(Vector2.new(wide, rows[1]), if small then 24 else 46, small)
 		y += rows[1] + gap
 		local each = (wide - gap * 2) / 3
 		for index, mode in modes do
 			mode.frame.Position = UDim2.fromOffset(x + (index - 1) * (each + gap), y)
-			mode.fit(Vector2.new(each, rows[2]), if small then 12 else 23, small)
+			mode.fit(Vector2.new(each, rows[2]), if small then 10 else 18, small)
 		end
 		y += rows[2] + gap
 		local first = math.floor((wide - gap) * 0.55)
 		for index, tile in { cases, locker } do
 			tile.frame.Position = UDim2.fromOffset(if index == 1 then x else x + first + gap, y)
-			tile.fit(Vector2.new(if index == 1 then first else wide - gap - first, rows[3]), if small then 15 else 30, small)
+			tile.fit(Vector2.new(if index == 1 then first else wide - gap - first, rows[3]), if small then 13 else 24, small)
 		end
 		y += rows[3] + gap
 		level.Visible = not small

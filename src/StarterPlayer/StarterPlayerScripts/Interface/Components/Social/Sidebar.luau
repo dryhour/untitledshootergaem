@@ -62,7 +62,7 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 		header.frame,
 	})
 
-	local label = Kit.text(12, {
+	local label = Kit.text(11, {
 		Name = "Label",
 		Rotation = -90,
 		TextXAlignment = Enum.TextXAlignment.Center,

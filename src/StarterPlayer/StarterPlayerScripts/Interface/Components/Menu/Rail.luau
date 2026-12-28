@@ -7,13 +7,13 @@ local Kit = require(script.Parent.Kit)
 
 local Rail = {}
 
-Rail.WIDTH = 72
-Rail.SMALL = 40 -- on a phone, where there is only a tab to press
-local HEAD = 42
+Rail.WIDTH = 54
+Rail.SMALL = 24 -- on a phone, where there is only a tab to press
+local HEAD = 34
 local MOST = 7 -- heads at most, or they would run off a low screen
 
 local function words(text: string, order: number): TextLabel
-	return Kit.text(12, { TextColor3 = Kit.Soft, Name = "Words", Text = text, LayoutOrder = order, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16) })
+	return Kit.text(11, { TextColor3 = Kit.Soft, Name = "Words", Text = text, LayoutOrder = order, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16) })
 end
 
 function Rail.new()

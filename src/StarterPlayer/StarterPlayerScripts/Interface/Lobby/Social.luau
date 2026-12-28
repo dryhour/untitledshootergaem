@@ -445,7 +445,7 @@ local function build()
 	New "ScreenGui" {
 		Name = "Social",
 		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = 2, -- over the menu and the crates
 		canvas,

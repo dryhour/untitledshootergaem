@@ -723,7 +723,7 @@ function Market.build(): Frame
 	New "ScreenGui" {
 		Name = "Market",
 		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = 1,
 		Parent = player:WaitForChild("PlayerGui"),

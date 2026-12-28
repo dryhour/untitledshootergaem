@@ -3,6 +3,8 @@
 -- All of it is drawn for a screen HIGH high and scaled; on a phone it is laid out closer and drawn bigger.
 --   Stage.arranged(f): f is called now, and again whenever the screen changes. Stage.width, height, scale and small say how
 --     big the stage is then, and Stage.inside where the window's inside is (x, y, width, height).
+local GuiService = game:GetService("GuiService")
+
 local components = script.Parent.Parent:WaitForChild("Components")
 local New = require(components:WaitForChild("New")) :: any
 local Parts = require(components:WaitForChild("Parts")) :: any
@@ -12,9 +14,9 @@ local Kit = require(menu:WaitForChild("Kit")) :: any
 local NavBar = require(menu:WaitForChild("NavBar")) :: any
 local Rail = require(menu:WaitForChild("Rail")) :: any
 
-local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for (without Roblox's own bar), and the smallest it gets
+local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for, and the smallest it gets
 local SMALL_HIGH = 470 -- and on a phone
-local EDGE, RAIL, FOOT = 64, 112, 48 -- free at the left, at the right (the social bar is there), and at the bottom
+local EDGE, RAIL, FOOT = 64, 96, 48 -- free at the left, at the right (the social bar is there), and at the bottom
 local ROW = 34 -- how high the tabs under the title are
 -- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
 local LEFT = { { "home", "HOME" }, { "agents", "AGENTS" }, { "locker", "LOCKER" } }
@@ -25,7 +27,7 @@ local Stage = {
 	width = 1920,
 	height = 1022,
 	small = false,
-	bar = 52, -- how high the bar along the top is
+	bar = 44, -- how high the bar along the top is
 	top = 80, -- where a page may start, under the bar
 	row = 54, -- what a page with tabs leaves free for them at its top (none on a phone: they are beside the title)
 	inside = { x = 64, y = 200, width = 1744, height = 796 },
@@ -80,10 +82,10 @@ local function arrange()
 	local high = if small then NavBar.SMALL else NavBar.HEIGHT
 	local nav = Stage.nav
 	nav.frame.Size = UDim2.new(1, 0, 0, high)
-	nav.fit(Stage.width, small)
-	-- its dark goes on up behind Roblox's own buttons, and down the right behind the friends, all one piece with one line
-	-- along it
+	-- it is in the row Roblox keeps for its own buttons, so it starts to the right of those
 	local from = (gui :: ScreenGui).AbsolutePosition - shades.AbsolutePosition
+	nav.fit(Stage.width, small, math.max(GuiService.TopbarInset.Min.X - from.X, 0) / size)
+	-- its dark goes on down the right, behind the friends, all one piece with one line along it
 	local down = math.floor(from.Y + high * size)
 	local right = math.floor(from.X + screen.X - (if small then Rail.SMALL else Rail.WIDTH) * size)
 	head.Size = UDim2.new(1, 0, 0, down);
@@ -91,9 +93,9 @@ local function arrange()
 	flank.Position, flank.Size = UDim2.fromOffset(right, down), UDim2.new(1, -right, 1, -down)
 
 	local edge = if small then 16 else EDGE
-	local y = high + (if small then 10 else 28)
+	local y = high + (if small then 17 else 34)
 	Stage.bar, Stage.top, Stage.row = high, y, if small then 0 else ROW + 20
-	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 60 else RAIL))
+	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then Rail.SMALL + 20 else RAIL))
 	tall = if small then 30 else 64
 	header.frame.Position = UDim2.fromOffset(edge, y)
 	local start = y + tall + (if small then 6 else 20)
@@ -231,7 +233,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 	local screen: ScreenGui = New "ScreenGui" {
 		Name = "MainMenu", -- (MenuCamera, MenuCharacter, Intro and Buttons look for it by this name, and for Main/Body/HomePage)
 		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		canvas,
 	}
@@ -286,6 +288,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 	Stage.shades = shades
 	gui = screen
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(arrange)
 	arrange()
 	return screen, shades
 end
