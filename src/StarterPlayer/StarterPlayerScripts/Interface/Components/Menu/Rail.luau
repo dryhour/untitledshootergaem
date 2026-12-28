@@ -7,9 +7,8 @@ local Kit = require(script.Parent.Kit)
 
 local Rail = {}
 
-Rail.WIDTH = 54
-Rail.SMALL = 24 -- on a phone, where there is only a tab to press
-local HEAD = 34
+Rail.WIDTH = 62
+local HEAD = 38
 local MOST = 7 -- heads at most, or they would run off a low screen
 
 local function words(text: string, order: number): TextLabel

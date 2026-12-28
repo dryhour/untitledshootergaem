@@ -14,7 +14,6 @@ local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
 local MostPlayed = require(menu:WaitForChild("MostPlayed")) :: any
 local Pictures = require(menu:WaitForChild("Pictures")) :: any
-local Rail = require(menu:WaitForChild("Rail")) :: any
 local Tile = require(menu:WaitForChild("Tile")) :: any
 local Careers = require(script.Parent.Careers)
 local Stage = require(script.Parent.Stage)
@@ -115,7 +114,7 @@ function Home.build(): Frame
 		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
 
 		-- you, in the middle of what is left, and what you play under your feet
-		local left, right = x + wide, Stage.width - (if small then Rail.SMALL else Rail.WIDTH)
+		local left, right = x + wide, Stage.width - Stage.side
 		local size, foot = if small then 0.6 else 1, if small then 14 else 46
 		card.scale.Scale = size
 		card.frame.Position = UDim2.new(0, math.floor((left + right) / 2), 1, -foot)

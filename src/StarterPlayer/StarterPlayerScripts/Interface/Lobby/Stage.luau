@@ -16,7 +16,8 @@ local Rail = require(menu:WaitForChild("Rail")) :: any
 
 local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for, and the smallest it gets
 local SMALL_HIGH = 470 -- and on a phone
-local EDGE, RAIL, FOOT = 64, 96, 48 -- free at the left, at the right (the social bar is there), and at the bottom
+local EDGE, BESIDE, FOOT = 64, 42, 48 -- free at the left, beside the social bar on the right, and at the bottom
+local TAB = 44 -- the social bar on a phone, at most: as wide as the bar along the top is high
 local ROW = 34 -- how high the tabs under the title are
 -- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
 local LEFT = { { "home", "HOME" }, { "agents", "AGENTS" }, { "locker", "LOCKER" } }
@@ -28,6 +29,7 @@ local Stage = {
 	height = 1022,
 	small = false,
 	bar = 44, -- how high the bar along the top is
+	side = Rail.WIDTH, -- and how wide the social bar is, closed
 	top = 80, -- where a page may start, under the bar
 	row = 54, -- what a page with tabs leaves free for them at its top (none on a phone: they are beside the title)
 	inside = { x = 64, y = 200, width = 1744, height = 796 },
@@ -47,6 +49,11 @@ local tall = 60 -- the header
 local full, deep = 1792, 844 -- the window at its widest, and how high it is
 local share = 1 -- of that width: a page may leave the world beside it
 local tabs: any, tabsRight = nil, false -- in the header (Tabs)
+
+-- How high the row of Roblox's own buttons is, in pixels: the bar along the top is as high. 0 where there is none.
+local function robloxRow(): number
+	return math.max(-GuiService:GetInsetArea(Enum.ScreenInsets.DeviceSafeInsets).Min.Y, GuiService.TopbarInset.Height)
+end
 
 -- The window and its header, as wide as the page wants them, and the tabs.
 local function shape()
@@ -79,15 +86,17 @@ local function arrange()
 	canvas.Size = UDim2.fromScale(1 / size, 1 / size);
 	(canvas:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
 
-	local high = if small then NavBar.SMALL else NavBar.HEIGHT
+	local row = robloxRow() / size
+	local high = if row > 0 then row elseif small then NavBar.SMALL else NavBar.HEIGHT
+	Stage.side = if small then math.min(high, TAB) else Rail.WIDTH -- (on a phone there is only a tab to press)
 	local nav = Stage.nav
 	nav.frame.Size = UDim2.new(1, 0, 0, high)
 	-- it is in the row Roblox keeps for its own buttons, so it starts to the right of those
 	local from = (gui :: ScreenGui).AbsolutePosition - shades.AbsolutePosition
-	nav.fit(Stage.width, small, math.max(GuiService.TopbarInset.Min.X - from.X, 0) / size)
+	nav.fit(Stage.width, high, small, math.max(GuiService.TopbarInset.Min.X - from.X, 0) / size)
 	-- its dark goes on down the right, behind the friends, all one piece with one line along it
 	local down = math.floor(from.Y + high * size)
-	local right = math.floor(from.X + screen.X - (if small then Rail.SMALL else Rail.WIDTH) * size)
+	local right = math.floor(from.X + screen.X - Stage.side * size)
 	head.Size = UDim2.new(1, 0, 0, down);
 	(head:FindFirstChild("Under") :: Frame).Size = UDim2.fromOffset(right, 1)
 	flank.Position, flank.Size = UDim2.fromOffset(right, down), UDim2.new(1, -right, 1, -down)
@@ -95,7 +104,7 @@ local function arrange()
 	local edge = if small then 16 else EDGE
 	local y = high + (if small then 17 else 34)
 	Stage.bar, Stage.top, Stage.row = high, y, if small then 0 else ROW + 20
-	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then Rail.SMALL + 20 else RAIL))
+	local header, wide = Stage.header, math.floor(Stage.width - edge - Stage.side - (if small then 20 else BESIDE))
 	tall = if small then 30 else 64
 	header.frame.Position = UDim2.fromOffset(edge, y)
 	local start = y + tall + (if small then 6 else 20)

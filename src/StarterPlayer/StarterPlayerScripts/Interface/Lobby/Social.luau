@@ -295,7 +295,7 @@ local function putInvites()
 	local open, small = sidebar.isOpen(), Stage.small
 	cards.Visible = #invites > 0
 	cards.Size = if open then UDim2.fromScale(1, 0) else UDim2.fromOffset(if small then Sidebar.SMALL else Sidebar.WIDTH, 0)
-	cards.Position = if open then UDim2.new() else UDim2.new(1, -(if small then Rail.SMALL else Rail.WIDTH) - CARDS, 0, Stage.top + 10)
+	cards.Position = if open then UDim2.new() else UDim2.new(1, -Stage.side - CARDS, 0, Stage.top + 10)
 	cards.AnchorPoint = Vector2.new(if open then 0 else 1, 0)
 	cards.Parent = if open then sidebar.content else canvas
 end
@@ -405,7 +405,7 @@ local function arrange()
 	local size, small = Stage.scale, Stage.small
 	canvas.Size = UDim2.fromScale(1 / size, 1 / size);
 	(canvas:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
-	sidebar.shape(Stage.bar, if small then Rail.SMALL else Rail.WIDTH, not small, size, small)
+	sidebar.shape(Stage.bar, Stage.side, not small, size, small)
 	for _, section in { partyList, onlineList, serverList, offlineList } do
 		section.fit(small)
 	end
