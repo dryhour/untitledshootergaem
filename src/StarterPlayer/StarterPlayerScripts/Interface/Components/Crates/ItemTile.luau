@@ -108,15 +108,17 @@ function ItemTile.new(info: any)
 		end
 		local head = math.clamp(math.floor(height * 0.46), 20, 58)
 		heads.Position, heads.Size = UDim2.new(1, -inset * 0.6, 1, -thick - inset * 0.6), UDim2.new(1, 0, 0, head)
+		local taken = 0
 		for _, box in heads:GetChildren() do
 			if box:IsA("Frame") then
 				box.Size = offset(head, head)
+				taken += head + 3
 			end
 		end
 		if high == 0 and not side then
 			room.Position, room.Size = scale(-0.08, 0), scale(1.16, 1)
 		elseif side then
-			room.Position, room.Size = UDim2.new(1 - side, 0, 0, 5), UDim2.new(side, -8, 1, -thick - 10)
+			room.Position, room.Size = UDim2.new(1 - side, -taken, 0, 5), UDim2.new(side, -8, 1, -thick - 10)
 		else
 			room.Position, room.Size = offset(8, 6), UDim2.new(1, -16, 1, -high - 10)
 		end

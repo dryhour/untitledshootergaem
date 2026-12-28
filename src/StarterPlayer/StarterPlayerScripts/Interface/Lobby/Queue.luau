@@ -1,5 +1,6 @@
 -- How the queue is going, as QueueService says: PLAY's page (Play) and the diamond in the top bar show it. A mode here is
--- called what MapPools calls it: match, practice (the deathmatch), duel (1v1) and gungame.
+-- called what MapPools calls it: match, practice (the deathmatch) and duel (1v1, a gun game); and ranked, which is the match's
+-- queue for now.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,7 +10,7 @@ local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Aud
 local MatchFound = require(script.Parent.MatchFound)
 local Stage = require(script.Parent.Stage)
 
-local ASKS = { match = "toggle", practice = "practice", duel = "duel", gungame = "gungame" } -- what QueueService calls them
+local ASKS = { match = "toggle", ranked = "toggle", practice = "practice", duel = "duel" } -- what QueueService calls them
 
 local Queue = {
 	mode = nil :: string?, -- the one we are in the queue for
@@ -19,6 +20,7 @@ local Queue = {
 }
 
 local queuedAt: number? = nil
+local asked: string? = nil -- the mode last pressed: the server doesn't tell ranked from match
 local listeners: { () -> () } = {}
 
 -- `listener` is called whenever any of it changes, and every half second in the queue.
@@ -45,6 +47,7 @@ end
 -- Joins the queue for a mode, or leaves it: the server does the one or the other, whichever we aren't.
 function Queue.press(mode: string)
 	if Queue.networker then
+		asked = mode
 		Queue.networker:fire(ASKS[mode])
 	end
 end
@@ -77,12 +80,16 @@ function Queue.state(_self, state: string, queued: number?, most: number?, mode:
 	end
 	Queue.leaving = leaving
 	if state == "queued" then
-		if Queue.mode ~= (mode or "match") then
+		local now = mode or "match"
+		if now == "match" and asked == "ranked" then
+			now = "ranked"
+		end
+		if Queue.mode ~= now then
 			queuedAt = os.clock()
 		end
-		Queue.mode, Queue.count, Queue.most = mode or "match", queued or 0, most or 0
+		Queue.mode, Queue.count, Queue.most = now, queued or 0, most or 0
 	else
-		Queue.mode, queuedAt = nil, nil
+		Queue.mode, queuedAt, asked = nil, nil, nil
 		if state == "failed" then
 			Stage.news("COULDN'T TELEPORT, TRY AGAIN", 4)
 		end

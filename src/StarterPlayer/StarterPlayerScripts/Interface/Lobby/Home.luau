@@ -45,9 +45,9 @@ function Home.build(): Frame
 	local play = tile({ id = "PlayButton", name = "PLAY", picture = MapViews.image("Oilrig") }, "play", "match")
 	play.pick(true)
 	local modes = {
+		tile({ id = "RankedButton", name = "RANKED", picture = MapViews.image("Nuked Town") }, "play", "ranked"),
 		tile({ id = "PracticeButton", name = "DEATHMATCH", picture = MapViews.image("La Vida") }, "play", "practice"),
 		tile({ id = "DuelButton", name = "1V1", picture = Pictures.Duel }, "play", "duel"),
-		tile({ id = "GunGameButton", name = "GUN GAME", picture = Pictures.GunGame }, "play", "gungame"),
 	}
 	local newest = CrateConfig.List[#CrateConfig.List]
 	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")

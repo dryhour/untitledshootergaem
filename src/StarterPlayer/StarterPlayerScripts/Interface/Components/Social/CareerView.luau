@@ -37,6 +37,26 @@ local function ago(at: number): string
 	return if days == 1 then "YESTERDAY" else `{days} DAYS AGO`
 end
 
+-- A 1v1 is a gun game: those played while that was a mode of its own are put with the 1v1s.
+local function together(modes: any)
+	local old = modes.gungame
+	if not old then
+		return
+	end
+	local duel = modes.duel or {}
+	local totals, matches = {}, table.clone(duel.matches or {})
+	for _, own in { duel, old } do
+		for name, count in own.totals or {} do
+			totals[name] = (totals[name] or 0) + count
+		end
+	end
+	table.move(old.matches or {}, 1, #(old.matches or {}), #matches + 1, matches)
+	table.sort(matches, function(a, b)
+		return a.at > b.at
+	end)
+	modes.duel, modes.gungame = { totals = totals, matches = matches }, nil
+end
+
 local function matchRow(match: any, order: number, small: boolean): Frame
 	local won = match.result == "win" -- (old ones may say "left")
 	local color = if won then Kit.Good else Kit.Bad
@@ -172,8 +192,10 @@ function CareerView.new()
 	end
 
 	local modes = {}
-	for index, each in GameModes do
-		modes[index] = { each.Id, each.Name }
+	for _, each in GameModes do
+		if each.Id ~= "gungame" then
+			table.insert(modes, { each.Id, each.Name })
+		end
 	end
 	local tabs
 	tabs = Tabs.new(modes, function(id)
@@ -213,6 +235,9 @@ function CareerView.new()
 
 	-- Shows it, with the mode they played last picked the first time.
 	function view.set(new: any, why: string?)
+		if new then
+			together(new.modes)
+		end
 		if new and not career then
 			local latest = 0
 			for _, each in GameModes do

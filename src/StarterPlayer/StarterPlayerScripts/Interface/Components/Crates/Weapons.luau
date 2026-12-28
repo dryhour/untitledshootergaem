@@ -19,7 +19,7 @@ local GROUPS = { -- by the Kind the agents' guns have
 	SMG = "RIFLES",
 	Shotgun = "SHOTGUNS",
 }
-Weapons.Columns = { { "PISTOLS", "KNIFE" }, { "RIFLES" }, { "SHOTGUNS", "HEAVY" } } -- any other Kind is HEAVY
+Weapons.Columns = { { "PISTOLS" }, { "RIFLES" }, { "SHOTGUNS", "HEAVY" }, { "KNIFE" } } -- any other Kind is HEAVY
 Weapons.PlainKnife = "Default" -- the knife they have without a skin, in WeaponModels
 
 local kinds: { [string]: string } = {}

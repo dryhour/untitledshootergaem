@@ -12,7 +12,6 @@ local CrosshairSettings = require(Shared:WaitForChild("CrosshairSettings")) :: a
 local GunConfig = require(Shared:WaitForChild("GunConfig")) :: any
 local GunSpread = require(Shared:WaitForChild("GunSpread")) :: any
 local Keybinds = require(Shared:WaitForChild("Keybinds")) :: any
-local MapViews = require(Shared:WaitForChild("MapViews")) :: any
 local MinimapSettings = require(Shared:WaitForChild("MinimapSettings")) :: any
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity")) :: any
@@ -477,15 +476,7 @@ function Settings.build(): Frame
 		edit.frame,
 	})
 
-	sections = New "Frame" { -- steel, as behind the operators and the weapons
-		Name = "Sections",
-		BackgroundColor3 = Parts.White,
-		BackgroundTransparency = 0.12,
-		New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(58, 63, 73), Color3.fromRGB(16, 18, 22)) },
-		New "ImageLabel" { Name = "Picture", Image = MapViews.image("Oilrig"), ImageTransparency = 0.86, ScaleType = Enum.ScaleType.Crop, Size = scale(1, 1) },
-		Kit.line(0.7),
-		Kit.marks(8),
-	}
+	sections = Kit.panel({ Name = "Sections", Kit.marks(8) })
 	local names = {}
 	for _, section in SECTIONS do
 		table.insert(names, section[1])

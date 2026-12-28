@@ -23,9 +23,9 @@ local Stage = require(script.Parent.Stage)
 
 local MODES = {
 	{ id = "match", name = "MATCH", line = "5v5. Plant the spike or stop it.", picture = MapViews.image("Oilrig") },
+	{ id = "ranked", name = "RANKED", line = "5v5. Uses the normal queue for now.", picture = MapViews.image("Nuked Town") },
 	{ id = "practice", name = "DEATHMATCH", line = "Everyone for themselves. Most kills wins.", picture = MapViews.image("La Vida") },
-	{ id = "duel", name = "1V1", line = "You, one enemy, one small map.", picture = Pictures.DuelWide },
-	{ id = "gungame", name = "GUN GAME", line = "Every kill hands you the next gun.", picture = Pictures.GunGameWide },
+	{ id = "duel", name = "1V1", line = "Gun game. Every kill hands you the next gun.", picture = Pictures.DuelWide },
 }
 local ORDER = { 3, 2, 4, 1, 5 } -- which of the five places each of the party gets: you in the middle
 local UNKNOWN = "Fragger2" -- the agent shown for someone who hasn't played a match yet
@@ -51,7 +51,7 @@ function Play.title(): (string, string, nil, any)
 end
 
 local function drawMaps()
-	local pool = MapPools[chosen] or {}
+	local pool = MapPools[if chosen == "ranked" then "match" else chosen] or {}
 	local at = Stage.inside
 	local look = `{chosen} {math.floor(at.width)} {math.floor(at.height)}`
 	if look == shownMaps then

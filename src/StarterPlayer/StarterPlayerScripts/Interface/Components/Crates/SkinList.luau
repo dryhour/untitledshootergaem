@@ -81,7 +81,7 @@ function SkinList.new(mine: any, open: (string) -> (), filters: any)
 		for _, column in columns do
 			local need = 0
 			for _, section in column do
-				need += head + gap + #section.guns * (least + gap)
+				need += head + #section.guns * (least + gap)
 			end
 			most = math.max(most, need)
 		end
@@ -90,14 +90,17 @@ function SkinList.new(mine: any, open: (string) -> (), filters: any)
 		list.Size, list.CanvasSize = offset(width, height), offset(0, if scrolls then high else 0)
 		local wide = math.floor((width - (if scrolls then 10 else 0) - between * (#columns - 1)) / #columns)
 		if not small then
-			wide = math.min(wide, 580)
+			wide = math.min(wide, 440)
 		end
 		for i, column in columns do
 			local x, y, count = (i - 1) * (wide + between), 0, 0
 			for _, section in column do
 				count += #section.guns
 			end
-			local each = math.min(math.floor((high - #column * (head + gap)) / math.max(count, 1)) - gap, if small then 200 else 134)
+			local each = math.min(math.floor((high - #column * (head + gap)) / math.max(count, 1)) - gap + math.floor(gap * #column / math.max(count, 1)), if small then 200 else 134)
+			if column[1] and column[1].guns[1] == knife then -- big, in the corner
+				each = if small then math.floor(high * 0.32) else 268
+			end
 			for _, section in column do
 				section.heading.Position, section.heading.Size = offset(x, y), offset(0, if small then 17 else 26);
 				(section.heading :: any).Words.TextSize = if small then 12 else 18

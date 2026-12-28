@@ -2,8 +2,6 @@
 return {
 	Duel = "rbxassetid://89212955419422",
 	DuelWide = "rbxassetid://103215193693470",
-	GunGame = "rbxassetid://137237327084716",
-	GunGameWide = "rbxassetid://96273601139405",
 	Case = "rbxassetid://98645007198054",
 	Locker = "rbxassetid://120072881894556",
 	Rays = "rbxassetid://126487855879431", -- light, behind what comes out of a case (up/rays.py)
