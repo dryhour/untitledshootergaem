@@ -1,8 +1,18 @@
 # Lobby redesign: mock-ups, waiting for the owner's changes and approval
 Nothing of this is in the game. `screens/` has the pictures; `sh shoot.sh [names]` draws them again from `screens.js`, `data.js`, `ui.css`; `art.py` makes `img/` from Studio captures and `cuts.sh`'s agents. All player names, levels and stats in them are made up.
 
+## Look: the game's own UI (second round, 2026-12-28)
+Measured from UI_ShopScreen, UI_AgentSelect, UI_HUD and UI_SettingsGui in the match place; the game already draws all of it from Interface/Components (Parts, Shop, Hud), so build with those parts, not new ones.
+- Text Roboto Bold; second lines 125,129,137 grey. White button, black text (LOCK IN).
+- Window: header bar (black .7, title left, note right in .6 white, round top right corner) over a panel (black .4, dots, round bottom left corner); a white stroke that fades out from the round corner. = Armory.
+- Cards: black .5, stroke 214,217,222; checkered footer with the name left and the price right. Picked = white stroke. = armor and gadget cards.
+- Top bar: the round bar's double frame and corner marks; the diamond in the middle is PLAY, and shows the queue time.
+- Agents: portrait cards, name, role, colour line and kit rows with prices. = agent select.
+- Other buttons: white bars left and right. = prompts. Notices: the strip that fades to both sides. Settings: square knobs and value boxes.
+- 3D agents standing in the lobby were tried and turned down: the agents stay as in the first round.
+
 ## Screens
-Top bar everywhere (PLAY, HOME, AGENTS, LOCKER, CASES, MARKET, CAREER, level, SP and +, SETTINGS), party and friends down the right edge (17 opens from it).
+Top bar everywhere (HOME, AGENTS, LOCKER, PLAY in the middle, CASES, MARKET, CAREER, level, SP and +, SETTINGS), party and friends down the right edge (17 opens from it).
 1 home, 2 play, 3 queue, 4 found, 5 agents, 6 agent, 7 ability, 8 locker, 9 skins of one gun, 10 cases, 11 inside a case, 12 what came out, 13 market, 14 sell, 15 career, 16 points, 17 friends, 18 settings.
 
 ## Build order, each its own change, tried in the lobby place before the next
