@@ -106,18 +106,18 @@ function NavBar.new(left: { { string } }, right: { { string } })
 		have = text
 		points.Text = if tight then (string.gsub(text, " SP$", "")) else text
 	end
-	-- `taken`: how much of its left end Roblox's own buttons are on.
+	-- `taken`: how much of its left end is left to Roblox's own buttons.
 	function bar.fit(width: number, high: number, compact: boolean, taken: number)
 		local size = math.floor(high) + (if compact then 11 else 28) -- (any bigger and its tip would be over the title)
 		diamond.Size = offset(size, size)
 		small.TextSize, big.TextSize = if compact then 7 else 10, if compact then 13 else 16
 		local edge = if compact then 14 else EDGE
-		local wide = math.clamp((width / 2 - size / 2 - (if compact then 190 else 330)) / 3, if compact then 57 else 74, 124)
-
-		local side, start = if compact then 24 else 30, math.max(edge, taken + 8)
+		local side, start = if compact then 24 else 30, math.max(edge, taken)
 		badge.Position, badge.Size = UDim2.new(0, start, 0.5, 0), offset(side, side)
 		local x = start + side + (if compact then 8 else 12)
-		local room = math.clamp(width / 2 - size / 2 - 10 - wide * #left - x - 16, 30, 130)
+		local wide = math.clamp((width / 2 - size / 2 - x - (if compact then 90 else 172)) / 3, if compact then 57 else 74, 124)
+		local room = math.min(width / 2 - size / 2 - 10 - wide * #left - x - 16, 130)
+		badge.Visible, levelText.Visible, progress.frame.Visible = room > -20, room >= 44, room >= 44 -- (a narrow phone has none)
 		levelText.Position, levelText.Size, levelText.TextSize = UDim2.new(0, x, 0.5, if compact then -12 else -14), offset(room, 16), if compact then 11 else 13
 		progress.frame.Position, progress.frame.Size = UDim2.new(0, x, 0.5, 6), offset(room, 4)
 
