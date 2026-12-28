@@ -3,6 +3,7 @@
    nice -n 19 python3 crackers.py fine in.npz frame out.npz [times=1.5] [crease=1.0]      one frame made finer for a blast close to the eye: torn along small swirls, its creases darker
    nice -n 19 python3 crackers.py torn in.npz frame out.npz seed [width=288] [gaps=1]      one frame torn into tongues of flame, white hot inside, dark gaps and a thin veil of smoke between them
    nice -n 19 python3 crackers.py view plan.json out.npy width      what the eye sees of all of them, without noise (op_pigeon.py writes the plan): light and how much it hides, for a picture as wide as `width`
+   nice -n 19 python3 crackers.py burn in.npy out.npy      that view with the fire brighter and its gaps black (BURN: gain, steepness, local contrast, glow, fine tearing)
 Per frame: heat_N how much still burns, dens_N smoke; x across, y deep, z up."""
 import sys,time
 import numpy as np
@@ -33,6 +34,13 @@ if sys.argv[1]=="torn":      # (the way of tear.py, for these blasts: a noise dr
         H[x0:x0+48]=np.clip(e,0,1.9); thin=soft(e+.55*b*(t-.25),.02,.32); G[x0:x0+48]=np.clip(b*(.10+.90*thin)*(.6+.6*(1-t))+.10*s_*(b>.05),0,2.2)      # where nothing burns only a thin veil of smoke is left
     H,G=[gaussian_filter(q.astype(f4),.65).astype(np.float16) for q in(H,G)]
     np.savez_compressed(out,size=np.array(n,float)/n[0],**{f"heat_{fr}":H,f"dens_{fr}":G}); print("torn",out.split("/")[-1],n,round(time.time()-t0),"s, heat",[round(float(x),2) for x in np.percentile(H[H>.05].astype(f4),(50,90,99))]); sys.exit()
+if sys.argv[1]=="burn":      # the same picture with the fire burning harder: gaps to black, orange round white-yellow cores, and the cores light the air round them
+    import os; GAIN,STEEP,LOCAL,GLOW,FINE=[float(v) for v in os.environ.get("BURN","1.0,.74,.5,.09,.8").split(",")]; L=np.load(sys.argv[2]).astype(np.float32); k=L.shape[1]/1920; a=np.maximum(L[...,3],1e-3); Y=L[...,0]*.6+L[...,1]*.8+L[...,2]*.2+1e-4
+    g=np.log(Y); m=(L[...,3]>.3).astype(np.float32); near=lambda px:gaussian_filter(g*m,px*k)/np.maximum(gaussian_filter(m,px*k),.02); lo=near(55); h=.5+STEEP*(.155*(lo-np.log(.30))+.235*(1+LOCAL)*(g-lo)*np.where(m>0,1,.5))      # what is brighter than the fire round it gets brighter, what is darker gets darker
+    h+=FINE*.235*(np.clip(g-near(16),-1.2,1.2)*.6+np.clip(g-near(5),-.6,.6)*1.1)*np.clip(L[...,3]*1.4-.4,0,1); h=np.clip(h*GAIN,0,None); h=np.where(h>.9,.9+.36*(1-np.exp(-(h-.9)/.36)),h)      # and never flat
+    X=[0,.12,.26,.42,.60,.80,.98,1.10,1.25]; C=np.array([(0,0,0),(.012,.001,0),(.13,.010,.001),(.70,.085,.004),(1.6,.32,.015),(2.5,.72,.05),(3.8,1.9,.36),(5.2,3.6,1.5),(7.0,5.9,3.6)])
+    o=np.stack([np.interp(h,X,C[:,i]) for i in range(3)],-1)*np.clip(L[...,3:]*1.05,0,1)**1.3; hot=np.clip(o-np.array((2.2,.8,.05)),0,None); o+=GLOW*sum(np.stack([gaussian_filter(hot[...,i],p*k) for i in range(3)],-1)*w for p,w in((14,1.0),(60,1.3)))
+    L[...,:3]=o; np.save(sys.argv[3],L.astype(np.float32)); sys.exit()
 if sys.argv[1]=="view":
     import json; f4=np.float32; p=json.load(open(sys.argv[2])); w=int(sys.argv[4]); h=w*9//16; R=np.array(p["turn"]); E_=np.array(p["eye"]); tn=np.tan(p["angle"]/2); L=np.zeros((h,w,4),f4); t0=time.time()      # columns of R: right, up, back
     XS=[0,.10,.28,.50,.72,.92,1.15]; CS=np.array([(0,0,0),(.08,.004,0),(.50,.035,.001),(1.3,.19,.008),(2.1,.62,.05),(2.8,1.45,.24),(3.2,2.35,.95)])

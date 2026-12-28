@@ -84,7 +84,7 @@ wet(); w=dusk(float(E_("SKYK",".40"))); s_=num("SUN","-.75,.35,.34"); lamp("SUN"
 pc=bpy.data.collections.new("Pigeon alone"); [pc.objects.link(o) for o in people]; bc=bpy.data.collections.new("Bundle alone"); bc.objects.link(fc)
 def on(c,q_,p_,e,col,size): o=lamp("AREA",p_,e,col,size,q_); o.light_linking.receiver_collection=c; o.light_linking.blocker_collection=pc; return o
 on(pc,hd,hd+toE(hd)*1.35*S+eye.r*.70*S+V((0,0,.45*S)),float(E_("KEY","360")),(1,.90,.80),1.1); on(pc,ch,ch+toE(ch)*1.5*S-eye.r*.9*S-V((0,0,.2*S)),float(E_("FILL","220")),(.72,.84,1),1.4)
-on(pc,ch,ch-toE(ch)*1.0*S-eye.r*.95*S+V((0,0,.85*S)),float(E_("RIM","800")),(1,.50,.18),.8); on(pc,ch,ch-toE(ch)*1.0*S+eye.r*.95*S+V((0,0,.75*S)),float(E_("RIM2","1500")),(1,.50,.18),.8)
+on(pc,ch,ch-toE(ch)*1.0*S-eye.r*.95*S+V((0,0,.85*S)),float(E_("RIM","950")),(1,.50,.18),.8); on(pc,ch,ch-toE(ch)*1.0*S+eye.r*.95*S+V((0,0,.75*S)),float(E_("RIM2","1900")),(1,.50,.18),.8)
 for o in sc.objects:      # skin that is not wet
     if o.type=="LIGHT" and o.data.type!="SUN": o.data.specular_factor=float(E_("GLOSS",".35"))
 on(bc,BP,BP+toE(BP)*.9*S-eye.r*.35*S+V((0,0,.55*S)),float(E_("BKEY","130")),(1,.93,.86),.7)
