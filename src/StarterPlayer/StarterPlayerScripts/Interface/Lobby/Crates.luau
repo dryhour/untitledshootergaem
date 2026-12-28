@@ -174,27 +174,27 @@ function Crates.tab(name: string)
 end
 
 -- What the window says over it: the title, a note, and where its button goes back to if it has one.
-function Crates.title(): (string, string, (() -> ())?)
+function Crates.title(): (string, string, (() -> ())?, any)
 	if view == "inside" then
 		local name = crateOpen.Name
-		return string.upper(string.sub(name, 1, 1)) .. string.lower(string.sub(name, 2)), `{Kit.comma(crateOpen.Points)} SP`, function()
+		return name, `{Kit.comma(crateOpen.Points)} SP`, function()
 			go("shop")
-		end
+		end, { crumb = "HOME / CASES" }
 	elseif view == "gun" then
 		local count = 0
 		for _, id in mine.slots[slotOpen] or {} do
 			count += mine.counts[id]
 		end
 		local name = if slotOpen == Skins.KNIFE_SLOT then "Knives" else Weapons.short(Skins.Weapons[tonumber(slotOpen)].Name)
-		return name, if count == 1 then "1 skin" else `{count} skins`, function()
+		return name, if count == 1 then "1 SKIN" else `{count} SKINS`, function()
 			filters.clear()
 			find.Text = filters.words()
 			go("guns")
-		end
+		end, { crumb = "HOME / LOCKER" }
 	elseif view == "guns" then
-		return "Locker", if mine.total == 1 then "1 skin" else `{mine.total} skins`
+		return "Locker", if mine.total == 1 then "1 SKIN" else `{mine.total} SKINS`
 	end
-	return "Cases", `{#Config.List} cases`
+	return "Cases", `{#Config.List} CASES`
 end
 
 local function refresh()
@@ -306,11 +306,11 @@ local function fit()
 	gun.fit(at.width, at.height, small)
 	inside.fit(at.width, at.height, small)
 	-- the cases side by side, all of them if they fit
-	local gap, count = if small then 8 else 19, #Config.List
-	local wide = math.min(math.floor((at.width - gap * (count - 1)) / count), if small then 190 else 420)
+	local gap, count = if small then 8 else 16, #Config.List
+	local wide = math.min(math.floor((at.width - gap * (count - 1)) / count), if small then 190 else 400)
 	local scrolls = wide < NARROW
 	wide = math.max(wide, NARROW)
-	local high = at.height - (if scrolls then 8 else 0)
+	local high = if small then at.height - (if scrolls then 8 else 0) else math.min(at.height, 800)
 	for i, crate in Config.List do
 		local card = cards[crate.Id]
 		card.frame.Position = UDim2.fromOffset((i - 1) * (wide + gap), 0)
@@ -318,9 +318,9 @@ local function fit()
 	end
 	shop.Size = UDim2.fromOffset(at.width, at.height)
 	shop.CanvasSize = UDim2.fromOffset(if scrolls then (wide + gap) * count - gap else 0, 0)
-	find.TextSize = if small then 11 else 17
+	find.TextSize = if small then 11 else 14
 	find.Position = UDim2.fromScale(0.5, 0.5)
-	find.Size = UDim2.new(0, if small then 180 else 400, 0, if small then 24 else 42)
+	find.Size = UDim2.new(0, if small then 180 else 360, 0, if small then 24 else 40)
 end
 
 -- Makes the page, hidden, in a gui of its own, and returns it: what is opened from it goes over the menu's top bar.

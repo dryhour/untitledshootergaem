@@ -71,9 +71,9 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 	local name = Kit.text(30, { Name = "Title", Text = crate.Name })
 	local price = Kit.text(20, { Name = "Price", Text = `{Kit.comma(crate.Points)} SP`, TextXAlignment = Enum.TextXAlignment.Right })
 	local foot = Kit.foot(64)
-	foot.AnchorPoint = Vector2.zero
+	foot.AnchorPoint, foot.BackgroundTransparency = Vector2.zero, 1
 	local words = New "Frame" { Name = "Words", BackgroundTransparency = 1, Size = scale(1, 1), Parent = foot, name, price }
-	local about = Kit.text(17, { Name = "About", Text = string.match(crate.Description, "^[^%.]+%.") or crate.Description, TextColor3 = Color3.fromRGB(214, 217, 222), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3 })
+	local about = Kit.text(14, { Name = "About", Text = string.match(crate.Description, "^[^%.]+%.") or crate.Description, TextColor3 = Color3.fromRGB(214, 217, 222), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3 })
 	about.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
 	local knives = Kit.text(15, {
 		Name = "Knives",
@@ -111,17 +111,17 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 		robux.frame.ZIndex = 4
 		robux.button.Activated:Connect(actions.buyRobux)
 	end
-	local edge, rim = Kit.rim(4)
+	local edge, rim = Kit.rim(2)
 	local wash = New "Frame" {
 		Name = "Wash",
 		Size = scale(1, 1),
 		BackgroundColor3 = crate.Color,
-		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.78, 0.3, 0.55, 0.62, 1, 1, 1) },
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.72, 0.3, 0.42, 0.7, 0.95, 1, 1) },
 	}
 	local frame: Frame = New "Frame" {
 		Name = crate.Id,
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
+		BackgroundColor3 = Color3.fromRGB(17, 19, 23),
+		BackgroundTransparency = 0.12,
 		ClipsDescendants = true,
 		wash,
 		picture,
@@ -131,7 +131,6 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 		badge,
 		inside.frame,
 		main.frame,
-		Kit.marks(10),
 		edge,
 	}
 	for _, tile in tiles do
@@ -147,7 +146,7 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 		rim.Color, rim.Transparency = Parts.White, 0
 	end)
 	frame.MouseLeave:Connect(function()
-		rim.Color, rim.Transparency = Parts.Line, 0.5
+		rim.Color, rim.Transparency = Parts.Line, Kit.Faint
 	end)
 
 	local card = { frame = frame }
@@ -156,57 +155,60 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 
 	function card.fit(width: number, height: number, small: boolean)
 		frame.Size = offset(width, height)
-		local pad, gap = if small then 8 else 24, if small then 5 else 6
-		local press1, press2 = if small then 32 else 64, if small then 26 else 48
+		local pad, gap = if small then 8 else 18, if small then 5 else 8
+		local press1, press2 = if small then 32 else 52, if small then 26 else 42
 		local across = width - pad * 2
 		local y = height - pad - press1
 		at = offset(pad, y)
 		main.frame.Position, main.frame.Size = at, offset(if robux then across * 0.62 else across, press1)
-		main.label.TextSize = if small then 14 else 21
+		main.label.TextSize = if small then 14 else 19
 		if robux then
 			robux.frame.Position, robux.frame.Size = offset(pad + across * 0.62 + gap, y), offset(across * 0.38 - gap, press1)
-			robux.label.TextSize = if small then 13 else 20
+			robux.label.TextSize = if small then 13 else 16
 		end
 		y -= gap + press2
 		inside.frame.Position, inside.frame.Size = offset(pad, y), offset(across, press2)
-		inside.label.TextSize = if small then 11 else 18
-		local line = if small then 32 else 64
+		inside.label.TextSize = if small then 11 else 13
+		local line = if small then 32 else 38
 		-- what doesn't fit is left out: first the samples, then the words
-		local withSamples, withWords = not small and height >= 700, not small and height >= 540
+		local withSamples, withWords = not small and height >= 700, not small and height >= 460
 		if withSamples then
 			local each = math.floor((across - gap * 2 * (SAMPLES - 1)) / SAMPLES)
 			local tall = math.floor(each * 1.15)
-			y -= 34 + tall
+			y -= 16 + tall
 			for i, tile in tiles do
 				tile.frame.Position = offset(pad + (i - 1) * (each + gap * 2), y)
 				tile.fit(each, tall, 0, 12)
 			end
-			y -= 6
+			y -= 12
 		else
 			y -= if small then 6 else 16
 		end
 		for _, tile in tiles do
 			tile.frame.Visible = withSamples
 		end
-		about.Visible, knives.Visible = withWords, withWords
+		about.Visible, knives.Visible = withWords, withSamples
+		if withSamples then
+			y -= 34
+			knives.Position, knives.Size, knives.TextSize = offset(pad, y), offset(across, 34), 13
+			y -= 4
+		end
 		if withWords then
-			y -= 44
-			knives.Position, knives.Size = offset(pad, y), offset(across, 42)
-			y -= 48
-			about.Position, about.Size = offset(pad, y), offset(across, 42)
-			y -= 20
+			y -= 40
+			about.Position, about.Size = offset(pad, y), offset(across, 40)
+			y -= 6
 		end
 		y -= line
 		foot.Position, foot.Size = offset(0, y), UDim2.new(1, 0, 0, line)
 		words.Position, words.Size = offset(pad, 0), UDim2.new(1, -pad * 2, 1, 0)
-		name.TextSize, price.TextSize = if small then 17 else 30, if small then 12 else 20
+		name.TextSize, price.TextSize = if small then 17 else 26, if small then 12 else 15
 		picture.Position, picture.Size = offset(pad * 0.5, if small then 4 else 12), offset(width - pad, y - (if small then 6 else 20))
-		badge.TextSize = if small then 11 else 15
-		badge.Position, badge.Size = offset(4, if small then 16 else 40), offset(0, if small then 19 else 33)
+		badge.TextSize = if small then 11 else 13
+		badge.Position, badge.Size = offset(0, if small then 16 else 20), offset(0, if small then 19 else 26)
 	end
 
 	local function draw()
-		badge.Visible = owned > 0
+		badge.Visible, price.Visible = owned > 0, owned > 0 -- (or the button says what it costs)
 		badge.Text = `YOU OWN {owned}`
 		local can = may or owned > 0
 		main.label.Text = if owned > 0 then "OPEN" elseif may then `{Kit.comma(crate.Points)} SP` else "UNAVAILABLE"

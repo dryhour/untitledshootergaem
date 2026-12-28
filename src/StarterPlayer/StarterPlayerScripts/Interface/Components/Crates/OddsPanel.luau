@@ -113,7 +113,8 @@ function OddsPanel.new(open: (any) -> ())
 	local width, height, small = 1744, 796, false
 	local owned, points, allowed = 0, 0, true
 
-	local case = Kit.holder("Case", {})
+	local glow = New "ImageLabel" { Name = "Glow", Image = "rbxassetid://6673021984", ImageTransparency = 0.3, AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.5), Size = scale(1.1, 1.05), ZIndex = 0 }
+	local case = Kit.holder("Case", { glow })
 	local about = Kit.text(19, { Name = "About", TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true })
 	about.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
 	local main = Kit.button("", true, 27)
@@ -134,14 +135,7 @@ function OddsPanel.new(open: (any) -> ())
 		chance,
 		note,
 	}
-	local panel: Frame = New "Frame" {
-		Name = "Panel",
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
-		New "UIStroke" { Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.checks(0.95),
-		list,
-	}
+	local panel = Kit.panel({ Name = "Panel", list })
 	local frame = Kit.holder("Inside", { Visible = false, case, about, main.frame, have, panel })
 	local self = { frame = frame }
 	local at = offset(0, 0)
@@ -150,14 +144,14 @@ function OddsPanel.new(open: (any) -> ())
 		frame.Size = offset(width, height)
 		local left = math.floor(width * LEFT)
 		local across = left - (if small then 14 else 50)
-		local press, under = if small then 38 else 76, if small then 30 else 60
-		local y = height - under - press - (if small then 0 else 60)
+		local press, under = if small then 38 else 62, if small then 30 else 50
+		local y = height - under - press - (if small then 0 else 30)
 		at = offset(0, y)
 		main.frame.Position, main.frame.Size = at, offset(across, press)
-		main.label.TextSize = if small then 17 else 27
-		have.Position, have.Size, have.TextSize = offset(0, y + press + (if small then 4 else 10)), offset(across, under - 8), if small then 11 else 17
+		main.label.TextSize = if small then 16 else 20
+		have.Position, have.Size, have.TextSize = offset(0, y + press + (if small then 4 else 10)), offset(across, under - 8), if small then 11 else 14
 		y -= if small then 34 else 66
-		about.Position, about.Size, about.TextSize = offset(0, y), offset(across, if small then 30 else 52), if small then 12 else 19
+		about.Position, about.Size, about.TextSize = offset(0, y), offset(across, if small then 30 else 52), if small then 12 else 15
 		case.Position, case.Size = offset(0, 0), offset(across, y - 6)
 
 		local pad = if small then 8 else 24
@@ -166,11 +160,11 @@ function OddsPanel.new(open: (any) -> ())
 		local wide = width - left - pad * 2 - (if small then 2 else 0)
 		local top = if small then 30 else 58
 		heading.Position, heading.Size = offset(0, if small then 5 else 14), offset(0, if small then 17 else 30);
-		(heading :: any).Words.TextSize = if small then 13 else 21
-		chance.Position, chance.Size, chance.TextSize = offset(wide * 0.4, if small then 5 else 14), offset(wide * 0.6, if small then 17 else 32), if small then 9 else 16
+		(heading :: any).Words.TextSize = if small then 13 else 20
+		chance.Position, chance.Size, chance.TextSize = offset(wide * 0.4, if small then 5 else 14), offset(wide * 0.6, if small then 17 else 32), if small then 9 else 13
 		local gap, between, head = if small then 6 else 12, if small then 12 else 22, if small then 19 else 34
 		local notes = if small then 62 else 74
-		local each = if small then 78 else math.max(math.floor((height - top - notes) / math.max(#rows, 1)) - head - 10, 150)
+		local each = if small then 78 else math.clamp(math.floor((height - top - notes) / math.max(#rows, 1)) - head - 10, 130, 190)
 		y = top
 		for _, row in rows do
 			local count = 0
@@ -182,12 +176,14 @@ function OddsPanel.new(open: (any) -> ())
 			for i, block in row do
 				local span = if i == #row then wide - x else #block.tiles * (cell + gap) - gap
 				block.head.Position, block.head.Size = offset(x, y), offset(span, head - (if small then 4 else 8))
+				local under = block.head:FindFirstChild("Under") :: Frame
+				under.Size = UDim2.new(1, 0, 0, if small then 1 else 3)
 				for _, name in { "Title", "Chance" } do
-					(block.head:FindFirstChild(name) :: TextLabel).TextSize = if small then 11 else 17
+					(block.head:FindFirstChild(name) :: TextLabel).TextSize = if small then 11 else 15
 				end
 				for j, tile in block.tiles do
 					tile.frame.Position = offset(x + (j - 1) * (cell + gap), y + head)
-					tile.fit(cell, each, if small then 28 else 56, if small then 10 else 16)
+					tile.fit(cell, each, if small then 28 else 44, if small then 10 else 13)
 					local line = block.group.items[j].line
 					tile.line.Text = if small then string.match(line, "[%d%.]+%%") or line else line -- (what it is on is in the note)
 				end
@@ -195,7 +191,7 @@ function OddsPanel.new(open: (any) -> ())
 			end
 			y += head + each + 10
 		end
-		note.Position, note.Size, note.TextSize = offset(0, y + 2), offset(wide, 400), if small then 9 else 14
+		note.Position, note.Size, note.TextSize = offset(0, y + 2), offset(wide, 400), if small then 9 else 12
 		list.CanvasSize = offset(0, y + note.TextBounds.Y + 12)
 	end
 
@@ -243,6 +239,7 @@ function OddsPanel.new(open: (any) -> ())
 		end
 		view = CrateView.new(what, { AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.5), Size = scale(1, 1), Parent = case })
 		Parts.aspect(1.2).Parent = view.frame
+		glow.ImageColor3 = what.Color
 		about.Text = string.match(what.Description, "^[^%.]+%.") or what.Description
 		for i, groups in rowsOf(groupsOf(what)) do
 			rows[i] = {}
@@ -251,7 +248,7 @@ function OddsPanel.new(open: (any) -> ())
 					Parent = list,
 					Kit.text(17, { Name = "Title", Text = group.name, TextColor3 = group.color }),
 					Kit.text(17, { Name = "Chance", Text = Config.percent(group.chance), TextXAlignment = Enum.TextXAlignment.Right }),
-					New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = group.color },
+					New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = group.color },
 				})
 				local tiles = {}
 				for k, item in group.items do

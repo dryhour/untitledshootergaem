@@ -37,9 +37,6 @@ function Found.new(mode: string, party: { any }): CanvasGroup
 		Size = offset(1080, 58),
 		BackgroundColor3 = Kit.Bar,
 		BackgroundTransparency = 0.25,
-		Kit.checks(0.93),
-		New "UIStroke" { Color = Kit.Rim, Transparency = 0.45, Thickness = 4, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.marks(6, true),
 		Kit.holder("Diamond", { AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.5), Size = offset(126, 126), ZIndex = 3, gem.back, gem.face, gem.small, gem.big }),
 	}
 	gem.small.TextSize, gem.big.TextSize = 14, 30
@@ -62,20 +59,18 @@ function Found.new(mode: string, party: { any }): CanvasGroup
 		local person = party[index]
 		local head = Kit.head(person.id, 44)
 		head.Position = offset(14, 14)
-		New "Frame" {
+		Kit.panel({
 			Name = "Player",
 			LayoutOrder = index,
-			BackgroundColor3 = Parts.Black,
-			BackgroundTransparency = 0.45,
 			Size = offset(256, 72),
 			Parent = people,
 			head,
 			Kit.text(19, { Name = "PlayerName", Text = person.display, TextTruncate = Enum.TextTruncate.AtEnd, Position = offset(76, if person.level then 14 else 0), Size = UDim2.new(1, -88, if person.level then 0 else 1, if person.level then 24 else 0) }),
 			Kit.text(14, { Name = "Level", Text = if person.level then `LEVEL {person.level}` else "", TextColor3 = Kit.Soft, Position = offset(76, 40), Size = UDim2.new(1, -88, 0, 18) }),
-		}
+		})
 	end
 
-	local progress = Kit.bar({ AnchorPoint = Vector2.new(0.5, 0), Position = scale(0.5, 0.81), Size = offset(800, 9) })
+	local progress = Kit.bar({ AnchorPoint = Vector2.new(0.5, 0), Position = scale(0.5, 0.81), Size = offset(800, 4) })
 	progress.fill.BackgroundColor3 = AMBER
 	New "Frame" { Name = "End", AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(1, 0.5), Size = offset(5, 21), Parent = progress.fill }
 	-- nobody says how far along it is, so it only slows down
@@ -93,7 +88,6 @@ function Found.new(mode: string, party: { any }): CanvasGroup
 			Position = scale(0.5, 0.2),
 			Size = offset(800, 60),
 			New "UIGradient" { Transparency = Parts.fade(0, 1, 0.25, 0, 0.75, 0, 1, 1) },
-			Kit.checks(0.9, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.3, 0, 0.7, 0, 1, 1) }),
 			New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 2), New "UIGradient" { Transparency = Parts.fade(0, 1, 0.3, 0, 0.7, 0, 1, 1) } },
 			Kit.text(28, { Name = "Words", Text = "MATCH FOUND", TextXAlignment = Enum.TextXAlignment.Center }),
 		},

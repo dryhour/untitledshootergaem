@@ -5,26 +5,31 @@ local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local Kit = require(script.Parent.Kit)
 
-local offset = UDim2.fromOffset
 
 local Rail = {}
 
-Rail.WIDTH = 88
-local HEAD = 46
+Rail.WIDTH = 72
+local HEAD = 42
 local MOST = 7 -- heads at most, or they would run off a low screen
 
 local function words(text: string, order: number): TextLabel
-	return Kit.text(14, { Name = "Words", Text = text, LayoutOrder = order, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16) })
+	return Kit.text(12, { TextColor3 = Kit.Soft, Name = "Words", Text = text, LayoutOrder = order, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16) })
 end
 
 function Rail.new()
 	local list = Kit.holder("List", {
 		Size = UDim2.fromScale(1, 1),
-		New "UIListLayout" { Padding = UDim.new(0, 15), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder },
-		New "UIPadding" { PaddingTop = UDim.new(0, 8) },
+		New "UIListLayout" { Padding = UDim.new(0, 12), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder },
+		New "UIPadding" { PaddingTop = UDim.new(0, 16) },
 	})
-	local frame = Kit.holder("Rail", { Size = UDim2.new(0, Rail.WIDTH, 1, 0), list })
-	local rail = { frame = frame }
+	local frame: Frame = New "Frame" {
+		Name = "Rail",
+		BackgroundColor3 = Kit.Night,
+		BackgroundTransparency = 0.28,
+		Size = UDim2.new(0, Rail.WIDTH, 1, 0),
+		New "Frame" { Name = "Edge", BackgroundTransparency = 0.86, Size = UDim2.new(0, 1, 1, 0) },
+		list,
+	}	local rail = { frame = frame }
 	local before = ""
 
 	function rail.set(now: any)

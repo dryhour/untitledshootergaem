@@ -43,9 +43,11 @@ local chosen = "match"
 local shownMaps = ""
 
 -- What the window says over it, when it is open: a title and a note.
-function Play.title(): (string, string)
+function Play.title(): (string, string, nil, any)
 	return if Queue.mode then "Searching" else "Choose a mode",
-		if Queue.mode then `{Queue.count} of {Queue.most} players` else `Party {#Social.now.members} of {Config.MaxPlayers}`
+		if Queue.mode then `{Queue.count} OF {Queue.most} PLAYERS` else `PARTY {#Social.now.members} OF {Config.MaxPlayers}`,
+		nil,
+		{ crumb = "HOME / PLAY" }
 end
 
 local function drawMaps()
@@ -61,10 +63,10 @@ local function drawMaps()
 	end
 	local small = Stage.small
 	local high = maps.AbsoluteSize.Y / Stage.scale
-	local size = Vector2.new(math.min(200, (maps.AbsoluteSize.X / Stage.scale - 24) / 3), high)
+	local size = Vector2.new(math.min(168, (maps.AbsoluteSize.X / Stage.scale - 24) / 3), high)
 	for index, name in pool do
-		local foot = Kit.foot(if small then 20 else 34)
-		Kit.text(if small then 10 else 16, { Name = "MapName", Text = string.upper(name), TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(if small then 6 else 12, 0), Size = UDim2.new(1, if small then -8 else -16, 1, 0), Parent = foot })
+		local foot = Kit.foot(if small then 18 else 24)
+		Kit.text(if small then 10 else 12, { Name = "MapName", Text = string.upper(name), TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(if small then 6 else 12, 0), Size = UDim2.new(1, if small then -8 else -16, 1, 0), Parent = foot })
 		New "Frame" {
 			Name = name,
 			BackgroundColor3 = Parts.Black,
@@ -72,9 +74,8 @@ local function drawMaps()
 			Position = UDim2.fromOffset((index - 1) * (size.X + 12), 0),
 			Size = UDim2.fromOffset(size.X, size.Y),
 			Parent = maps,
-			New "ImageLabel" { Name = "Picture", Image = MapViews.image(name) or "", ScaleType = Enum.ScaleType.Crop, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), ZIndex = 2 },
+			New "ImageLabel" { Name = "Picture", Image = MapViews.image(name) or "", ScaleType = Enum.ScaleType.Crop, Size = UDim2.fromScale(1, 1), ZIndex = 2 },
 			foot,
-			(Kit.rim(3)),
 		}
 	end
 end
@@ -101,7 +102,7 @@ local function draw()
 	end
 	local mine = Social.now.leader == nil or Social.now.leader == Players.LocalPlayer.UserId
 	find.label.Text = if not mine then "LEADER STARTS IT" elseif chosen == "practice" then "PLAY" else "FIND MATCH"
-	find.label.TextSize = if Stage.small then 19 elseif mine then 38 else 30
+	find.label.TextSize = if Stage.small then 17 elseif mine then 28 else 20
 	find.button.BackgroundTransparency = if mine then 0 else 0.35
 	drawMaps()
 end
@@ -180,11 +181,10 @@ function Play.build(): Frame
 		cards[place].frame.Parent = frame
 	end
 
-	mapsTitle = Kit.text(16, { Name = "Title", Text = "MAPS IN THIS MODE", Size = UDim2.fromOffset(300, 20) })
+	mapsTitle = Kit.text(16, { Name = "Title", Text = "MAPS IN THIS MODE", TextColor3 = Kit.Soft, Size = UDim2.fromOffset(300, 20) })
 	maps = Kit.holder("Maps", {})
 	find = Kit.button("FIND MATCH", true, 38)
-	idle = Kit.holder("Idle", { Parent = frame, mapsTitle, maps, find })
-	New "Frame" { Name = "Line", Position = UDim2.fromOffset(0, 26), Size = UDim2.fromOffset(92, 2), Parent = idle }
+	idle = Kit.panel({ Name = "Idle", Parent = frame, New "UIPadding" {}, mapsTitle, maps, find })
 	find.button.Activated:Connect(function()
 		Queue.press(chosen)
 	end)
@@ -202,10 +202,12 @@ function Play.build(): Frame
 	local middle = Kit.holder("Middle", { Parent = nil, people, row })
 	local rule = Kit.text(16, { Name = "Rule", Text = `STARTS WITH {Config.MinPlayers} OR MORE`, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.5, 0, 0, 20), Parent = middle })
 	cancel = Kit.button("CANCEL", false, 26)
-	search = Kit.holder("Search", {
+	search = Kit.panel({
+		Name = "Search",
 		Visible = false,
 		Parent = frame,
-		Kit.text(16, { Name = "Title", Text = "SEARCHING FOR A MATCH", TextColor3 = Kit.Soft, Size = UDim2.fromOffset(300, 20) }),
+		New "UIPadding" {},
+		Kit.text(16, { Name = "Title", Text = "SEARCHING FOR A MATCH", TextColor3 = Kit.Good, Size = UDim2.fromOffset(300, 20) }),
 		clock,
 		middle,
 		cancel,
@@ -220,25 +222,26 @@ function Play.build(): Frame
 	Stage.arranged(function()
 		local at, small = Stage.inside, Stage.small
 		local gap = if small then 8 else 14
-		local wide = math.floor(math.clamp(at.width * 0.338, 300, 590))
-		local rest = at.height - gap * 3
-		local first, other = rest * 0.355, rest * 0.215
+		local wide = math.floor(math.clamp(at.width * 0.29, 230, 540))
+		local all = if small then at.height else math.min(at.height, 790)
+		local rest = all - gap * 3
+		local first, other = rest * 0.334, rest * 0.222
 		local y = at.y
 		for index, mode in MODES do
 			local high = if index == 1 then first else other
 			tiles[mode.id].frame.Position = UDim2.fromOffset(at.x, math.floor(y))
-			tiles[mode.id].fit(Vector2.new(wide, high), if small then 26 else math.floor(math.clamp(high * (if index == 1 then 0.31 else 0.38), 40, 84)), if small then 17 elseif index == 1 then 32 else 24)
+			tiles[mode.id].fit(Vector2.new(wide, high), if small then 15 elseif index == 1 then 40 else 27, small)
 			y += high + gap
 		end
 
-		local x = at.x + wide + (if small then 14 else 36)
+		local x = at.x + wide + (if small then 14 else 46)
 		local room = at.x + at.width - x
-		local under = if small then 92 else 178
-		local tall = at.height - under - (if small then 10 else 14)
+		local under = if small then 80 else 138
+		local tall = all - under - gap
 		-- five places, or three where five would be too thin; yours is wider and higher
 		local many = if (room - gap * 4) / 5.18 < 118 then 3 else 5
-		local each = (room - gap * (many - 1)) / (many + 0.18)
-		local across = x
+		local each = math.min((room - gap * (many - 1)) / (many + 0.18), if small then 200 else 260)
+		local across = x + (room - each * (many + 0.18) - gap * (many - 1)) / 2
 		for place, card in cards do
 			card.frame.Visible = many == 5 or place >= 2 and place <= 4
 			if not card.frame.Visible then
@@ -251,27 +254,35 @@ function Play.build(): Frame
 			across += size.X + gap
 		end
 
-		local from = at.y + at.height - under
+		local from, pad = at.y + all - under, if small then 8 else 22
 		for _, bottom in { idle, search } do
-			bottom.Position, bottom.Size = UDim2.fromOffset(x, math.floor(from + (if small then 4 else 12))), UDim2.fromOffset(room, under - (if small then 4 else 12))
+			bottom.Position, bottom.Size = UDim2.fromOffset(x, math.floor(from)), UDim2.fromOffset(room, under)
+			local padding = bottom:FindFirstChildOfClass("UIPadding") :: UIPadding
+			padding.PaddingLeft, padding.PaddingRight = UDim.new(0, pad), UDim.new(0, pad)
+			padding.PaddingTop, padding.PaddingBottom = UDim.new(0, pad - (if small then 2 else 5)), UDim.new(0, pad - (if small then 2 else 3))
 		end
-		local high = idle.Size.Y.Offset
-		local button = math.floor(math.min(400, room * 0.36))
-		mapsTitle.TextSize = if small then 13 else 16
-		maps.Position = UDim2.fromOffset(0, if small then 32 else 40)
-		maps.Size = UDim2.new(1, -button - 40, 0, high - (if small then 32 else 40))
-		find.frame.AnchorPoint, find.frame.Position = Vector2.new(1, 1), UDim2.fromScale(1, 1)
-		find.frame.Size = UDim2.fromOffset(button, if small then 56 else 112)
+		room -= pad * 2
+		local high = under - pad * 2 + (if small then 4 else 8)
+		local button = math.floor(math.min(360, room * 0.36))
+		mapsTitle.TextSize = if small then 11 else 14
+		mapsTitle.Size = UDim2.fromOffset(300, if small then 12 else 18)
+		maps.Position = UDim2.fromOffset(0, if small then 16 else 26)
+		maps.Size = UDim2.new(1, -button - 40, 0, high - (if small then 16 else 26))
+		find.frame.AnchorPoint, find.frame.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+		find.frame.Size = UDim2.fromOffset(button, if small then 44 else 78)
 		cancel.frame.AnchorPoint, cancel.frame.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
-		cancel.frame.Size = UDim2.fromOffset(if small then 120 else 260, if small then 50 else 88)
-		cancel.label.TextSize = if small then 17 else 26
-		clock.TextSize = if small then 40 else 64
+		cancel.frame.Size = UDim2.fromOffset(if small then 120 else 220, if small then 44 else 64)
+		cancel.label.TextSize = if small then 15 else 20
+		clock.TextSize = if small then 34 else 48
 		clock.Size = UDim2.fromOffset(240, if small then 46 else 70)
 		local free = room - (if small then 270 else 580)
 		middle.Visible = free > 150 -- (the window's header says how many there are too)
 		rule.Visible = free > 340
 		middle.AnchorPoint = Vector2.new(0, 0.5)
-		middle.Position = UDim2.new(0, if small then 130 else 280, 0.5, 0)
+		middle.Position = UDim2.new(0, if small then 130 else 280, 0.5, if small then 8 else 0)
+		local words = search:FindFirstChild("Title") :: TextLabel
+		words.TextSize, people.TextSize = if small then 11 else 16, if small then 12 else 16
+		words.Size = UDim2.fromOffset(300, if small then 12 else 20)
 		middle.Size = UDim2.fromOffset(free, 46)
 		draw()
 	end)

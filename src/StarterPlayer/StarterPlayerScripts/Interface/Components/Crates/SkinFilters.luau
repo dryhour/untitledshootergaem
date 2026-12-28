@@ -202,10 +202,10 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		local label = Kit.text(16, { Name = "Label", Text = each.all, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -36, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
 		local arrow = Kit.text(12, { Name = "Arrow", Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -12, 1, 0) })
 		local place, button = Kit.pressable(each.title, {
-			BackgroundTransparency = 0.4,
+			BackgroundTransparency = 0.5,
 			label,
 			arrow,
-			New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter },
+			Kit.line(0.72),
 		})
 		place.Parent = bar
 		button.SelectionOrder = 1 -- a controller starts on the skins
@@ -226,13 +226,13 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		local gap = if small then 5 else 9
 		bar.Size = UDim2.fromOffset(width, height)
 		local first = math.floor(width * SEARCH)
-		box.Size, box.TextSize = UDim2.fromOffset(first, height), if small then 11 else 16
+		box.Size, box.TextSize = UDim2.fromOffset(first, height), if small then 11 else 13
 		box.PlaceholderText = if small then "SEARCH" else "SEARCH BY NAME"
 		local each = (width - first) / #places - gap
 		for order, list in places do
 			list.place.Position = UDim2.fromOffset(math.floor(first + gap + (order - 1) * (each + gap)), 0)
 			list.place.Size = UDim2.fromOffset(math.floor(each), height)
-			list.label.TextSize, list.arrow.TextSize = if small then 11 else 16, if small then 8 else 12
+			list.label.TextSize, list.arrow.TextSize = if small then 11 else 13, if small then 8 else 10
 			list.label.Position, list.label.Size = UDim2.fromOffset(if small then 7 else 14, 0), UDim2.new(1, if small then -20 else -36, 1, 0)
 			list.arrow.Size = UDim2.new(1, if small then -6 else -12, 1, 0)
 		end

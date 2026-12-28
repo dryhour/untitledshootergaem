@@ -132,14 +132,14 @@ function KeyList.new(changed: () -> ())
 
 	function keys.fit(width: number, height: number, small: boolean)
 		keys.frame.Size = offset(width, height)
-		local high, wide = if small then 24 else 42, if small then 80 else 150
-		status.TextSize, status.Size = if small then 11 else 16, offset(width - wide - 10, high)
-		reset.label.TextSize = if small then 11 else 16
+		local high, wide = if small then 24 else 34, if small then 80 else 120
+		status.TextSize, status.Size = if small then 11 else 13, offset(width - wide - 10, high)
+		reset.label.TextSize = if small then 11 else 13
 		reset.frame.Position, reset.frame.Size = offset(width - wide, 0), offset(wide, high)
 		list.Position, list.Size = offset(0, high + (if small then 6 else 14)), offset(width + (if small then 6 else 14), height - high - (if small then 6 else 14))
 		-- two columns, where there is room
 		local columns = if small then 1 else 2
-		local gap, row = if small then 0 else 48, if small then 28 else 44
+		local gap, row = if small then 0 else 48, if small then 28 else 38
 		local each = (width - gap * (columns - 1)) / columns
 		local down = table.create(columns, 0)
 		for _, group in groups do
@@ -151,13 +151,13 @@ function KeyList.new(changed: () -> ())
 			end
 			local x, y = (column - 1) * (each + gap), down[column]
 			local words = group.heading:FindFirstChild("Words") :: TextLabel
-			words.TextSize = if small then 12 else 17
+			words.TextSize = if small then 12 else 14
 			group.heading.Position, group.heading.Size = offset(x, y + 4), offset(0, if small then 16 else 24)
-			y += if small then 26 else 42
+			y += if small then 26 else 34
 			for _, line in group.rows do
 				line.frame.Position, line.frame.Size = offset(x, y), offset(each, row)
-				local press = if small then 96 else 170
-				line.label.TextSize, line.button.label.TextSize = if small then 13 else 18, if small then 11 else 15
+				local press = if small then 96 else 130
+				line.label.TextSize, line.button.label.TextSize = if small then 13 else 15, if small then 11 else 13
 				line.label.Size = UDim2.new(1, -press - 8, 1, 0)
 				line.button.frame.Position, line.button.frame.Size = UDim2.new(1, -press, 0, 2), offset(press, row - 5)
 				y += row

@@ -15,7 +15,7 @@ local offset = UDim2.fromOffset
 
 local CareerPanel = {}
 
-local BIG = Vector2.new(1080, 820) -- at most
+local BIG = Vector2.new(1000, 760) -- at most
 local ROOM = 4 -- for the lines round it, which stick out
 
 function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?), closed: () -> (), room: Vector2, small: boolean): () -> ()
@@ -23,12 +23,10 @@ function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?
 	shown.who(who.id, who.display)
 	local header = Kit.header()
 	header.title.Text, header.note.Text = who.display, ""
-	local corner, cross = Kit.close(if small then 24 else 36)
+	local corner, cross = Kit.close(if small then 24 else 28)
 	corner.Parent, shown.tabs.frame.Parent = header.frame, header.frame
-	local body = Kit.panel({ Name = "Window", BackgroundTransparency = 0.08, shown.frame })
-	header.frame.BackgroundTransparency = 0.04
-	body.BackgroundColor3 = Color3.fromRGB(26, 28, 33) -- or what is in it, which is black, couldn't be seen
-	local inner = Kit.holder("Inner", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), header.frame, body })
+	local body = Kit.panel({ Name = "Window", BackgroundColor3 = Color3.fromRGB(26, 28, 33), BackgroundTransparency = 0.04, shown.frame }) -- (black, and what is in it couldn't be seen)
+	local inner = Kit.holder("Inner", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), body, header.frame })
 	local box = Kit.holder("Box", { Active = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), inner }) -- (Active, or pressing it would press what is behind)
 	local cover = New "TextButton" {
 		Name = "Career",
@@ -47,18 +45,18 @@ function CareerPanel.show(parent: GuiObject, who: any, view: () -> (any, string?
 		local size = Vector2.new(math.min(BIG.X, room.X - 24), math.min(BIG.Y, room.Y - (if small then 16 else 80)))
 		local tall, gap, pad = if small then 36 else 60, if small then 6 else 10, if small then 10 else 24
 		inner.Size = offset(size.X, size.Y)
-		header.frame.Size = offset(size.X, tall)
+		header.frame.Position, header.frame.Size = offset(pad, 0), offset(size.X - pad * 2, tall)
 		header.fit(tall, small, false)
-		local cross = if small then 24 else 36
-		corner.Position = offset(size.X - cross - (if small then 8 else 14), (tall - cross) / 2)
-		local high = if small then 26 else 42
-		local wide = shown.tabs.fit(high, if small then 11 else 16)
-		shown.tabs.frame.Position = offset(size.X - cross - wide - (if small then 16 else 30), (tall - high) / 2)
+		local cross = if small then 24 else 28
+		corner.Position = offset(size.X - pad * 2 - cross, (tall - cross) / 2)
+		local high = if small then 26 else 34
+		local wide = shown.tabs.fit(high, if small then 11 else 13)
+		shown.tabs.frame.Position = offset(size.X - pad * 2 - cross - wide - (if small then 8 else 16), (tall - high) / 2)
 		header.title.Size = UDim2.new(0, size.X - cross - wide - (if small then 50 else 90), 1, 0)
 		header.title.TextTruncate = Enum.TextTruncate.AtEnd
-		body.Position, body.Size = offset(0, tall + gap), offset(size.X, size.Y - tall - gap)
-		shown.frame.Position = offset(pad, pad)
-		shown.fit(size.X - pad * 2, size.Y - tall - gap - pad * 2, small)
+		body.Size = offset(size.X, size.Y)
+		shown.frame.Position = offset(pad, tall + gap)
+		shown.fit(size.X - pad * 2, size.Y - tall - gap - pad, small)
 		return offset(size.X + ROOM * 2, size.Y + ROOM * 2)
 	end
 

@@ -1,10 +1,8 @@
--- What every page of the menu shares: the screen they are drawn on, the bar along the top, the window the pages open in,
+-- What every page of the menu shares: the screen they are drawn on, the bar along the top, the title over a page,
 -- what darkens the world behind them, and the line of news under the bar. Menu puts it up; Pages says what is on it.
--- All of it is drawn for a screen 1080 high and scaled; on a phone it is laid out closer and drawn bigger.
+-- All of it is drawn for a screen HIGH high and scaled; on a phone it is laid out closer and drawn bigger.
 --   Stage.arranged(f): f is called now, and again whenever the screen changes. Stage.width, height, scale and small say how
 --     big the stage is then, and Stage.inside where the window's inside is (x, y, width, height).
-local GuiService = game:GetService("GuiService")
-
 local components = script.Parent.Parent:WaitForChild("Components")
 local New = require(components:WaitForChild("New")) :: any
 local Parts = require(components:WaitForChild("Parts")) :: any
@@ -13,10 +11,11 @@ local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
 local NavBar = require(menu:WaitForChild("NavBar")) :: any
 
-local HIGH, WIDE, LEAST = 1022, 1640, 0.6 -- the room it is drawn for (without Roblox's own bar), and the smallest it gets
-local SMALL_HIGH = 430 -- and on a phone
-local EDGE, RAIL = 40, 88 -- free at the left, and at the right for the social bar (Social)
--- (NavBar has SETTINGS as well, at the end)
+local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for (without Roblox's own bar), and the smallest it gets
+local SMALL_HIGH = 470 -- and on a phone
+local EDGE, RAIL, FOOT = 64, 112, 48 -- free at the left, at the right (the social bar is there), and at the bottom
+local ROW = 34 -- how high the tabs under the title are
+-- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
 local LEFT = { { "home", "HOME" }, { "agents", "AGENTS" }, { "locker", "LOCKER" } }
 local RIGHT = { { "cases", "CASES" }, { "market", "MARKET" }, { "career", "CAREER" } }
 
@@ -25,7 +24,9 @@ local Stage = {
 	width = 1920,
 	height = 1022,
 	small = false,
-	top = 112, -- where a page may start, under the bar
+	bar = 52, -- how high the bar along the top is
+	top = 80, -- where a page may start, under the bar
+	row = 54, -- what a page with tabs leaves free for them at its top (none on a phone: they are beside the title)
 	inside = { x = 64, y = 200, width = 1744, height = 796 },
 	nav = nil :: any,
 	header = nil :: any,
@@ -35,7 +36,7 @@ local Stage = {
 
 local gui: ScreenGui? = nil
 local shades: ScreenGui
-local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame
+local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame, low: Frame, head: Frame
 local listeners: { () -> () } = {}
 local goBack: (() -> ())? = nil -- what the header's button does, while it has one
 local tall = 60 -- the header
@@ -50,11 +51,15 @@ local function shape()
 	header.frame.Size, window.Size = UDim2.fromOffset(wide, tall), UDim2.fromOffset(wide, deep)
 	header.fit(tall, small, goBack ~= nil)
 	if tabs then
-		local high = if small then 26 else 44
+		local high = if small then 26 else ROW
 		local title = header.title
-		local width = tabs.fit(high, if small then 11 else 16)
-		local after = title.Position.X.Offset + #title.Text * title.TextSize * 0.53 + (if small then 14 else 34)
-		tabs.frame.Position = UDim2.fromOffset(math.floor(if tabsRight then wide - width - (if small then 10 else 16) else after), (tall - high) / 2)
+		local width = tabs.fit(high, if small then 11 else 14)
+		if small then
+			local after = title.Position.X.Offset + (if title.Text == "" then 0 else #title.Text * title.TextSize * 0.62 + 14)
+			tabs.frame.Position = UDim2.fromOffset(math.floor(if tabsRight then wide - width else after), (tall - high) / 2)
+		else
+			tabs.frame.Position = UDim2.fromOffset(0, tall + 20)
+		end
 	end
 end
 
@@ -70,26 +75,24 @@ local function arrange()
 	canvas.Size = UDim2.fromScale(1 / size, 1 / size);
 	(canvas:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
 
-	local edge = if small then 10 else EDGE
-	local under = GuiService.TopbarInset.Height -- the diamond may reach up beside Roblox's own buttons
-	local top = if small then 12 elseif under > 0 then 14 else 24
 	local high = if small then NavBar.SMALL else NavBar.HEIGHT
 	local nav = Stage.nav
-	nav.frame.Position = UDim2.fromOffset(edge, top)
-	nav.frame.Size = UDim2.new(1, -edge * 2, 0, high)
-	nav.fit(Stage.width - edge * 2, small)
+	nav.frame.Size = UDim2.new(1, 0, 0, high)
+	nav.fit(Stage.width, small)
+	-- its dark goes on up behind Roblox's own buttons
+	head.Size = UDim2.new(1, 0, 0, (gui :: ScreenGui).AbsolutePosition.Y - shades.AbsolutePosition.Y + high * size)
 
-	local y = top + high + (if small then 20 else 30)
-	Stage.top = y
-	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 52 else RAIL))
-	tall = if small then 36 else 60
+	local edge = if small then 16 else EDGE
+	local y = high + (if small then 10 else 28)
+	Stage.bar, Stage.top, Stage.row = high, y, if small then 0 else ROW + 20
+	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 60 else RAIL))
+	tall = if small then 30 else 64
 	header.frame.Position = UDim2.fromOffset(edge, y)
-	local from = y + tall + (if small then 6 else 10)
+	local from = y + tall + (if small then 6 else 20)
 	window.Position = UDim2.fromOffset(edge, from)
-	full, deep = wide, math.floor(Stage.height - from - (if small then 8 else 28))
+	full, deep = wide, math.floor(Stage.height - from - (if small then 10 else FOOT))
 	shape()
-	local gap = if small then 10 else 24
-	Stage.inside = { x = edge + gap, y = from + gap, width = wide - gap * 2, height = deep - gap * 2 }
+	Stage.inside = { x = edge, y = from, width = wide, height = deep }
 
 	local thick = if small then 30 else 40
 	strip.Position = UDim2.new(0.5, 0, 0, y + (tall - thick) / 2) -- on the header, when there is one
@@ -116,14 +119,14 @@ function Stage.place(page: GuiObject)
 end
 
 -- The window, with what it says over it; nil for the home page, which has none. With `back`, a button that does that.
--- `more` can have tabs (Tabs), and whether they are on the right; and a share of the width, to leave the world beside it
+-- `more` can have tabs (Tabs), and whether they are on the right on a phone; the way here (`crumb`); and a share of the width, to leave the world beside it
 -- (`dark`: and still have it dark and out of focus).
-function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean? }?)
+function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean?, crumb: string? }?)
 	local on = title ~= nil
 	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
 	dark.Visible = on and (share == 1 or more ~= nil and more.dark == true)
-	side.Visible = not dark.Visible
+	side.Visible, low.Visible = not dark.Visible, not dark.Visible
 	local new = more and more.tabs
 	if tabs and tabs ~= new then
 		tabs.frame.Visible = false
@@ -134,7 +137,9 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 		new.frame.Parent = Stage.header.frame
 	end
 	if title then
+		title = string.upper(title)
 		Stage.header.title.Text, Stage.header.note.Text = title, note or ""
+		Stage.header.crumb.Text = more and more.crumb or `HOME / {title}`
 		goBack = back
 		shape()
 	end
@@ -182,7 +187,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 			goBack()
 		end
 	end)
-	window = Kit.panel({ Name = "Window", Visible = false })
+	window = Kit.holder("Window", { Visible = false })
 	Stage.header.frame.Visible = false
 	Stage.body = Kit.holder("Body", { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
 	words = Kit.text(19, { Name = "Words", TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
@@ -194,7 +199,6 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		Visible = false,
 		ZIndex = 8,
 		New "UIGradient" { Transparency = Parts.fade(0, 1, 0.25, 0, 0.75, 0, 1, 1) },
-		Kit.checks(0.9, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.3, 0, 0.7, 0, 1, 1) }),
 		New "Frame" {
 			Name = "Under",
 			AnchorPoint = Vector2.new(0, 1),
@@ -217,23 +221,34 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		Name = "Side",
 		BackgroundColor3 = Color3.fromRGB(6, 8, 12),
 		Size = UDim2.fromScale(1, 1),
-		New "UIGradient" { Transparency = Parts.fade(0, 0.4, 0.5, 0.85, 1, 0.75) },
+		New "UIGradient" { Transparency = Parts.fade(0, 0.25, 0.45, 0.75, 0.8, 0.85, 1, 0.45) },
+	}
+	low = New "Frame" {
+		Name = "Low",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = Color3.fromRGB(6, 8, 12),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromScale(1, 0.45),
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 1, 1, 0.12) },
 	}
 	dark = New "Frame" {
 		Name = "Dark",
 		BackgroundColor3 = Color3.fromRGB(6, 8, 12),
-		BackgroundTransparency = 0.42,
+		BackgroundTransparency = 0.3,
 		Size = UDim2.fromScale(1, 1),
 		Visible = false,
 		New "UIBlur" { Strength = Enum.UIBlurStrength.Medium },
 	}
+	head = New "Frame" { Name = "Head", BackgroundColor3 = Color3.fromRGB(5, 6, 8), ZIndex = 5, New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.08, 1, 0.26) } }
 	shades = New "ScreenGui" {
 		Name = "MenuShade",
 		DisplayOrder = -1,
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.None,
 		side,
+		low,
 		dark,
+		head,
 	}
 	Stage.shades = shades
 	gui = screen

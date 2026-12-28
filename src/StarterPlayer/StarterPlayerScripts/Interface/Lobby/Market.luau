@@ -142,21 +142,21 @@ local function drawSoon()
 	end)
 end
 
-local cell, lower = Vector2.new(333, 360), 118 -- a listing's card, and what is under its weapon
+local cell, lower = Vector2.new(280, 300), 88 -- a listing's card, and what is under its weapon
 local pick = Vector2.new(260, 240) -- one of their own
 
 local function fitCard(card: Card)
 	local compact = Stage.small
-	local pad = if compact then 7 else 14
+	local pad = if compact then 7 else 10
 	local high = cell.Y - lower
-	card.tile.fit(cell.X, high, if compact then 30 else 60, if compact then 11 else 18)
-	local y, line = high + (if compact then 3 else 10), if compact then 13 else 20
+	card.tile.fit(cell.X, high, if compact then 30 else 48, if compact then 11 else 15)
+	local y, line = high + (if compact then 3 else 6), if compact then 13 else 16
 	card.seller.Position, card.seller.Size = offset(pad, y), offset(cell.X * 0.5 - pad, line)
 	card.left.Position, card.left.Size = offset(cell.X * 0.5, y), offset(cell.X * 0.5 - pad, line)
-	card.seller.TextSize, card.left.TextSize = if compact then 10 else 15, if compact then 10 else 15
-	y += line + (if compact then 3 else 10)
+	card.seller.TextSize, card.left.TextSize = if compact then 10 else 12, if compact then 10 else 12
+	y += line + (if compact then 3 else 8)
 	card.buy.frame.Position, card.buy.frame.Size = offset(pad, y), offset(cell.X - pad * 2, cell.Y - y - pad)
-	card.buy.label.TextSize = if compact then 13 else 20
+	card.buy.label.TextSize = if compact then 13 else 16
 end
 
 local function drawBuy(card: Card)
@@ -202,16 +202,7 @@ local function makeCard(listing: any): Card
 	local buy = Kit.button("", false, 20)
 	Button.animate(buy.button)
 	local card: Card = {
-		frame = New "Frame" {
-			Name = listing.id,
-			BackgroundColor3 = Parts.Black,
-			BackgroundTransparency = 0.45,
-			New "UIStroke" { Color = Parts.Line, Transparency = 0.6, LineJoinMode = Enum.LineJoinMode.Miter },
-			tile.frame,
-			seller,
-			left,
-			buy.frame,
-		},
+		frame = Kit.panel({ Name = listing.id, tile.frame, seller, left, buy.frame }),
 		tile = tile,
 		listing = listing,
 		seller = seller,
@@ -315,7 +306,7 @@ local function drawSell()
 			tile = ItemTile.new({ name = key, title = string.upper(skin.Wrap.Name), line = lineOf(skin) })
 			tile.tone(Rarities[skin.Rarity].Color)
 			tile.pick(chosen == id)
-			tile.fit(pick.X, pick.Y, if Stage.small then 30 else 56, if Stage.small then 11 else 16)
+			tile.fit(pick.X, pick.Y, if Stage.small then 30 else 48, if Stage.small then 11 else 14)
 			tile.frame.LayoutOrder = -Rarities[skin.Rarity].Order * 1000000 + id % 100000
 			tile.button.Activated:Connect(function()
 				choice(id)
@@ -404,11 +395,11 @@ end
 
 -- What the window says over the page (Stage.window).
 function Market.title(): (string, string, any, any)
-	local note = "One at a time"
+	local note = "ONE AT A TIME"
 	if tab == "browse" then
-		note = `{#listings} for sale`
+		note = `{#listings} FOR SALE`
 	elseif tab == "mine" then
-		note = if mine then "For sale in every server" else ""
+		note = if mine then "FOR SALE IN EVERY SERVER" else ""
 	end
 	return "Market", note, nil, { tabs = tabs }
 end
@@ -452,12 +443,12 @@ local function named(parent: Frame): Named
 			weapon.Text = if skin then string.upper(Weapons.short(skin.Weapon.Name)) else ""
 		end,
 		fit = function(height: number, compact: boolean)
-			rarity.Size, rarity.TextSize = UDim2.new(1, 0, 0, if compact then 13 else 20), if compact then 11 else 16
-			title.Position, title.Size = offset(0, if compact then 13 else 24), UDim2.new(1, 0, 0, if compact then 20 else 48)
-			title.TextSize = if compact then 18 else 40
-			weapon.Position, weapon.Size = offset(0, if compact then 33 else 74), UDim2.new(1, 0, 0, if compact then 13 else 22)
-			weapon.TextSize = if compact then 11 else 18
-			local from = if compact then 48 else 104
+			rarity.Size, rarity.TextSize = UDim2.new(1, 0, 0, if compact then 13 else 18), if compact then 11 else 13
+			title.Position, title.Size = offset(0, if compact then 13 else 19), UDim2.new(1, 0, 0, if compact then 20 else 40)
+			title.TextSize = if compact then 18 else 36
+			weapon.Position, weapon.Size = offset(0, if compact then 33 else 59), UDim2.new(1, 0, 0, if compact then 13 else 22)
+			weapon.TextSize = if compact then 11 else 14
+			local from = if compact then 48 else 80
 			room.Position, room.Size = offset(0, from), UDim2.new(1, 0, 0, math.max(height - from, 0))
 		end,
 	}
@@ -483,14 +474,7 @@ local function newList(name: string, parent: Frame): (ScrollingFrame, UIGridLayo
 end
 
 local function box(name: string, parent: Frame): Frame
-	return New "Frame" {
-		Name = name,
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
-		New "UIStroke" { Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.checks(0.95),
-		Parent = parent,
-	}
+	return Kit.panel({ Name = name, Parent = parent })
 end
 
 local function lists(): { any }
@@ -636,40 +620,48 @@ function Market.build(): Frame
 		local compact, width, height = Stage.small, Stage.inside.width, Stage.inside.height
 		zoom.Scale = Stage.scale
 		root.Size = offset(width, height)
-		local gap = if compact then 6 else 16
+		local gap = if compact then 6 else 14
 
-		local bar = if compact then 27 else 44
-		filters.fit(if compact then width else math.min(width, 1250), bar, compact)
-		local from = bar + (if compact then 8 else 14)
+		-- on a big screen the tabs are at the top of the page, and the filters are beside them
+		local bar = if compact then 27 else 34
+		local across = if compact then width else math.min(width - 420, 1060)
+		filters.fit(across, bar, compact)
+		filters.frame.Position = offset(width - across, 0)
+		local from = if compact then bar + 8 else Stage.row
 		browse.Position, browse.Size = offset(0, from), offset(width, height - from)
 		nothing.Position, nothing.Size, nothing.TextSize = offset(0, from + (if compact then 40 else 120)), offset(width, 30), if compact then 13 else 20
-		local columns = if compact then 4 else 5
-		lower = if compact then 52 else 118
-		cell = Vector2.new(math.floor((width - 16 - gap * (columns - 1)) / columns), if compact then 142 else math.floor((height - from - gap - 4) / 2))
+		local columns = if compact then 4 else 6
+		lower = if compact then 52 else 86
+		cell = Vector2.new(math.floor((width - 16 - gap * (columns - 1)) / columns), if compact then 142 else 296)
 		browseGrid.CellSize, browseGrid.CellPadding = offset(cell.X, cell.Y), offset(gap, gap)
 		for _, card in cards do
 			fitCard(card)
 		end
 
-		gap = if compact then 6 else 14
-		local left = math.floor(width * (if compact then 0.62 else 0.638))
+		for _, name in { "sell", "mine" } do
+			views[name].Position, views[name].Size = offset(0, Stage.row), UDim2.new(1, 0, 1, -Stage.row)
+		end
+		height -= Stage.row
+		gap = if compact then 6 else 12
+		local left = math.floor(width * (if compact then 0.62 else 0.64))
 		local words = heading:FindFirstChild("Words") :: TextLabel
-		words.TextSize = if compact then 13 else 19
+		words.TextSize = if compact then 13 else 18
 		heading.Size = offset(0, if compact then 17 else 26)
 		from = if compact then 25 else 42
 		choose.Position, choose.Size = offset(0, from), offset(left, height - from)
 		noSkins.Position, noSkins.Size, noSkins.TextSize = offset(0, from + (if compact then 30 else 100)), offset(left - 16, 40), if compact then 12 else 17
-		columns = if compact then 3 else 4
-		pick = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if compact then 92 else math.floor((height - from - gap * 2 - 4) / 3))
+		columns = if compact then 3 else 5
+		pick = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if compact then 92 else 176)
 		chooseGrid.CellSize, chooseGrid.CellPadding = offset(pick.X, pick.Y), offset(gap, gap)
 		for _, tile in choices do
-			tile.fit(pick.X, pick.Y, if compact then 30 else 56, if compact then 11 else 16)
+			tile.fit(pick.X, pick.Y, if compact then 30 else 48, if compact then 11 else 14)
 		end
 
-		local x = left + (if compact then 8 else 26)
-		panel.Position, panel.Size = offset(x, 0), offset(width - x, height)
-		local inset = if compact then 10 else 30
-		local wide, high = width - x - inset * 2, height - inset * 2 + (if compact then 6 else 10)
+		local x = if compact then left + 8 else math.max(left + 26, width - 560)
+		local deep = if compact then height else math.min(height, 740)
+		panel.Position, panel.Size = offset(x, 0), offset(width - x, deep)
+		local inset = if compact then 10 else 26
+		local wide, high = width - x - inset * 2, deep - inset * 2 + (if compact then 6 else 10)
 		pad.Position, pad.Size = offset(inset, inset - (if compact then 3 else 5)), offset(wide, high)
 		local y = high
 		local function up(object: GuiObject, tall: number, before: number) -- from the foot
@@ -681,24 +673,24 @@ function Market.build(): Frame
 		if not compact then
 			up(small, 46, 16)
 		end
-		up(listButton.frame, if compact then 34 else 74, if compact then 4 else 18)
+		up(listButton.frame, if compact then 34 else 58, if compact then 4 else 18)
 		up(lowest, if compact then 13 else 20, if compact then 3 else 8)
 		highest.Position, highest.Size = lowest.Position, lowest.Size
-		up(priceBox, if compact then 30 else 84, if compact then 5 else 14)
-		field.Position, field.Size = priceBox.Position, offset(wide - (if compact then 8 else 22), if compact then 30 else 84)
-		up(currencies.frame, if compact then 24 else 48, if compact then 4 else 8)
-		currencies.fit(if compact then 24 else 48, if compact then 11 else 17, wide)
+		up(priceBox, if compact then 30 else 64, if compact then 5 else 14)
+		field.Position, field.Size = priceBox.Position, offset(wide - (if compact then 8 else 18), if compact then 30 else 64)
+		up(currencies.frame, if compact then 24 else 36, if compact then 4 else 8)
+		currencies.fit(if compact then 24 else 36, if compact then 11 else 14, wide)
 		if not compact then
 			up(sellFor, 20, 10)
 		end
 		sellNamed.frame.Size = offset(wide, y)
 		sellNamed.fit(y, compact)
-		listButton.label.TextSize = if compact then 15 else 27
-		lowest.TextSize, highest.TextSize = if compact then 10 else 16, if compact then 10 else 16
-		priceBox.TextSize, unit.TextSize = if compact then 18 else 38, if compact then 12 else 20
+		listButton.label.TextSize = if compact then 15 else 18
+		lowest.TextSize, highest.TextSize = if compact then 10 else 13, if compact then 10 else 13
+		priceBox.TextSize, unit.TextSize = if compact then 18 else 32, if compact then 12 else 16
 
-		local mineWide = math.min(width, if compact then 420 else 900)
-		mineBox.AnchorPoint, mineBox.Position, mineBox.Size = Vector2.new(0.5, 0), scale(0.5, 0), offset(mineWide, height)
+		local mineWide = math.min(width, if compact then 420 else 560)
+		mineBox.AnchorPoint, mineBox.Position, mineBox.Size = Vector2.new(0.5, 0), scale(0.5, 0), offset(mineWide, deep)
 		wide = mineWide - inset * 2
 		minePad.Position, minePad.Size = pad.Position, offset(wide, high)
 		y = high
@@ -706,15 +698,15 @@ function Market.build(): Frame
 		if not compact then
 			up(mineSmall, 46, 16)
 		end
-		up(down.frame, if compact then 34 else 74, if compact then 6 else 18)
+		up(down.frame, if compact then 34 else 52, if compact then 6 else 18)
 		up(minePrice, if compact then 22 else 44, if compact then 4 else 10)
 		mineLeft.Position, mineLeft.Size = minePrice.Position, minePrice.Size
 		mineNamed.frame.Size = offset(wide, y)
 		mineNamed.fit(y, compact)
-		down.label.TextSize, minePrice.TextSize, mineLeft.TextSize = if compact then 15 else 27, if compact then 18 else 36, if compact then 12 else 20
-		noneText.TextSize, noneText.Position, noneText.Size = if compact then 15 else 26, scale(0, 0.36), scale(1, 0.08)
-		sellOne.frame.Position, sellOne.frame.Size = UDim2.new(0.5, if compact then -70 else -130, 0.48, 0), if compact then offset(140, 34) else offset(260, 64)
-		sellOne.label.TextSize = if compact then 14 else 22
+		down.label.TextSize, minePrice.TextSize, mineLeft.TextSize = if compact then 15 else 18, if compact then 18 else 26, if compact then 12 else 15
+		noneText.TextSize, noneText.Position, noneText.Size = if compact then 15 else 18, scale(0, 0.36), scale(1, 0.08)
+		sellOne.frame.Position, sellOne.frame.Size = UDim2.new(0.5, if compact then -70 else -130, 0.48, 0), if compact then offset(140, 34) else offset(260, 48)
+		sellOne.label.TextSize = if compact then 14 else 16
 		drawSoon()
 	end
 	frame:GetPropertyChangedSignal("Visible"):Connect(function()

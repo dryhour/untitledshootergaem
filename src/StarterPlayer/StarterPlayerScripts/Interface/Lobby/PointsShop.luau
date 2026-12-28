@@ -45,16 +45,17 @@ local function newCard(place: number, bundle: any): Card
 	local amount = Kit.text(70, { Name = "Amount", Text = Kit.comma(bundle.Points), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 6 })
 	local words = Kit.text(17, { Name = "Words", Text = "SEIGE POINTS", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 6 })
 	local price = Kit.text(24, { Name = "Price", Text = if bundle.ProductId == 0 then "COMING SOON" else `{Kit.comma(bundle.Robux)} ROBUX`, TextXAlignment = Enum.TextXAlignment.Center })
-	local foot = Kit.foot(76)
-	price.Parent = foot
-	local edge, rim = Kit.rim(4)
-	local glow = Parts.cardGlow(1.2)
-	glow.ImageTransparency = 0.94 - place * 0.03 -- the more there are, the brighter
+	local foot: Frame = New "Frame" { Name = "Foot", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), BackgroundColor3 = if best then Parts.White else Parts.Black, BackgroundTransparency = if best then 0 else 0.5, ZIndex = 3, price }
+	if best then
+		price.TextColor3 = Parts.Black
+	else
+		Kit.line(0.55).Parent = foot
+	end
+	local edge, rim = Kit.rim(2)
 	local frame, button = Kit.pressable(`Bundle{place}`, {
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = Parts.White,
+		BackgroundTransparency = 0.95,
 		ClipsDescendants = true,
-		glow,
-		Kit.marks(12),
 		more,
 		amount,
 		words,
@@ -63,7 +64,7 @@ local function newCard(place: number, bundle: any): Card
 	})
 	Button.animate(button)
 	local function light(on: boolean)
-		rim.Color, rim.Transparency = if on or best then Parts.White else Parts.Line, if on or best then 0 else 0.5
+		rim.Color, rim.Transparency = if on or best then Parts.White else Parts.Line, if on or best then 0 else 0.8
 	end
 	light(false)
 	for signal, on in { [button.MouseEnter] = true, [button.SelectionGained] = true, [button.MouseLeave] = false, [button.SelectionLost] = false } do
@@ -86,15 +87,14 @@ end
 
 local function build(): ScreenGui
 	local header = Kit.header()
-	header.title.Text, header.note.Text = "Get Seige Points", have
-	header.frame.BackgroundTransparency = 0.05
+	header.title.Text, header.note.Text = "GET SEIGE POINTS", have
 	balance = header.note
-	local corner, cross = Kit.close(36)
+	local corner, cross = Kit.close(28)
 	corner.Parent = header.frame
 	Button.animate(cross)
 	cross.Activated:Connect(close)
-	local panel = Kit.panel({ Name = "Window", BackgroundTransparency = 0.12 }, 0.24)
-	local inner = Kit.holder("Inner", { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), header.frame, panel })
+	local panel = Kit.panel({ Name = "Window", BackgroundColor3 = Color3.fromRGB(14, 16, 19), BackgroundTransparency = 0.02, Kit.marks(11) })
+	local inner = Kit.holder("Inner", { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), panel, header.frame })
 	box = Kit.holder("Box", { Active = true, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Visible = false, inner })
 	Layers.add(box, close, "CLOSE")
 	local cards: { Card } = {}
@@ -142,27 +142,29 @@ local function build(): ScreenGui
 		local small = Stage.small
 		zoom.Scale = Stage.scale
 		canvas.Size = scale(1 / Stage.scale, 1 / Stage.scale)
-		local width, height = math.min(Stage.width - 40, 1200), if small then 300 else 600
-		local tall, gap, pad, between = if small then 36 else 60, if small then 6 else 10, if small then 10 else 25, if small then 8 else 16
+		local width, height = math.min(Stage.width - 40, 1080), if small then 260 else 470
+		local tall, pad, between = if small then 40 else 84, if small then 12 else 30, if small then 8 else 14
 		full = offset(width + ROOM * 2, height + ROOM * 2)
 		inner.Size = offset(width, height)
 		if box.Visible then
 			box.Size = full
 		end
-		header.frame.Size = offset(width, tall)
+		header.frame.Position, header.frame.Size = offset(pad, 0), offset(width - pad * 2, tall)
 		header.fit(tall, small, false)
-		local size = if small then 24 else 36
-		corner.Size, corner.Position = offset(size, size), offset(width - size - (if small then 8 else 24), (tall - size) / 2)
-		header.note.Size = UDim2.new(0.6, -size - (if small then 20 else 42), 1, 0)
-		panel.Position, panel.Size = offset(0, tall + gap), offset(width, height - tall - gap)
+		;(box:FindFirstChild("Marks", true) :: Frame).Visible = not small -- (they would sit on the title)
+		local size = if small then 24 else 28
+		corner.Size, corner.Position = offset(size, size), offset(width - pad * 2 - size, (tall - size) / 2)
+		header.note.Size = UDim2.new(0.6, -size - (if small then 10 else 18), 1, 0)
+		panel.Size = offset(width, height)
 		local each = (width - pad * 2 - between * (#cards - 1)) / #cards
 		for place, card in cards do
-			card.frame.Position, card.frame.Size = offset(math.floor(pad + (place - 1) * (each + between)), pad), offset(math.floor(each), height - tall - gap - pad * 2)
-			card.foot.Size = UDim2.new(1, 0, 0, if small then 40 else 76)
-			card.more.Position, card.more.Size, card.more.TextSize = scale(0, 0.09), scale(1, 0.06), if small then 9 else 16
-			card.amount.Position, card.amount.Size, card.amount.TextSize = scale(0, 0.3), scale(1, 0.18), (if small then 34 else 66) + place * (if small then 1 else 3)
-			card.words.Position, card.words.Size, card.words.TextSize = scale(0, 0.49), scale(1, 0.06), if small then 11 else 17
-			card.price.TextSize = if small then 15 else 24
+			card.frame.Position, card.frame.Size = offset(math.floor(pad + (place - 1) * (each + between)), tall), offset(math.floor(each), height - tall - pad)
+			card.foot.Size = UDim2.new(1, if small then -12 else -28, 0, if small then 34 else 50)
+			card.foot.Position = UDim2.new(0.5, 0, 1, if small then -6 else -14)
+			card.more.Position, card.more.Size, card.more.TextSize = scale(0, 0.09), scale(1, 0.06), if small then 9 else 12
+			card.amount.Position, card.amount.Size, card.amount.TextSize = scale(0, 0.3), scale(1, 0.18), if small then 28 else 40 + place * 5
+			card.words.Position, card.words.Size, card.words.TextSize = scale(0, 0.49), scale(1, 0.06), if small then 11 else 13
+			card.price.TextSize = if small then 14 else 16
 		end
 	end)
 	screen.Parent = player:WaitForChild("PlayerGui")

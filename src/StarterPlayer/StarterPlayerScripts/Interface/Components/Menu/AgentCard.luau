@@ -23,17 +23,17 @@ function AgentCard.new(id: string)
 	local icon = ItemIcon.new(scale(0.5, 0.5), 1, 0, 0.8)
 	local mark = Kit.holder("Mark", { AnchorPoint = Vector2.new(0, 0.5), icon.frame })
 	local name = Kit.text(18, { Name = "Label", Text = string.upper(agent.Name), TextTruncate = Enum.TextTruncate.AtEnd })
-	local line = New "Frame" { Name = "Line", AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = agent.Color, ZIndex = 4 }
-	local foot = Kit.foot(48)
+	local line = New "Frame" { Name = "Line", BackgroundColor3 = agent.Color, ZIndex = 4 }
+	local foot = Kit.foot(44)
 	mark.Parent, name.Parent, line.Parent = foot, foot, foot
 	local cost = Kit.text(14, { Name = "Cost", TextXAlignment = Enum.TextXAlignment.Center })
 	local tag = New "Frame" { Name = "Tag", AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.25, ZIndex = 4, Visible = false, cost }
-	local edge, rim = Kit.rim(4)
+	local edge, rim = Kit.rim(3)
 	local place, button = Kit.pressable(id, {
-		BackgroundTransparency = 0.45,
+		BackgroundColor3 = Parts.White,
 		ClipsDescendants = true,
-		New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(60, 63, 70), Color3.fromRGB(255, 255, 255)) },
-		Kit.checks(0.93, New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0, 1, 1) }),
+		New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(58, 63, 73), Color3.fromRGB(27, 30, 35)) },
+		Kit.wash(agent.Color, 0.6),
 		picture,
 		foot,
 		tag,
@@ -45,23 +45,22 @@ function AgentCard.new(id: string)
 	local card = { frame = place, button = button }
 	function card.fit(size: Vector2, small: boolean)
 		place.Size = offset(math.floor(size.X), math.floor(size.Y))
-		local high = if small then 24 else 48
+		local high = if small then 24 else 42
 		foot.Size = UDim2.new(1, 0, 0, high)
 		local wide = size.X * NEAR
 		picture.Size = offset(wide, wide * 4 / 3)
 		picture.Position = UDim2.new(0.5, 0, 0, math.floor(math.max(size.Y - high - wide * 0.95, 6)))
-		local side = if small then 14 else 28
+		local side = if small then 14 else 24
 		mark.Position, mark.Size = UDim2.new(0, if small then 5 else 10, 0.5, 0), offset(side, side)
-		name.TextSize = if small then (if #agent.Name > 8 then 9 else 11) elseif #agent.Name > 8 then 15 else 18
-		name.Position, name.Size = offset(if small then 22 else 46, 0), UDim2.new(1, if small then -24 else -50, 1, 0)
-		line.Position, line.Size = UDim2.new(0, if small then 5 else 10, 1, if small then -2 else -5), offset(if small then 28 else 58, if small then 2 else 4)
-		rim.Thickness = if small then 2 else 4
-		cost.TextSize = if small then 9 else 14
-		tag.Position, tag.Size = UDim2.new(1, if small then -4 else -8, 0, if small then 4 else 8), offset(if small then 46 else 78, if small then 14 else 24)
+		name.TextSize = if small then (if #agent.Name > 8 then 9 else 11) elseif #agent.Name > 8 then 14 else 17
+		name.Position, name.Size = offset(if small then 22 else 42, 0), UDim2.new(1, if small then -24 else -46, 1, 0)
+		line.Size = UDim2.new(1, 0, 0, if small then 2 else 3)
+		cost.TextSize = if small then 9 else 13
+		tag.Position, tag.Size = UDim2.new(1, if small then -4 else -8, 0, if small then 4 else 8), offset(if small then 46 else 70, if small then 14 else 20)
 	end
 	function card.pick(on: boolean)
 		rim.Color = if on then Parts.White else Parts.Line
-		rim.Transparency = if on then 0 else 0.5
+		rim.Transparency = if on then 0 else 0.82
 	end
 	function card.price(text: string?)
 		tag.Visible, cost.Text = text ~= nil, text or ""

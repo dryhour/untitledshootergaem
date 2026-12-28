@@ -1,5 +1,5 @@
--- The bar along the top of the menu, made like the round bar in a match: your level, the pages, PLAY in the diamond (which
--- shows how long you have been in the queue), your points, and SETTINGS.
+-- The bar along the top of the menu: your level, the pages, PLAY in the diamond (which shows how long you have been in the
+-- queue), your points, and SETTINGS.
 --   bar.onTab(name) and bar.onPlus() are called when they are pressed; bar.select(name) lights one up
 --   bar.level(level, part), bar.points(text), bar.queue(time, or nil), bar.fit(width, small)
 local New = require(script.Parent.Parent.New)
@@ -11,69 +11,54 @@ local MIDDLE = Vector2.new(0.5, 0.5)
 
 local NavBar = {}
 
-NavBar.HEIGHT, NavBar.SMALL = 54, 46
+NavBar.HEIGHT, NavBar.SMALL = 52, 40
+local EDGE = 64 -- free at both ends, as the pages have it
 
 -- `left` and `right`: { { id, words }, ... } on either side of the diamond.
 function NavBar.new(left: { { string } }, right: { { string } })
 	local bar = { onTab = nil :: ((string) -> ())?, onPlus = nil :: (() -> ())? }
-	local tabs: { [string]: { place: Frame, label: TextLabel, line: Frame } } = {}
+	local tabs: { [string]: { place: Frame, label: TextLabel, line: Frame, light: Frame } } = {}
 	local selected = ""
 	local have, tight = "", false -- the points, and whether there is only room for the number
 
-	local badge, number = Kit.square(32, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 26, 0.5, 0) })
-	local levelText = Kit.text(15, { Name = "Level", Text = "LEVEL 1", Position = offset(70, 9), Size = offset(150, 18) })
-	local progress = Kit.bar({ Position = UDim2.new(0, 70, 1, -20), Size = offset(150, 5) })
-	local points = Kit.text(19, {
-		Name = "Points",
-		Text = "",
-		TextXAlignment = Enum.TextXAlignment.Right,
-		AnchorPoint = Vector2.new(1, 0),
-		Size = UDim2.new(0, 150, 1, 0),
-	})
+	local badge, number = Kit.square(34, "1", { AnchorPoint = Vector2.new(0, 0.5) })
+	local levelText = Kit.text(13, { Name = "Level", Text = "LEVEL 1" })
+	local progress = Kit.bar({})
+	local points = Kit.text(17, { Name = "Points", Text = "", TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Size = UDim2.new(0, 150, 1, 0) })
 	local plusPlace, plus = Kit.pressable("Plus", {
 		BackgroundTransparency = 0.5,
-		New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.Line, Transparency = 0.4, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.text(21, { Text = "+", TextXAlignment = Enum.TextXAlignment.Center }),
+		Kit.line(0.4),
+		Kit.text(19, { Text = "+", TextXAlignment = Enum.TextXAlignment.Center }),
 	})
-	plusPlace.AnchorPoint, plusPlace.Size = Vector2.new(1, 0.5), offset(30, 30)
+	plusPlace.AnchorPoint = Vector2.new(1, 0.5)
 	plus.Activated:Connect(function()
 		if bar.onPlus then
 			bar.onPlus()
 		end
 	end)
 
-	local frame: Frame = New "Frame" {
-		Name = "NavBar",
-		BackgroundColor3 = Kit.Bar,
-		BackgroundTransparency = 0.25,
+	local frame = Kit.holder("NavBar", { -- (what is behind it is Stage's, which goes on up to the edge of the screen)
 		ZIndex = 5,
-		Kit.checks(0.93),
-		New "UIStroke" { Color = Kit.Rim, Transparency = 0.45, Thickness = 4, LineJoinMode = Enum.LineJoinMode.Miter },
-		New "Frame" { -- the thin line inside that one
-			Name = "Inner",
-			BackgroundTransparency = 1,
-			Size = scale(1, 1),
-			New "UIStroke" { BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Parts.White, Transparency = 0.7, Thickness = 1, LineJoinMode = Enum.LineJoinMode.Miter },
-		},
-		Kit.marks(6, true),
+		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.84 },
 		badge,
 		levelText,
 		progress.frame,
 		points,
 		plusPlace,
-	}
+	})
 
 	local function add(id: string, words: string)
-		local label = Kit.text(19, { Name = "Label", Text = words, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = Kit.Soft })
-		local line = New "Frame" { Name = "Line", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(0.56, 0, 0, 3), Visible = false }
-		local place, button = Kit.pressable(id, { BackgroundTransparency = 1, label, line })
+		local label = Kit.text(17, { Name = "Label", Text = words, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = Kit.Soft, ZIndex = 2 })
+		local light = New "Frame" { Name = "Light", Size = scale(1, 1), Visible = false, New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 1, 1, 0.84) } }
+		local line = New "Frame" { Name = "Line", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 3), Visible = false }
+		local place, button = Kit.pressable(id, { BackgroundTransparency = 1, light, label, line })
 		place.Parent = frame
 		button.Activated:Connect(function()
 			if bar.onTab then
 				bar.onTab(id)
 			end
 		end)
-		tabs[id] = { place = place, label = label, line = line }
+		tabs[id] = { place = place, label = label, line = line, light = light }
 	end
 	for _, tab in left do
 		add(tab[1], tab[2])
@@ -96,20 +81,16 @@ function NavBar.new(left: { { string } }, right: { { string } })
 		end
 	end)
 
-	local function paint()
+	function bar.select(id: string)
+		selected = id
+		for other, tab in tabs do
+			tab.line.Visible, tab.light.Visible = other == id, other == id
+			tab.label.TextColor3 = if other == id then Parts.White else Kit.Soft
+		end
 		local on = selected == "play"
 		face.BackgroundColor3 = if on then Parts.White else Kit.Diamond
 		big.TextColor3 = if on then Parts.Black else Parts.White
 		small.TextColor3 = big.TextColor3
-	end
-
-	function bar.select(id: string)
-		selected = id
-		for other, tab in tabs do
-			tab.line.Visible = other == id
-			tab.label.TextColor3 = if other == id then Parts.White else Kit.Soft
-		end
-		paint()
 	end
 	function bar.queue(time: string?)
 		small.Visible = time ~= nil
@@ -127,35 +108,39 @@ function NavBar.new(left: { { string } }, right: { { string } })
 		points.Text = if tight then (string.gsub(text, " SP$", "")) else text
 	end
 	function bar.fit(width: number, compact: boolean)
-		local gem = if compact then 84 else 100
-		diamond.Size = offset(gem, gem)
-		local wide = math.clamp((width / 2 - gem / 2 - (if compact then 200 else 270)) / 3, if compact then 57 else 74, 118)
-		local last, edge = if compact then 66 else 104, if compact then 10 else 20 -- SETTINGS, and what is free after it
+		local size = if compact then 58 else 88 -- (on a phone its tip would be over the title)
+		diamond.Size = offset(size, size)
+		small.TextSize, big.TextSize = if compact then 8 else 11, if compact then 14 else 19
+		local edge = if compact then 14 else EDGE
+		local wide = math.clamp((width / 2 - size / 2 - (if compact then 190 else 330)) / 3, if compact then 57 else 74, 124)
+
+		local side = if compact then 26 else 34
+		badge.Position, badge.Size = UDim2.new(0, edge, 0.5, 0), offset(side, side)
+		local x = edge + side + (if compact then 8 else 12)
+		local room = math.clamp(width / 2 - size / 2 - 10 - wide * #left - x - 16, 30, 130)
+		levelText.Position, levelText.Size, levelText.TextSize = UDim2.new(0, x, 0.5, if compact then -13 else -16), offset(room, 16), if compact then 11 else 13
+		progress.frame.Position, progress.frame.Size = UDim2.new(0, x, 0.5, 6), offset(room, 4)
+
+		local last = if compact then 66 else 96 -- SETTINGS
 		local place = tabs.settings.place
-		place.AnchorPoint, place.Position, place.Size = Vector2.new(1, 0), UDim2.new(1, -edge, 0, 0), UDim2.new(0, last, 1, 0)
-		plusPlace.Position = UDim2.new(1, -edge - last - (if compact then 6 else 14), 0.5, 0)
-		plusPlace.Size = if compact then offset(24, 24) else offset(30, 30)
-		points.Position = UDim2.new(1, plusPlace.Position.X.Offset - (if compact then 29 else 42), 0, 0)
-		points.TextSize = if compact then 13 else 19
+		place.AnchorPoint, place.Position, place.Size = Vector2.new(1, 0), UDim2.new(1, -edge + 8, 0, 0), UDim2.new(0, last, 1, 0)
+		plusPlace.Position = UDim2.new(1, -edge - last - (if compact then 0 else 12), 0.5, 0)
+		plusPlace.Size = if compact then offset(22, 22) else offset(26, 26)
+		points.Position = UDim2.new(1, plusPlace.Position.X.Offset - (if compact then 28 else 38), 0, 0)
+		points.TextSize = if compact then 13 else 17
 		tight = compact
 		bar.points(have)
-		for _, tab in tabs do
-			tab.label.TextSize = if compact then 13 else 19
+		for id, tab in tabs do
+			tab.label.TextSize = if compact then 12 elseif id == "settings" then 15 else 17
 		end
 		for order, tab in left do
-			local place = tabs[tab[1]].place
-			place.Position = UDim2.new(0.5, math.floor(-gem / 2 - 14 - wide * (#left - order + 1)), 0, 0)
-			place.Size = UDim2.new(0, math.floor(wide), 1, 0)
+			local at = tabs[tab[1]].place
+			at.Position, at.Size = UDim2.new(0.5, math.floor(-size / 2 - 10 - wide * (#left - order + 1)), 0, 0), UDim2.new(0, math.floor(wide), 1, 0)
 		end
 		for order, tab in right do
-			local place = tabs[tab[1]].place
-			place.Position = UDim2.new(0.5, math.floor(gem / 2 + 14 + wide * (order - 1)), 0, 0)
-			place.Size = UDim2.new(0, math.floor(wide), 1, 0)
+			local at = tabs[tab[1]].place
+			at.Position, at.Size = UDim2.new(0.5, math.floor(size / 2 + 10 + wide * (order - 1)), 0, 0), UDim2.new(0, math.floor(wide), 1, 0)
 		end
-		local room = math.clamp(width / 2 - gem / 2 - 14 - wide * 3 - 86, 40, 150)
-		levelText.Size, progress.frame.Size = offset(room, 18), offset(room, 5)
-		levelText.Position = offset(70, if compact then 6 else 9)
-		progress.frame.Position = UDim2.new(0, 70, 1, if compact then -16 else -20)
 	end
 	bar.frame = frame
 	return bar

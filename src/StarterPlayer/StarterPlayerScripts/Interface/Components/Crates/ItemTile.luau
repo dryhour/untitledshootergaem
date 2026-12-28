@@ -1,4 +1,4 @@
--- A weapon with its skin on a card: a checkered footer with two lines, and a line in its rarity's colour. It is a button,
+-- A weapon with its skin on a card: two small lines under it, and a line in its rarity's colour. It is a button,
 -- or only a picture with `still`.
 --   ItemTile.new({ name, title, line, still, flat (see WeaponView), foot (false: only the weapon) })
 --   tile.fit(width, height, foot, words, side): how high the footer is, and how big its name. `side`: the share of the
@@ -27,7 +27,7 @@ function ItemTile.new(info: any)
 	local light = New "ImageLabel" { -- behind the weapon, so that a dark one can be seen
 		Name = "Light",
 		Image = GLOW,
-		ImageTransparency = 0.72,
+		ImageTransparency = 0.8,
 		AnchorPoint = MIDDLE,
 		Position = scale(0.5, 0.5),
 		Size = scale(1.5, 1.9),
@@ -38,8 +38,9 @@ function ItemTile.new(info: any)
 	local line = Kit.text(14, { Name = "Line", Text = info.line, TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
 	local words = Kit.holder("Words", { Size = scale(1, 1), title, line })
 	local foot = Kit.foot(56)
+	foot.BackgroundTransparency = 1
 	words.Parent = foot
-	local wash = Kit.wash(PLAIN, 0.2)
+	local wash = Kit.wash(PLAIN, 0.45)
 	local bar = New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), BackgroundColor3 = PLAIN, ZIndex = 5 }
 	local badge = Kit.text(14, {
 		Name = "Badge",
@@ -54,14 +55,14 @@ function ItemTile.new(info: any)
 		New "UIPadding" { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) },
 	})
 	local shade = New "Frame" { Name = "Shade", Size = scale(1, 1), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.45, Visible = false, ZIndex = 7 }
-	local edge, rim = Kit.rim(1)
+	local edge, rim = Kit.rim(1.5)
 	edge.ZIndex = 8
 	local spec: { [any]: any } = {
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
+		BackgroundColor3 = Parts.White,
 		ClipsDescendants = true,
+		Kit.steel(),
 		wash,
-		Kit.checks(0.94),
+		Kit.rise(0.45, 0.72),
 		foot,
 		bar,
 		room,
@@ -83,13 +84,13 @@ function ItemTile.new(info: any)
 	function tile.fit(width: number, height: number, high: number, size: number, side: number?)
 		place.Size = offset(width, height)
 		foot.Size = UDim2.new(1, 0, 0, high)
-		local thick, inset = if size < 14 then 3 else 4, if size < 14 then 7 else 14
+		local thick, inset = if size < 12 then 2 else 4, if size < 12 then 7 else 12
 		bar.Size = UDim2.new(1, 0, 0, thick)
 		words.Position, words.Size = offset(inset, 0), UDim2.new(if side then 1 - side * 0.72 else 1, -inset * 2, 1, -thick)
-		title.TextSize, line.TextSize = size, math.max(math.round(size * 0.8), 9)
+		title.TextSize, line.TextSize = size, if size < 12 then math.max(size - 2, 9) else size - 1
 		title.Position, title.Size = scale(0, 0.1), scale(1, 0.46)
 		line.Position, line.Size = scale(0, 0.54), scale(1, 0.36)
-		badge.TextSize, badge.Size = if size < 14 then 10 else 14, offset(0, if size < 14 then 16 else 24)
+		badge.TextSize, badge.Size = if size < 12 then 10 else 12, offset(0, if size < 12 then 16 else 20)
 		if high == 0 and not side then
 			room.Position, room.Size = scale(-0.08, 0), scale(1.16, 1)
 		elseif side then
@@ -109,7 +110,7 @@ function ItemTile.new(info: any)
 		badge.Text, badge.TextColor3 = text or "", color or Parts.White
 	end
 	function tile.pick(on: boolean)
-		rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.6, if on then 4 else 1
+		rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.82, if on then 3 else 1.5
 	end
 	function tile.dim(on: boolean)
 		shade.Visible = on

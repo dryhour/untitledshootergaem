@@ -13,19 +13,19 @@ local offset = UDim2.fromOffset
 
 local PlayerRow = {}
 
-local REST, OVER = 0.6, 0.3 -- the row's transparency, and with the mouse on it
-local AWAY = Color3.fromRGB(110, 114, 124) -- the line under the picture of someone who isn't online
+local REST, OVER = 1, 0.9 -- the row's transparency, and with the mouse on it
+local AWAY = Color3.fromRGB(110, 114, 124) -- the square on the picture of someone who isn't online
 
 function PlayerRow.new(info: any, small: boolean): TextButton
 	local actions = info.actions or {}
-	local high, face, gap = if small then 42 else 62, if small then 26 else 40, if small then 5 else 7
-	local size = if small then 10 else 14
-	local head = Kit.head(info.id, face, if info.there then Kit.Good else AWAY, if small then 9 else 13)
-	head.Position = offset(if small then 9 else 13, if small then 5 else 7)
+	local high, face, gap = if small then 40 else 56, if small then 26 else 40, if small then 5 else 7
+	local size = if small then 10 else 12
+	local head = Kit.head(info.id, face, if info.there then Kit.Good else AWAY)
+	head.Position = offset(4, (high - face) / 2)
 	if info.dim then
 		(head:FindFirstChild("Picture") :: ImageLabel).ImageTransparency = 0.5
 	end
-	local x = face + (if small then 20 else 28)
+	local x = face + 18
 	local room = if small then 6 else 10
 	local buttons = {}
 	for index = #actions, 1, -1 do
@@ -35,7 +35,7 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 		button.frame.Name = action.text
 		button.frame.AnchorPoint = Vector2.new(1, 0.5)
 		button.frame.Position = UDim2.new(1, -room, 0.5, 0)
-		button.frame.Size = offset(wide, if small then 24 else 38)
+		button.frame.Size = offset(wide, if small then 24 else 32)
 		room += wide + gap
 		if action.off then
 			button.button.Interactable = false
@@ -51,22 +51,22 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 		Text = "",
 		AutoButtonColor = false,
 		Size = UDim2.new(1, 0, 0, high),
-		BackgroundColor3 = Parts.Black,
+		BackgroundColor3 = Parts.White,
 		BackgroundTransparency = REST,
 		head,
-		Kit.text(if small then 12 else 17, {
+		Kit.text(if small then 12 else 15, {
 			Name = "PlayerName",
 			Text = info.display,
 			TextTransparency = if info.dim then 0.4 else 0,
-			Position = offset(x, if small then 6 else 11),
+			Position = offset(x, if small then 5 else 9),
 			Size = UDim2.new(1, -x - room, 0, if small then 15 else 20),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}),
-		Kit.text(if small then 10 else 14, {
+		Kit.text(if small then 10 else 12, {
 			Name = "Line",
 			Text = info.line or "",
 			TextColor3 = info.tone or Kit.Soft,
-			Position = offset(x, if small then 22 else 33),
+			Position = offset(x, if small then 21 else 29),
 			Size = UDim2.new(1, -x - room, 0, if small then 13 else 18),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}),

@@ -406,11 +406,11 @@ local function arrange()
 	local size, small = Stage.scale, Stage.small
 	canvas.Size = UDim2.fromScale(1 / size, 1 / size);
 	(canvas:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
-	sidebar.shape(Stage.top, if small then TAB else Rail.WIDTH, not small, size, small)
+	sidebar.shape(Stage.bar, if small then TAB else Rail.WIDTH, not small, size, small)
 	for _, section in { partyList, onlineList, serverList, offlineList } do
 		section.fit(small)
 	end
-	leave.frame.Size, leave.label.TextSize = UDim2.new(1, 0, 0, if small then 28 else 42), if small then 11 else 17
+	leave.frame.Size, leave.label.TextSize = UDim2.new(1, 0, 0, if small then 28 else 34), if small then 11 else 13
 	showInvites()
 end
 

@@ -14,12 +14,13 @@ local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
 local MostPlayed = require(menu:WaitForChild("MostPlayed")) :: any
 local Pictures = require(menu:WaitForChild("Pictures")) :: any
+local Rail = require(menu:WaitForChild("Rail")) :: any
 local Tile = require(menu:WaitForChild("Tile")) :: any
 local Careers = require(script.Parent.Careers)
 local Stage = require(script.Parent.Stage)
 
 local GAP = 14
-local WIDEST = 870
+local WIDE, HIGH = 810, 900 -- the buttons, all together
 
 local Home = {
 	onOpen = nil :: ((string, string?) -> ())?, -- a page, and the mode for PLAY's
@@ -29,11 +30,6 @@ local page: Frame? = nil
 local card: any
 local locker: any
 local progress: any, badge: TextLabel, toNext: TextLabel, lastMatch: TextLabel
-
-local function maps(mode: string): string
-	local pool = MapPools[mode] or {}
-	return if #pool == 1 then string.upper(pool[1]) else `{#pool} MAPS`
-end
 
 function Home.build(): Frame
 	if page then
@@ -59,22 +55,22 @@ function Home.build(): Frame
 	local play = tile({ id = "PlayButton", name = "PLAY", note = table.concat(names, "  ·  "), picture = MapViews.image("Oilrig") }, "play", "match")
 	play.pick(true)
 	local modes = {
-		tile({ id = "PracticeButton", name = "DEATHMATCH", note = maps("practice"), picture = MapViews.image("La Vida") }, "play", "practice"),
-		tile({ id = "DuelButton", name = "1V1", note = maps("duel"), picture = Pictures.Duel }, "play", "duel"),
-		tile({ id = "GunGameButton", name = "GUN GAME", note = maps("gungame"), picture = Pictures.GunGame }, "play", "gungame"),
+		tile({ id = "PracticeButton", name = "DEATHMATCH", picture = MapViews.image("La Vida") }, "play", "practice"),
+		tile({ id = "DuelButton", name = "1V1", picture = Pictures.Duel }, "play", "duel"),
+		tile({ id = "GunGameButton", name = "GUN GAME", picture = Pictures.GunGame }, "play", "gungame"),
 	}
 	local newest = CrateConfig.List[#CrateConfig.List]
-	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, whole = true }, "cases")
-	locker = tile({ id = "LockerButton", name = "LOCKER", picture = Pictures.Locker, whole = true }, "locker")
+	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), over = true, noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
+	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", over = true, picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
 
 	-- the level, and how the last match went
 	local square
-	square, badge = Kit.square(38, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 24, 0.5, 0) })
-	badge.TextSize = 17
-	toNext = Kit.text(16, { Name = "ToNext", Position = UDim2.fromOffset(78, 20), Size = UDim2.new(0.5, 0, 0, 20) })
-	progress = Kit.bar({ Position = UDim2.fromOffset(78, 50), Size = UDim2.new(0.5, -20, 0, 6) })
-	lastMatch = Kit.text(19, { Name = "LastMatch", RichText = true, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -24, 1, 0) })
-	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame, lastMatch }, 0.24)
+	square, badge = Kit.square(36, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0) })
+	badge.TextSize = 15
+	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(0.5, 0, 0, 18) })
+	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(0.48, 0, 0, 4) })
+	lastMatch = Kit.text(14, { Name = "LastMatch", RichText = true, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -20, 1, 0) })
+	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame, lastMatch })
 
 	card = MostPlayed.new()
 	card.frame.Parent = frame
@@ -86,39 +82,36 @@ function Home.build(): Frame
 
 	Stage.arranged(function()
 		local small = Stage.small
-		local x, y = if small then 14 else 44, Stage.top + (if small then -4 else 6)
-		local gap = if small then 8 else GAP
-		local wide = math.min(WIDEST, Stage.width * (if small then 0.6 else 0.48))
-		local strip = if small then 0 else 76
-		local high = Stage.height - y - (if small then 10 else 28) - gap * 2 - (if strip > 0 then strip + gap else 0)
-		local rows = { high * 0.44, high * 0.245, high * 0.315 }
-		local function foot(row: number, share: number, most: number): number
-			return math.floor(math.clamp(rows[row] * share, 26, most))
+		local x, y = if small then 16 else Stage.inside.x, Stage.top
+		local gap = if small then 6 else GAP
+		local wide = if small then math.floor(Stage.width * 0.42) else math.min(WIDE, Stage.width * 0.42)
+		local high = if small then Stage.height - y - 14 - gap * 2 else math.min(HIGH, Stage.height - y - 44) - gap * 3
+		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.41, 0.215, 0.295 } -- (the rest is the level's)
+		local rows = {}
+		for index, share in shares do
+			rows[index] = math.floor(high * share)
 		end
 
 		play.frame.Position = UDim2.fromOffset(x, y)
-		play.fit(Vector2.new(wide, rows[1]), foot(1, 0.25, 84), if small then 28 else 50)
+		play.fit(Vector2.new(wide, rows[1]), if small then 30 else 60, small)
 		y += rows[1] + gap
 		local each = (wide - gap * 2) / 3
 		for index, mode in modes do
 			mode.frame.Position = UDim2.fromOffset(x + (index - 1) * (each + gap), y)
-			mode.fit(Vector2.new(each, rows[2]), foot(2, 0.27, 50), if small then 16 else 22)
-			mode.note.Visible = not small
+			mode.fit(Vector2.new(each, rows[2]), if small then 12 else 23, small)
 		end
 		y += rows[2] + gap
-		local first = (wide - gap) * 0.555
-		cases.frame.Position = UDim2.fromOffset(x, y)
-		cases.fit(Vector2.new(first, rows[3]), foot(3, 0.26, 62), if small then 19 else 30)
-		locker.frame.Position = UDim2.fromOffset(x + first + gap, y)
-		locker.fit(Vector2.new(wide - gap - first, rows[3]), foot(3, 0.26, 62), if small then 19 else 30)
+		local first = math.floor((wide - gap) * 0.55)
+		for index, tile in { cases, locker } do
+			tile.frame.Position = UDim2.fromOffset(if index == 1 then x else x + first + gap, y)
+			tile.fit(Vector2.new(if index == 1 then first else wide - gap - first, rows[3]), if small then 15 else 30, small)
+		end
 		y += rows[3] + gap
-		level.Visible = strip > 0
-		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, strip)
+		level.Visible = not small
+		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
 
-		local room = Stage.width - x - wide - (if small then 60 else 112) - 24
-		card.scale.Scale = math.min(room / 470, if small then 0.62 else 1)
-		card.frame.Position = UDim2.new(1, if small then -56 else -112, 1, if small then -14 else -44)
-	end)
+		card.scale.Scale = if small then 0.6 else 1
+		card.frame.Position = UDim2.new(1, if small then -60 else -Rail.WIDTH - 40, 1, if small then -14 else -46)	end)
 	return frame
 end
 

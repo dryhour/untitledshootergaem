@@ -1,5 +1,5 @@
 -- A picture of a weapon with a wrap on it, from the side, on a see-through background.
---   WeaponView.new(aspect, props, flat) -> { frame, set, turn }: `aspect` is the picture's width over its height. `flat`: the
+--   WeaponView.new(aspect, props, flat) -> { frame, set, turn, shape(aspect) }: `aspect` is the picture's width over its height. `flat`: the
 --   wrap without its shine and scratches, for what is only seen for a moment
 --   or isn't on the screen yet (a material isn't made ready until it is).
 --   set(shown): the weapon and wrap of a reward (what CrateConfig.describe gives), or nil for nothing. Without a Wrap, the
@@ -182,7 +182,12 @@ function WeaponView.new(aspect: number, props: { [string]: any }, flat: boolean?
 		aim()
 	end
 
-	return { frame = frame, set = set, turn = turn }
+	local function shape(new: number) -- another aspect: the frame changed
+		aspect = new
+		aim()
+	end
+
+	return { frame = frame, set = set, turn = turn, shape = shape }
 end
 
 return WeaponView

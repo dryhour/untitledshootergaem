@@ -22,8 +22,9 @@ local offset, scale = UDim2.fromOffset, UDim2.fromScale
 
 local SkinPage = {}
 
-local COLUMNS = 3
-local LEFT = 0.474 -- of the width, for the list
+local COLUMNS, SMALL_COLUMNS = 4, 3
+local GLOW = "rbxassetid://6673021984"
+local LEFT = 0.5 -- of the width, for the list
 
 function SkinPage.new(mine: any, actions: any, filters: any)
 	local slot: string? = nil
@@ -47,7 +48,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 	-- the one picked
 	local title = Kit.text(50, { Name = "Title", TextTruncate = Enum.TextTruncate.AtEnd })
 	local rarity = Kit.text(19, { Name = "Rarity" })
-	local under = New "Frame" { Name = "Under" }
+	local glow = New "ImageLabel" { Name = "Glow", Image = GLOW, ImageTransparency = 0.45, ZIndex = 0 } -- behind the gun, in its rarity's colour
 	local view = WeaponView.new(2.1, { Size = scale(1, 1) })
 	local surface: TextButton = New "TextButton" { -- a button, so that dragging on a phone doesn't move anything else
 		Name = "Surface",
@@ -60,13 +61,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 	local putBack = Turning.on(surface, view, 1)
 	local hint = Kit.text(14, { Name = "Hint", Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center })
 	local facts: { { frame: Frame, name: TextLabel, value: TextLabel } } = {}
-	local panel: Frame = New "Frame" {
-		Name = "Facts",
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
-		New "UIStroke" { Color = Parts.White, Transparency = 0.85, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.checks(0.95),
-	}
+	local panel = Kit.panel({ Name = "Facts" })
 	for i, name in { "CONDITION", "COMES FROM", "YOU HAVE", "PACK", "USED BY" } do
 		local small = Kit.text(14, { Name = "Name", Text = name, TextColor3 = Kit.Soft })
 		local value = Kit.text(21, { Name = "Value", TextTruncate = Enum.TextTruncate.AtEnd })
@@ -83,7 +78,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		none.frame,
 		title,
 		rarity,
-		under,
+		glow,
 		surface,
 		hint,
 		panel,
@@ -150,7 +145,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		local color = if skin then Rarities[skin.Rarity].Color else ItemTile.Plain
 		title.Text = string.upper(if skin then skin.Wrap.Name else "No skins yet")
 		rarity.Text = if not skin then "THEY COME OUT OF CASES" elseif at == Skins.KNIFE_SLOT then `{Rarities[skin.Rarity].Name}  ·  {string.upper(skin.Weapon.Name)}` else Rarities[skin.Rarity].Name
-		rarity.TextColor3, under.BackgroundColor3 = if skin then color else Kit.Soft, color
+		rarity.TextColor3, glow.ImageColor3 = if skin then color else Kit.Soft, color
 		panel.Visible, look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil, skin ~= nil
 		if not id or not skin then
 			equip.label.Text = "SEE CASES"
@@ -184,7 +179,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 	end
 
 	local function fitCard(tile: any)
-		tile.fit(cell.X, cell.Y, if compact then 30 else 56, if compact then 11 else 16)
+		tile.fit(cell.X, cell.Y, if compact then 30 else 48, if compact then 11 else 14)
 	end
 	local function makeCard(id: number): Card
 		local skin = Skins.All[id]
@@ -268,52 +263,54 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		compact = small
 		frame.Size = offset(width, height)
 		local left = math.floor(width * LEFT)
-		local bar, gap, row = if small then 27 else 44, if small then 6 else 14, if small then 34 else 84
+		local bar, gap, row = if small then 27 else 36, if small then 6 else 10, if small then 34 else 60
 		filters.fit(left - 16, bar, small)
 		local from = bar + (if small then 8 else 18)
 		list.Position, list.Size = offset(0, from), offset(left, height - from - row - gap)
 		message.Position, message.Size, message.TextSize = offset(0, from + (if small then 30 else 80)), offset(left - 16, 40), if small then 12 else 17
-		cell = Vector2.new(math.floor((left - 16 - gap * (COLUMNS - 1)) / COLUMNS), if small then 84 else 214)
+		local columns = if small then SMALL_COLUMNS else COLUMNS
+		cell = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if small then 84 else 172)
 		grid.CellSize, grid.CellPadding = offset(cell.X, cell.Y), offset(gap, gap)
 		for _, card in cards do
 			fitCard(card.tile)
 		end
 		none.frame.Position = offset(0, height - row)
-		none.fit(left - 16, row, 0, if small then 12 else 17, 0.4)
-		noneWords.Position, noneWords.Size, noneWords.TextSize = offset(if small then 8 else 16, 0), scale(0.5, 1), if small then 12 else 17
+		none.fit(if small then left - 16 else cell.X * 2 + gap, row, 0, if small then 12 else 14, 0.4)
+		noneWords.Position, noneWords.Size, noneWords.TextSize = offset(if small then 8 else 16, 0), scale(0.5, 1), if small then 12 else 14
 
-		local x = left + (if small then 12 else 46)
-		local wide = width - x - (if small then 0 else 20)
-		title.Position, title.Size, title.TextSize = offset(x, 0), offset(wide, if small then 24 else 56), if small then 21 else 50
-		rarity.Position, rarity.Size, rarity.TextSize = offset(x, if small then 24 else 60), offset(wide, if small then 14 else 24), if small then 12 else 19
-		under.Position, under.Size = offset(x, if small then 40 else 92), offset(if small then 60 else 128, if small then 2 else 4)
-		local press = if small then 36 else 100
-		local high = if small then 42 else 112
+		local x = left + (if small then 12 else 56)
+		local wide = width - x
+		rarity.Position, rarity.Size, rarity.TextSize = offset(x, 0), offset(wide, if small then 14 else 20), if small then 12 else 15
+		title.Position, title.Size, title.TextSize = offset(x, if small then 13 else 20), offset(wide, if small then 24 else 58), if small then 20 else 54
+		local press = if small then 36 else 58
+		local high = if small then 42 else 76
 		local y = height - press
 		local two = math.floor(wide * 0.277)
 		local each = if small then 6 else 14
 		equip.frame.Position, equip.frame.Size = offset(x, y), offset(wide - (two + each) * 2, press)
 		look.frame.Position, look.frame.Size = offset(x + wide - two * 2 - each, y), offset(two, press)
 		sell.frame.Position, sell.frame.Size = offset(x + wide - two, y), offset(two, press)
-		equip.label.TextSize, look.label.TextSize, sell.label.TextSize = if small then 17 else 34, if small then 13 else 22, if small then 13 else 22
-		y -= high + (if small then 8 else 50)
+		equip.label.TextSize, look.label.TextSize, sell.label.TextSize = if small then 15 else 20, if small then 13 else 16, if small then 13 else 16
+		y -= high + (if small then 8 else 16)
 		panel.Position, panel.Size = offset(x, y), offset(wide, high)
 		local count = if small then 3 else 5 -- there is no room for the rest on a phone
-		local pad = if small then 9 else 28
+		local pad = if small then 8 else 18
 		for i, fact in facts do
 			fact.frame.Visible = i <= count
 			fact.frame.Position = offset(math.floor(pad + (i - 1) * (wide - pad) / count), 0)
 			fact.frame.Size = offset(math.floor((wide - pad) / count - 8), high)
-			fact.name.TextSize, fact.value.TextSize = if small then 9 else 14, if small then 13 else 20
+			fact.name.TextSize, fact.value.TextSize = if small then 9 else 12, if small then 13 else 16
 			fact.name.Position, fact.name.Size = scale(0, 0.16), scale(1, 0.28)
 			fact.value.Position, fact.value.Size = scale(0, 0.42), scale(1, 0.4)
 		end
-		face.Position, face.Size = UDim2.new(0, 0, 0.62, -18), offset(36, 36)
+		face.Position, face.Size = UDim2.new(0, 0, 0.62, -15), offset(30, 30)
 		facts[5].value.Size = UDim2.new(1, -44, 0.4, 0)
 		y -= if small then 13 else 34
-		hint.Position, hint.Size, hint.TextSize = offset(x, y), offset(wide, if small then 11 else 18), if small then 9 else 14
-		local top = if small then 40 else 100
+		hint.Position, hint.Size, hint.TextSize = offset(x, y), offset(wide, if small then 11 else 16), if small then 9 else 12
+		local top = if small then 40 else 88
 		surface.Position, surface.Size = offset(x, top), offset(wide, y - top - 4)
+		glow.Position, glow.Size = offset(x + wide * 0.05, top + (y - top) * 0.02), offset(wide * 0.9, (y - top) * 0.96)
+		view.shape(wide / math.max(y - top - 4, 1))
 		if slot then
 			self.draw()
 		end

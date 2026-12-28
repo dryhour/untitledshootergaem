@@ -57,8 +57,8 @@ function SettingRow.new(name: string, switch: boolean?)
 		TextColor3 = Parts.White,
 		TextSize = 17,
 	}
-	local box = New "Frame" { Name = "Box", AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.35, value }
-	row.frame = Kit.holder(name, { label, track, box })
+	local box = New "Frame" { Name = "Box", AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.5, value, Kit.line(0.6) }
+	row.frame = Kit.holder(name, { label, track, box, New "Frame" { Name = "Rule", AnchorPoint = Vector2.new(0, 1), BackgroundTransparency = 0.9, Position = scale(0, 1), Size = UDim2.new(1, 0, 0, 1) } })
 
 	function row.show(new: number, words: string)
 		part = new
@@ -76,14 +76,14 @@ function SettingRow.new(name: string, switch: boolean?)
 	end
 	function row.fit(y: number, width: number, height: number, small: boolean)
 		row.frame.Position, row.frame.Size = offset(0, y), offset(width, height)
-		local words, wide = math.floor(width * (if small then 0.42 else 0.36)), if small then 52 else 104
+		local words, wide = math.floor(width * (if small then 0.42 else 0.36)), if small then 52 else 84
 		label.Size = UDim2.new(0, words - 8, 1, 0)
-		label.TextSize, value.TextSize = if small then 13 else 19, if small then 12 else 17
-		local side = if small then 12 else 22
-		knob.Size = offset(side, side)
-		track.Position, track.Size = UDim2.new(0, words, 0.5, 0), UDim2.new(1, -words - wide - (if small then 16 else 28), 0, if small then 5 else 10)
-		grab.Size = UDim2.new(1, side + 6, 0, height)
-		box.Position, box.Size = scale(1, 0.5), offset(wide, if small then 22 else 40)
+		label.TextSize, value.TextSize = if small then 13 else 17, if small then 12 else 15
+		local side = if small then 8 else 10
+		knob.Size = offset(side, if small then 16 else 22)
+		track.Position, track.Size = UDim2.new(0, words, 0.5, 0), UDim2.new(1, -words - wide - (if small then 16 else 28), 0, 4)
+		grab.Size = UDim2.new(1, side + 10, 0, height)
+		box.Position, box.Size = scale(1, 0.5), offset(wide, if small then 22 else 34)
 	end
 
 	local function slide(x: number)

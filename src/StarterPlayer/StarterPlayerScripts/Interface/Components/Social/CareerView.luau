@@ -40,9 +40,9 @@ end
 local function matchRow(match: any, order: number, small: boolean): Frame
 	local won = match.result == "win" -- (old ones may say "left")
 	local color = if won then Kit.Good else Kit.Bad
-	local high, big, little = if small then 38 else 84, if small then 13 else 21, if small then 9 else 15
+	local high, big, little = if small then 38 else 64, if small then 13 else 18, if small then 9 else 13
 	local agent = CareerStats.agent(match.agent)
-	local face = if small then 34 else 84
+	local face = if small then 34 else 64
 	local first, second = math.floor(high * 0.18), math.floor(high * 0.56)
 	local names = if agent then face + (if small then 16 else 34) else (if small then 14 else 30)
 	local function text(size: number, x: number, more: number, y: number, words: string, tone: Color3?, align: Enum.TextXAlignment?): TextLabel
@@ -59,18 +59,19 @@ local function matchRow(match: any, order: number, small: boolean): Frame
 		Name = "Match",
 		LayoutOrder = order,
 		Size = UDim2.new(1, -12, 0, high),
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.5,
+		BackgroundColor3 = Kit.Night,
+		BackgroundTransparency = 0.36,
 		ClipsDescendants = true,
+		Kit.line(0.84),
 		New "ImageLabel" {
 			Name = "Map",
 			Image = MapViews.image(tostring(match.map)) or "",
 			ScaleType = Enum.ScaleType.Crop,
 			Size = scale(0.4, 1),
 			ZIndex = 0,
-			New "UIGradient" { Transparency = Parts.fade(0, 0.45, 0.55, 0.6, 1, 1) },
+			New "UIGradient" { Transparency = Parts.fade(0, 0.6, 0.55, 0.75, 1, 1) },
 		},
-		New "Frame" { Name = "Side", BackgroundColor3 = color, Size = UDim2.new(0, if small then 3 else 5, 1, 0) },
+		New "Frame" { Name = "Side", BackgroundColor3 = color, Size = UDim2.new(0, if small then 3 else 6, 1, 0) },
 		Kit.holder("Agent", { -- their head and shoulders
 			ClipsDescendants = true,
 			Position = offset(if small then 8 else 17, 0),
@@ -85,11 +86,11 @@ local function matchRow(match: any, order: number, small: boolean): Frame
 		}),
 		text(big, 0, names, first, string.upper(tostring(match.map))),
 		text(little, 0, names, second, string.upper(match.agent or ""), Parts.Line),
-		text(if small then 12 else 22, 0.36, 0, (high - (if small then 16 else 26)) / 2, if won then "VICTORY" else "DEFEAT", color),
-		text(if small then 16 else 34, 0.395, 0, (high - (if small then 20 else 38)) / 2, `{match.mine} : {match.theirs}`, nil, Enum.TextXAlignment.Center),
+		text(if small then 12 else 16, 0.36, 0, (high - (if small then 16 else 20)) / 2, if won then "VICTORY" else "DEFEAT", color),
+		text(if small then 16 else 22, 0.395, 0, (high - (if small then 20 else 26)) / 2, `{match.mine} : {match.theirs}`, nil, Enum.TextXAlignment.Center),
 		text(big, 0.626, 0, first, `{match.kills} / {match.deaths}`),
 		text(little - (if small then 1 else 2), 0.626, 0, second, "KILLS / DEATHS", Kit.Soft),
-		text(if small then 10 else 16, 0.76, if small then -10 else -20, (high - (if small then 14 else 20)) / 2, ago(match.at), Kit.Soft, Enum.TextXAlignment.Right),
+		text(if small then 10 else 13, 0.76, if small then -10 else -20, (high - (if small then 14 else 17)) / 2, ago(match.at), Kit.Soft, Enum.TextXAlignment.Right),
 	}
 end
 
@@ -99,9 +100,9 @@ function CareerView.new()
 	local mode = GameModes[1].Id
 
 	local function box(name: string): Frame
-		return New "Frame" { Name = name, BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.5, Kit.checks(0.96) }
+		return Kit.panel({ Name = name })
 	end
-	local profile = box("Player")
+	local profile = Kit.panel({ Name = "Player" })
 	local head: Frame? = nil
 	local userId = 1
 	local name = Kit.text(25, { Name = "PlayerName", TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
@@ -188,9 +189,9 @@ function CareerView.new()
 		if head then
 			head:Destroy()
 		end
-		local size = if small then 26 else 60
-		local new = Kit.head(userId, size, nil, if small then 9 else 16)
-		new.Position = offset(if small then 10 else 24, if small then 8 else 18)
+		local size = if small then 26 else 58
+		local new = Kit.head(userId, size)
+		new.Position = offset(if small then 10 else 16, if small then 8 else 15)
 		new.Parent = profile
 		head = new
 	end
@@ -235,35 +236,35 @@ function CareerView.new()
 	function view.fit(width: number, height: number, compact: boolean)
 		small = compact
 		frame.Size = offset(width, height)
-		local gap = if small then 6 else 12
-		local high = if small then 42 else 96
+		local gap = if small then 6 else 10
+		local high = if small then 42 else 88
 		profile.Size = offset(width, high)
-		local x = if small then 48 else 110
-		name.Position, name.Size, name.TextSize = offset(x, if small then 6 else 22), offset(width * 0.32 - x + 20, if small then 17 else 28), if small then 14 else 25
-		level.Position, level.Size, level.TextSize = offset(x, if small then 22 else 53), offset(200, if small then 13 else 20), if small then 10 else 17
-		progress.Position, progress.Size = offset(width * 0.315, 0), offset(width * 0.685 - (if small then 12 else 24), high)
+		local x = if small then 48 else 94
+		name.Position, name.Size, name.TextSize = offset(x, if small then 6 else 17), offset(width * 0.32 - x + 40, if small then 17 else 28), if small then 14 else 24
+		level.Position, level.Size, level.TextSize = offset(x, if small then 22 else 49), offset(200, if small then 13 else 18), if small then 10 else 14
+		progress.Position, progress.Size = offset(width * 0.38, 0), offset(width * 0.62 - (if small then 12 else 24), high)
 		for _, label in { xpText, nextText } do
-			label.Position, label.Size, label.TextSize = scale(0, 0.26), scale(1, 0.24), if small then 11 else 17
+			label.Position, label.Size, label.TextSize = scale(0, 0.26), scale(1, 0.24), if small then 11 else 14
 		end
-		bar.frame.Position, bar.frame.Size = scale(0, 0.6), UDim2.new(1, 0, 0, if small then 4 else 10)
-		act.frame.Size = if small then offset(90, 26) else offset(180, 52)
+		bar.frame.Position, bar.frame.Size = scale(0, 0.6), UDim2.new(1, 0, 0, if small then 3 else 4)
+		act.frame.Size = if small then offset(90, 26) else offset(150, 40)
 		act.frame.Position = offset(width - act.frame.Size.X.Offset - (if small then 8 else 22), (high - act.frame.Size.Y.Offset) / 2)
-		act.label.TextSize = if small then 11 else 17
+		act.label.TextSize = if small then 11 else 14
 		putHead()
 		local y = high + gap
-		high = if small then 40 else 102
+		high = if small then 40 else 84
 		row.Position, row.Size = offset(0, y), offset(width, high)
 		local each = (width - gap * 3) / 4
 		for index, item in totals do
 			item.frame.Position, item.frame.Size = offset(math.floor((index - 1) * (each + gap)), 0), offset(math.floor(each), high)
-			item.number.Position, item.number.Size, item.number.TextSize = scale(0, 0.14), scale(1, 0.46), if small then 18 else 42
-			item.words.Position, item.words.Size, item.words.TextSize = scale(0, 0.62), scale(1, 0.24), if small then 9 else 16
+			item.number.Position, item.number.Size, item.number.TextSize = scale(0, 0.14), scale(1, 0.46), if small then 18 else 32
+			item.words.Position, item.words.Size, item.words.TextSize = scale(0, 0.62), scale(1, 0.24), if small then 9 else 12
 		end
 		y += high + (if small then 7 else 24)
 		local words = heading:FindFirstChild("Words") :: TextLabel
-		words.TextSize = if small then 12 else 19
+		words.TextSize = if small then 12 else 18
 		heading.Position, heading.Size = offset(0, y), offset(0, if small then 15 else 26)
-		y += if small then 23 else 42
+		y += if small then 23 else 32
 		list.Position, list.Size = offset(0, y), offset(width, height - y);
 		(list:FindFirstChildOfClass("UIListLayout") :: UIListLayout).Padding = UDim.new(0, if small then 4 else 8)
 		message.Position, message.Size, message.TextSize = offset(0, y), offset(width, math.min(height - y, if small then 60 else 160)), if small then 12 else 18

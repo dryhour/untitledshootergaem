@@ -53,7 +53,7 @@ function SkinList.new(mine: any, actions: any, filters: any)
 	for _, names in Weapons.Columns do
 		local column = {}
 		for _, name in names do
-			local section = { heading = Kit.heading(name, 19), guns = {} }
+			local section = { heading = Kit.heading(name, 14), guns = {} }
 			for _, id in ids do
 				local weapon = Skins.Weapons[id]
 				if Weapons.group(weapon.Model) == name then
@@ -80,17 +80,7 @@ function SkinList.new(mine: any, actions: any, filters: any)
 	local cases = Kit.button("OPEN CASES", false, 20)
 	Button.animate(cases.button)
 	cases.button.Activated:Connect(actions.cases)
-	local own: Frame = New "Frame" {
-		Name = "Collection",
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.45,
-		Parent = list,
-		New "UIStroke" { Color = Parts.White, Transparency = 0.85, LineJoinMode = Enum.LineJoinMode.Miter },
-		Kit.checks(0.95),
-		total,
-		shares,
-		cases.frame,
-	}
+	local own = Kit.panel({ Name = "Collection", Parent = list, total, shares, cases.frame })
 	local order = {}
 	for key, rarity in Rarities do
 		table.insert(order, { key = key, rarity = rarity })
@@ -110,8 +100,8 @@ function SkinList.new(mine: any, actions: any, filters: any)
 	local shown = false
 
 	function self.fit(width: number, height: number, small: boolean)
-		local between, gap, head = if small then 10 else 26, if small then 6 else 13, if small then 25 else 40
-		local least, words, foot = if small then 62 else 104, if small then 11 else 17, if small then 31 else 56
+		local between, gap, head = if small then 10 else 24, if small then 6 else 12, if small then 25 else 36
+		local least, words, foot = if small then 62 else 84, if small then 11 else 15, if small then 31 else 48
 		local most = 0 -- what the fullest column needs
 		for _, column in columns do
 			local need = 0
@@ -124,16 +114,19 @@ function SkinList.new(mine: any, actions: any, filters: any)
 		local high = math.max(most, height)
 		list.Size, list.CanvasSize = offset(width, height), offset(0, if scrolls then high else 0)
 		local wide = math.floor((width - (if scrolls then 10 else 0) - between * 3) / 4)
+		if not small then
+			wide = math.min(wide, 440)
+		end
 		local function title(heading: Frame, x: number, y: number)
 			heading.Position, heading.Size = offset(x, y), offset(0, if small then 17 else 26);
-			(heading :: any).Words.TextSize = if small then 13 else 19
+			(heading :: any).Words.TextSize = if small then 12 else 18
 		end
 		for i, column in columns do
 			local x, y, count = (i - 1) * (wide + between), 0, 0
 			for _, section in column do
 				count += #section.guns
 			end
-			local each = math.floor((high - #column * (head + gap)) / math.max(count, 1)) - gap + (if #column > 0 then math.floor(gap * #column / math.max(count, 1)) else 0)
+			local each = math.min(math.floor((high - #column * (head + gap)) / math.max(count, 1)) - gap + (if #column > 0 then math.floor(gap * #column / math.max(count, 1)) else 0), if small then 200 else 134)
 			for _, section in column do
 				title(section.heading, x, y)
 				y += head
@@ -146,30 +139,30 @@ function SkinList.new(mine: any, actions: any, filters: any)
 			end
 		end
 		local x = 3 * (wide + between)
-		local tall = math.floor(high * (if small then 0.32 else 0.37))
+		local tall = if small then math.floor(high * 0.32) else 268
 		title(knifeHeading, x, 0)
 		knife.tile.frame.Position = offset(x, head)
-		knife.tile.fit(wide, tall, if small then 34 else 70, if small then 13 else 21)
+		knife.tile.fit(wide, tall, if small then 34 else 54, if small then 13 else 17)
 		local y = head + tall + (if small then 10 else 24)
 		title(ownHeading, x, y)
 		y += head
-		local room = high - y - 1
+		local room = if small then high - y - 1 else math.min(high - y - 1, 360)
 		own.Position, own.Size = offset(x, y), offset(wide, room)
-		local pad = if small then 9 else 22
-		local big = if small then 26 else 56
+		local pad = if small then 9 else 18
+		local big = if small then 26 else 34
 		total.Position, total.Size = offset(pad, pad * 0.7), UDim2.new(1, -pad * 2, 0, big)
 		spaced.Padding = UDim.new(0, if small then 6 else 12)
-		number.TextSize, owned.TextSize = big, if small then 10 else 17
-		local press = if small then 26 else 48
+		number.TextSize, owned.TextSize = big, if small then 10 else 14
+		local press = if small then 26 else 40
 		cases.frame.Position, cases.frame.Size = UDim2.new(0, pad, 1, -pad - press), UDim2.new(1, -pad * 2, 0, press)
-		cases.label.TextSize = if small then 12 else 20
+		cases.label.TextSize = if small then 12 else 15
 		local from = pad * 0.7 + big + (if small then 6 else 16)
-		shares.Position, shares.Size = offset(pad, from), UDim2.new(1, -pad * 2, 0, if small then 5 else 12)
-		from += if small then 9 else 24
+		shares.Position, shares.Size = offset(pad, from), UDim2.new(1, -pad * 2, 0, if small then 5 else 6)
+		from += if small then 9 else 18
 		local step = math.min((room - pad - press - from - 4) / #rows, 40)
 		for i, row in rows do
 			row.frame.Position, row.frame.Size = offset(pad, from + (i - 1) * step), UDim2.new(1, -pad * 2, 0, step)
-			row.name.TextSize, row.count.TextSize = if small then 10 else 17, if small then 10 else 17
+			row.name.TextSize, row.count.TextSize = if small then 10 else 14, if small then 10 else 14
 		end
 	end
 

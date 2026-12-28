@@ -17,7 +17,8 @@ local function look(info: any, small: boolean): string
 end
 
 function Section.new(name: string, order: number, empty: string?)
-	local heading = Kit.heading(name, 15)
+	local heading = Kit.heading(name, 15);
+	(heading:FindFirstChild("Words") :: TextLabel).TextColor3 = Kit.Soft
 	local count = Kit.text(15, { Name = "Count", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right })
 	local title = Kit.holder("Title", { heading, count })
 	local nobody = Kit.text(14, {
@@ -72,9 +73,9 @@ function Section.new(name: string, order: number, empty: string?)
 	end
 	function self.fit(compact: boolean)
 		small = compact
-		local size = if small then 11 else 15;
-		(heading:FindFirstChild("Words") :: TextLabel).TextSize, count.TextSize, nobody.TextSize = size, size, if small then 10 else 14
-		title.Size = UDim2.new(1, 0, 0, if small then 20 else 32)
+		local size = if small then 11 else 13;
+		(heading:FindFirstChild("Words") :: TextLabel).TextSize, count.TextSize, nobody.TextSize = size, size, if small then 10 else 13
+		title.Size = UDim2.new(1, 0, 0, if small then 20 else 28)
 		heading.Size = UDim2.fromOffset(0, if small then 15 else 24)
 		count.Size = UDim2.new(1, 0, 0, if small then 15 else 24)
 		layout.Padding = UDim.new(0, if small then 4 else 6)

@@ -20,7 +20,7 @@ local New = require(script.Parent.Parent.New)
 
 local Sidebar = {}
 
-Sidebar.WIDTH, Sidebar.SMALL = 394, 276
+Sidebar.WIDTH, Sidebar.SMALL = 372, 260
 local NEAR = 34 -- the mouse this close to the edge opens it
 local AWAY = 28 -- and this far outside the open panel closes it
 local OPEN_AFTER, CLOSE_AFTER = 0.06, 0.22 -- seconds it has to be there first
@@ -47,20 +47,19 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 	}
 	self.content = content
 	local header = Kit.header()
-	header.title.Text = "Friends"
-	header.frame.BackgroundTransparency = 0.1
-	local corner, cross = Kit.close(36)
+	header.title.Text = "FRIENDS"
+	local corner, cross = Kit.close(28)
 	corner.Parent = header.frame
 	Button.animate(cross)
-	local body = Kit.panel({ Name = "Window", BackgroundTransparency = 0.1, content }, 0.24)
+	local body = Kit.panel({ Name = "Window", BackgroundColor3 = Color3.fromRGB(10, 11, 14), BackgroundTransparency = 0.03, content })
 	local panel = Kit.holder("Sidebar", {
 		Active = true,
 		Position = UDim2.fromScale(1, 0),
 		Visible = false, -- so a gamepad can't get to it while it is closed
 		ZIndex = 2,
 		Parent = gui,
-		header.frame,
 		body,
+		header.frame,
 	})
 
 	local label = Kit.text(12, {
@@ -196,16 +195,16 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 	function self.shape(top: number, shown: number, railed: boolean, zoom: number, small: boolean)
 		scale = zoom
 		local inset = if small then 10 else 22
-		width, edge = (if small then Sidebar.SMALL else Sidebar.WIDTH) + inset * 2 + 8, if small then 8 else 24
-		local tall, gap = if small then 34 else 60, if small then 6 else 10
+		width, edge = (if small then Sidebar.SMALL else Sidebar.WIDTH) + inset * 2 + 8, 0
+		local tall = if small then 34 else 64
 		panel.Position = UDim2.new(1, 0, 0, top)
-		panel.Size = UDim2.new(0, width, 1, -top - (if small then 8 else 28))
-		header.frame.Size = UDim2.new(1, 0, 0, tall)
+		panel.Size = UDim2.new(0, width, 1, -top)
+		header.frame.Position, header.frame.Size = UDim2.fromOffset(inset, 0), UDim2.new(1, -inset * 2, 0, tall)
 		header.fit(tall, small, false)
-		local size = if small then 22 else 36
-		corner.Size, corner.Position = UDim2.fromOffset(size, size), UDim2.new(1, -size - (if small then 8 else 24), 0, (tall - size) / 2)
-		body.Position, body.Size = UDim2.fromOffset(0, tall + gap), UDim2.new(1, 0, 1, -tall - gap)
-		content.Position, content.Size = UDim2.fromOffset(inset, if small then 8 else 20), UDim2.new(1, -inset - 4, 1, if small then -12 else -28)
+		local size = if small then 22 else 28
+		corner.Size, corner.Position = UDim2.fromOffset(size, size), UDim2.new(1, -size, 0, (tall - size) / 2)
+		body.Size = UDim2.fromScale(1, 1)
+		content.Position, content.Size = UDim2.fromOffset(inset, tall + 4), UDim2.new(1, -inset - 4, 1, -tall - 12)
 		padding.PaddingRight = UDim.new(0, inset + 4)
 		layout.Padding = UDim.new(0, if small then 10 else 16)
 		strip.Position, strip.Size = UDim2.new(1, 0, 0, top), UDim2.new(0, shown, 1, -top)

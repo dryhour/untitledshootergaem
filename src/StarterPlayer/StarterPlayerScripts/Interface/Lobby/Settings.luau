@@ -282,9 +282,9 @@ local shade: TextButton, box: Frame
 local function paint()
 	for _, button in buttons do
 		local on = button.id == picked
-		button.under.Visible = on
-		button.label.TextColor3 = if on then Parts.White else Kit.Soft
-		button.button.BackgroundTransparency = if on then 0.1 else 0.55
+		button.edge.Enabled = not on
+		button.label.TextColor3 = if on then Parts.Black else Parts.White
+		button.button.BackgroundColor3, button.button.BackgroundTransparency = if on then Parts.White else Kit.Night, if on then 0 else 0.4
 	end
 	local own = picked == "KEYBINDS" or picked == "CROSSHAIR"
 	list.Visible = not own
@@ -340,25 +340,24 @@ end
 
 local function layout()
 	local small, inside = Stage.small, Stage.inside
-	local wide = if small then 128 else 330
+	local wide = if small then 128 else 300
 	local gap = if small then 3 else 8
 	local count = #buttons
-	local each = math.min((inside.height - gap * (count - 1)) / count, 64)
+	local each = math.min((inside.height - gap * (count - 1)) / count, 52)
 	for index, button in buttons do
 		button.frame.Position, button.frame.Size = offset(0, math.floor((index - 1) * (each + gap))), offset(wide, math.floor(each))
-		button.label.TextSize = if small then 11 else 18
-		button.label.Position = offset(if small then 10 else 22, 0)
-		button.under.Size = UDim2.new(0.6, 0, 0, if small then 2 else 3)
+		button.label.TextSize = if small then 11 else 16
+		button.label.Position = offset(if small then 10 else 20, 0)
 	end
 	local panel = list.Parent :: Frame
-	local edge = if small then 12 else 40
-	local width, height = inside.width - wide - (if small then 10 else 28), inside.height
+	local edge = if small then 12 else 28
+	local width, height = if small then inside.width - wide - 10 else math.min(inside.width - wide - 28, 1200), inside.height
 	panel.Position, panel.Size = offset(wide + (if small then 10 else 28), 0), offset(width, height)
 	local room = width - edge * 2
-	local top = if small then 8 else 26
+	local top = if small then 8 else 22
 
 	list.Position, list.Size = offset(edge, top), offset(room + edge - 6, height - top * 2)
-	local row = if small then 30 else 58
+	local row = if small then 30 else 52
 	local y = 0
 	for _, part in parts do
 		part.y = y
@@ -366,10 +365,10 @@ local function layout()
 		words.TextSize = if small then 13 else 20
 		part.heading.Position, part.heading.Size = offset(0, y), offset(0, if small then 17 else 28)
 		if part.note then
-			part.note.TextSize = if small then 9 else 14
+			part.note.TextSize = if small then 9 else 12
 			part.note.Position, part.note.Size = offset(0, y), offset(room, if small then 17 else 28)
 		end
-		y += if small then 24 else 44
+		y += if small then 24 else 36
 		for _, entry in part.entries do
 			entry.row.fit(y, room, row, small)
 			y += row
@@ -383,10 +382,10 @@ local function layout()
 	keys.fit(room, height - top * 2, small)
 
 	cross.Position, cross.Size = offset(edge, top), offset(room, height - top * 2)
-	local press = if small then 36 else 62
-	edit.frame.Position, edit.frame.Size = UDim2.new(0, 0, 1, -press), UDim2.new(1, 0, 0, press)
-	edit.label.TextSize = if small then 14 else 22;
-	(cross:FindFirstChild("Preview") :: Frame).Size = UDim2.new(1, 0, 1, -press - (if small then 8 else 18))
+	local press = if small then 36 else 46
+	edit.frame.Position, edit.frame.Size = if small then UDim2.new(0, 0, 1, -press) else offset(0, 396), if small then UDim2.new(1, 0, 0, press) else offset(260, press)
+	edit.label.TextSize = if small then 14 else 16;
+	(cross:FindFirstChild("Preview") :: Frame).Size = if small then UDim2.new(1, 0, 1, -press - 8) else UDim2.new(1, 0, 0, 380)
 	lookZoom.Scale = 1 / Stage.scale -- as big as it is in a match
 	pick(picked)
 end
@@ -450,7 +449,7 @@ function Settings.build(): Frame
 	keys = KeyList.new(saveKeybinds)
 	look = CrosshairView.new()
 	lookZoom = New "UIScale" {}
-	edit = Kit.button("EDIT CROSSHAIR", true, 22)
+	edit = Kit.button("EDIT CROSSHAIR", true, 19)
 	Button.animate(edit.button)
 	cross = Kit.holder("Crosshair", {
 		New "Frame" {
@@ -479,14 +478,14 @@ function Settings.build(): Frame
 	table.insert(names, "CROSSHAIR")
 	for _, name in names do
 		local label = Kit.text(18, { Name = "Label", Text = name })
-		local under = New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), Visible = false }
-		local place, button = Kit.pressable(name, { BackgroundTransparency = 0.55, label, under })
+		local edge = Kit.line(0.8)
+		local place, button = Kit.pressable(name, { label, edge })
 		place.Parent = left
 		Button.animate(button)
 		button.Activated:Connect(function()
 			pick(name)
 		end)
-		table.insert(buttons, { id = name, frame = place, button = button, label = label, under = under })
+		table.insert(buttons, { id = name, frame = place, button = button, label = label, edge = edge })
 	end
 	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 		if going or not list.Visible then
@@ -508,7 +507,7 @@ function Settings.build(): Frame
 	local root = Kit.holder("Root", {
 		zoom,
 		left,
-		New "Frame" { Name = "Panel", BackgroundColor3 = Parts.Black, BackgroundTransparency = 0.5, list, keys.frame, cross },
+		Kit.panel({ Name = "Panel", list, keys.frame, cross }),
 	})
 	local frame = Kit.holder("SettingsPage", { Visible = false, root })
 	page = frame

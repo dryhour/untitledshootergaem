@@ -87,14 +87,13 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 	local light = Kit.holder("Light", { AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.47), Size = UDim2.fromScale(1.9, 1.9), ZIndex = 1, Parent = cover, Parts.aspect() })
 	local glow = New "ImageLabel" { Name = "Glow", Image = GLOW, ImageColor3 = color, ImageTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.5, 0.5), Parent = light }
 	local rays = New "ImageLabel" { Name = "Rays", Image = Pictures.Rays, ImageColor3 = color:Lerp(Parts.White, 0.25), ImageTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = light }
-	Kit.marks(if small then 14 else 34, true).Parent = cover
 
 	local view = WeaponView.new(1.7, { AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.49), Size = UDim2.fromScale(0.62, 0.46), ZIndex = 3, Parent = cover })
 	view.set(shown)
 	local scale = New "UIScale" { Scale = 0.4, Parent = view.frame }
 
 	-- its name over it
-	local big, line = if small then 27 else 60, if small then 15 else 30
+	local big, line = if small then 27 else 72, if small then 15 else 24
 	local top = if small then 14 else 60
 	local text = New "CanvasGroup" {
 		Name = "Text",
@@ -116,7 +115,6 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 		BackgroundTransparency = 0.35,
 		Parent = text,
 		New "UIGradient" { Transparency = fade },
-		Kit.checks(0.85, New "UIGradient" { Transparency = fade }),
 		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, if small then 2 else 3), New "UIGradient" { Transparency = fade } },
 	}
 	local function words(size: number, y: number, what: string, tint: Color3)
@@ -129,7 +127,7 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 	words(less, big * 1.5 + line * 1.8 + less * 1.4, if info.have > 1 then `YOU NOW HAVE {info.have}` else "NEW", if info.have > 1 then Kit.Soft else Kit.Good)
 
 	-- and what to do with it
-	local high = if small then 36 else 72
+	local high = if small then 36 else 62
 	local buttons = Kit.holder("Buttons", {
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, if small then -34 else -106),
@@ -155,7 +153,7 @@ local function reveal(cover: GuiObject, info: any, layer: any)
 		Parent = cover,
 	})
 	local function add(order: number, what: string, solid: boolean, wide: number): any
-		local button = Kit.button(what, solid, if small then 14 elseif solid then 26 else 20)
+		local button = Kit.button(what, solid, if small then 14 elseif solid then 20 else 17)
 		button.frame.Size = UDim2.new(0, if small then wide * 0.52 else wide, 1, 0)
 		button.frame.LayoutOrder = order
 		button.frame.Parent = buttons

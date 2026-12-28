@@ -1,6 +1,6 @@
--- The pieces the menu's screens are made of (Interface/Lobby), in the look of the game's own UI: the Armory's window, the
--- shop cards' checkered footer, the round bar's corner marks and the prompts' bars. Sizes are in pixels of a screen 1080
--- high: Lobby/Stage scales all of it.
+-- The pieces the menu's screens are made of (Interface/Lobby): pictures and dark see-through cards with a thin line round
+-- them, white where something is picked, and grey steel behind weapons and agents. Sizes are in the pixels of Lobby/Stage,
+-- which scales all of it.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local New = require(script.Parent.Parent.New)
@@ -15,7 +15,9 @@ Kit.Soft = Color3.fromRGB(154, 158, 166) -- text that matters less
 Kit.Good = Color3.fromRGB(80, 220, 150)
 Kit.Bad = Color3.fromRGB(255, 96, 96)
 Kit.Rim = Color3.fromRGB(150, 154, 162) -- the outer one of a double frame
-Kit.Bar, Kit.Diamond = Color3.fromRGB(20, 22, 26), Color3.fromRGB(34, 37, 43)
+Kit.Bar, Kit.Diamond = Color3.fromRGB(12, 13, 16), Color3.fromRGB(34, 37, 43)
+Kit.Night = Color3.fromRGB(6, 7, 9) -- panels
+Kit.Faint = 0.66 -- how see-through the line round a card is while it isn't picked
 
 -- 14,250
 function Kit.comma(number: number): string
@@ -37,28 +39,49 @@ function Kit.text(size: number, spec: { [any]: any }): TextLabel
 	return Parts.shopText(size, spec)
 end
 
--- The fine checks over a footer or a bar. `gradient` says where, if not everywhere.
-function Kit.checks(transparency: number, gradient: UIGradient?): ImageLabel
-	local checks = Parts.dots(offset(8, 8), transparency, gradient or New "UIGradient" {})
-	checks.Name = "Checks" -- (a Texture is what a button shows only while hovered)
-	return checks
+-- The words that can be read on a colour: black, or white on a dark one.
+function Kit.on(color: Color3): Color3
+	return if color.R * 0.3 + color.G * 0.59 + color.B * 0.11 > 0.5 then Parts.Black else Parts.White
 end
 
--- The marks in the corners: the top two, or all four with `all`.
-function Kit.marks(inset: number, all: boolean?): Frame
+-- The thin line round something, inside its edge.
+function Kit.line(transparency: number, thickness: number?): UIStroke
+	return New "UIStroke" {
+		Name = "Line",
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		LineJoinMode = Enum.LineJoinMode.Miter,
+		Color = Parts.White,
+		Transparency = transparency,
+		Thickness = thickness or 1.5, -- (thinner, and a small screen loses some of its sides)
+	}
+end
+
+-- The small marks in a card's top corners.
+function Kit.marks(inset: number): Frame
 	local marks = Kit.holder("Marks", { Position = offset(inset, inset), Size = UDim2.new(1, -inset * 2, 1, -inset * 2), ZIndex = 4 })
-	for _, corner in if all then { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } } else { { 0, 0 }, { 1, 0 } } do
-		for _, size in { offset(14, 2), offset(2, 14) } do
-			New "Frame" {
-				AnchorPoint = Vector2.new(corner[1], corner[2]),
-				Position = scale(corner[1], corner[2]),
-				Size = size,
-				BackgroundTransparency = 0.35,
-				Parent = marks,
-			}
+	for side = 0, 1 do
+		for _, size in { offset(13, 2), offset(2, 13) } do
+			New "Frame" { AnchorPoint = Vector2.new(side, 0), Position = scale(side, 0), Size = size, BackgroundTransparency = 0.3, Parent = marks }
 		end
 	end
 	return marks
+end
+
+-- The dark that rises from the foot of a picture, for the words on it: from `top` (0 to 1, down) to the bottom.
+function Kit.rise(top: number, most: number): Frame
+	return New "Frame" {
+		Name = "Rise",
+		Size = scale(1, 1),
+		BackgroundColor3 = Kit.Night,
+		ZIndex = 3,
+		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 1, top, 1, 1, 1 - most) },
+	}
+end
+
+-- What is behind a weapon: steel, lighter at the top. For something white.
+function Kit.steel(): UIGradient
+	return New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(84, 91, 103), Color3.fromRGB(30, 33, 39)) }
 end
 
 -- A square with a number or a sign in it.
@@ -67,9 +90,9 @@ function Kit.square(size: number, text: string, spec: { [any]: any }): (Frame, T
 	spec.Name = spec.Name or "Square"
 	spec.Size = offset(size, size)
 	spec.BackgroundColor3 = Parts.Black
-	spec.BackgroundTransparency = 0.5
+	spec.BackgroundTransparency = spec.BackgroundTransparency or 0.5
 	table.insert(spec, label)
-	table.insert(spec, New "UIStroke" { Color = Parts.White, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter, BorderStrokePosition = Enum.BorderStrokePosition.Inner })
+	table.insert(spec, Kit.line(0.3))
 	return New "Frame" (spec), label
 end
 
@@ -88,51 +111,30 @@ function Kit.bar(spec: { [any]: any })
 	}
 end
 
-local function corners(topRight: number, bottomLeft: number): UICorner
-	return New "UICorner" {
-		TopLeftRadius = UDim.new(0, 0),
-		TopRightRadius = UDim.new(0, topRight),
-		BottomLeftRadius = UDim.new(0, bottomLeft),
-		BottomRightRadius = UDim.new(0, 0),
-	}
-end
-
--- The white line that fades away from a round corner.
-local function edge(rotation: number, far: number): UIStroke
-	return New "UIStroke" {
-		BorderStrokePosition = Enum.BorderStrokePosition.Center,
-		Color = Parts.White,
-		Thickness = 3.5,
-		New "UIGradient" { Rotation = rotation, Transparency = Parts.fade(0, 0, far, 1, 1, 1) },
-	}
-end
-
 -- A window's header: what the page is, a note on the right, and a button to go back that comes and goes.
--- header.fit(height, small, back): `back` says whether that button is there.
+-- header.fit(height, small, back): `back` says whether that button is there. With words in header.crumb, they are over
+-- the title: the way here.
 function Kit.header()
-	local title = Kit.text(38, { Name = "Title", Position = offset(24, 0), Size = UDim2.new(0.6, 0, 1, 0) })
-	local note = Kit.text(26, { Name = "Note", TextTransparency = 0.4, TextXAlignment = Enum.TextXAlignment.Right, Position = scale(0.4, 0), Size = UDim2.new(0.6, -26, 1, 0) })
+	local title = Kit.text(32, { Name = "Title", Size = UDim2.new(0.6, 0, 1, 0) })
+	local crumb = Kit.text(14, { Name = "Crumb", TextColor3 = Kit.Soft, Size = UDim2.new(0.6, 0, 0, 18) })
+	local note = Kit.text(17, { Name = "Note", TextTransparency = 0.4, TextXAlignment = Enum.TextXAlignment.Right, Position = scale(0.4, 0), Size = scale(0.6, 1) })
 	local arrow = Kit.text(26, { Name = "Arrow", Text = "‹", TextXAlignment = Enum.TextXAlignment.Center })
-	local back, button = Kit.pressable("Back", { BackgroundColor3 = Parts.White, BackgroundTransparency = 0.82, arrow })
+	local back, button = Kit.pressable("Back", { BackgroundTransparency = 0.5, arrow, Kit.line(0.55) })
 	back.Visible = false
-	local frame: Frame = New "Frame" {
-		Name = "Header",
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.3,
-		corners(22, 0),
-		edge(165, 0.22),
-		title,
-		note,
-		back,
-	}
+	local frame = Kit.holder("Header", { title, crumb, note, back })
 	local function fit(height: number, small: boolean, on: boolean)
-		local size, from = if small then 26 else 40, if small then 8 else 24
+		local two = crumb.Text ~= "" and not small
+		local size = if small then 26 elseif two then 46 else 34
 		back.Visible = on
-		back.Size, back.Position = offset(size, size), offset(from, (height - size) / 2)
-		title.Position = offset(if on then from + size + (if small then 10 else 16) else 24, 0)
-		title.TextSize, note.TextSize, arrow.TextSize = if small then 23 else 38, if small then 17 else 26, if small then 20 else 30
+		back.Size, back.Position = offset(size, size), offset(0, (height - size) / 2)
+		local x = if on then size + (if small then 10 else 16) else 0
+		crumb.Visible = two
+		crumb.Position = offset(x, if title.Text == "" then (height - 18) / 2 else 0)
+		title.Position, title.Size = offset(x, if two then 20 else 0), UDim2.new(0.6, 0, 1, if two then -20 else 0)
+		title.TextSize = if small then 20 elseif two then (if on then 34 else 42) else 26
+		note.TextSize, arrow.TextSize = if small then 13 else 16, if small then 20 else 28
 	end
-	return { frame = frame, title = title, note = note, back = button, fit = fit }
+	return { frame = frame, title = title, crumb = crumb, note = note, back = button, fit = fit }
 end
 
 -- A box to type in.
@@ -148,9 +150,9 @@ function Kit.search(words: string, spec: { [any]: any }): TextBox
 	spec.TextXAlignment = Enum.TextXAlignment.Left
 	spec.TextTruncate = Enum.TextTruncate.AtEnd
 	spec.BackgroundColor3 = Parts.Black
-	spec.BackgroundTransparency = 0.4
+	spec.BackgroundTransparency = 0.5
 	table.insert(spec, New "UIPadding" { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 10) })
-	table.insert(spec, New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Parts.White, Transparency = 0.8, LineJoinMode = Enum.LineJoinMode.Miter })
+	table.insert(spec, Kit.line(0.72))
 	return New "TextBox" (spec)
 end
 
@@ -164,43 +166,32 @@ function Kit.wash(color: Color3, most: number): Frame
 	}
 end
 
--- A small title with a line under it.
+-- A small title over a part of a page.
 function Kit.heading(words: string, size: number): Frame
 	return Kit.holder("Heading", {
 		AutomaticSize = Enum.AutomaticSize.X,
 		Kit.text(size, { Name = "Words", Text = words, Size = scale(0, 1), AutomaticSize = Enum.AutomaticSize.X }),
-		New "Frame" { Name = "Under", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 2), Size = UDim2.new(0, size * 2.4, 0, 2) },
 	})
 end
 
--- The dotted panel, with one round corner. `far`: how far along it the white line reaches.
-function Kit.panel(spec: { [any]: any }, far: number?): Frame
-	spec.BackgroundColor3 = Parts.Black
-	spec.BackgroundTransparency = spec.BackgroundTransparency or 0.55
-	table.insert(spec, corners(0, 24))
-	table.insert(spec, edge(-31, far or 0.18))
-	local dots = Parts.dots(offset(26, 26), 0.72, New "UIGradient" { Rotation = 56, Transparency = Parts.fade(0, 0, 0.5, 1, 1, 0.3) })
-	dots.Image = "rbxassetid://79037645246152"
-	dots.ZIndex = 0
-	corners(0, 24).Parent = dots
-	table.insert(spec, dots)
+-- A dark panel with a line round it.
+function Kit.panel(spec: { [any]: any }): Frame
+	spec.BackgroundColor3 = spec.BackgroundColor3 or Kit.Night
+	spec.BackgroundTransparency = spec.BackgroundTransparency or 0.36
+	table.insert(spec, Kit.line(0.8))
 	return New "Frame" (spec)
 end
 
--- The checkered strip along the bottom of a card.
+-- The darker strip along the bottom of a card, for its name.
 function Kit.foot(height: number): Frame
 	return New "Frame" {
 		Name = "Foot",
 		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = Kit.Bar,
+		BackgroundTransparency = 0.15,
 		Position = scale(0, 1),
 		Size = UDim2.new(1, 0, 0, height),
 		ZIndex = 3,
-		New "UIGradient" {
-			Rotation = 90,
-			Color = ColorSequence.new(Color3.fromRGB(70, 73, 80), Color3.fromRGB(18, 19, 22)),
-			Transparency = NumberSequence.new(0.14, 0.08),
-		},
-		Kit.checks(0.86),
 	}
 end
 
@@ -212,7 +203,7 @@ function Kit.rim(thickness: number): (Frame, UIStroke)
 		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
 		LineJoinMode = Enum.LineJoinMode.Miter,
 		Color = Parts.Line,
-		Transparency = 0.5,
+		Transparency = Kit.Faint,
 		Thickness = thickness,
 	}
 	return Kit.holder("Edge", { Size = scale(1, 1), ZIndex = 5, line }), line
@@ -231,30 +222,16 @@ function Kit.pressable(name: string, spec: { [any]: any }): (Frame, TextButton)
 	return Kit.holder(name .. "Place", { button }), button
 end
 
--- A button with words on it: white for the main thing to do, or dark with a bar down each side.
+-- A button with words on it: white for the main thing to do, or dark with a line round it.
 function Kit.button(words: string, solid: boolean, size: number)
-	local label = Kit.text(size, {
-		Name = "Label",
-		Text = words,
-		TextColor3 = if solid then Parts.Black else Parts.White,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	local place, button = Kit.pressable("Button", {
-		BackgroundColor3 = if solid then Parts.White else Parts.Black,
-		BackgroundTransparency = if solid then 0 else 0.4,
-		label,
-	})
-	local sides = {}
-	for _, side in { 0, 1 } do
-		table.insert(sides, New "Frame" { Name = "Side", AnchorPoint = Vector2.new(side, 0), Position = scale(side, 0), Size = UDim2.new(0, 4, 1, 0), Visible = not solid, Parent = button })
-	end
+	local label = Kit.text(size, { Name = "Label", Text = words, TextXAlignment = Enum.TextXAlignment.Center })
+	local edge = Kit.line(0.55)
+	local place, button = Kit.pressable("Button", { label, edge })
 	local function look(on: boolean) -- white, or dark
-		button.BackgroundColor3, button.BackgroundTransparency = if on then Parts.White else Parts.Black, if on then 0 else 0.4
-		label.TextColor3 = if on then Parts.Black else Parts.White
-		for _, side in sides do
-			side.Visible = not on
-		end
+		button.BackgroundColor3, button.BackgroundTransparency = if on then Parts.White else Parts.Black, if on then 0 else 0.5
+		label.TextColor3, edge.Enabled = if on then Parts.Black else Parts.White, not on
 	end
+	look(solid)
 	return { frame = place, button = button, label = label, look = look }
 end
 
@@ -262,8 +239,8 @@ end
 function Kit.close(size: number): (Frame, TextButton)
 	local place, button = Kit.pressable("Close", {
 		BackgroundTransparency = 0.5,
+		Kit.line(0.55),
 		Kit.text(math.round(size * 0.75), { Text = "×", TextXAlignment = Enum.TextXAlignment.Center }),
-		New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Parts.White, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter },
 	})
 	place.Size = offset(size, size)
 	button.SelectionOrder = 2 -- a controller starts on what is in the window
@@ -287,11 +264,10 @@ function Kit.diamond(small: string, big: string)
 	}
 end
 
--- A picture with corner marks (`mark` long): someone's head, with a line under it for whether they are there.
-function Kit.head(id: number, size: number, tone: Color3?, mark: number?): Frame
-	local long = mark or 16
+-- A picture of someone's head, with a small square in its corner for whether they are there.
+function Kit.head(id: number, size: number, tone: Color3?): Frame
 	local head = Kit.holder("Head", {
-		Size = offset(size, size + 9),
+		Size = offset(size, size),
 		New "ImageLabel" {
 			Name = "Picture",
 			Image = `rbxthumb://type=AvatarHeadShot&id={math.max(id, 1)}&w=150&h=150`,
@@ -300,14 +276,18 @@ function Kit.head(id: number, size: number, tone: Color3?, mark: number?): Frame
 			Size = offset(size, size),
 		},
 	})
-	for _, corner in { 0, 1 } do
-		local at = if corner == 0 then offset(size + 4, -4) else offset(-4, size + 4)
-		for _, line in { offset(long, 3), offset(3, long) } do
-			New "Frame" { Name = "Mark", AnchorPoint = Vector2.new(1 - corner, corner), Position = at, Size = line, Parent = head }
-		end
-	end
 	if tone then
-		New "Frame" { Name = "Tone", BackgroundColor3 = tone, Position = offset(0, size + 7), Size = offset(size, 5), Parent = head }
+		local dot = math.max(math.round(size * 0.24), 7)
+		New "Frame" {
+			Name = "Tone",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = tone,
+			Position = UDim2.new(1, -1, 1, -1),
+			Size = offset(dot, dot),
+			ZIndex = 2,
+			Parent = head,
+			New "UIStroke" { Color = Kit.Night, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter },
+		}
 	end
 	return head
 end
