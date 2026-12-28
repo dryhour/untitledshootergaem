@@ -1,6 +1,7 @@
 -- Moving between the menu's pages with the bar along the top (Stage), and the points and the level on it.
 local Players = game:GetService("Players")
 
+local Career = require(script.Parent.Career)
 local Crates = require(script.Parent.Crates) :: any
 local Home = require(script.Parent.Home)
 local Market = require(script.Parent.Market)
@@ -11,14 +12,11 @@ local Social = require(script.Parent.Social)
 local Stage = require(script.Parent.Stage)
 local agents = script.Parent:FindFirstChild("Operators") -- (not everywhere yet)
 
-local components = script.Parent.Parent:WaitForChild("Components")
-local New = require(components:WaitForChild("New")) :: any
-
 local player = Players.LocalPlayer
 
 local Pages = {}
 
-local TITLES = { agents = "Agents", market = "Market", career = "Career" }
+local TITLES = { agents = "Agents" }
 local TABS = { locker = "skins", cases = "shop" } -- both are the crates' page
 
 local now = "home"
@@ -28,37 +26,13 @@ local function comma(number: number): string
 	return (text:gsub("^,", ""))
 end
 
--- The career's page: the panel that shows anyone's (Social) goes in `inside`.
-local function buildCareer(): (Frame, Frame)
-	local size = New "UIScale" {}
-	local inside = New "Frame" { Name = "Inside", BackgroundTransparency = 1, size }
-	local page = New "Frame" { Name = "CareerPage", BackgroundTransparency = 1, Visible = false, inside }
-	Stage.arranged(function()
-		size.Scale = Stage.scale
-		inside.Size = UDim2.fromScale(1 / Stage.scale, 1 / Stage.scale)
-	end)
-	New "ScreenGui" {
-		Name = "Career",
-		DisplayOrder = 1,
-		ResetOnSpawn = false,
-		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		Parent = player:WaitForChild("PlayerGui"),
-		page,
-	}
-	return page, inside
-end
-
 function Pages.start(_self)
 	local nav = Stage.nav
-	local pages: { [string]: GuiObject } = { home = Home.build(), play = Play.build(), market = Market.build(), cases = Crates.build() }
+	local pages: { [string]: GuiObject } = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), cases = Crates.build() }
 	pages.locker = pages.cases
-	local careerInside: Frame
-	pages.career, careerInside = buildCareer()
 	if agents then
 		pages.agents = (require(agents) :: any).build()
 	end
-	local closeCareer: (() -> ())? = nil
 	local note = ""
 
 	local function title()
@@ -68,6 +42,10 @@ function Pages.start(_self)
 			Stage.window(Play.title())
 		elseif TABS[now] then
 			Stage.window(Crates.title())
+		elseif now == "market" then
+			Stage.window(Market.title())
+		elseif now == "career" then
+			Stage.window(Career.title())
 		else
 			Stage.window(TITLES[now], note)
 		end
@@ -77,11 +55,6 @@ function Pages.start(_self)
 		if not pages[name] then
 			Stage.news("COMING SOON", 3)
 			return
-		end
-		if closeCareer then
-			local close = closeCareer
-			closeCareer = nil
-			close()
 		end
 		now = name
 		for _, page in pages do
@@ -94,15 +67,7 @@ function Pages.start(_self)
 			Play.choose(mode)
 		end
 		if name == "career" then
-			closeCareer = Social.careerIn(careerInside, function()
-				if closeCareer then -- closed by its own button
-					closeCareer = nil
-					show("home")
-				end
-			end)
-			if not closeCareer then
-				Stage.news("STILL LOADING, TRY AGAIN", 3)
-			end
+			Career.open()
 		end
 		nav.select(name)
 		title()
@@ -111,6 +76,11 @@ function Pages.start(_self)
 		if pages.cases.Visible then
 			now = if tab == "skins" then "locker" else "cases"
 			nav.select(now)
+			title()
+		end
+	end
+	Market.onTitle = function()
+		if now == "market" then
 			title()
 		end
 	end
@@ -127,6 +97,9 @@ function Pages.start(_self)
 			if name ~= "home" and name ~= "play" then
 				Stage.place(page)
 			end
+		end
+		if now == "career" then
+			title() -- a phone's is another width
 		end
 	end)
 	Queue.changed(function()
@@ -151,6 +124,8 @@ function Pages.start(_self)
 		local level, xp, max = data.AccountLevel.Value, data.AccountXP.Value, data.MaxAccountXP.Value
 		note = `{comma(data.SeigePoints.Value)} SP`
 		nav.points(note)
+		PointsShop.points(note)
+		Career.xp(xp, max)
 		Crates.points(data.SeigePoints.Value)
 		nav.level(level, xp / math.max(max, 1))
 		Home.level(level, xp, max, comma)

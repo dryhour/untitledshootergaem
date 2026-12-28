@@ -23,9 +23,8 @@ function Rail.new()
 		New "UIListLayout" { Padding = UDim.new(0, 15), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder },
 		New "UIPadding" { PaddingTop = UDim.new(0, 8) },
 	})
-	local grow = New "UIScale" {}
-	local frame = Kit.holder("Rail", { Size = UDim2.new(0, Rail.WIDTH, 1, 0), list, grow })
-	local rail = { frame = frame, scale = grow }
+	local frame = Kit.holder("Rail", { Size = UDim2.new(0, Rail.WIDTH, 1, 0), list })
+	local rail = { frame = frame }
 	local before = ""
 
 	function rail.set(now: any)

@@ -244,12 +244,29 @@ function Kit.button(words: string, solid: boolean, size: number)
 		BackgroundTransparency = if solid then 0 else 0.4,
 		label,
 	})
-	if not solid then
-		for _, side in { 0, 1 } do
-			New "Frame" { Name = "Side", AnchorPoint = Vector2.new(side, 0), Position = scale(side, 0), Size = UDim2.new(0, 4, 1, 0), Parent = button }
+	local sides = {}
+	for _, side in { 0, 1 } do
+		table.insert(sides, New "Frame" { Name = "Side", AnchorPoint = Vector2.new(side, 0), Position = scale(side, 0), Size = UDim2.new(0, 4, 1, 0), Visible = not solid, Parent = button })
+	end
+	local function look(on: boolean) -- white, or dark
+		button.BackgroundColor3, button.BackgroundTransparency = if on then Parts.White else Parts.Black, if on then 0 else 0.4
+		label.TextColor3 = if on then Parts.Black else Parts.White
+		for _, side in sides do
+			side.Visible = not on
 		end
 	end
-	return { frame = place, button = button, label = label }
+	return { frame = place, button = button, label = label, look = look }
+end
+
+-- The X in a window's corner.
+function Kit.close(size: number): (Frame, TextButton)
+	local place, button = Kit.pressable("Close", {
+		BackgroundTransparency = 0.5,
+		Kit.text(math.round(size * 0.75), { Text = "×", TextXAlignment = Enum.TextXAlignment.Center }),
+		New "UIStroke" { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, BorderStrokePosition = Enum.BorderStrokePosition.Inner, Color = Parts.White, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter },
+	})
+	place.Size = offset(size, size)
+	return place, button
 end
 
 -- The diamond in the middle of a bar, with a small line of text over a big one: put its four pieces in something square.
@@ -269,8 +286,9 @@ function Kit.diamond(small: string, big: string)
 	}
 end
 
--- A picture with corner marks: someone's head, with a line under it for whether they are there.
-function Kit.head(id: number, size: number, tone: Color3?): Frame
+-- A picture with corner marks (`mark` long): someone's head, with a line under it for whether they are there.
+function Kit.head(id: number, size: number, tone: Color3?, mark: number?): Frame
+	local long = mark or 16
 	local head = Kit.holder("Head", {
 		Size = offset(size, size + 9),
 		New "ImageLabel" {
@@ -283,7 +301,7 @@ function Kit.head(id: number, size: number, tone: Color3?): Frame
 	})
 	for _, corner in { 0, 1 } do
 		local at = if corner == 0 then offset(size + 4, -4) else offset(-4, size + 4)
-		for _, line in { offset(16, 3), offset(3, 16) } do
+		for _, line in { offset(long, 3), offset(3, long) } do
 			New "Frame" { Name = "Mark", AnchorPoint = Vector2.new(1 - corner, corner), Position = at, Size = line, Parent = head }
 		end
 	end

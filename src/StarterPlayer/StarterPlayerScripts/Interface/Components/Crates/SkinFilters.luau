@@ -1,7 +1,8 @@
 -- The bar over the player's skins that picks which are shown: by name, case, rarity and pack.
---   SkinFilters.new(props, layer, changed) -> { frame, fit(width, height, small), matches(id), active(), clear(), search(text),
---   words() }: `props` are the bar's own, `layer` is what a list of choices opens over, and changed() is called when what is
---   picked changes. `id` is a skin's (Skins). clear() leaves the words typed as they are; search() types others.
+--   SkinFilters.new(props, layer, changed, lists) -> { frame, fit(width, height, small), matches(id, more), active(), clear(),
+--   search(text), words(), picked(title) }: `props` are the bar's own, `layer` is what a list of choices opens over, and
+--   changed() is called when what is picked changes. `id` is a skin's (Skins). clear() leaves the words typed as they are;
+--   search() types others. The market has other `lists`, whose choices are also asked about `more`, a listing.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
@@ -14,30 +15,12 @@ local SkinFilters = {}
 local SEARCH = 0.31 -- of the bar's width: the box to type in. The lists share the rest
 local MOST = 8 -- choices seen at once: the rest are scrolled to
 
-type Choice = { name: string, color: Color3?, has: (number) -> boolean }
+type Choice = { name: string, color: Color3?, has: (number, any) -> boolean }
+type List = { title: string, all: string, list: { Choice } }
 
--- What there is to pick from in each list.
-local function choices(): { { title: string, all: string, list: { Choice } } }
-	local Shared = ReplicatedStorage.Shared
-	local Skins = require(Shared:WaitForChild("Skins")) :: any
-	local Rarities = require(Shared:WaitForChild("Rarities")) :: any
-	local Config = require(Shared:WaitForChild("CrateConfig")) :: any
-	local SkinPacks = require(Shared:WaitForChild("SkinPacks")) :: any
-
-	local cases: { Choice } = {}
-	for _, crate in Config.List do
-		local inside: { [number]: boolean } = {} -- by the skin in its first condition, as the crate has it
-		for _, reward in crate.Rewards do
-			inside[reward.Id] = true
-		end
-		table.insert(cases, {
-			name = crate.Name,
-			has = function(id)
-				return inside[Skins.inCondition(id, 1)] == true
-			end,
-		})
-	end
-
+function SkinFilters.rarities(): List
+	local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins")) :: any
+	local Rarities = require(ReplicatedStorage.Shared:WaitForChild("Rarities")) :: any
 	local rarities: { Choice } = {}
 	local order = {}
 	for key, rarity in Rarities do
@@ -52,6 +35,29 @@ local function choices(): { { title: string, all: string, list: { Choice } } }
 			color = each.rarity.Color,
 			has = function(id)
 				return Skins.All[id].Rarity == each.key
+			end,
+		})
+	end
+	return { title = "RARITY", all = "ALL RARITIES", list = rarities }
+end
+
+-- What there is to pick from in each list.
+local function choices(): { List }
+	local Shared = ReplicatedStorage.Shared
+	local Skins = require(Shared:WaitForChild("Skins")) :: any
+	local Config = require(Shared:WaitForChild("CrateConfig")) :: any
+	local SkinPacks = require(Shared:WaitForChild("SkinPacks")) :: any
+
+	local cases: { Choice } = {}
+	for _, crate in Config.List do
+		local inside: { [number]: boolean } = {} -- by the skin in its first condition, as the crate has it
+		for _, reward in crate.Rewards do
+			inside[reward.Id] = true
+		end
+		table.insert(cases, {
+			name = crate.Name,
+			has = function(id)
+				return inside[Skins.inCondition(id, 1)] == true
 			end,
 		})
 	end
@@ -82,12 +88,12 @@ local function choices(): { { title: string, all: string, list: { Choice } } }
 
 	return {
 		{ title = "CASE", all = "ALL CASES", list = cases },
-		{ title = "RARITY", all = "ALL RARITIES", list = rarities },
+		SkinFilters.rarities(),
 		{ title = "PACK", all = "ALL PACKS", list = packs },
 	}
 end
 
-function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: () -> ())
+function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: () -> (), lists: { List }?)
 	local Skins = require(ReplicatedStorage.Shared:WaitForChild("Skins")) :: any
 
 	local words: { string } = {} -- typed: a skin has to have them all
@@ -185,7 +191,7 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 	end
 
 	local places: { { place: Frame, label: TextLabel, arrow: TextLabel } } = {}
-	for _, each in choices() do
+	for _, each in lists or choices() do
 		local label = Kit.text(16, { Name = "Label", Text = each.all, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -36, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
 		local arrow = Kit.text(12, { Name = "Arrow", Text = "▼", TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -12, 1, 0) })
 		local place, button = Kit.pressable(each.title, {
@@ -248,7 +254,7 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 	end
 
 	-- Whether a skin is one of those picked. Its name has its condition and its weapon in it too.
-	local function matches(id: number): boolean
+	local function matches(id: number, more: any): boolean
 		local name = string.lower(Skins.All[id].Name)
 		for _, word in words do
 			if not string.find(name, word, 1, true) then
@@ -256,7 +262,7 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 			end
 		end
 		for _, choice in picked do
-			if not choice.has(id) then
+			if not choice.has(id, more) then
 				return false
 			end
 		end
@@ -272,6 +278,9 @@ function SkinFilters.new(props: { [string]: any }, layer: GuiObject, changed: ()
 		search = search,
 		words = function(): string
 			return box.Text
+		end,
+		picked = function(title: string): any
+			return picked[title]
 		end,
 	}
 end

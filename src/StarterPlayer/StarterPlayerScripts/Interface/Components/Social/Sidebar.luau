@@ -1,53 +1,70 @@
--- The bar on the right edge of the menu, and how it opens. Closed, only a strip with its name shows, or the `rail` it is given
--- (Menu/Rail) while shape() says how wide that is.
---   Mouse: it opens when the mouse comes near the edge and closes when it has left the bar. The area that keeps it open
+-- The friends panel on the right edge of the menu, and how it opens. Closed, only the `rail` it is given (Menu/Rail) shows, or
+-- on a phone, which has no room for that, a tab with its name.
+--   Mouse: it opens when the mouse comes near the edge and closes when it has left the panel. The area that keeps it open
 --     reaches further than the one that opens it, and both take a moment, so it doesn't flicker at the edge.
---   Touch: a wider tab is pressed to open it; pressing it again, or anywhere else, closes it.
+--   Touch: the tab is pressed to open it; pressing its X, or anywhere else, closes it.
 --   Gamepad: Y opens and closes it, B closes it.
--- Sidebar.new(gui), where `gui` is all of the screen, scaled by Parts.pixels, returns { content (put things in it), badge(text), isOpen(), hold(on) (stays as it is),
--- onMoved (called with whether it is open now, and how wide it is) }.
+-- Sidebar.new(gui, rail), where `gui` is all of the screen in the menu's pixels (Stage), returns { content (put things in it),
+-- badge(text), shape(...), open(), isOpen(), hold(on) (stays as it is), WIDTH and SMALL (of the content, and on a phone),
+-- onMoved (called with whether it is open now) }.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local New = require(script.Parent.Parent.New)
-local Parts = require(script.Parent.Parent.Parts)
-local Style = require(script.Parent.Parent.Crates.Style)
 
 local Sidebar = {}
 
-local TOP = 66 -- pixels taken by the bar along the top of the menu, until shape() says
-local WIDTH = 330
-local STRIP, TAB = 18, 40 -- how much shows when closed; wider for a finger. (The pages leave 20 free.)
+Sidebar.WIDTH, Sidebar.SMALL = 394, 276
 local NEAR = 34 -- the mouse this close to the edge opens it
-local AWAY = 28 -- and this far outside the open bar closes it
+local AWAY = 28 -- and this far outside the open panel closes it
 local OPEN_AFTER, CLOSE_AFTER = 0.06, 0.22 -- seconds it has to be there first
 local SLIDE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
-function Sidebar.new(gui: GuiObject, rail: GuiObject?)
+function Sidebar.new(gui: GuiObject, rail: GuiObject)
 	local open, held = false, false
 	local asked = false -- opened by a button elsewhere: it stays until the mouse has been in it
-	local top, wide = TOP, nil :: number?
-	local self = { onMoved = nil :: ((boolean, number) -> ())? }
+	local shut = false -- closed by its X: it stays until the mouse has left the edge
+	local width, edge, scale = 446, 24, 1
+	local self = { onMoved = nil :: ((boolean) -> ())? }
 
+	local padding = New "UIPadding" { PaddingBottom = UDim.new(0, 12) }
+	local layout = New "UIListLayout" { SortOrder = Enum.SortOrder.LayoutOrder }
 	local content = New "ScrollingFrame" {
 		Name = "Content",
-		Position = UDim2.fromOffset(14, 12),
-		Size = UDim2.new(1, -20, 1, -20),
 		BackgroundTransparency = 1,
-		ScrollBarThickness = 3,
+		ScrollBarThickness = 4,
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		Visible = false, -- so a gamepad can't get to it while it is closed
-		New "UIListLayout" { Padding = UDim.new(0, 16), SortOrder = Enum.SortOrder.LayoutOrder },
-		New "UIPadding" { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 12) },
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		layout,
+		padding,
 	}
 	self.content = content
-	local label = Style.text(11, {
+	local header = Kit.header()
+	header.title.Text = "Friends"
+	header.frame.BackgroundTransparency = 0.1
+	local corner, cross = Kit.close(36)
+	corner.Parent = header.frame
+	Button.animate(cross)
+	local body = Kit.panel({ Name = "Window", BackgroundTransparency = 0.1, content }, 0.24)
+	local panel = Kit.holder("Sidebar", {
+		Active = true,
+		Position = UDim2.fromScale(1, 0),
+		Visible = false, -- so a gamepad can't get to it while it is closed
+		ZIndex = 2,
+		Parent = gui,
+		header.frame,
+		body,
+	})
+
+	local label = Kit.text(12, {
 		Name = "Label",
-		Text = "SOCIAL",
 		Rotation = -90,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -58,15 +75,13 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 		Name = "Strip",
 		Text = "",
 		AutoButtonColor = false,
-		BackgroundTransparency = 1,
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		AnchorPoint = Vector2.new(1, 0),
 		Selectable = false, -- Y opens it
-		Size = UDim2.new(0, STRIP, 1, 0),
 		label,
+		rail,
+		Parent = gui,
 	}
-	if rail then
-		rail.Visible = false
-		rail.Parent = strip
-	end
 	local away = New "TextButton" { -- everywhere else, while it was opened by pressing
 		Name = "Away",
 		Text = "",
@@ -77,47 +92,19 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 		Visible = false,
 		Parent = gui,
 	}
-	local bar = Style.panel {
-		Name = "Sidebar",
-		Active = true,
-		Position = UDim2.new(1, -STRIP, 0, TOP),
-		Size = UDim2.new(0, WIDTH, 1, -TOP),
-		BackgroundTransparency = 0.45,
-		ZIndex = 2,
-		Parent = gui,
-		content,
-		strip,
-	}
 
 	local function byMouse(): boolean
 		return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 	end
 
-	local badge = ""
-	local function name()
-		local text = if badge == "" then "SOCIAL" else `SOCIAL  •  {badge}`
-		label.Text = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then `{text}  (Y)` else text
-	end
-
-	local function place()
-		name()
-		local shown = wide or if UserInputService.PreferredInput == Enum.PreferredInput.Touch then TAB else STRIP
-		label.Visible = wide == nil
-		if rail then
-			rail.Visible = wide ~= nil
+	local function place(slide: boolean)
+		local goal = UDim2.new(1, if open then -width - edge else 10, 0, panel.Position.Y.Offset)
+		if slide then
+			TweenService:Create(panel, SLIDE, { Position = goal }):Play()
+		else
+			panel.Position = goal
 		end
-		bar.Size = UDim2.new(0, WIDTH, 1, -top)
-		strip.Size = UDim2.new(0, shown, 1, 0)
-		TweenService:Create(bar, SLIDE, {
-			Position = UDim2.new(1, if open then -WIDTH else -shown, 0, top),
-			BackgroundTransparency = if open then 0.12 elseif wide then 1 else 0.45,
-		}):Play()
-		TweenService:Create(label, TweenInfo.new(0.15), { TextTransparency = if open then 1 else 0 }):Play()
 		away.Visible = open and (asked or not byMouse())
-		local line = bar:FindFirstChildOfClass("UIStroke")
-		if line then
-			line.Enabled = open or wide == nil
-		end
 		strip.Visible = not open
 	end
 
@@ -128,21 +115,21 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 		open = now
 		asked = asked and now
 		if open then
-			content.Visible = true
+			panel.Visible = true
 		else
 			task.delay(SLIDE.Time, function()
 				if not open then
-					content.Visible = false
+					panel.Visible = false
 				end
 			end)
 			local selected = GuiService.SelectedObject
-			if selected and selected:IsDescendantOf(bar) then
+			if selected and selected:IsDescendantOf(panel) then
 				GuiService.SelectedObject = nil
 			end
 		end
-		place()
+		place(true)
 		if self.onMoved then
-			self.onMoved(open, WIDTH)
+			self.onMoved(open)
 		end
 	end
 
@@ -152,7 +139,13 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 	away.Activated:Connect(function()
 		set(false)
 	end)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(place)
+	cross.Activated:Connect(function()
+		shut = true
+		set(false)
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		place(false)
+	end)
 
 	local mouse = Players.LocalPlayer:GetMouse()
 	local since = 0
@@ -162,15 +155,21 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 			return
 		end
 		local right = gui.AbsolutePosition.X + gui.AbsoluteSize.X
-		local top = bar.AbsolutePosition.Y
-		local reach = (if open then WIDTH + AWAY else NEAR) * Parts.pixels()
-		local there = mouse.X >= right - reach and mouse.Y >= top - (if open then AWAY else 0)
+		local top = strip.AbsolutePosition.Y
+		local reach = (if open then width + edge + AWAY else NEAR) * scale
+		local there = mouse.X >= right - reach and mouse.Y >= top - (if open then AWAY * scale else 0)
 		if asked then
 			if not there then
 				since = 0
 				return
 			end
 			asked, away.Visible = false, false
+		end
+		if shut then
+			if there then
+				return
+			end
+			shut = false
 		end
 		if there == open then
 			since = 0
@@ -210,16 +209,32 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 	end)
 	context.Parent = gui
 
-	-- What the strip says after its name.
+	-- What the tab says after its name.
 	function self.badge(text: string)
-		badge = text
-		name()
+		label.Text = if text == "" then "FRIENDS" else `FRIENDS  ·  {text}`
 	end
 
-	-- Where it starts, and how much of it shows while it is closed; without that, the strip.
-	function self.shape(newTop: number, newWide: number?)
-		top, wide = newTop, newWide
-		place()
+	-- Where it starts, how much shows while it is closed, whether that is the rail, how much the screen is scaled, and
+	-- whether it is a phone's.
+	function self.shape(top: number, shown: number, railed: boolean, zoom: number, small: boolean)
+		scale = zoom
+		local inset = if small then 10 else 22
+		width, edge = (if small then Sidebar.SMALL else Sidebar.WIDTH) + inset * 2 + 8, if small then 8 else 24
+		local tall, gap = if small then 34 else 60, if small then 6 else 10
+		panel.Position = UDim2.new(1, 0, 0, top)
+		panel.Size = UDim2.new(0, width, 1, -top - (if small then 8 else 28))
+		header.frame.Size = UDim2.new(1, 0, 0, tall)
+		header.fit(tall, small, false)
+		local size = if small then 22 else 36
+		corner.Size, corner.Position = UDim2.fromOffset(size, size), UDim2.new(1, -size - (if small then 8 else 24), 0, (tall - size) / 2)
+		body.Position, body.Size = UDim2.fromOffset(0, tall + gap), UDim2.new(1, 0, 1, -tall - gap)
+		content.Position, content.Size = UDim2.fromOffset(inset, if small then 8 else 20), UDim2.new(1, -inset - 4, 1, if small then -12 else -28)
+		padding.PaddingRight = UDim.new(0, inset + 4)
+		layout.Padding = UDim.new(0, if small then 10 else 16)
+		strip.Position, strip.Size = UDim2.new(1, 0, 0, top), UDim2.new(0, shown, 1, -top)
+		strip.BackgroundTransparency = if railed then 1 else 0.45
+		label.Visible, rail.Visible = not railed, railed
+		place(false)
 	end
 
 	function self.open()
@@ -238,7 +253,7 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 		held = on
 	end
 
-	place()
+	self.badge("")
 	return self
 end
 

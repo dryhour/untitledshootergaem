@@ -17,30 +17,45 @@ end
 
 local CareerStats = {}
 
--- { agent (their id), matches, wins, kills, deaths } of the one played most, in the matches that are kept, or nil.
-function CareerStats.most(modes: any): any
+-- The id in Agents of a name in the matches, or nil.
+function CareerStats.agent(name: string?): string?
+	return if name then ids[name] else nil
+end
+
+-- { agent (their id), matches, wins, kills, deaths } of each one played in the matches that are kept, the most first.
+function CareerStats.agents(modes: any): { any }
 	local by: { [string]: any } = {}
-	local best: any = nil
+	local list = {}
 	for _, mode in modes do
 		for _, match in mode.matches or {} do
 			local id = match.agent and ids[match.agent]
 			if not id then
 				continue -- (a gun game has none)
 			end
-			local own = by[id] or { agent = id, matches = 0, wins = 0, kills = 0, deaths = 0 }
-			by[id] = own
+			local own = by[id]
+			if not own then
+				own = { agent = id, matches = 0, wins = 0, kills = 0, deaths = 0 }
+				by[id] = own
+				table.insert(list, own)
+			end
 			own.matches += 1
 			own.wins += if match.result == "win" then 1 else 0
 			own.kills += match.kills or 0
 			own.deaths += match.deaths or 0
 		end
 	end
-	for _, own in by do
-		if not best or own.matches > best.matches or own.matches == best.matches and own.kills > best.kills then
-			best = own
+	table.sort(list, function(a, b)
+		if a.matches ~= b.matches then
+			return a.matches > b.matches
 		end
-	end
-	return best
+		return if a.kills ~= b.kills then a.kills > b.kills else a.agent < b.agent
+	end)
+	return list
+end
+
+-- The one played most, or nil.
+function CareerStats.most(modes: any): any
+	return CareerStats.agents(modes)[1]
 end
 
 function CareerStats.last(modes: any): any

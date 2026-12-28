@@ -37,6 +37,24 @@ local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame,
 local listeners: { () -> () } = {}
 local goBack: (() -> ())? = nil -- what the header's button does, while it has one
 local tall = 60 -- the header
+local full, deep = 1792, 844 -- the window at its widest, and how high it is
+local share = 1 -- of that width: a page may leave the world beside it
+local tabs: any, tabsRight = nil, false -- in the header (Tabs)
+
+-- The window and its header, as wide as the page wants them, and the tabs.
+local function shape()
+	local header, small = Stage.header, Stage.small
+	local wide = math.floor(full * share)
+	header.frame.Size, window.Size = UDim2.fromOffset(wide, tall), UDim2.fromOffset(wide, deep)
+	header.fit(tall, small, goBack ~= nil)
+	if tabs then
+		local high = if small then 26 else 44
+		local title = header.title
+		local width = tabs.fit(high, if small then 11 else 16)
+		local after = title.Position.X.Offset + #title.Text * title.TextSize * 0.53 + (if small then 14 else 34)
+		tabs.frame.Position = UDim2.fromOffset(math.floor(if tabsRight then wide - width - (if small then 10 else 16) else after), (tall - high) / 2)
+	end
+end
 
 local function arrange()
 	local screen = (gui :: ScreenGui).AbsoluteSize
@@ -63,12 +81,11 @@ local function arrange()
 	Stage.top = y
 	local header, wide = Stage.header, math.floor(Stage.width - edge - (if small then 52 else RAIL))
 	tall = if small then 36 else 60
-	header.frame.Position, header.frame.Size = UDim2.fromOffset(edge, y), UDim2.fromOffset(wide, tall)
-	header.fit(tall, small, goBack ~= nil)
+	header.frame.Position = UDim2.fromOffset(edge, y)
 	local from = y + tall + (if small then 6 else 10)
 	window.Position = UDim2.fromOffset(edge, from)
-	local deep = math.floor(Stage.height - from - (if small then 8 else 28))
-	window.Size = UDim2.fromOffset(wide, deep)
+	full, deep = wide, math.floor(Stage.height - from - (if small then 8 else 28))
+	shape()
 	local gap = if small then 10 else 24
 	Stage.inside = { x = edge + gap, y = from + gap, width = wide - gap * 2, height = deep - gap * 2 }
 
@@ -97,14 +114,26 @@ function Stage.place(page: GuiObject)
 end
 
 -- The window, with what it says over it; nil for the home page, which has none. With `back`, a button that does that.
-function Stage.window(title: string?, note: string?, back: (() -> ())?)
+-- `more` can have tabs (Tabs), and whether they are on the right; and a share of the width, to leave the world beside it.
+function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number? }?)
 	local on = title ~= nil
+	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
-	dark.Visible, side.Visible = on, not on
+	dark.Visible = on and share == 1
+	side.Visible = not dark.Visible
+	local new = more and more.tabs
+	if tabs and tabs ~= new then
+		tabs.frame.Visible = false
+	end
+	tabs, tabsRight = new, more ~= nil and more.right == true
+	if new then
+		new.frame.Visible = true
+		new.frame.Parent = Stage.header.frame
+	end
 	if title then
 		Stage.header.title.Text, Stage.header.note.Text = title, note or ""
 		goBack = back
-		Stage.header.fit(tall, Stage.small, back ~= nil)
+		shape()
 	end
 end
 
