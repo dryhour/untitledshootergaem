@@ -1,5 +1,5 @@
 -- The card on the home page with the agent you play most: their name, role and abilities, and how you do with them.
---   card.set(agent id, { matches, wins, kills, deaths }); card.fit(width, small)
+--   card.set(agent id, { matches, wins, kills, deaths }); card.button is all of it, and card.agent who is on it
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Agents = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Agents")) :: any
@@ -45,6 +45,13 @@ function MostPlayed.new()
 		}
 	end
 	local scale = New "UIScale" {}
+	local stroke = New "UIStroke" { Color = Parts.White, Transparency = 0.84, LineJoinMode = Enum.LineJoinMode.Miter }
+	local button: TextButton = New "TextButton" { Name = "Open", BackgroundTransparency = 1, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 6 }
+	for _, way in { "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost" } do
+		(button :: any)[way]:Connect(function()
+			stroke.Transparency = if way == "MouseEnter" or way == "SelectionGained" then 0 else 0.84
+		end)
+	end
 	local frame: Frame = New "Frame" {
 		Name = "MostPlayed",
 		AnchorPoint = Vector2.new(1, 1),
@@ -52,7 +59,7 @@ function MostPlayed.new()
 		BackgroundTransparency = 0.4,
 		Size = offset(470, 250),
 		Visible = false,
-		New "UIStroke" { Color = Parts.White, Transparency = 0.84, LineJoinMode = Enum.LineJoinMode.Miter },
+		stroke,
 		New "Frame" { Name = "Top", BackgroundTransparency = 0.4, Size = UDim2.new(1, 0, 0, 2) },
 		Kit.text(16, { Name = "Title", Text = "MOST PLAYED", TextColor3 = Kit.Soft, Position = offset(24, 20), Size = offset(200, 20) }),
 		name,
@@ -63,8 +70,9 @@ function MostPlayed.new()
 		boxes[3],
 		row,
 		scale,
+		button,
 	}
-	local card = { frame = frame, scale = scale }
+	local card = { frame = frame, scale = scale, button = button, agent = nil :: string? }
 
 	function card.set(id: string, stats: any)
 		local agent = Agents.All[id]
@@ -72,6 +80,7 @@ function MostPlayed.new()
 		if not frame.Visible then
 			return
 		end
+		card.agent = id
 		name.Text = string.upper(agent.Name)
 		name.TextSize = if #agent.Name > 8 then 34 else 42 -- (GRAVEROBBER, beside the abilities)
 		role.Text = string.upper(agent.Role)

@@ -16,6 +16,7 @@ local NavBar = require(menu:WaitForChild("NavBar")) :: any
 local HIGH, WIDE, LEAST = 1022, 1640, 0.6 -- the room it is drawn for (without Roblox's own bar), and the smallest it gets
 local SMALL_HIGH = 430 -- and on a phone
 local EDGE, RAIL = 40, 88 -- free at the left, and at the right for the social bar (Social)
+-- (NavBar has SETTINGS as well, at the end)
 local LEFT = { { "home", "HOME" }, { "agents", "AGENTS" }, { "locker", "LOCKER" } }
 local RIGHT = { { "cases", "CASES" }, { "market", "MARKET" }, { "career", "CAREER" } }
 
@@ -29,6 +30,7 @@ local Stage = {
 	nav = nil :: any,
 	header = nil :: any,
 	body = nil :: any, -- the pages go in here
+	shades = nil :: any, -- behind everything: pictures a page wants behind the window go in here, at ZIndex 2
 }
 
 local gui: ScreenGui? = nil
@@ -114,12 +116,13 @@ function Stage.place(page: GuiObject)
 end
 
 -- The window, with what it says over it; nil for the home page, which has none. With `back`, a button that does that.
--- `more` can have tabs (Tabs), and whether they are on the right; and a share of the width, to leave the world beside it.
-function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number? }?)
+-- `more` can have tabs (Tabs), and whether they are on the right; and a share of the width, to leave the world beside it
+-- (`dark`: and still have it dark and out of focus).
+function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean? }?)
 	local on = title ~= nil
 	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
-	dark.Visible = on and share == 1
+	dark.Visible = on and (share == 1 or more ~= nil and more.dark == true)
 	side.Visible = not dark.Visible
 	local new = more and more.tabs
 	if tabs and tabs ~= new then
@@ -223,6 +226,7 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		side,
 		dark,
 	}
+	Stage.shades = shades
 	gui = screen
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
 	arrange()

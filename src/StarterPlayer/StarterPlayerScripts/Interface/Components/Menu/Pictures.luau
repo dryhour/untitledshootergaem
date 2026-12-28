@@ -1,4 +1,4 @@
--- The menu's own pictures: made by art/lobby_ui/up/tiles.py and uploaded to the group. The maps' are in Shared/MapViews.
+-- The menu's own pictures: made by art/lobby_ui/up/tiles.py and scenes.py, and uploaded to the group. The maps' are in Shared/MapViews.
 return {
 	Duel = "rbxassetid://91583040958885",
 	DuelWide = "rbxassetid://95117943085146",
@@ -19,4 +19,17 @@ return {
 		Smokes1 = "rbxassetid://107606001240695", -- Sailor
 		Scanner1 = "rbxassetid://133202855167099", -- Zemlya
 	} :: { [string]: string },
+	-- each agent at work, for behind their page; the right side of the screen
+	Scenes = {
+		Striker1 = "rbxassetid://133584194808772", -- Ace
+		Scanner2 = "rbxassetid://133173566031636", -- Ghost
+		Anchor2 = "rbxassetid://136674134538586", -- Graverobber
+		Fragger1 = "rbxassetid://93087789175773", -- Jumper
+		Anchor1 = "rbxassetid://110753140247840", -- Pigeon
+		Smokes2 = "rbxassetid://121023198486478", -- Reaper
+		Fragger2 = "rbxassetid://115891126227561", -- Recruit
+		Smokes1 = "rbxassetid://131200018461294", -- Sailor
+		Scanner1 = "rbxassetid://95440710017668", -- Zemlya
+	} :: { [string]: string },
+	SceneShape = 1.09, -- how wide they are for their height
 }

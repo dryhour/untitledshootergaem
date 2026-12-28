@@ -78,6 +78,11 @@ function Home.build(): Frame
 
 	card = MostPlayed.new()
 	card.frame.Parent = frame
+	card.button.Activated:Connect(function()
+		if Home.onOpen then
+			Home.onOpen("agents", card.agent)
+		end
+	end)
 
 	Stage.arranged(function()
 		local small = Stage.small

@@ -66,6 +66,12 @@
         "Sensitivity": {
           "$path": "src/ReplicatedStorage/Shared/Sensitivity.luau"
         },
+        "GunSpread": {
+          "$path": "src/ReplicatedStorage/Shared/GunSpread.luau"
+        },
+        "VignetteSettings": {
+          "$path": "src/ReplicatedStorage/Shared/VignetteSettings.luau"
+        },
         "CrosshairSettings": {
           "$path": "src/ReplicatedStorage/Shared/CrosshairSettings.luau"
         },
@@ -235,6 +241,15 @@
             "ItemIcon": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/ItemIcon.luau"
             },
+            "Confirm": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Confirm.luau"
+            },
+            "Hud": {
+              "$className": "Folder",
+              "CrosshairView": {
+                "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Hud/CrosshairView.luau"
+              }
+            },
             "Menu": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Menu"
             },
@@ -243,6 +258,12 @@
             },
             "Social": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Social"
+            }
+          },
+          "Game": {
+            "$className": "Folder",
+            "CrosshairEditor": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Game/CrosshairEditor.luau"
             }
           },
           "Lobby": {

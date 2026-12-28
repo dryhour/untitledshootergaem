@@ -8,15 +8,15 @@ local Market = require(script.Parent.Market)
 local Play = require(script.Parent.Play)
 local PointsShop = require(script.Parent.PointsShop)
 local Queue = require(script.Parent.Queue)
+local Roster = require(script.Parent.Roster)
+local Settings = require(script.Parent.Settings)
 local Social = require(script.Parent.Social)
 local Stage = require(script.Parent.Stage)
-local agents = script.Parent:FindFirstChild("Operators") -- (not everywhere yet)
 
 local player = Players.LocalPlayer
 
 local Pages = {}
 
-local TITLES = { agents = "Agents" }
 local TABS = { locker = "skins", cases = "shop" } -- both are the crates' page
 
 local now = "home"
@@ -28,12 +28,8 @@ end
 
 function Pages.start(_self)
 	local nav = Stage.nav
-	local pages: { [string]: GuiObject } = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), cases = Crates.build() }
+	local pages: { [string]: GuiObject } = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), cases = Crates.build(), agents = Roster.build(), settings = Settings.build() }
 	pages.locker = pages.cases
-	if agents then
-		pages.agents = (require(agents) :: any).build()
-	end
-	local note = ""
 
 	local function title()
 		if now == "home" then
@@ -46,16 +42,14 @@ function Pages.start(_self)
 			Stage.window(Market.title())
 		elseif now == "career" then
 			Stage.window(Career.title())
-		else
-			Stage.window(TITLES[now], note)
+		elseif now == "agents" then
+			Stage.window(Roster.title())
+		elseif now == "settings" then
+			Stage.window(Settings.title())
 		end
 	end
 	local show: (string, string?) -> ()
-	function show(name: string, mode: string?)
-		if not pages[name] then
-			Stage.news("COMING SOON", 3)
-			return
-		end
+	function show(name: string, mode: string?) -- `mode`: of PLAY, or the agent whose page it is
 		now = name
 		for _, page in pages do
 			page.Visible = page == pages[name]
@@ -63,11 +57,12 @@ function Pages.start(_self)
 		if TABS[name] then
 			Crates.tab(TABS[name])
 		end
-		if mode then
+		if mode and name == "play" then
 			Play.choose(mode)
-		end
-		if name == "career" then
+		elseif name == "career" then
 			Career.open()
+		elseif name == "agents" then
+			Roster.open(mode)
 		end
 		nav.select(name)
 		title()
@@ -79,9 +74,11 @@ function Pages.start(_self)
 			title()
 		end
 	end
-	Market.onTitle = function()
-		if now == "market" then
-			title()
+	for name, page in { market = Market, agents = Roster, settings = Settings } :: { [string]: any } do
+		page.onTitle = function()
+			if now == name then
+				title()
+			end
 		end
 	end
 	Crates.onSell = function(skin: number)
@@ -98,7 +95,7 @@ function Pages.start(_self)
 				Stage.place(page)
 			end
 		end
-		if now == "career" then
+		if now == "career" or now == "agents" then
 			title() -- a phone's is another width
 		end
 	end)
@@ -122,7 +119,7 @@ function Pages.start(_self)
 	end
 	local function refresh()
 		local level, xp, max = data.AccountLevel.Value, data.AccountXP.Value, data.MaxAccountXP.Value
-		note = `{comma(data.SeigePoints.Value)} SP`
+		local note = `{comma(data.SeigePoints.Value)} SP`
 		nav.points(note)
 		PointsShop.points(note)
 		Career.xp(xp, max)
