@@ -71,7 +71,7 @@ function Queue.state(_self, state: string, queued: number?, most: number?, mode:
 	local leaving = state == "teleporting"
 	if leaving and not Queue.leaving then
 		matchFound()
-		MatchFound.show(map or "", mode)
+		MatchFound.show(map or "")
 	elseif not leaving and Queue.leaving then
 		MatchFound.hide()
 	end
