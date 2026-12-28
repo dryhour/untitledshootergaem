@@ -39,6 +39,9 @@
         "MapViews": {
           "$path": "src/ReplicatedStorage/Shared/MapViews.luau"
         },
+        "ItemIcons": {
+          "$path": "src/ReplicatedStorage/Shared/ItemIcons.luau"
+        },
         "GameModes": {
           "$path": "src/ReplicatedStorage/Shared/GameModes.luau"
         },
@@ -228,6 +231,12 @@
             },
             "Parts": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Parts.luau"
+            },
+            "ItemIcon": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/ItemIcon.luau"
+            },
+            "Menu": {
+              "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Menu"
             },
             "Crates": {
               "$path": "src/StarterPlayer/StarterPlayerScripts/Interface/Components/Crates"

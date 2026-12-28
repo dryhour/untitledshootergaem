@@ -1,6 +1,6 @@
 -- Other players' careers, for the menu's sidebar (Interface/Lobby/Social): their level, and for each game mode their totals
 -- and the matches they have played. The game writes the matches down (its HistoryService). Anyone in this server can see a player's level and
--- totals; the matches are only ever sent to the player themselves and their friends.
+-- totals, and which agent they play most; the matches are only ever sent to the player themselves and their friends.
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local DataService = require(script.Parent.DataService)
 local Friends = require(script.Parent.Friends)
+local CareerStats = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CareerStats"))
 
 local HISTORY_STORE, KEY = "MatchHistory", "User_" -- the game's
 local PLAYER_STORE = "PlayerData" -- DataService's
@@ -46,7 +47,7 @@ local function load(userId: number): Saved?
 	return saved
 end
 
--- Called by the sidebar. Returns { level, friend, modes = { [mode] = { totals, matches } } }, where `matches` is only there
+-- Called by the sidebar. Returns { level, friend, most (CareerStats), modes = { [mode] = { totals, matches } } }, where `matches` is only there
 -- for a friend (or themselves), or nothing and why not.
 function CareerService.view(_self, player: Player, userId: unknown): (any, string?)
 	if type(userId) ~= "number" or userId % 1 ~= 0 then
@@ -70,7 +71,7 @@ function CareerService.view(_self, player: Player, userId: unknown): (any, strin
 	for mode, own in saved.modes do
 		modes[mode] = { totals = own.totals, matches = if friend then own.matches else nil }
 	end
-	return { level = level, friend = friend, modes = modes }
+	return { level = level, friend = friend, modes = modes, most = CareerStats.most(saved.modes) }
 end
 
 function CareerService.init(self)

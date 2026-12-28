@@ -1,140 +1,152 @@
--- The pictures in 3D on the home page's buttons: a case and two guns on SHOP, and three of the agents on CAREER. They go in the
--- ViewportFrame called Scene that each of those has in the place's MainMenu, where the rest of the page is laid out too: the
--- buttons' places and sizes, and the other ones' pictures. The words on them are as big as the screen allows.
+-- The home page: the modes, CASES and LOCKER on the left, how far you are to the next level under them, and the agent you play
+-- most on the right, beside you (MenuCharacter). Pages says what the buttons open.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterPlayer = game:GetService("StarterPlayer")
 
-local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
-local PlayerBody = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlayerBody"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CareerStats = require(Shared:WaitForChild("CareerStats"))
+local CrateConfig = require(Shared:WaitForChild("CrateConfig")) :: any
+local MapPools = require(Shared:WaitForChild("MapPools")) :: any
+local MapViews = require(Shared:WaitForChild("MapViews")) :: any
+local components = script.Parent.Parent:WaitForChild("Components")
+local Parts = require(components:WaitForChild("Parts")) :: any
+local menu = components:WaitForChild("Menu")
+local Kit = require(menu:WaitForChild("Kit")) :: any
+local MostPlayed = require(menu:WaitForChild("MostPlayed")) :: any
+local Pictures = require(menu:WaitForChild("Pictures")) :: any
+local Tile = require(menu:WaitForChild("Tile")) :: any
+local Careers = require(script.Parent.Careers)
+local Stage = require(script.Parent.Stage)
 
-local SCREEN = 924 -- how high the screen is that the words' sizes are for
-local WORDS = { Row1Buttons = 28, Row2Buttons = 22, Row3Buttons = 22 }
-local SMALLEST = 13
+local GAP = 14
+local WIDEST = 870
 
-local V, CF = Vector3.new, CFrame.new
-local function turn(x: number, y: number, z: number): CFrame
-	return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z))
-end
-
--- What is on SHOP: where each is, and how many studs its longest side is. The guns are in Assets.Models.Guns.
-local CASE = { long = 3.1, at = CF(-2.6, -0.35, 0.3) * turn(0, 25, 0) }
-local GUNS = {
-	{ name = "Kalash-200", long = 3.9, at = CF(1.2, 0.75, 0) * turn(0, 12, 6) },
-	{ name = "AWPer", long = 4.2, at = CF(1.2, -0.5, 0.6) * turn(0, 12, 6) },
+local Home = {
+	onOpen = nil :: ((string, string?) -> ())?, -- a page, and the mode for PLAY's
 }
-local SHOP_VIEW = { fov = 22, at = CFrame.lookAt(V(-0.4, 1.1, -9), V(-0.4, 0.05, 0)) }
--- And on CAREER: Ace, Pigeon and Recruit in front.
-local AGENTS = {
-	{ id = "Striker1", at = CF(1.45, 0, 1) * turn(0, -12, 0) },
-	{ id = "Anchor1", at = CF(-1.45, 0, 1) * turn(0, 12, 0) },
-	{ id = "Fragger2", at = CFrame.identity },
-}
-local CAREER_VIEW = { fov = 24, at = CFrame.lookAt(V(0, 1.75, -9.4), V(0, 1.35, 0)) }
 
-local Home = {}
+local page: Frame? = nil
+local card: any
+local locker: any
+local progress: any, badge: TextLabel, toNext: TextLabel, lastMatch: TextLabel
 
-local function still(model: Instance)
-	for _, item in model:GetDescendants() do
-		if item:IsA("LuaSourceContainer") then
-			item:Destroy()
-		elseif item:IsA("BasePart") then
-			item.Anchored = true
+local function maps(mode: string): string
+	local pool = MapPools[mode] or {}
+	return if #pool == 1 then string.upper(pool[1]) else `{#pool} MAPS`
+end
+
+function Home.build(): Frame
+	if page then
+		return page
+	end
+	local frame = Kit.holder("HomePage", { Size = UDim2.fromScale(1, 1) })
+	page = frame
+
+	local function tile(info: any, open: string, mode: string?): any
+		local new = Tile.new(info)
+		new.frame.Parent = frame
+		new.button.Activated:Connect(function()
+			if Home.onOpen then
+				Home.onOpen(open, mode)
+			end
+		end)
+		return new
+	end
+	local names = { "5V5" }
+	for _, map in MapPools.match do
+		table.insert(names, string.upper(map))
+	end
+	local play = tile({ id = "PlayButton", name = "PLAY", note = table.concat(names, "  ·  "), picture = MapViews.image("Oilrig") }, "play", "match")
+	play.pick(true)
+	local modes = {
+		tile({ id = "PracticeButton", name = "DEATHMATCH", note = maps("practice"), picture = MapViews.image("La Vida") }, "play", "practice"),
+		tile({ id = "DuelButton", name = "1V1", note = maps("duel"), picture = Pictures.Duel }, "play", "duel"),
+		tile({ id = "GunGameButton", name = "GUN GAME", note = maps("gungame"), picture = Pictures.GunGame }, "play", "gungame"),
+	}
+	local newest = CrateConfig.List[#CrateConfig.List]
+	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, whole = true }, "cases")
+	locker = tile({ id = "LockerButton", name = "LOCKER", picture = Pictures.Locker, whole = true }, "locker")
+
+	-- the level, and how the last match went
+	local square
+	square, badge = Kit.square(38, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 24, 0.5, 0) })
+	badge.TextSize = 17
+	toNext = Kit.text(16, { Name = "ToNext", Position = UDim2.fromOffset(78, 20), Size = UDim2.new(0.5, 0, 0, 20) })
+	progress = Kit.bar({ Position = UDim2.fromOffset(78, 50), Size = UDim2.new(0.5, -20, 0, 6) })
+	lastMatch = Kit.text(19, { Name = "LastMatch", RichText = true, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -24, 1, 0) })
+	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame, lastMatch }, 0.24)
+
+	card = MostPlayed.new()
+	card.frame.Parent = frame
+
+	Stage.arranged(function()
+		local small = Stage.small
+		local x, y = if small then 14 else 44, Stage.top + (if small then -4 else 6)
+		local gap = if small then 8 else GAP
+		local wide = math.min(WIDEST, Stage.width * (if small then 0.6 else 0.48))
+		local strip = if small then 0 else 76
+		local high = Stage.height - y - (if small then 10 else 28) - gap * 2 - (if strip > 0 then strip + gap else 0)
+		local rows = { high * 0.44, high * 0.245, high * 0.315 }
+		local function foot(row: number, share: number, most: number): number
+			return math.floor(math.clamp(rows[row] * share, 26, most))
 		end
-	end
-end
 
-local function look(scene: ViewportFrame, view: { fov: number, at: CFrame }): WorldModel
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = view.fov
-	camera.CFrame = view.at
-	camera.Parent = scene
-	scene.CurrentCamera = camera
-	local world = Instance.new("WorldModel")
-	world.Parent = scene
-	return world
-end
-
--- Puts a copy of a model at `at`, its longest side `long` and lying across.
-local function put(world: WorldModel, source: Model, long: number, at: CFrame)
-	local copy = source:Clone()
-	still(copy)
-	copy.Parent = world
-	local _, size = copy:GetBoundingBox()
-	copy:ScaleTo(copy:GetScale() * long / math.max(size.X, size.Y, size.Z))
-	local box, now = copy:GetBoundingBox()
-	local across = if now.Z >= now.X and now.Z >= now.Y then turn(0, 90, 0) else CFrame.identity
-	copy:PivotTo(at * across * box:Inverse() * copy:GetPivot())
-end
-
-local function shop(scene: ViewportFrame)
-	local world = look(scene, SHOP_VIEW)
-	local case = ReplicatedStorage:WaitForChild("CaseMenu", 30)
-	if case then
-		put(world, case, CASE.long, CASE.at)
-	end
-	local guns = ReplicatedStorage:WaitForChild("Assets", 30)
-	guns = guns and guns:FindFirstChild("Guns", true)
-	for _, gun in GUNS do
-		local source = guns and guns:FindFirstChild(gun.name, true)
-		if source and source:IsA("Model") then
-			put(world, source, gun.long, gun.at)
+		play.frame.Position = UDim2.fromOffset(x, y)
+		play.fit(Vector2.new(wide, rows[1]), foot(1, 0.25, 84), if small then 28 else 50)
+		y += rows[1] + gap
+		local each = (wide - gap * 2) / 3
+		for index, mode in modes do
+			mode.frame.Position = UDim2.fromOffset(x + (index - 1) * (each + gap), y)
+			mode.fit(Vector2.new(each, rows[2]), foot(2, 0.27, 50), if small then 16 else 22)
+			mode.note.Visible = not small
 		end
+		y += rows[2] + gap
+		local first = (wide - gap) * 0.555
+		cases.frame.Position = UDim2.fromOffset(x, y)
+		cases.fit(Vector2.new(first, rows[3]), foot(3, 0.26, 62), if small then 19 else 30)
+		locker.frame.Position = UDim2.fromOffset(x + first + gap, y)
+		locker.fit(Vector2.new(wide - gap - first, rows[3]), foot(3, 0.26, 62), if small then 19 else 30)
+		y += rows[3] + gap
+		level.Visible = strip > 0
+		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, strip)
+
+		local room = Stage.width - x - wide - (if small then 60 else 112) - 24
+		card.scale.Scale = math.min(room / 470, if small then 0.62 else 1)
+		card.frame.Position = UDim2.new(1, if small then -56 else -112, 1, if small then -14 else -44)
+	end)
+	return frame
+end
+
+-- How many skins are in the locker.
+function Home.skins(count: number)
+	if locker then
+		locker.note.Text = if count == 1 then "1 SKIN" else `{count} SKINS`
 	end
 end
 
-local function career(scene: ViewportFrame)
-	local starter = StarterPlayer:WaitForChild("StarterCharacter", 30)
-	if not starter then
+function Home.level(level: number, xp: number, most: number, words: (number) -> string)
+	badge.Text = tostring(level)
+	toNext.Text = `{words(math.max(most - xp, 0))} XP TO LEVEL {level + 1}`
+	progress.set(xp / math.max(most, 1))
+end
+
+function Home.career(career: any)
+	if not career then
 		return
 	end
-	local world = look(scene, CAREER_VIEW)
-	starter.Archivable = true
-	for _, agent in AGENTS do
-		local model = starter:Clone() :: Model
-		still(model)
-		local humanoid = model:FindFirstChildOfClass("Humanoid")
-		if humanoid then
-			humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-		end
-		model:PivotTo(agent.at)
-		model.Parent = world
-		PlayerBody.wear(model, PlayerBody.of(agent.id), agent.id)
-		still(model) -- what it wears now, too
-		local root = model:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			root.Transparency = 1
-		end
+	local most = career.most or CareerStats.most(career.modes)
+	if most then
+		card.set(most.agent, most)
+	end
+	local last = CareerStats.last(career.modes)
+	if last then
+		local won = last.result == "win"
+		lastMatch.Text = `LAST MATCH  <font color="#{(if won then Kit.Good else Kit.Bad):ToHex()}">{if won then "VICTORY" else "DEFEAT"} {last.mine} : {last.theirs}</font>`
 	end
 end
 
 function Home.start(_self)
-	local main = Players.LocalPlayer:WaitForChild("PlayerGui"):WaitForChild("MainMenu"):WaitForChild("Main")
-	local rows = main:WaitForChild("Body"):WaitForChild("HomePage"):WaitForChild("LeftFloat")
-	Parts.onScreen(rows, function()
-		local size = workspace.CurrentCamera.ViewportSize.Y / SCREEN
-		for name, words in WORDS do
-			local row = rows:FindFirstChild(name)
-			for _, button in if row then row:GetChildren() else {} do
-				local label = button:FindFirstChild("Label", true)
-				if label and label:IsA("TextLabel") then
-					label.TextSize = math.max(math.round(words * size), SMALLEST)
-				end
-			end
-		end
-	end)
-
-	if not game:IsLoaded() then
-		game.Loaded:Wait() -- all the meshes have to be here
-	end
-	local row = rows:WaitForChild("Row2Buttons")
-	for name, fill in { ShopButton = shop, CareerButton = career } do
-		local button = row:FindFirstChild(name)
-		local scene = button and button:FindFirstChild("Scene")
-		if scene and scene:IsA("ViewportFrame") then
-			fill(scene)
-		end
-	end
+	Careers.get(Players.LocalPlayer.UserId, Home.career)
 end
 
 return Home

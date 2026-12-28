@@ -12,23 +12,37 @@ local UserService = game:GetService("UserService")
 
 local Networker = require(ReplicatedStorage.Packages.Networker)
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MenuConfig")) :: any
+local Careers = require(script.Parent.Careers)
+local Stage = require(script.Parent.Stage)
 
 local player = Players.LocalPlayer
 
 local REFRESH = 30 -- seconds between looks at who is online, while it is open (Roblox keeps the answer that long)
 local SENT_FOR = 20 -- seconds an INVITE button says SENT
-local CARDS = -52 -- where the invites end, from the right, while the bar is closed
+local CARDS = 12 -- free between the invites and the closed bar
+local TAB = 40 -- how much of the closed bar shows on a phone
 local MOST_OFFLINE = 100 -- friends who aren't online, of those who have played
 
 local Social = {
 	networker = nil :: any, -- to PartyService
-	careers = nil :: any, -- to CareerService
+	-- who is in the party (just you, without one), for the other pages; Social.changed tells them when it is different
+	now = {
+		members = { { id = if player then player.UserId else 0, display = if player then player.DisplayName else "" } } :: { any },
+		leader = nil :: number?,
+	},
 }
 
+local listeners: { () -> () } = {}
+function Social.changed(listener: () -> ())
+	table.insert(listeners, listener)
+	listener()
+end
+
 -- the components, found by start(): they are in no hurry, and a place without them still has its menu
-local New: any, Parts: any, Style: any, Section: any, InviteCard: any, CareerPanel: any, Sidebar: any
-local sidebar: any
+local New: any, Parts: any, Style: any, Section: any, InviteCard: any, CareerPanel: any, Sidebar: any, Rail: any
+local sidebar: any, rail: any
 local layer: Frame, cards: Frame
+local closedAt = 0 -- where the invites end, from the right, while the bar is closed
 local partyList: any, friendList: any, serverList: any, leave: TextButton
 
 type Friend = { id: number, display: string, online: boolean, place: number?, here: boolean? }
@@ -110,7 +124,7 @@ local function career(id: number, display: string)
 			end
 			else nil,
 	}, function()
-		return Social.careers:fetch("view", id)
+		return Careers.view(id)
 	end, function()
 		closeCareer = nil
 		sidebar.hold(false)
@@ -121,6 +135,29 @@ local function career(id: number, display: string)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 		GuiService:Select(layer)
 	end
+end
+
+-- For the other pages: opens the bar, or someone's career.
+function Social.open()
+	if sidebar then
+		sidebar.open()
+	end
+end
+
+function Social.career(id: number, display: string)
+	if sidebar then
+		career(id, display)
+	end
+end
+
+-- Your own career in `parent`, for its page. Returns how to close it, or nothing while it can't be shown.
+function Social.careerIn(parent: GuiObject, closed: () -> ()): (() -> ())?
+	if not CareerPanel then
+		return nil
+	end
+	return CareerPanel.show(parent, { id = player.UserId, display = player.DisplayName }, function()
+		return Careers.view(player.UserId)
+	end, closed)
 end
 
 ---------------------------------------------------------------------
@@ -158,8 +195,14 @@ function refresh()
 	partyList.set(list, `{#list}/{Config.MaxPlayers}`)
 	leave.Visible = party ~= nil
 
+	Social.now = {
+		members = if party then party.members else { { id = player.UserId, display = player.DisplayName } },
+		leader = if party then party.leader else nil,
+	}
+
 	list = {}
 	local online = 0
+	local there = {} -- the friends who are online and not in the party
 	for _, friend in friends do
 		local here = Players:GetPlayerByUserId(friend.id) ~= nil
 		local line, tone = "OFFLINE", nil
@@ -174,6 +217,9 @@ function refresh()
 		end
 		if here or friend.online then
 			online += 1
+			if not inParty(friend.id) then
+				table.insert(there, friend)
+			end
 		end
 		if inParty(friend.id) then
 			line, tone = "IN YOUR PARTY", Style.Good
@@ -225,6 +271,16 @@ function refresh()
 	end)
 	serverList.set(list, tostring(#list))
 
+	rail.set({
+		members = Social.now.members,
+		friends = there,
+		online = online,
+		full = #Social.now.members >= Config.MaxPlayers or not mayInvite,
+		pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad,
+	})
+	for _, listener in listeners do
+		listener()
+	end
 	sidebar.badge(if party then `PARTY {#party.members}` elseif online > 0 then `{online} ONLINE` else "")
 end
 
@@ -328,6 +384,18 @@ function Social.invites(_self, new: { any })
 	end
 end
 
+-- Under the menu's top bar and as big as it (Stage), beside the pages. A phone has no room for the rail: a tab, as before.
+local function arrange()
+	local size = Stage.scale / Parts.pixels()
+	local top = math.floor(Stage.top * size)
+	local wide = if Stage.small then nil else math.floor(Rail.WIDTH * size)
+	rail.scale.Scale = size
+	rail.frame.Size = UDim2.new(0, Rail.WIDTH, 1 / size, 0)
+	sidebar.shape(top, wide)
+	closedAt = -(wide or TAB) - CARDS
+	cards.Position = UDim2.new(1, if sidebar.isOpen() then cards.Position.X.Offset else closedAt, 0, top + 10)
+end
+
 local function build()
 	local gui = New "ScreenGui" {
 		Name = "Social",
@@ -342,7 +410,9 @@ local function build()
 	Parts.onScreen(canvas, function()
 		canvas.Size = UDim2.fromScale(1 / Parts.pixels(), 1 / Parts.pixels())
 	end)
-	sidebar = Sidebar.new(canvas)
+	rail = Rail.new()
+	sidebar = Sidebar.new(canvas, rail.frame)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 	partyList = Section.new("PARTY", 1, "")
 	leave = Style.button("LEAVE PARTY", false, {
 		Name = "Leave",
@@ -370,7 +440,6 @@ local function build()
 	cards = New "Frame" {
 		Name = "Invites",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, CARDS, 0, 76),
 		Size = UDim2.new(0, 270, 1, -86),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
@@ -380,6 +449,7 @@ local function build()
 	layer = New "Frame" { Name = "Layer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 4, Parent = canvas }
 	refresh()
 	gui.Parent = player:WaitForChild("PlayerGui")
+	Stage.arranged(arrange)
 end
 
 function Social.start(self)
@@ -395,14 +465,14 @@ function Social.start(self)
 	InviteCard = require(folder:WaitForChild("InviteCard")) :: any
 	CareerPanel = require(folder:WaitForChild("CareerPanel")) :: any
 	Sidebar = require(folder:WaitForChild("Sidebar")) :: any
+	Rail = require(components:WaitForChild("Menu"):WaitForChild("Rail")) :: any
 	build()
-	self.careers = Networker.client.new("CareerService", {})
 	self.networker = Networker.client.new("PartyService", self)
 
 	local wake = Instance.new("BindableEvent")
 	local lastLoad = -math.huge
 	sidebar.onMoved = function(open: boolean, width: number)
-		local place = UDim2.new(1, if open then -width - 10 else CARDS, 0, 76)
+		local place = UDim2.new(1, if open then -width - 10 else closedAt, 0, cards.Position.Y.Offset)
 		TweenService:Create(cards, TweenInfo.new(0.28, Enum.EasingStyle.Quint), { Position = place }):Play()
 		if open then
 			wake:Fire()

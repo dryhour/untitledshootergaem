@@ -1,4 +1,5 @@
--- The bar on the right edge of the menu, and how it opens. Closed, only a strip with its name shows.
+-- The bar on the right edge of the menu, and how it opens. Closed, only a strip with its name shows, or the `rail` it is given
+-- (Menu/Rail) while shape() says how wide that is.
 --   Mouse: it opens when the mouse comes near the edge and closes when it has left the bar. The area that keeps it open
 --     reaches further than the one that opens it, and both take a moment, so it doesn't flicker at the edge.
 --   Touch: a wider tab is pressed to open it; pressing it again, or anywhere else, closes it.
@@ -17,7 +18,7 @@ local Style = require(script.Parent.Parent.Crates.Style)
 
 local Sidebar = {}
 
-local TOP = 66 -- pixels taken by the bar along the top of the menu
+local TOP = 66 -- pixels taken by the bar along the top of the menu, until shape() says
 local WIDTH = 330
 local STRIP, TAB = 18, 40 -- how much shows when closed; wider for a finger. (The pages leave 20 free.)
 local NEAR = 34 -- the mouse this close to the edge opens it
@@ -25,8 +26,10 @@ local AWAY = 28 -- and this far outside the open bar closes it
 local OPEN_AFTER, CLOSE_AFTER = 0.06, 0.22 -- seconds it has to be there first
 local SLIDE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
-function Sidebar.new(gui: GuiObject)
+function Sidebar.new(gui: GuiObject, rail: GuiObject?)
 	local open, held = false, false
+	local asked = false -- opened by a button elsewhere: it stays until the mouse has been in it
+	local top, wide = TOP, nil :: number?
 	local self = { onMoved = nil :: ((boolean, number) -> ())? }
 
 	local content = New "ScrollingFrame" {
@@ -60,6 +63,10 @@ function Sidebar.new(gui: GuiObject)
 		Size = UDim2.new(0, STRIP, 1, 0),
 		label,
 	}
+	if rail then
+		rail.Visible = false
+		rail.Parent = strip
+	end
 	local away = New "TextButton" { -- everywhere else, while it was opened by pressing
 		Name = "Away",
 		Text = "",
@@ -94,14 +101,23 @@ function Sidebar.new(gui: GuiObject)
 
 	local function place()
 		name()
-		local shown = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then TAB else STRIP
+		local shown = wide or if UserInputService.PreferredInput == Enum.PreferredInput.Touch then TAB else STRIP
+		label.Visible = wide == nil
+		if rail then
+			rail.Visible = wide ~= nil
+		end
+		bar.Size = UDim2.new(0, WIDTH, 1, -top)
 		strip.Size = UDim2.new(0, shown, 1, 0)
 		TweenService:Create(bar, SLIDE, {
-			Position = UDim2.new(1, if open then -WIDTH else -shown, 0, TOP),
-			BackgroundTransparency = if open then 0.12 else 0.45,
+			Position = UDim2.new(1, if open then -WIDTH else -shown, 0, top),
+			BackgroundTransparency = if open then 0.12 elseif wide then 1 else 0.45,
 		}):Play()
 		TweenService:Create(label, TweenInfo.new(0.15), { TextTransparency = if open then 1 else 0 }):Play()
-		away.Visible = open and not byMouse()
+		away.Visible = open and (asked or not byMouse())
+		local line = bar:FindFirstChildOfClass("UIStroke")
+		if line then
+			line.Enabled = open or wide == nil
+		end
 		strip.Visible = not open
 	end
 
@@ -110,6 +126,7 @@ function Sidebar.new(gui: GuiObject)
 			return
 		end
 		open = now
+		asked = asked and now
 		if open then
 			content.Visible = true
 		else
@@ -148,6 +165,13 @@ function Sidebar.new(gui: GuiObject)
 		local top = bar.AbsolutePosition.Y
 		local reach = (if open then WIDTH + AWAY else NEAR) * Parts.pixels()
 		local there = mouse.X >= right - reach and mouse.Y >= top - (if open then AWAY else 0)
+		if asked then
+			if not there then
+				since = 0
+				return
+			end
+			asked, away.Visible = false, false
+		end
 		if there == open then
 			since = 0
 			return
@@ -190,6 +214,19 @@ function Sidebar.new(gui: GuiObject)
 	function self.badge(text: string)
 		badge = text
 		name()
+	end
+
+	-- Where it starts, and how much of it shows while it is closed; without that, the strip.
+	function self.shape(newTop: number, newWide: number?)
+		top, wide = newTop, newWide
+		place()
+	end
+
+	function self.open()
+		if not held and not open then
+			asked = byMouse()
+			set(true)
+		end
 	end
 
 	function self.isOpen(): boolean

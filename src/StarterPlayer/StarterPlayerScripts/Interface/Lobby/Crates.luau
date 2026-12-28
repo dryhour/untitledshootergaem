@@ -13,6 +13,8 @@ local player = Players.LocalPlayer
 local Crates = {
 	networker = nil :: any,
 	equips = nil :: any, -- the same for EquipService
+	onTab = nil :: ((string) -> ())?, -- called with the tab that is shown now
+	onSkins = nil :: ((number) -> ())?, -- and with how many skins they have
 }
 
 local TOP = 70 -- pixels taken by the bar along the top of the menu
@@ -58,6 +60,9 @@ local function drawSkins()
 		count += if Skins.slot(tonumber(id)) then copies else 0
 	end
 	tabs.skins.button.Text = `MY SKINS ({count})`
+	if Crates.onSkins then
+		Crates.onSkins(count)
+	end
 end
 
 -- Asks for their skins again: opening a crate, or the market, can have changed them.
@@ -119,7 +124,11 @@ local function show(name: string)
 		drawSkins()
 		task.spawn(loadSkins)
 	end
+	if Crates.onTab then
+		Crates.onTab(name)
+	end
 end
+Crates.tab = show -- ("shop", "own" or "skins", once it is built)
 
 local function refresh()
 	local total = 0

@@ -1,5 +1,8 @@
-# Lobby redesign: mock-ups, waiting for the owner's changes and approval
-Nothing of this is in the game. `screens/` has the pictures; `sh shoot.sh [names]` draws them again from `screens.js`, `data.js`, `ui.css`; `art.py` makes `img/` from Studio captures and `cuts.sh`'s agents. All player names, levels and stats in them are made up.
+# Lobby redesign: approved 2026-12-28, being built in the lobby place
+**Built so far (2026-12-28):** the top bar, the social rail, Home, Play with its queue, and match found; AGENTS, LOCKER, CASES, MARKET and CAREER open the older pages inside the new window. **Still to build:** those pages in the new look, Settings (no button for it yet), and a last pass for controllers.
+Scripts: `Interface/Components/Menu/*` (Kit, Tile, NavBar, PartyCard, Rail, MostPlayed, Found, Pictures) and `Interface/Lobby/` Stage (the screen and window), Pages (switching), Home, Play, Queue, Careers. The old page builder, MainMenuDesign, is still in the place, unused. `up/tiles.py` makes the menu's uploaded pictures; their ids are in Pictures.
+
+The pictures: `screens/` has them; `sh shoot.sh [names]` draws them again from `screens.js`, `data.js`, `ui.css`; `art.py` makes `img/` from Studio captures and `cuts.sh`'s agents. All player names, levels and stats in them are made up.
 
 ## Look: the game's own UI (second round, 2026-12-28)
 Measured from UI_ShopScreen, UI_AgentSelect, UI_HUD and UI_SettingsGui in the match place; the game already draws all of it from Interface/Components (Parts, Shop, Hud), so build with those parts, not new ones.
