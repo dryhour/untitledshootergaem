@@ -757,17 +757,22 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	if state.phase == "ended" then
 --- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/AgentSelect.luau
 +++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/AgentSelect.luau
-@@ -7,6 +7,9 @@
+@@ -6,8 +6,13 @@
+ -- stands at ease, swaying a little (AgentStand). With ABILITIES it also shows one of that agent's abilities (EMOTES),
  -- again each time the Character is clicked. The camera drifts in slowly and round it all the while, and keeps its head in
  -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
- -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
+--- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
++-- The agents are only their pictures, cut out in front of a band in their class's color (face); the kit beside them says who
++-- it is, what they are and what they carry. The ones we don't have are black shadows.
 +-- In quickplay it comes up when you do, whatever the match is at, once you have a side (SideSelect); and the shop opens it
 +-- to choose who to be from the next round on (setChanging). Nothing of the game or the scene is seen behind it there: the
 +-- picture of the one we are looking at stands on the dark instead (drawBack).
  local CollectionService = game:GetService("CollectionService")
++local ContentProvider = game:GetService("ContentProvider")
  local GuiService = game:GetService("GuiService")
  local Players = game:GetService("Players")
-@@ -30,11 +33,15 @@
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+@@ -30,11 +35,15 @@
  local New = require(Components:WaitForChild("New"))
  local Parts = require(Components:WaitForChild("Parts"))
  local ItemIcon = require(Components:WaitForChild("ItemIcon"))
@@ -783,7 +788,17 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  local TILE = 96
  local GAP = 8
-@@ -172,6 +179,7 @@
+@@ -42,6 +51,9 @@
+ local SHEER = 0.4 -- how see-through the black boxes are
+ local PANEL = 0.3 -- and the kit panel, which has more to read on it
+ local TINT = 0.3 -- how far the Character goes toward the agent's colour (BodyTintController's)
++local FACE = Vector2.new(1.59, 2.12) -- how big their picture is for its box, which has the head and shoulders of it (it is 3 wide, 4 high)
++local BAND = 24 -- degrees the band behind them leans
++local GROW = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+ local SCENE = "CharacterSelect"
+ -- Where Workspace.CharacterSelect.Camera is, for when it hasn't streamed in yet.
+ local FALLBACK_VIEW = CFrame.new(-384.59, 40.77, 161.41) * CFrame.Angles(0, math.rad(-135), 0)
+@@ -172,17 +184,22 @@
  local AgentSelect = {}
  
  local gui: ScreenGui, shade: ScreenGui
@@ -791,7 +806,14 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local small = false -- laid out for a phone (see arrange)
  local timer: TextLabel, nameLabel: TextLabel, roleLabel: TextLabel, colorBar: Frame
  local content: Frame, contentScale: UIScale, roster: Frame, heading: TextLabel, kit: Frame, kitScale: UIScale, kitHeading: TextLabel
-@@ -183,6 +191,8 @@
+ local cardWidth = 176 -- of the team's cards
+ local kitList: Frame, lockButton: TextButton, lockStroke: UIStroke, teamRow: Frame
+-local tiles: { [string]: { button: TextButton, taken: TextLabel, stroke: UIStroke } } = {}
++type Face = { picture: ImageLabel, band: Frame, glow: Frame, scale: UIScale }
++type Tile = { button: TextButton, taken: TextLabel, stroke: UIStroke, mark: Frame, face: Face, over: boolean, size: number }
++local tiles: { [string]: Tile } = {}
+ local timerScale: UIScale
+ local lastSecond = 0 -- the whole second the timer last showed, for ticking as it changes
  local looking: string? = nil -- the agent we have clicked
  local shownKit: string? = nil -- the agent whose kit is showing
  local showing = false
@@ -800,7 +822,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local bodyColors: { [BasePart]: Color3 } = {} -- the scene's Character as it was made
  -- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its joints
  type Actor = {
-@@ -204,8 +214,13 @@
+@@ -204,8 +221,13 @@
  local pulledFrom = 1 -- how far out it was then, 0 to 1
  
  local function takenBy(agent: string): Instance?
@@ -815,7 +837,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			return other
  		end
  	end
-@@ -343,7 +358,7 @@
+@@ -343,7 +365,7 @@
  
  -- Has the Character be agent `id`, with their ability from the start.
  local function playEmote(id: string)
@@ -824,7 +846,80 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return -- (they are already standing there, with nothing to do again)
  	end
  	endEmote()
-@@ -476,8 +491,9 @@
+@@ -436,6 +458,72 @@
+ 		Transparency = transparency,
+ 		Parent = parent,
+ 	}
++end
++
++-- Fills `parent` with an agent: their head and shoulders, before a slanted band in their class's color.
++local function face(parent: Instance, id: string): Face
++	local color = Agents.All[id].Color
++	local band = New "Frame" { -- (and a thin line after it)
++		Name = "Band",
++		BackgroundColor3 = color,
++		Size = UDim2.fromScale(1, 1),
++		New "UIGradient" { Rotation = BAND, Transparency = Parts.fade(0, 1, 0.3, 1, 0.301, 0, 0.7, 0.35, 0.701, 1, 0.76, 1, 0.761, 0.2, 0.79, 0.2, 0.791, 1, 1, 1) },
++	}
++	local glow = New "Frame" {
++		Name = "Glow",
++		BackgroundColor3 = color,
++		Size = UDim2.fromScale(1, 1),
++		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0.95, 0.4, 0.8, 1, 0.3) },
++	}
++	local scale = New "UIScale" {}
++	local picture = New "ImageLabel" {
++		Name = "Picture",
++		AnchorPoint = Vector2.new(0.5, 0),
++		Image = Pictures.Agents[id] or "",
++		Position = UDim2.fromScale(0.5, -0.08),
++		ScaleType = Enum.ScaleType.Fit,
++		Size = UDim2.fromScale(FACE.X, FACE.Y),
++		ZIndex = 2,
++		scale,
++	}
++	local ground = New "Frame" { -- they go down into the dark
++		Name = "Ground",
++		BackgroundColor3 = Parts.Black,
++		Size = UDim2.fromScale(1, 1),
++		ZIndex = 3,
++		New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 1, 0.6, 1, 1, 0.35) },
++	}
++	New "Frame" {
++		Name = "Face",
++		BackgroundTransparency = 1,
++		ClipsDescendants = true,
++		Size = UDim2.fromScale(1, 1),
++		Parent = parent,
++		band,
++		glow,
++		picture,
++		ground,
++	}
++	return { picture = picture, band = band, glow = glow, scale = scale }
++end
++
++-- How a tile looks: the one we are looking at (or the mouse is over) comes nearer.
++local function drawTile(id: string, tile: Tile)
++	local mayPlay, by, chosen = OwnsAgent(player, id), takenBy(id), id == looking
++	local lit = chosen or tile.over
++	tile.taken.Visible = by ~= nil or not mayPlay
++	tile.taken.Text = if mayPlay then "TAKEN" else "LOCKED"
++	tile.face.picture.ImageColor3 = if not mayPlay then Color3.fromRGB(5, 5, 7) elseif by then Color3.fromRGB(80, 82, 88) else Parts.White
++	tile.face.band.BackgroundTransparency = if by then 0.85 elseif lit then 0 else 0.35
++	tile.face.glow.BackgroundTransparency = if by then 0.8 elseif lit then 0.1 else 0.45
++	tile.mark.Visible = chosen
++	tile.stroke.Transparency = if chosen then 0 elseif lit then 0.4 else 0.8
++	tile.stroke.Thickness = if chosen then 2 else 1
++	local size = if lit then 1.1 else 1
++	if tile.size ~= size then
++		tile.size = size
++		TweenService:Create(tile.face.scale, GROW, { Scale = size }):Play()
++	end
+ end
+ 
+ local function showKit(id: string)
+@@ -476,8 +564,9 @@
  		text(frame, left, if small then 12 else 10, { Position = UDim2.fromOffset(x, top), TextColor3 = Parts.Muted, Size = UDim2.new(1, -x, 0, 13) })
  		text(frame, middle, if model then 14 else 15, {
  			Position = UDim2.fromOffset(x, top + 15),
@@ -836,7 +931,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		})
  		text(frame, right, 14, {
  			Position = UDim2.new(1, -72, 0, top + 15),
-@@ -515,7 +531,15 @@
+@@ -515,7 +604,15 @@
  	if not state or not state.selectEnds then
  		return
  	end
@@ -853,7 +948,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	timer.Text = UI.clock(left)
  	local second = math.ceil(left)
  	if second == lastSecond then
-@@ -531,11 +555,26 @@
+@@ -531,24 +628,32 @@
  	end
  end
  
@@ -881,7 +976,21 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	local mine = player:GetAttribute("Agent")
  	if locked and mine then
  		looking = mine
-@@ -556,11 +595,24 @@
+ 	end
+ 	for id, tile in tiles do
+-		local by = takenBy(id)
+-		local mayPlay = OwnsAgent(player, id)
+-		tile.taken.Visible = by ~= nil or not mayPlay
+-		tile.taken.Text = if mayPlay then "TAKEN" else "LOCKED"
+-		tile.taken.BackgroundTransparency = if mayPlay then 0.25 else 0.45 -- (their face still shows: it can be looked at)
+-		tile.button.BackgroundTransparency = if by then 0.75 else SHEER
+-		tile.stroke.Transparency = if id == looking then 0 else 0.8
+-		tile.stroke.Thickness = if id == looking then 3 else 1
++		drawTile(id, tile)
+ 	end
+ 	if looking then
+ 		showKit(looking)
+@@ -556,11 +661,24 @@
  			playEmote(looking)
  		end
  	end
@@ -907,7 +1016,44 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	lockButton.BackgroundColor3 = if ready then Parts.White else Parts.Black
  	lockButton.BackgroundTransparency = if ready then 0 else SHEER
  	lockButton.TextColor3 = if ready then Parts.Black elseif locked then Parts.White else Parts.Muted
-@@ -610,10 +662,13 @@
+@@ -580,26 +698,23 @@
+ 			outline(card, 1, 0.6)
+ 		end
+ 		-- their agent's picture (faint while they are only looking at it), or a ? before they have one
+-		local face = box(card, 0.6, { Name = "Agent", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(38, 38) })
+-		if agent and agent.Icon then
+-			New "ImageLabel" {
+-				Image = agent.Icon,
+-				ImageTransparency = if isLocked then 0 else 0.55,
+-				ScaleType = Enum.ScaleType.Fit,
+-				Size = UDim2.fromScale(1, 1),
+-				Parent = face,
+-			}
++		local place = box(card, 0.6, { Name = "Agent", Size = UDim2.fromOffset(50, 50) })
++		if agent then
++			local made = face(place, agentId)
++			made.picture.ImageTransparency = if isLocked then 0 else 0.5
++			made.band.BackgroundTransparency = if isLocked then 0.2 else 0.75
++			made.glow.BackgroundTransparency = if isLocked then 0.35 else 0.75
+ 		else
+-			text(face, if agent then agent.Short else "?", 16, {
++			text(place, "?", 16, {
+ 				Size = UDim2.fromScale(1, 1),
+ 				TextXAlignment = Enum.TextXAlignment.Center,
+ 				TextColor3 = Parts.Muted,
+ 			})
+ 		end
+-		text(card, Bots.nameOf(other), if small then 15 else 13, { Position = UDim2.fromOffset(52, 8), Size = UDim2.new(1, -58, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
++		text(card, Bots.nameOf(other), if small then 15 else 13, { Position = UDim2.fromOffset(59, 8), Size = UDim2.new(1, -63, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd })
+ 		text(card, if isLocked then "LOCKED IN" else "PICKING...", if small then 13 else 11, {
+-			Position = UDim2.fromOffset(52, 27),
+-			Size = UDim2.new(1, -58, 0, 15),
++			Position = UDim2.fromOffset(59, 27),
++			Size = UDim2.new(1, -63, 0, 15),
+ 			TextColor3 = if isLocked then Parts.White else Parts.Muted,
+ 		})
+ 	end
+@@ -610,10 +725,13 @@
  		return
  	end
  	showing = show
@@ -922,7 +1068,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		Hud.cover(show)
  	end
  	if show then
-@@ -643,6 +698,49 @@
+@@ -643,6 +761,49 @@
  	end
  end
  
@@ -972,11 +1118,15 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  -- Where `part` goes, by its top left corner, wherever its anchor is (Button.animate moves a button's to the middle).
  local function put(part: GuiObject, x: number, y: number, width: number, height: number)
  	part.Size = UDim2.fromOffset(width, height)
-@@ -676,7 +774,13 @@
+@@ -675,8 +836,16 @@
+ 	header.Visible = not small
  	for index, id in Agents.Order do
  		put(tiles[id].button, (index - 1) % columns * (tile + gap), under + (index - 1) // columns * (tile + gap), tile, tile)
- 	end
+-	end
 -	put(lockButton, left, top + height + (if small then gap else 10), width, lockHeight)
++		tiles[id].taken.TextSize = if small then 11 else 12
++		tiles[id].taken.Size = UDim2.new(1, 0, 0, if small then 15 else 20)
++	end
 +	-- in quickplay there is a button beside it
 +	local state = MatchController.current
 +	local two = state ~= nil and state.quick == true
@@ -987,7 +1137,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 416) else 1
  	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
-@@ -700,6 +804,9 @@
+@@ -700,6 +869,9 @@
  		middle = UDim.new(0, (from + to) / 2)
  		heading.Visible = to - from > 130 -- (the kit says to pick one too)
  	end
@@ -997,7 +1147,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	timer.TextSize = if small then 32 else 40
  	timer.Position = UDim2.new(middle, UDim.new(0, if small then 0 else 26))
  	heading.TextSize = if small then 12 else 14
-@@ -725,6 +832,53 @@
+@@ -725,6 +897,53 @@
  	shade = UI.gui("AgentSelectShade", 28, player:WaitForChild("PlayerGui"))
  	shade.ScreenInsets = Enum.ScreenInsets.None
  	shade.Enabled = false
@@ -1051,8 +1201,47 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	-- dark at the sides, where the boxes are, and clear in the middle, where the Character stands
  	New "Frame" {
  		Name = "Page",
-@@ -816,12 +970,14 @@
+@@ -792,40 +1011,65 @@
+ 			Name = id,
  		})
+ 		local stroke = outline(button, 1, 0.8)
+-		if agent.Icon then -- just their picture: the name is on the kit
+-			New "ImageLabel" {
+-				Name = "AgentIcon",
+-				Image = agent.Icon,
+-				ScaleType = Enum.ScaleType.Fit,
+-				AnchorPoint = Vector2.new(0.5, 0.5),
+-				Position = UDim2.fromScale(0.5, 0.5),
+-				Size = UDim2.new(1, -16, 1, -16),
+-				Parent = button,
+-			}
+-		else
+-			text(button, agent.Short, 30, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+-		end
+-		local taken = text(button, "TAKEN", 14, { -- over all of it
+-			Size = UDim2.fromScale(1, 1),
++		local picture = face(button, id) -- just their picture: the name is on the kit
++		local taken = text(button, "TAKEN", 12, { -- along the bottom
++			AnchorPoint = Vector2.new(0, 1),
++			Position = UDim2.fromScale(0, 1),
++			Size = UDim2.new(1, 0, 0, 20),
+ 			BackgroundTransparency = 0.25,
+ 			BackgroundColor3 = Parts.Black,
+-			TextColor3 = Parts.Muted,
++			TextColor3 = Parts.Line,
+ 			TextXAlignment = Enum.TextXAlignment.Center,
+ 			Visible = false,
+ 			ZIndex = 2,
+ 		})
++		local mark = box(button, 0, { -- under the one we are looking at
++			Name = "Mark",
++			AnchorPoint = Vector2.new(0, 1),
++			BackgroundColor3 = agent.Color,
++			Position = UDim2.fromScale(0, 1),
++			Size = UDim2.new(1, 0, 0, 3),
++			Visible = false,
++			ZIndex = 3,
++		})
  		Button.animate(button)
  		button.Activated:Connect(function()
 -			if player:GetAttribute("Locked") or takenBy(id) then
@@ -1068,8 +1257,38 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +			end
  			refresh()
  		end)
- 		tiles[id] = { button = button, taken = taken, stroke = stroke }
-@@ -853,7 +1009,23 @@
+-		tiles[id] = { button = button, taken = taken, stroke = stroke }
+-	end
++		local tile: Tile = { button = button, taken = taken, stroke = stroke, mark = mark, face = picture, over = false, size = 1 }
++		tiles[id] = tile
++		local function over(on: boolean)
++			tile.over = on
++			drawTile(id, tile)
++		end
++		button.MouseEnter:Connect(function()
++			over(true)
++		end)
++		button.MouseLeave:Connect(function()
++			over(false)
++		end)
++		button.SelectionGained:Connect(function()
++			over(true)
++		end)
++		button.SelectionLost:Connect(function()
++			over(false)
++		end)
++	end
++	task.spawn(function()
++		local pictures = {}
++		for _, picture in Pictures.Agents do
++			table.insert(pictures, picture)
++		end
++		pcall(ContentProvider.PreloadAsync, ContentProvider, pictures)
++	end)
+ 
+ 	-- the one we are looking at, and its kit
+ 	kit = box(content, PANEL, {
+@@ -853,7 +1097,23 @@
  	})
  	lockStroke = outline(lockButton, 2, 0.8)
  	Button.animate(lockButton)
@@ -1093,7 +1312,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		if looking and not player:GetAttribute("Locked") and not takenBy(looking) and OwnsAgent(player, looking) then
  			MatchController:send("lock")
  		end
-@@ -882,9 +1054,35 @@
+@@ -882,9 +1142,35 @@
  	end
  	build()
  	player:GetAttributeChangedSignal("Operators"):Connect(refresh)
