@@ -190,9 +190,9 @@ function OddsPanel.new(buy: (any) -> ())
 		if not crate then
 			return
 		end
-		main.label.Text = if allowed then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
+		Kit.put(main.label, if allowed then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE")
 		main.button.BackgroundTransparency = if allowed then 0 else 0.6
-		have.Text = (if owned > 0 then `You own {owned}.` else `You have {Kit.comma(points)} SP.`) .. " The same skin can come out twice."
+		Kit.put(have, "The same skin can come out twice. " .. (if owned > 0 then `You own {owned}.` else `You have {Kit.comma(points)} SP`))
 	end
 
 	function self.fit(newWidth: number, newHeight: number, compact: boolean)

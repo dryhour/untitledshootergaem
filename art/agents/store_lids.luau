@@ -1,9 +1,10 @@
 -- Run in Studio's command bar (Edit), in the match place and in the lobby. Swaps every new body's head in Assets.Characters.PlayerBodies for the
 -- one with eyelids (art/agents/lids.py): the same head, place, size and pictures, and four more bones under `head`: lid_up_l, lid_lo_l, lid_up_r,
 -- lid_lo_r. Shut: lid_up.Transform = CFrame.Angles(-math.rad(36),0,0), lid_lo.Transform = CFrame.Angles(math.rad(14),0,0); BlinkController does it.
+-- Reaper's is a little wider than his old one since art/reaper/dread.py, so on a body from before that it stops at the size check.
 -- Any number of times. The old heads are kept, once, in ServerStorage["Heads before eyelids (backup)"].
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local HEADS={Recruit=98720193797510,Robot=80705454312028,Jumper=99412218014452,Pigeon=87217094894221,Zemlya=133060320524234,Sailor=123803313203762,Graverobber=99828542036725,Reaper=130370742108655,Ghost=94155916299314,Male=112969697474535,Female=90688843388105}
+local HEADS={Recruit=98720193797510,Robot=80705454312028,Jumper=99412218014452,Pigeon=87217094894221,Zemlya=133060320524234,Sailor=123803313203762,Graverobber=99828542036725,Reaper=105125522120242,Ghost=94155916299314,Male=112969697474535,Female=90688843388105}
 local out,ready={},{}
 for name,id in HEADS do
  local body=PB:FindFirstChild(name) if not body then out[#out+1]=name..": not in this place" continue end

@@ -91,7 +91,15 @@ end
 
 local function drawBuy(button: any, id: string)
 	local price = Agents.All[id].Price
-	button.label.Text = if has(id) then "YOURS" elseif bought == nil then "LOADING..." elseif buying then "BUYING..." elseif sure == id then "PRESS AGAIN TO BUY" else `BUY FOR {Kit.comma(price)} SP`
+	Kit.put(
+		button.label,
+		if has(id)
+			then "YOURS"
+			elseif bought == nil then "LOADING..."
+			elseif buying then "BUYING..."
+			elseif sure == id then "PRESS AGAIN TO BUY"
+			else `BUY FOR {Kit.comma(price)} SP`
+	)
 end
 
 local function layout()

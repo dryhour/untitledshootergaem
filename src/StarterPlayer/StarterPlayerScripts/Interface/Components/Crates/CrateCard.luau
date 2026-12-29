@@ -199,7 +199,7 @@ function CrateCard.new(crate: any, actions: { [string]: any })
 
 	local function draw()
 		badge.Visible, badge.Text = owned > 0, `YOU OWN {owned}`
-		main.label.Text = if may then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE"
+		Kit.put(main.label, if may then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE")
 		main.button.BackgroundTransparency = if may then 0 else 0.6
 		if robux then
 			robux.frame.Visible = may

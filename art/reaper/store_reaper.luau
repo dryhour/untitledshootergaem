@@ -2,7 +2,7 @@
 -- .Reaper (on the man's bones, with a jaw) and .ReaperPieces, the way Shared/PlayerBody wants them. Replaces those already there.
 -- The cloak is a mesh of its own, PlayerBase_Cloak on the UpperTorso: PlayerBody.arms draws only Shirt and Hands, so in first person none of it hangs before the eye.
 local IS=game:GetService("InsertService") local PB=game.ReplicatedStorage.Assets.Characters.PlayerBodies local SCALE=3.483333
-local MODEL,PIECES=131082876872294,134296596581789
+local MODEL,PIECES=131082876872294,106758408782490
 local MAPS={ColorMap="rbxassetid://115792008113649",NormalMap="rbxassetid://89390187960002",RoughnessMap="rbxassetid://78333874969297",MetalnessMap="rbxassetid://70748759168551"}
 local EYE="rbxassetid://104195333117175" local MOUTH="rbxassetid://126053922803350"
 local LIMB={PlayerBase_Head="Head",PlayerBase_Eye_L="Head",PlayerBase_Eye_R="Head",PlayerBase_Mouth="Head",PlayerBase_Shirt="UpperTorso",PlayerBase_Hands="UpperTorso",PlayerBase_Cloak="UpperTorso",PlayerBase_Trousers="LowerTorso",PlayerBase_Boots="LowerTorso"}

@@ -64,7 +64,8 @@ function AgentCard.new(id: string)
 		rim.Transparency = if on then 0 else 0.82
 	end
 	function card.price(text: string?)
-		tag.Visible, cost.Text = text ~= nil, text or ""
+		tag.Visible = text ~= nil
+		Kit.put(cost, text or "")
 		picture.ImageColor3 = if text then Parts.Black else Parts.White
 	end
 	return card

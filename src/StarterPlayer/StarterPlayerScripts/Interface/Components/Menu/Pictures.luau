@@ -1,7 +1,7 @@
 -- The menu's own pictures: made by art/lobby_ui/up/tiles.py, duel.py and scenes.py, and uploaded to the group. The maps' are in Shared/MapViews.
 return {
-	Duel = "rbxassetid://89212955419422",
-	DuelWide = "rbxassetid://103215193693470",
+	Duel = "rbxassetid://113273597935033",
+	DuelWide = "rbxassetid://79074076587534",
 	Case = "rbxassetid://98645007198054",
 	Locker = "rbxassetid://120072881894556",
 	Rays = "rbxassetid://126487855879431", -- light, behind what comes out of a case (up/rays.py)
@@ -15,7 +15,7 @@ return {
 		Anchor2 = "rbxassetid://72608929766333", -- Graverobber
 		Fragger1 = "rbxassetid://80679355939046", -- Jumper
 		Anchor1 = "rbxassetid://78398101068348", -- Pigeon
-		Smokes2 = "rbxassetid://79446901629622", -- Reaper
+		Smokes2 = "rbxassetid://99014653574332", -- Reaper
 		Fragger2 = "rbxassetid://94525035672450", -- Recruit
 		Smokes1 = "rbxassetid://107606001240695", -- Sailor
 		Scanner1 = "rbxassetid://133202855167099", -- Zemlya

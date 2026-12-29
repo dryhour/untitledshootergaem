@@ -48,4 +48,5 @@ is added (Reaper gets some 120 triangles round the eyes, Ace two shutter blades 
 Shut in Roblox: `lid_up.Transform = CFrame.Angles(math.rad(-36), 0, 0)`, `lid_lo.Transform = CFrame.Angles(math.rad(14), 0, 0)`; half of it is half shut.
 Use Transform: a bone's CFrame set before the body is first drawn is taken for its rest and does not show. `store_lids.luau` (ids in it) puts the heads in
 PlayerBodies and tags `head` with `Blinks`; `Controllers/BlinkController.luau` does the blinking. Run it again after `store_lite.luau`, which knows no lids.
+Reaper: after lids.py (and after `art/reaper/export.py`), run `art/reaper/dread.py` on the .fbx: it adds his front loc on the viewer's left.
 New agent: add it to `SRC` in lids.py and `HEADS` in store_lids.luau.

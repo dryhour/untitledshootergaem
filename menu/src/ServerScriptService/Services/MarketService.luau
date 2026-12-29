@@ -160,7 +160,7 @@ local function settlePurchases(self, player: Player)
 			notice(self, player, `{string.upper(Skins.All[purchase.skin].Name)} IS YOURS`)
 		else
 			DataService:add(player, "SeigePoints", purchase.price)
-			notice(self, player, `A PURCHASE DIDN'T GO THROUGH: {purchase.price} SP RETURNED`)
+			notice(self, player, `A PURCHASE DIDN'T GO THROUGH, YOU GOT BACK {purchase.price} SP`)
 		end
 		DataService:saveNow(player)
 	end

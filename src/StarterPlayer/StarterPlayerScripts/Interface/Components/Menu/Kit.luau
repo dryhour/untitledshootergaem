@@ -6,6 +6,7 @@ local TweenService = game:GetService("TweenService")
 
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
+local Pictures = require(script.Parent.Pictures)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
 local MIDDLE = Vector2.new(0.5, 0.5)
@@ -40,6 +41,49 @@ function Kit.text(size: number, spec: { [any]: any }): TextLabel
 	spec.Size = spec.Size or scale(1, 1)
 	spec.Text = spec.Text or ""
 	return Parts.shopText(size, spec)
+end
+
+-- Puts words in a label. If they end in SP ("BUY FOR 500 SP"), the coin is there instead of the letters.
+function Kit.put(label: TextLabel, text: string)
+	local words = string.match(` {text}`, "^(.-)%s+SP$")
+	label.Text = if words then string.sub(words, 2) else text
+	local coin = label:FindFirstChild("Coin") :: ImageLabel?
+	if coin then
+		coin.Visible = words ~= nil
+	elseif words then
+		local room = New "UIPadding" { Name = "CoinRoom", Parent = label }
+		local new: ImageLabel = New "ImageLabel" { Name = "Coin", Image = Pictures.Coin, AnchorPoint = Vector2.new(0, 0.5), ZIndex = label.ZIndex, Parent = label }
+		local function place()
+			local size = math.round(label.TextSize * 1.3)
+			local gap = if label.Text == "" then 0 else math.round(label.TextSize * 0.4)
+			room.PaddingRight = UDim.new(0, if new.Visible then size + gap else 0)
+			local zoom, at = 1, label :: Instance? -- (TextBounds is in the screen's pixels)
+			while at and at:IsA("GuiObject") do
+				local grow = at:FindFirstChildOfClass("UIScale")
+				zoom *= if grow then grow.Scale else 1
+				at = at.Parent
+			end
+			local side = if label.TextXAlignment == Enum.TextXAlignment.Left then 0 elseif label.TextXAlignment == Enum.TextXAlignment.Right then 1 else 0.5
+			new.Position = UDim2.new(side, label.TextBounds.X / math.max(zoom, 0.01) * (1 - side) + gap, 0.5, 0)
+			new.Size = offset(size, size)
+		end
+		local waiting = false
+		local function soon() -- (TextBounds is only right once the words have been drawn)
+			place()
+			if not waiting then
+				waiting = true
+				task.delay(0.05, function()
+					waiting = false
+					place()
+				end)
+			end
+		end
+		for _, what in { "Text", "TextBounds", "TextSize", "AbsoluteSize" } do
+			label:GetPropertyChangedSignal(what):Connect(soon)
+		end
+		new:GetPropertyChangedSignal("Visible"):Connect(soon)
+		soon()
+	end
 end
 
 -- The words that can be read on a colour: black, or white on a dark one.

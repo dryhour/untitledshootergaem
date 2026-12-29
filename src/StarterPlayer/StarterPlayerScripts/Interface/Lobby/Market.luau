@@ -166,7 +166,7 @@ local function drawBuy(card: Card)
 	local listing = card.listing
 	local own, sure = listing.seller == player.UserId, confirming == listing.id
 	local price = priceText(listing.price, listing.currency)
-	card.buy.label.Text = if own then "TAKE DOWN" elseif sure then "PRESS AGAIN TO BUY" elseif card.hovered then `BUY FOR {price}` else price
+	Kit.put(card.buy.label, if own then "TAKE DOWN" elseif sure then "PRESS AGAIN TO BUY" elseif card.hovered then `BUY FOR {price}` else price)
 	card.buy.look(sure or card.hovered)
 end
 
@@ -282,14 +282,17 @@ local function drawPrice()
 	lowest.Text, highest.Text = `LOWEST {Kit.comma(low)}`, `HIGHEST {Kit.comma(high)}`
 	lowest.TextColor3 = if price and price < low then Kit.Bad else Kit.Soft
 	highest.TextColor3 = if price and price > high then Kit.Bad else Kit.Soft
-	unit.Text = if currency == "Robux" then "ROBUX" else "SP"
+	Kit.put(unit, if currency == "Robux" then "ROBUX" else "SP")
 	local ready = mine ~= nil or chosen ~= nil
 	listButton.look(ready)
-	listButton.label.Text = if mine
-		then "SEE YOUR LISTING"
-		elseif not chosen then "PICK A SKIN FIRST"
-		elseif not price then "TYPE A PRICE"
-		else `LIST FOR {priceText(math.floor(price), currency)}`
+	Kit.put(
+		listButton.label,
+		if mine
+			then "SEE YOUR LISTING"
+			elseif not chosen then "PICK A SKIN FIRST"
+			elseif not price then "TYPE A PRICE"
+			else `LIST FOR {priceText(math.floor(price), currency)}`
+	)
 	small.Text = if mine
 		then "You have one up already.\nTake it down to sell another."
 		elseif currency == "Robux" then "You get 90% of it. Buyers need Roblox Plus.\nStays up for one hour, one skin at a time."
@@ -511,7 +514,7 @@ local function lists(): { any }
 	return {
 		{ title = "GUN", all = "ALL GUNS", list = guns },
 		SkinFilters.rarities(),
-		{ title = "PRICE", all = "SP AND ROBUX", list = { of("SEIGE POINTS", "Points"), of("ROBUX", "Robux") } },
+		{ title = "PRICE", all = "ALL PRICES", list = { of("SEIGE POINTS", "Points"), of("ROBUX", "Robux") } },
 		{
 			title = "SORT",
 			all = "NEWEST",

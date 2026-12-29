@@ -213,7 +213,8 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 	end
 	if title then
 		title = string.upper(title)
-		Stage.header.title.Text, Stage.header.note.Text = title, note or ""
+		Stage.header.title.Text = title
+		Kit.put(Stage.header.note, note or "")
 		Stage.header.crumb.Text = more and more.crumb or `HOME / {title}`
 		goBack = back
 		local act = more and more.act
@@ -252,7 +253,7 @@ function Stage.news(text: string?, seconds: number?)
 		Pop.close(strip)
 		return
 	end
-	words.Text = text
+	Kit.put(words, text)
 	if not Pop.isOpen(strip) then
 		Pop.open(strip, strip.Size)
 	end
