@@ -15,7 +15,9 @@ local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local HandGrips = require(Shared:WaitForChild("HandGrips"))
 local HandPose = require(Shared:WaitForChild("HandPose"))
 local InspectPose = require(Shared:WaitForChild("InspectPose"))
+local KnifeArc = require(Shared:WaitForChild("KnifeArc"))
 local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
+local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local CharacterPose = require(Shared:WaitForChild("CharacterPose"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Audio = require(Shared:WaitForChild("Audio"))
@@ -114,6 +116,11 @@ local LANDS = { Slash = 0.17, Stab = 0.12, Hook = 0.17 } -- seconds into a swing
 local DRAW_DROP = 0.5 -- how far below where it is held a spinning knife comes up from
 local LEAN_PEAK = 0.2 -- when it is furthest
 local LEAN_TIME = 0.5
+local KICK = Vector3.new(-0.8, 0.5, 1.4) -- how far the view jerks as the blade hits someone (degrees, as KnifeSwing's Lean)
+local KICK_PEAK, KICK_TIME = 0.03, 0.24
+local DEEP_KICK = 1.7 -- times that for a kill, or from behind
+local CUT_TILT = math.rad(22) -- how far the cut across them is off the blade's way, to show apart from the swing's own
+local BLOOD, HOT = Color3.fromRGB(255, 45, 45), Color3.fromRGB(255, 205, 110) -- the cut across them, with Enable Blood on and off
 
 local context = Instance.new("InputContext")
 context.Name = "KnifeContext"
@@ -140,6 +147,8 @@ local skin: any = Config.Skins[1] -- of the one in hand
 local drawnAt = -math.huge -- os.clock() it was taken out
 local leaned = Vector3.zero -- how far the view is leaning by now
 local wanted = false -- the button is down
+local hitAt, hitPower = -math.huge, 0 -- when the blade last hit someone, and how hard the view jerks with it
+local stopUntil = -math.huge -- the blade hangs in them until then
 
 local KnifeController = { networker = nil :: any }
 
@@ -210,10 +219,19 @@ local function watch(character: Model)
 	humanoid.Died:Connect(putAway)
 end
 
+-- A place on the viewmodel, where it has to be in the world to show up there on the screen.
+local function onScreen(at: Vector3): Vector3
+	return ViewmodelController:toWorld(CFrame.new(at)).Position
+end
+
 local function swing()
 	KnifeSwing.swing(swinger)
 	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector)
 	Audio.play("KnifeSwing", camera.CFrame.Position)
+	Audio.play("KnifeEdge", camera.CFrame.Position)
+	KnifeArc.play(skin.Style, swinger.which, function()
+		return if viewmodel and not ReplayLog.active then camera.CFrame else nil
+	end, onScreen)
 	CharacterPose.swingKnife(player.Character, skin.Style)
 	-- what it leaves on a wall, where we are looking as it lands
 	local style, backhand, character = KnifeSwing.mark(skin.Style, swinger.which), swinger.backhand, player.Character
@@ -230,10 +248,38 @@ function KnifeController.swung(_self, position: Vector3, id: number, style: any,
 	local name = if type(style) == "string" then style else "Slash"
 	CharacterPose.swingKnife(body, name)
 	Audio.play("KnifeSwing", position)
+	Audio.play("KnifeEdge", position)
+	local head = body and body:FindFirstChild("Head") :: BasePart?
+	if head and direction and not EffectsController.muted and not ReplayLog.ignoring() then
+		KnifeArc.play(name, 1, function()
+			return if head.Parent then CFrame.lookAlong(head.Position, direction) else nil
+		end)
+	end
 	name = KnifeSwing.mark(name, 1)
 	if direction then
 		task.delay(LANDS[name] or LANDS.Slash, EffectsController.slash, EffectsController, position, direction, name, math.random() < 0.5, body)
 	end
+end
+
+-- Called by KnifeService: a swing of `id`'s, in that style, hit someone there. `deep`: it killed them, or was from behind.
+function KnifeController.struck(_self, id: number, style: any, ref: any, position: Vector3, normal: Vector3, direction: Vector3, deep: boolean)
+	local name = if type(style) == "string" then style else "Slash"
+	local mine = id == player.UserId
+	local which, swungAt = if mine then swinger.which else 1, swinger.swungAt
+	-- as the blade gets there: the server can be quicker than the arm
+	local lands = LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
+	task.delay(if mine then math.max(lands - (os.clock() - swungAt), 0) else lands, function()
+		local part = Bodies.partFrom(ref)
+		if part and not EffectsController.muted and not ReplayLog.ignoring() then
+			EffectsController:knifeHit(part, position, normal, deep)
+			local along = CFrame.lookAlong(Vector3.zero, direction) * CFrame.Angles(0, 0, CUT_TILT) * KnifeArc.way(name, which)
+			KnifeArc.cut(position - direction * 0.6, along, if ComfortSettings.blood then BLOOD else HOT, if deep then 1.5 else 1)
+		end
+		if mine and viewmodel and swinger.swungAt == swungAt then
+			hitAt, hitPower = os.clock(), if deep then DEEP_KICK else 1
+			stopUntil = hitAt + if deep then Config.DeepStop else Config.HitStop
+		end
+	end)
 end
 
 -- The view goes a little way with the swing and comes back. The camera keeps the turns it is given, so only the change
@@ -248,6 +294,11 @@ local function lean(elapsed: number)
 	local side = if swinger.backhand then -1 else 1
 	local lean = swinger.style.Lean
 	local goal = Vector3.new(lean.X, lean.Y * side, lean.Z * side) * amount
+	local since = os.clock() - hitAt
+	if since < KICK_TIME then -- it hit someone
+		local jerk = if since < KICK_PEAK then since / KICK_PEAK else (1 - (since - KICK_PEAK) / (KICK_TIME - KICK_PEAK)) ^ 2
+		goal += Vector3.new(KICK.X, KICK.Y * side, KICK.Z * side) * jerk * hitPower
+	end
 	local change = goal - leaned
 	leaned = goal
 	if goal ~= Vector3.zero or change ~= Vector3.zero then
@@ -294,6 +345,9 @@ local function update(dt: number)
 	end
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local lowered, moved = motion:step(dt, root, 0)
+	if os.clock() < stopUntil then
+		swinger.held = (swinger.held or 0) + dt
+	end
 	local pose = KnifeSwing.step(swinger, wanted)
 	lean(os.clock() - swinger.swungAt)
 	if wanted then
@@ -382,7 +436,7 @@ function KnifeController.start(_self)
 			InspectPose.start(inspector)
 		end
 	end)
-	Audio.keep({ "KnifeFlick", "KnifeCatch" }) -- they go with the hand: not a moment late
+	Audio.keep({ "KnifeFlick", "KnifeCatch", "KnifeSwing", "KnifeEdge", "KnifeFlesh", "KnifeDeep" }) -- they go with the hand: not a moment late
 	MouseController:onChanged(refreshInput)
 	RunService:BindToRenderStep("KnifeController", Enum.RenderPriority.Camera.Value + 3, update)
 	player.CharacterAdded:Connect(watch)

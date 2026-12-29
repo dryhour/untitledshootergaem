@@ -36,7 +36,10 @@ return {
 	BulletHit = { Near = 8, Far = 90, Pitch = { 0.9, 1.1 }, Volume = 0.8 }, -- a bullet hitting a wall or floor; the recording goes by which
 	Casing = { Near = 8, Far = 70, Pitch = { 0.85, 1.15 } },
 	CoverShot = { Near = 20, Far = 130, Pitch = { 0.8, 1.2 } }, -- a bullet hitting cover
-	KnifeSwing = { Sound = "GrenadeThrow", Near = 8, Far = 35, Pitch = { 0.92, 1.08 }, Volume = 0.7 },
+	KnifeSwing = { Asset = "rbxassetid://9120704978", Near = 8, Far = 35, Pitch = { 0.95, 1.1 }, Volume = 2.3 }, -- it slices through the air
+	KnifeEdge = { Asset = "rbxassetid://9113454836", Near = 8, Far = 35, Pitch = { 1, 1.15 }, Volume = 1.4 }, -- and the thin swish of the blade with it
+	KnifeFlesh = { Asset = "rbxassetid://9125619646", Near = 8, Far = 60, Pitch = { 0.95, 1.1 }, Volume = 1.7, Skip = 0.04 }, -- it cuts someone
+	KnifeDeep = { Asset = "rbxassetid://9125619609", Near = 8, Far = 60, Pitch = { 0.85, 0.92 }, Volume = 1.9, Skip = 0.06 }, -- a kill, or from behind
 	KnifeDraw = { Sound = "GunSounds/Equip", Near = 6, Far = 30, Pitch = { 1.25, 1.35 }, Volume = 0.6 },
 	-- looking it over (Shared/InspectPose), only for whoever is; the last two: Pro Sound Effects
 	KnifeSpin = { Sound = "GrenadeThrow", Pitch = { 1.45, 1.6 }, Volume = 0.45 }, -- each time it goes round

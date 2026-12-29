@@ -33,10 +33,13 @@ local KnifeConfig = {
 	Damage = 55,
 	BackDamage = 200, -- from behind: enough for anyone
 	BackAngle = 60, -- how far off straight behind them still counts, degrees
-	Range = 7, -- from the eyes
-	Width = 14, -- a swing also catches what is this many degrees to either side, or above and below
+	Range = 8.5, -- from the eyes
+	Width = 30, -- a swing also catches what is this many degrees to either side
+	Height = 13, -- and above and below
 	Interval = 0.55, -- between swings
 	Knock = 18, -- how hard a killed body is thrown
+	HitStop = 0.045, -- the blade hangs in whoever it hits for this long, on the screen of who swung it
+	DeepStop = 0.08, -- and if that killed them, or was from behind
 }
 
 -- The skin of that name, or the first.

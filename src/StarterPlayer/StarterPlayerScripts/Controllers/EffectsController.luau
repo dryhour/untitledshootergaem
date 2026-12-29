@@ -68,7 +68,7 @@ local RIPPLE_TEXTURE = "rbxassetid://126937524690213"
 local DROP_TEXTURE = "rbxassetid://138866702022649"
 local KICK_EVERY = 0.05 -- seconds between them, for everyone's shots together
 local MAX_SLASHES = 14 -- cuts from knives at once
-local CUT_STEPS = 12 -- places along a cut where the wall is looked for
+local CUT_STEPS = 16 -- places along a cut where the wall is looked for
 local CUT_LIFETIME = 20 -- seconds a cut stays; in sand and cloth, which close up again, SOFT_LIFETIME
 local SOFT_LIFETIME = 6
 local CUT_THICK = 1.35 -- how much wider a cut is than it is painted
@@ -1167,6 +1167,24 @@ function EffectsController.wound(_self, part: BasePart, position: Vector3, norma
 	flesh({ Instance = part, Position = position, Normal = normal } :: any)
 end
 
+-- What a knife adds to that: the sound of it cutting them (a robot has rung already), and `deep`, for a kill or a stab
+-- in the back, as much again of what a hit gives off.
+function EffectsController.knifeHit(_self, part: BasePart, position: Vector3, normal: Vector3, deep: boolean)
+	if EffectsController.muted or ReplayLog.ignoring() then
+		return
+	end
+	local robot = isMetal(part)
+	if not robot then
+		local sound = Audio.play(if deep then "KnifeDeep" else "KnifeFlesh", position)
+		if sound then
+			ReplayLog.sound(sound, position)
+		end
+	end
+	if deep and not robot then
+		flesh({ Instance = part, Position = position, Normal = normal } :: any)
+	end
+end
+
 -- The sound of a bullet hitting a surface. Cover's comes from the server (GrenadeController.coverShot).
 local function hitSound(result: RaycastResult, kind: string)
 	if os.clock() - hitHeardAt < HIT_EVERY or result.Instance:FindFirstAncestor("Cover") then
@@ -1425,7 +1443,7 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		end
 	else
 		-- the blade's way over the wall, as seen from the eyes: falling to the left, or to the right going back
-		local across, fall = 19, if style == "Hook" then 13 else 6
+		local across, fall = 30, if style == "Hook" then 16 else 8
 		local rows = CUT_ROWS[kind] or CUT_ROWS.hard
 		local row = rows[rng:NextInteger(1, #rows)]
 		local first: RaycastResult? = nil -- where the piece being followed began, and how far along the cut that is

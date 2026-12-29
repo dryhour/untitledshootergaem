@@ -117,18 +117,30 @@ local function skinOf(who: any): (any, number?)
 	return knife, if on and (Skins.All[on].Weapon :: Skins.Weapon).Model == knife.Model then on else nil
 end
 
+-- Where a swing is felt for, degrees up and to the left: every 7.5 across and a few rows, the nearest to the middle first.
+local FEELS: { Vector2 } = {}
+for side = -4, 4 do
+	for row = -2, 2 do
+		if math.abs(row) < 2 or math.abs(side) < 2 then
+			table.insert(FEELS, Vector2.new(row / 2 * Config.Height, side / 4 * Config.Width))
+		end
+	end
+end
+table.sort(FEELS, function(a, b)
+	return a.Magnitude < b.Magnitude
+end)
+
 -- Whoever a swing hits, or something of theirs that can be broken: straight ahead first, then to the sides.
 local function strike(player: Player, character: Model, origin: Vector3, direction: Vector3): (RaycastResult?, Humanoid?)
 	local aim = CFrame.lookAlong(origin, direction)
-	local width = math.rad(Config.Width)
-	for _, turn in { { 0, 0 }, { 0, 0.5 }, { 0, -0.5 }, { 0.5, 0 }, { -0.5, 0 }, { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } } do
-		local way = (aim * CFrame.Angles(turn[1] * width, turn[2] * width, 0)).LookVector
+	for _, turn in FEELS do
+		local way = (aim * CFrame.Angles(0, math.rad(turn.Y), 0) * CFrame.Angles(math.rad(turn.X), 0, 0)).LookVector
 		local result = Ballistics.cast(origin, way, Config.Range, { character })
 		if result then
 			local humanoid = Ballistics.humanoidFromPart(result.Instance)
 			if humanoid and humanoid.Health > 0 and not TeamService:areTeammates(player, Roster.fromCharacter(humanoid.Parent :: Model)) then
 				return result, humanoid
-			elseif not humanoid and turn[1] == 0 and turn[2] == 0 then
+			elseif not humanoid and turn == Vector2.zero then
 				AbilityService:shot(result.Instance, Config.Damage, player) -- drones and cameras
 			end
 		end
@@ -188,6 +200,9 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	-- blood, and the hitmarker, as from a bullet
 	GunService.networker:fireAll("wound", Bodies.partRef(result.Instance), result.Position, result.Normal)
 	GunService.networker:fire(player, "hitConfirm", false, killed, result.Position)
+	-- and what a blade does besides (KnifeController)
+	local style = Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style
+	self.networker:fireAll("struck", player.UserId, style, Bodies.partRef(result.Instance), result.Position, result.Normal, direction, killed or behind)
 	if GunService.onHit then
 		GunService.onHit(player, false, killed)
 	end
