@@ -66,6 +66,9 @@ local function assign(player: Player)
 	if Roster.isBot(player) and player.Team then
 		return -- BotService put it where a slot was free
 	end
+	if FLAGS.MODE == "quickplay" and not Roster.isBot(player) then
+		return -- they choose one (MatchService.side)
+	end
 	local side = TeamService.sideFor and not Roster.isBot(player) and TeamService.sideFor(player)
 	local before = side and Teams:FindFirstChild(side) :: Team?
 	if before then

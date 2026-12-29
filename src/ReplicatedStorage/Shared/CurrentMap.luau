@@ -88,7 +88,11 @@ function CurrentMap.load(): Instance?
 			warn(`No map for the {mode} mode in Assets.Maps (MapPools): picking any`)
 		end
 	end
-	local map = (chosen or choices[Random.new():NextInteger(1, #choices)]):Clone()
+	local original = chosen or choices[Random.new():NextInteger(1, #choices)]
+	if flags.MODE == "quickplay" then
+		(require(script.Parent.SmallMaps) :: any).apply(original) -- (the original, so that everything that reads it there gets the small one)
+	end
+	local map = original:Clone()
 	map.Parent = holder
 	return map
 end

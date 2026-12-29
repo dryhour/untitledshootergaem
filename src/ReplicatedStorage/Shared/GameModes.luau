@@ -3,7 +3,8 @@
 -- Practice (deathmatch, DeathmatchService) isn't here: a win against bots isn't kept.
 -- Ranked: sitting out rounds in it (AfkService) gets a ban from its queue.
 return {
-	{ Id = "match", Name = "MATCH", Ranked = true },
+	{ Id = "match", Name = "UNRATED", Ranked = true },
+	{ Id = "quickplay", Name = "QUICKPLAY" },
 	{ Id = "duel", Name = "1V1" },
 	{ Id = "gungame", Name = "GUN GAME" },
 }

@@ -1,0 +1,897 @@
+Quickplay's changes to the game's scripts whose newer versions are only in Studio. They are in the game place already; this is for a
+copy of the project that has those newer versions. Apply with: patch -p1 < art/quickplay/game.patch
+
+--- a/src/ServerScriptService/Services/MatchService.luau
++++ b/src/ServerScriptService/Services/MatchService.luau
+@@ -20,6 +20,10 @@
+ -- The two teams are squads 1 and 2; which one is attacking changes, and player.Team follows it.
+ -- What everyone can see is in player attributes: Squad, Agent, Locked, Credits, Guns (names, with commas) and
+ -- Wants (the place in their agent's Guns of the one they have asked for).
++-- Quickplay (FLAGS.MODE "quickplay") never stops: there is no agent select, bots play from the start, and a match that is
++-- over is followed by the next with everyone where they were. Whoever comes picks a side (`side`), then an agent, and takes
++-- a bot's place: at once in the buy phase, or else from the next round. In a buy phase they can choose another agent for
++-- the round after it (`change`; the NextAgent attribute). An agent a bot has is free to take: the bot gets another.
+ local CollectionService = game:GetService("CollectionService")
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+@@ -65,6 +69,7 @@
+ 	squad: number,
+ 	hover: string?, -- the agent they are looking at, before locking in
+ 	agent: string?, -- once locked in
++	next: string?, -- quickplay: the agent they change to when the next round starts
+ 	credits: number,
+ 	guns: { [number]: Gun }, -- by place in their agent's Guns; the first is always there
+ 	extra: { [string]: { gun: string, attached: { [string]: string } } }, -- guns picked up and kept, by slot
+@@ -86,6 +91,9 @@
+ local phase: Phase = "lobby"
+ local BOT_GIFT_DELAY = 1 -- seconds after being asked for a gun before a bot buys it
+ local calledOff = false -- someone left in agent select: no other match starts in this server
++local QUICK = FLAGS.MODE == "quickplay"
++local TEAM_SIZE = 5
++local picks: { [Player]: { squad: number, agent: string? } } = {} -- quickplay: what everyone plays on as in the next match
+ local SETTLE = 3 -- seconds with nobody new joining before a lobby where everyone has loaded starts the match
+ local loaded: { [Player]: boolean } = {} -- their MatchController is listening, and all their assets are here
+ local mapLoaded: { [Player]: boolean } = {} -- and, in the loading phase, the map
+@@ -211,7 +219,7 @@
+ local function publish(player: Player)
+ 	local member = members[player]
+ 	if not member then
+-		for _, name in { "Squad", "Agent", "Locked", "Credits", "Guns", "Wants" } do
++		for _, name in { "Squad", "Agent", "Locked", "Credits", "Guns", "Wants", "NextAgent" } do
+ 			player:SetAttribute(name, nil)
+ 		end
+ 		return
+@@ -222,12 +230,13 @@
+ 			table.insert(names, entry.Gun)
+ 		end
+ 	end
+-	player:SetAttribute("Squad", member.squad)
++	player:SetAttribute("Squad", if QUICK and not member.agent then nil else member.squad) -- (still choosing: not on the team yet)
+ 	player:SetAttribute("Agent", member.agent or member.hover)
+ 	player:SetAttribute("Locked", member.agent ~= nil)
+ 	player:SetAttribute("Credits", member.credits)
+ 	player:SetAttribute("Guns", table.concat(names, ","))
+ 	player:SetAttribute("Wants", member.request)
++	player:SetAttribute("NextAgent", member.next)
+ end
+ 
+ -- What one player's screen needs; their own things only for themselves.
+@@ -246,6 +255,7 @@
+ 			squad = member.squad,
+ 			credits = member.credits,
+ 			agent = member.agent,
++			next = member.next,
+ 			guns = guns,
+ 			gadget = member.gadget ~= nil,
+ 			gadgetFresh = member.gadgetFresh == true,
+@@ -262,6 +272,7 @@
+ 	end
+ 	return {
+ 		phase = phase,
++		quick = QUICK,
+ 		players = #Players:GetPlayers(),
+ 		selectEnds = selectEnds,
+ 		buyEnds = buyEnds,
+@@ -316,8 +327,12 @@
+ -- Teams and agents
+ 
+ local function taken(squad: number, agent: string, except: Player?): boolean
++	local person = QUICK and except ~= nil and not Roster.isBot(except)
+ 	for other, member in members do
+-		if other ~= except and member.squad == squad and member.agent == agent then
++		if person and Roster.isBot(other) then
++			continue -- (it gives it up)
++		end
++		if other ~= except and member.squad == squad and (member.agent == agent or member.next == agent) then
+ 			return true
+ 		end
+ 	end
+@@ -349,9 +364,24 @@
+ -- Puts everyone on the team of their squad's side.
+ local function placeTeams()
+ 	for player, member in members do
++		if QUICK and not member.agent and not Roster.isBot(player) then
++			continue -- still choosing: no team until they have an agent
++		end
+ 		player.Neutral = false
+ 		player.Team = Teams:FindFirstChild(sideName(member.squad)) :: Team
+ 	end
++end
++
++-- Quickplay: what someone who comes in the middle has to spend: as much as their team has each, but no less than at the start.
++local function share(squad: number): number
++	local total, count = 0, 0
++	for _, member in members do
++		if member.squad == squad and member.agent then
++			total += member.credits
++			count += 1
++		end
++	end
++	return math.clamp(math.floor(total / math.max(count, 1) / 25) * 25, Config.Credits.Start, Config.Credits.Max)
+ end
+ 
+ local function squadOfTeam(player: Player): number
+@@ -363,8 +393,8 @@
+ end
+ 
+ local function join(player: Player)
+-	if members[player] or phase == "lobby" or player:GetAttribute("InTutorial") then
+-		return
++	if members[player] or phase == "lobby" or player:GetAttribute("InTutorial") or (QUICK and not Roster.isBot(player)) then
++		return -- (in quickplay they choose a side first: `side`)
+ 	end
+ 	local member: Member
+ 	local entry = if Roster.isBot(player) then nil else log[player.UserId]
+@@ -402,6 +432,90 @@
+ 	self:tellAll()
+ end
+ 
++-- For BotService: whether it is the buy phase.
++function MatchService.isBuying(_self): boolean
++	return phase == "playing" and not roundOver and workspace:GetServerTimeNow() < buyEnds
++end
++
++-- Quickplay: what everyone plays on as in the next match.
++local function remember()
++	table.clear(picks)
++	for player, member in members do
++		if not Roster.isBot(player) and player.Parent then
++			picks[player] = { squad = member.squad, agent = member.next or member.agent }
++		end
++	end
++end
++
++-- Called by the SideSelect screen, in quickplay: they join `side` ("Attackers" or "Defenders"), to pick an agent next; or
++-- with nil go back to choosing one. There is no changing it once they have an agent.
++function MatchService.side(self, player: Player, side: any)
++	local old = members[player]
++	if not QUICK or phase ~= "playing" or (old and old.agent) or player:GetAttribute("InTutorial") then
++		return
++	end
++	if side == nil then
++		members[player] = nil
++		self:tellAll()
++		return
++	elseif side ~= "Attackers" and side ~= "Defenders" then
++		return
++	end
++	local squad = if side == "Attackers" then attacking else 3 - attacking
++	local people = 0
++	for other, member in members do
++		if other ~= player and member.squad == squad and not Roster.isBot(other) then
++			people += 1
++		end
++	end
++	if people >= TEAM_SIZE then
++		self.networker:fire(player, "refused", "THAT TEAM IS FULL")
++		return
++	end
++	members[player] = newMember(squad, Config.Credits.Start)
++	self:tellAll()
++end
++
++-- Quickplay: they have a side and an agent, so they are in, in the place of a bot. RoundService spawns them once they have
++-- a team, if it is still early enough.
++local function enter(player: Player, member: Member)
++	member.credits = share(member.squad)
++	log[player.UserId] = { member = member, counts = true }
++	for _, name in { "Kills", "Deaths", "Assists" } do
++		player:SetAttribute(name, 0)
++	end
++	publish(player)
++	player.Neutral = false
++	player.Team = Teams:FindFirstChild(sideName(member.squad)) :: Team
++	if MatchService.onJoined then
++		MatchService.onJoined(player)
++	end
++end
++
++-- Called by the AgentSelect screen in a buy phase of quickplay: who they want to be from the next round on.
++function MatchService.change(self, player: Player, agent: any)
++	local member = members[player]
++	if not QUICK or phase ~= "playing" or not member or not member.agent or typeof(agent) ~= "string" or not Agents.All[agent] then
++		return
++	end
++	if not self:isBuying() then
++		self.networker:fire(player, "refused", "YOU CAN ONLY CHANGE OPERATOR DURING THE BUY PHASE")
++		return
++	end
++	if agent == member.agent then
++		member.next = nil
++	elseif not OwnsAgent(player, agent) then
++		self.networker:fire(player, "refused", "BUY THAT OPERATOR IN THE MAIN MENU FIRST")
++		return
++	elseif taken(member.squad, agent, player) then
++		self.networker:fire(player, "refused", "A TEAMMATE HAS THAT OPERATOR")
++		return
++	else
++		member.next = agent
++	end
++	self:tellAll()
++end
++
+ -- For RejoinService: everyone who has been in the match going on, by UserId (see Logged); nobody without one.
+ function MatchService.logged(_self): { [number]: Logged }
+ 	return if phase == "select" or phase == "loading" or phase == "playing" then log else {}
+@@ -440,7 +554,8 @@
+ -- Called by MatchController: they are looking at an agent.
+ function MatchService.hover(self, player: Player, agent: any)
+ 	local member = members[player]
+-	if phase ~= "select" or not member or member.agent or typeof(agent) ~= "string" or not Agents.All[agent] then
++	local choosing = phase == "select" or (QUICK and phase == "playing")
++	if not choosing or not member or member.agent or typeof(agent) ~= "string" or not Agents.All[agent] then
+ 		return
+ 	end
+ 	member.hover = agent
+@@ -450,7 +565,8 @@
+ -- Called by MatchController: they lock in the agent they are looking at. There is no changing it after.
+ function MatchService.lock(self, player: Player)
+ 	local member = members[player]
+-	if phase ~= "select" or not member or member.agent or not member.hover then
++	local choosing = phase == "select" or (QUICK and phase == "playing")
++	if not choosing or not member or member.agent or not member.hover then
+ 		return
+ 	end
+ 	if not OwnsAgent(player, member.hover) then
+@@ -462,6 +578,9 @@
+ 		return
+ 	end
+ 	member.agent = member.hover
++	if QUICK then
++		enter(player, member)
++	end
+ 	self:tellAll()
+ end
+ 
+@@ -1087,11 +1206,63 @@
+ ---------------------------------------------------------------------
+ -- Playing
+ 
++-- Quickplay: they are `agent` from now on. They keep their guns, gadget and armor; their unused abilities are paid back, as
++-- the new agent has others.
++local function become(who: any, member: Member, agent: string)
++	local old = Agents.All[member.agent :: string]
++	for index, entry in old.Guns do
++		local gun = member.guns[index]
++		if index > 1 and gun then
++			local attached = {}
++			for slot, key in gun.fitted do
++				attached[slot] = Shop.attachmentFor(entry.Gun, key)
++			end
++			member.extra[GunConfig[entry.Gun].Slot] = { gun = entry.Gun, attached = attached }
++		end
++	end
++	member.guns = { newGun(false) }
++	for kind, thing in { ability = old.Ability, expensive = old.Expensive } do
++		local record = member :: any
++		if record[kind] and not thing.Taken then
++			addCredits(member, thing.Price)
++		end
++		record[kind], record[kind .. "Fresh"] = false, false
++	end
++	member.agent, member.hover, member.next = agent, agent, nil
++	publish(who)
++end
++
++-- Quickplay, as a round starts: whoever asked for another agent gets it, and then the bots who had one of a player's get others.
++local function changeAgents()
++	for player, member in members do
++		if member.next then
++			become(player, member, member.next)
++		end
++	end
++	for bot, member in members do
++		if not Roster.isBot(bot) or not member.agent or not taken(member.squad, member.agent, bot) then
++			continue
++		end
++		local free = {}
++		for _, id in Agents.Order do
++			if not taken(member.squad, id, bot) then
++				table.insert(free, id)
++			end
++		end
++		if #free > 0 then
++			become(bot, member, free[math.random(#free)])
++		end
++	end
++end
++
+ -- Called by RoundService when a round starts, before anyone spawns.
+ local function roundStarted(buy: number, ends: number)
+ 	buyEnds, roundEnds = buy, ends
+ 	roundOver = false
+ 	planted = false
++	if QUICK then
++		changeAgents()
++	end
+ 	for _, member in members do -- what was bought last round can't be sold any more
+ 		for _, gun in member.guns do
+ 			gun.fresh = false
+@@ -1221,6 +1392,8 @@
+ 	return nil
+ end
+ 
++local mapReady = false -- loadMap has been done
++
+ -- Gets everyone the map, and the server its PVS, behind the loading screen. Whoever is too slow is not waited for.
+ local function loadMap(self)
+ 	local began = os.clock()
+@@ -1258,12 +1431,21 @@
+ 		task.defer(callOff, self, problem) -- (once this thread is over: it is the one that would be stopped)
+ 		return
+ 	end
+-	TeamService:gather()
++	if QUICK then -- everyone stays where they are; whoever hasn't chosen yet has no team
++		for _, player in Players:GetPlayers() do
++			local pick = picks[player]
++			player.Team = if pick and pick.agent then Teams:FindFirstChild(if pick.squad == 1 then "Attackers" else "Defenders") :: Team else nil
++		end
++	else
++		TeamService:gather()
++	end
+ 	if self.beforePlay then
+ 		self.beforePlay()
+ 	end
+ 	-- teams as they are now become the squads (parties were put together before the bots came: gather, above)
+-	TeamService:balance()
++	if not QUICK then
++		TeamService:balance()
++	end
+ 	attacking = 1
+ 	scores = { 0, 0 }
+ 	losses = { 0, 0 }
+@@ -1276,9 +1458,21 @@
+ 			player.Team = nil
+ 			continue
+ 		end
+-		members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
+-		if not Roster.isBot(player) then
+-			log[player.UserId] = { member = members[player], counts = false }
++		if QUICK and not Roster.isBot(player) then
++			local pick = picks[player]
++			if pick then
++				local member = newMember(pick.squad, Config.Credits.Start)
++				member.agent, member.hover = pick.agent, pick.agent
++				members[player] = member
++				if pick.agent then
++					log[player.UserId] = { member = member, counts = true }
++				end
++			end
++		else
++			members[player] = newMember(squadOfTeam(player), Config.Credits.Start)
++			if not Roster.isBot(player) then
++				log[player.UserId] = { member = members[player], counts = false }
++			end
+ 		end
+ 		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
+ 			player:SetAttribute(name, 0)
+@@ -1290,8 +1484,8 @@
+ 	end
+ 	placeTeams()
+ 
+-	phase = "select"
+-	selectEnds = workspace:GetServerTimeNow() + Config.SelectTime
++	phase = if QUICK then (if mapReady then "playing" else "loading") else "select" -- (quickplay has no agent select: everyone picks as they come)
++	selectEnds = workspace:GetServerTimeNow() + (if QUICK then 0 else Config.SelectTime)
+ 	-- bots pick last, once every real player has, from what their team hasn't got
+ 	local botsPicked = false
+ 	local function pickBots()
+@@ -1347,13 +1541,16 @@
+ 		task.wait(0.1)
+ 	end
+ 	for player, member in members do
+-		if not member.agent and not Roster.isBot(player) then
++		if not member.agent and not Roster.isBot(player) and not QUICK then
+ 			lockIn(player, member.hover)
+ 		end
+ 	end
+ 	pickBots()
+ 
+-	loadMap(self)
++	if not (QUICK and mapReady) then -- (the next match of quickplay goes straight on)
++		loadMap(self)
++		mapReady = true
++	end
+ 
+ 	phase = "playing"
+ 	for _, entry in log do
+@@ -1419,9 +1616,15 @@
+ 		player:SetAttribute("Alive", nil)
+ 	end
+ 	BombService:clear()
++	if QUICK then
++		remember()
++	end
+ 	table.clear(members)
+ 	if self.afterPlay then
+ 		self.afterPlay()
++	end
++	if QUICK then
++		return -- `start` plays the next one
+ 	end
+ 	calledOff = calledOff or self.afterMatch ~= nil
+ 	phase = "lobby"
+@@ -1466,7 +1669,11 @@
+ 		return -- (typing "start" can't leave out whoever is still on their way)
+ 	end
+ 	phase = "select" -- right away, so a second "start" does nothing
+-	playThread = task.spawn(self.play, self)
++	playThread = task.spawn(function()
++		repeat
++			self:play()
++		until not QUICK or phase == "lobby" -- quickplay: match after match, for as long as the server is there
++	end)
+ end
+ 
+ -- Calls off the match being played: no result, no bots, back to the lobby. For when everyone here is in the tutorial.
+@@ -1487,6 +1694,9 @@
+ 			player:SetAttribute("Alive", nil)
+ 		end
+ 	end
++	if QUICK then
++		remember()
++	end
+ 	table.clear(members)
+ 	table.clear(log) -- nobody wins or loses it
+ 	if self.onHalted then
+@@ -1504,7 +1714,7 @@
+ 	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
+ 		return
+ 	end
+-	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.buy, self.sell, self.request, self.gift })
++	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.side, self.change, self.buy, self.sell, self.request, self.gift })
+ 	LoadoutService.kit = equip
+ 	RoundService.onStart = roundStarted
+ 	RoundService.onEnd = roundEnded
+@@ -1537,6 +1747,9 @@
+ 		if member and entry then
+ 			entry.away, entry.quit = os.clock(), LobbyService:isLeaving(player)
+ 		end
++		if QUICK then -- anyone may leave at any time: it isn't a loss, and nothing is kept for them
++			log[player.UserId], picks[player] = nil, nil
++		end
+ 		members[player] = nil
+ 		if wasIn and phase == "select" then
+ 			callOff(self, "Someone left in agent select. Back to the lobby.")
+--- a/src/ServerScriptService/Modules/Pvs.luau
++++ b/src/ServerScriptService/Modules/Pvs.luau
+@@ -417,7 +417,7 @@
+ -- Loads the one saved for this map, if it was made from the map as it is now.
+ local function loadSaved(map: Instance): boolean
+ 	local folder = ServerStorage:FindFirstChild(Pvs.SavedName)
+-	local saved = folder and folder:FindFirstChild(map.Name)
++	local saved = folder and folder:FindFirstChild(map.Name .. (if map:GetAttribute("Small") then " Small" else "")) -- (SmallMaps)
+ 	if not saved then
+ 		warn(`Pvs: none saved for {map.Name}, so it is worked out now. Run art/pvs/save.luau in Studio`)
+ 		return false
+--- a/src/StarterPlayer/StarterPlayerScripts/Controllers/MatchController.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Controllers/MatchController.luau
+@@ -19,6 +19,7 @@
+ local MatchController = {
+ 	current = nil :: any, -- the last state from MatchService (see its snapshot)
+ 	networker = nil :: any,
++	arrived = false, -- in quickplay: our assets and the map are here, so we can choose a side
+ }
+ 
+ local listeners: { (any) -> () } = {}
+@@ -107,6 +108,16 @@
+ 	elseif state.phase == "playing" and before == nil then -- we came in the middle of a match
+ 		task.spawn(ContentController.loadMap, ContentController)
+ 	end
++	if state.quick and before == nil then
++		task.spawn(function()
++			ContentController:loadMap()
++			ContentController:wait()
++			self.arrived = true
++			for _, listener in listeners do
++				task.spawn(listener, self.current)
++			end
++		end)
++	end
+ 	MatchScreens.lobby(nil) -- the lobby shows the loading screen instead (Interface/Game/LoadingScreen)
+ 	if state.phase == "ended" then
+ 		local mine = self:squad()
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/AgentSelect.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/AgentSelect.luau
+@@ -7,6 +7,8 @@
+ -- again each time the Character is clicked. The camera drifts in slowly and round it all the while, and keeps its head in
+ -- the middle. All of that is on this client only. Styled like the shop: see-through black, Roboto, square.
+ -- The agents are only their pictures; the kit beside them says who it is, what they are and what they carry.
++-- In quickplay it comes up when you do, whatever the match is at, once you have a side (SideSelect); and the shop opens it
++-- over the game, without the scene, to choose who to be from the next round on (setChanging).
+ local CollectionService = game:GetService("CollectionService")
+ local GuiService = game:GetService("GuiService")
+ local Players = game:GetService("Players")
+@@ -31,10 +33,13 @@
+ local Parts = require(Components:WaitForChild("Parts"))
+ local ItemIcon = require(Components:WaitForChild("ItemIcon"))
+ local AgentStand = require(script.Parent.AgentStand)
++local GunHud = require(script.Parent.GunHud)
+ local Hud = require(script.Parent.Hud)
++local SideSelect = require(script.Parent.SideSelect)
+ local GrenadeController = require(script.Parent.Parent.Parent.Controllers.GrenadeController)
+ local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
+ local MouseController = require(script.Parent.Parent.Parent.Controllers.MouseController)
++local ViewmodelController = require(script.Parent.Parent.Parent.Controllers.ViewmodelController)
+ 
+ local TILE = 96
+ local GAP = 8
+@@ -183,6 +188,8 @@
+ local looking: string? = nil -- the agent we have clicked
+ local shownKit: string? = nil -- the agent whose kit is showing
+ local showing = false
++local changing = false -- it is up over the game instead (setChanging)
++local spare: TextButton -- beside LOCK IN, in quickplay: back to the sides, or closes it
+ local bodyColors: { [BasePart]: Color3 } = {} -- the scene's Character as it was made
+ -- the scene's Character while we are posing it: its root, where that, its head and the floor were, and its joints
+ type Actor = {
+@@ -204,8 +211,13 @@
+ local pulledFrom = 1 -- how far out it was then, 0 to 1
+ 
+ local function takenBy(agent: string): Instance?
++	local state = MatchController.current
++	local quick = state ~= nil and state.quick == true
+ 	for _, other in Bots.squad(MatchController:squad()) do
+-		if other ~= player and other:GetAttribute("Locked") and other:GetAttribute("Agent") == agent then
++		if quick and not other:IsA("Player") then
++			continue -- (a bot gives it up)
++		end
++		if other ~= player and ((other:GetAttribute("Locked") and other:GetAttribute("Agent") == agent) or other:GetAttribute("NextAgent") == agent) then
+ 			return other
+ 		end
+ 	end
+@@ -343,7 +355,7 @@
+ 
+ -- Has the Character be agent `id`, with their ability from the start.
+ local function playEmote(id: string)
+-	if not EMOTES[id] or (not ABILITIES and emote and emote.id == id) then
++	if changing or not EMOTES[id] or (not ABILITIES and emote and emote.id == id) then
+ 		return -- (they are already standing there, with nothing to do again)
+ 	end
+ 	endEmote()
+@@ -515,7 +527,11 @@
+ 	if not state or not state.selectEnds then
+ 		return
+ 	end
+-	local left = state.selectEnds - workspace:GetServerTimeNow()
++	if state.quick and not changing then
++		timer.Text = "" -- nobody is waiting for us
++		return
++	end
++	local left = (if changing then state.buyEnds else state.selectEnds) - workspace:GetServerTimeNow()
+ 	timer.Text = UI.clock(left)
+ 	local second = math.ceil(left)
+ 	if second == lastSecond then
+@@ -535,7 +551,7 @@
+ 	if not MatchController.current then
+ 		return
+ 	end
+-	local locked = player:GetAttribute("Locked") == true
++	local locked = player:GetAttribute("Locked") == true and not changing
+ 	local mine = player:GetAttribute("Agent")
+ 	if locked and mine then
+ 		looking = mine
+@@ -556,11 +572,24 @@
+ 			playEmote(looking)
+ 		end
+ 	end
+-	tintBody(if looking then Agents.All[looking].Color else nil)
++	if not changing then
++		tintBody(if looking then Agents.All[looking].Color else nil)
++	end
+ 	local unowned = looking ~= nil and not OwnsAgent(player, looking)
+ 	local blocked = looking == nil or unowned or takenBy(looking) ~= nil
+ 	lockButton.Text = if locked then "LOCKED IN" elseif unowned then "BUY IN MAIN MENU" elseif blocked then "PICK AN AGENT" else "LOCK IN"
+ 	local ready = not locked and not blocked
++	if changing then
++		local coming = player:GetAttribute("NextAgent")
++		if looking == (coming or mine) then
++			ready = false
++			lockButton.Text = if coming then "NEXT ROUND" else "PLAYING NOW"
++		elseif blocked and not unowned then
++			lockButton.Text = "TAKEN"
++		elseif ready then
++			lockButton.Text = "PLAY NEXT ROUND"
++		end
++	end
+ 	lockButton.BackgroundColor3 = if ready then Parts.White else Parts.Black
+ 	lockButton.BackgroundTransparency = if ready then 0 else SHEER
+ 	lockButton.TextColor3 = if ready then Parts.Black elseif locked then Parts.White else Parts.Muted
+@@ -610,10 +639,13 @@
+ 		return
+ 	end
+ 	showing = show
++	local quick = MatchController.current ~= nil and MatchController.current.quick == true
+ 	gui.Enabled = show
+ 	shade.Enabled = show
+ 	MouseController:setFree(show) -- to click
+-	if show or phase ~= "loading" then -- the loading screen covers the HUD itself, and is showing now
++	if quick then
++		Hud.cover(show, "join")
++	elseif show or phase ~= "loading" then -- the loading screen covers the HUD itself, and is showing now
+ 		Hud.cover(show)
+ 	end
+ 	if show then
+@@ -643,6 +675,49 @@
+ 	end
+ end
+ 
++function AgentSelect.isChanging(): boolean
++	return changing
++end
++
++-- Quickplay, in the buy phase: it is up over the game, to choose who to be from the next round on. MatchService decides.
++function AgentSelect.setChanging(_self, open: boolean)
++	local function may(): boolean
++		local state = MatchController.current
++		return state ~= nil and state.quick == true and state.phase == "playing" and state.me ~= nil and state.me.agent ~= nil
++			and not state.roundOver and workspace:GetServerTimeNow() < state.buyEnds
++	end
++	if open == changing or showing or (open and not may()) then
++		return
++	end
++	changing = open
++	Hud.cover(open, "operator")
++	GunHud:refresh()
++	ViewmodelController:hideAll(open)
++	heading.Text = if open then "WHO TO PLAY NEXT ROUND" else "CHOOSE YOUR AGENT"
++	spare.Text = if open then "CLOSE" else "BACK"
++	content.Visible = true
++	if open then
++		looking = (player:GetAttribute("NextAgent") or player:GetAttribute("Agent")) :: string?
++		shownKit = nil
++		lastSecond = 0
++		refresh()
++		task.spawn(function()
++			while changing do
++				if not may() then
++					AgentSelect:setChanging(false)
++					break
++				end
++				refresh()
++				countDown()
++				task.wait(0.2)
++			end
++		end)
++	end
++	gui.Enabled = open
++	shade.Enabled = open
++	MouseController:setFree(open)
++end
++
+ -- Where `part` goes, by its top left corner, wherever its anchor is (Button.animate moves a button's to the middle).
+ local function put(part: GuiObject, x: number, y: number, width: number, height: number)
+ 	part.Size = UDim2.fromOffset(width, height)
+@@ -676,7 +751,13 @@
+ 	for index, id in Agents.Order do
+ 		put(tiles[id].button, (index - 1) % columns * (tile + gap), under + (index - 1) // columns * (tile + gap), tile, tile)
+ 	end
+-	put(lockButton, left, top + height + (if small then gap else 10), width, lockHeight)
++	-- in quickplay there is a button beside it
++	local state = MatchController.current
++	local two = state ~= nil and state.quick == true
++	local under2 = top + height + (if small then gap else 10)
++	spare.Visible = two
++	put(lockButton, left, under2, if two and not small then width - 98 else width, lockHeight)
++	put(spare, left + width - (if small then -6 else 90), under2, if small then 70 else 90, lockHeight)
+ 
+ 	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 416) else 1
+ 	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
+@@ -816,12 +897,14 @@
+ 		})
+ 		Button.animate(button)
+ 		button.Activated:Connect(function()
+-			if player:GetAttribute("Locked") or takenBy(id) then
++			if (player:GetAttribute("Locked") and not changing) or takenBy(id) then
+ 				return
+ 			end
+ 			looking = id
+-			playEmote(id)
+-			MatchController:send("hover", id)
++			if not changing then
++				playEmote(id)
++				MatchController:send("hover", id)
++			end
+ 			refresh()
+ 		end)
+ 		tiles[id] = { button = button, taken = taken, stroke = stroke }
+@@ -853,7 +936,23 @@
+ 	})
+ 	lockStroke = outline(lockButton, 2, 0.8)
+ 	Button.animate(lockButton)
++	spare = boxButton(content, "BACK", 16, { Name = "Spare", Visible = false })
++	outline(spare, 1, 0.8)
++	Button.animate(spare)
++	spare.Activated:Connect(function()
++		if changing then
++			AgentSelect:setChanging(false)
++		else
++			MatchController:send("side", nil)
++		end
++	end)
+ 	lockButton.Activated:Connect(function()
++		if changing then
++			if looking and not takenBy(looking) and OwnsAgent(player, looking) then
++				MatchController:send("change", looking)
++			end
++			return
++		end
+ 		if looking and not player:GetAttribute("Locked") and not takenBy(looking) and OwnsAgent(player, looking) then
+ 			MatchController:send("lock")
+ 		end
+@@ -882,9 +981,35 @@
+ 	end
+ 	build()
+ 	player:GetAttributeChangedSignal("Operators"):Connect(refresh)
++	local side = SideSelect.new(function(name: string)
++		MatchController:send("side", name)
++	end)
++	local laidOut = false
+ 	MatchController:onChanged(function(state)
+-		setShowing(state.phase == "select" and state.me ~= nil, state.phase)
++		if state.quick and not laidOut then
++			laidOut = true
++			arrange() -- with the other button
++		end
++		-- in quickplay, until we have a side and an agent
++		local joining = state.quick == true and MatchController.arrived and state.phase == "playing" and not (state.me and state.me.agent)
++		if joining then
++			AgentSelect:setChanging(false)
++		end
++		setShowing(joining or (state.phase == "select" and state.me ~= nil), state.phase)
++		if not changing then
++			content.Visible = state.me ~= nil
++		end
++		if joining and not state.me then -- (back at the sides: nobody stands there)
++			looking = nil
++			dropActor()
++		end
++		side.set(joining and not state.me, state)
+ 	end)
++	MouseController:onChanged(function(free)
++		if not free then
++			AgentSelect:setChanging(false) -- the mouse was locked again (V)
++		end
++	end)
+ end
+ 
+ return AgentSelect
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/LoadingScreen.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/LoadingScreen.luau
+@@ -254,7 +254,9 @@
+ 		end
+ 	end)
+ 	local function shows(phase: string): boolean
+-		return (phase == "lobby" or phase == "loading") and not player:GetAttribute("InTutorial")
++		local state = MatchController.current
++		local arriving = state ~= nil and state.quick == true and not MatchController.arrived -- into the middle of a quickplay match
++		return (phase == "lobby" or phase == "loading" or arriving) and not player:GetAttribute("InTutorial")
+ 	end
+ 	player:GetAttributeChangedSignal("InTutorial"):Connect(function() -- the tutorial needs no lobby
+ 		local state = MatchController.current
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/Shop.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/Shop.luau
+@@ -32,6 +32,7 @@
+ local TeamCard = require(Pieces:WaitForChild("TeamCard"))
+ local Window = require(Pieces:WaitForChild("Window"))
+ local Parts = require(Pieces.Parent:WaitForChild("Parts"))
++local AgentSelect = require(script.Parent.AgentSelect)
+ local GunHud = require(script.Parent.GunHud)
+ local Hud = require(script.Parent.Hud)
+ local DeathmatchController = require(script.Parent.Parent.Parent.Controllers.DeathmatchController)
+@@ -296,6 +297,12 @@
+ 	local least, fresh = MatchController:minNext(state)
+ 	window.credits.Text = `CREDITS - {UI.credits(state.me.credits)}`
+ 	window.nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
++	if state.quick then -- in quickplay you can be someone else from the next round on
++		local coming = state.me.next and Agents.All[state.me.next]
++		window.change.Text = if coming then `NEXT ROUND: {string.upper(coming.Name)}` else "CHANGE OPERATOR"
++		window.change.Visible = true
++		window.message.Visible = not Parts.compact() -- (the button has its place on a phone)
++	end
+ 	fillTeam()
+ 	fillGoods(state.me)
+ end
+@@ -331,6 +338,9 @@
+ 		end
+ 	elseif open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
+ 		return -- only in the buy phase
++	end
++	if open then
++		AgentSelect:setChanging(false)
+ 	end
+ 	if open == self.open then
+ 		return
+@@ -364,6 +374,10 @@
+ 	window.message.Text = HINTS[Keybinds.device()]
+ 	window.close.Activated:Connect(function()
+ 		ShopScreen:setOpen(false)
++	end)
++	window.change.Activated:Connect(function()
++		ShopScreen:setOpen(false)
++		AgentSelect:setChanging(true)
+ 	end)
+ 	for index = 1, TEAM_MAX do
+ 		team[index] = TeamCard.new(index)
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
+@@ -7,6 +7,7 @@
+ 
+ local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
+ local MouseController = require(script.Parent.Parent.Parent:WaitForChild("Controllers"):WaitForChild("MouseController"))
++local AgentSelect = require(script.Parent.AgentSelect)
+ local Hud = require(script.Parent.Hud)
+ local Settings = require(script.Parent.Settings)
+ local Shop = require(script.Parent.Shop)
+@@ -28,7 +29,7 @@
+ 		return Settings.panel()
+ 	end
+ 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+-	for _, name in { "ShopScreen", "AgentSelect" } do
++	for _, name in { "ShopScreen", "SideSelect", "AgentSelect" } do
+ 		local screen = playerGui and playerGui:FindFirstChild(name)
+ 		if screen and screen:IsA("ScreenGui") and screen.Enabled then
+ 			return screen
+@@ -73,6 +74,8 @@
+ 			Settings:setOpen(false)
+ 		elseif Shop.open then
+ 			Shop:setOpen(false)
++		else
++			AgentSelect:setChanging(false)
+ 		end
+ 	end)
+ 	local open = Instance.new("InputAction")
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Components/Shop/Window.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Components/Shop/Window.luau
+@@ -132,6 +132,25 @@
+ 		BackgroundTransparency = 1,
+ 		Position = scale(1.1067, 1.029), -- under the armor
+ 		Size = scale(0.1477, 0.025),
++	}
++
++	-- only in quickplay (Interface/Game/Shop): to another operator
++	local change: TextButton = New "TextButton" {
++		Name = "ChangeOperator",
++		Text = "",
++		FontFace = Parts.Roboto,
++		TextColor3 = Parts.White,
++		TextTruncate = Enum.TextTruncate.AtEnd,
++		BackgroundColor3 = Parts.Black,
++		BackgroundTransparency = 0.4,
++		Visible = false,
++		New "UIStroke" {
++			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
++			Color = Parts.White,
++			LineJoinMode = Enum.LineJoinMode.Miter,
++			Thickness = 1,
++			Transparency = 0.6,
++		},
+ 	}
+ 
+ 	local team = holder("Players", {
+@@ -206,6 +225,7 @@
+ 				nextRound,
+ 				message,
+ 				close,
++				change,
+ 				holder("Team", {
+ 					Position = scale(0.0227, 0.0571),
+ 					Size = scale(0.2273, 0.8822),
+@@ -327,6 +347,9 @@
+ 		nextRound.Size = if small then UDim2.fromOffset(w * 0.33, 22) else scale(0.2955, 0.0286)
+ 		message.Position = if small then UDim2.fromOffset(w * 0.65, h + 3) else scale(0.0227, 0.9571)
+ 		message.Size = if small then UDim2.fromOffset(width - w * 0.65, 22) else scale(0.7841, 0.025)
++		change.TextSize = if small then 13 else 16
++		change.Position = if small then UDim2.fromOffset(w * 0.66, h + 2) else scale(0.32, 1.029)
++		change.Size = if small then UDim2.fromOffset(width - w * 0.66, 24) else scale(0.36, 0.06)
+ 		message.TextSize = if small then 9 else 11 -- (all of it has to fit)
+ 		message.TextXAlignment = if small then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
+ 
+@@ -354,6 +377,7 @@
+ 		nextRound = nextRound,
+ 		message = message,
+ 		close = close,
++		change = change,
+ 		team = team,
+ 		columns = columns,
+ 		items = items,

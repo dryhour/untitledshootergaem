@@ -36,11 +36,11 @@ local function moveListing(code: string, serverId: string, map: string)
 		end)
 		return
 	end
-	if FLAGS.MODE ~= "practice" or game.PrivateServerId == "" then
+	if (FLAGS.MODE ~= "practice" and FLAGS.MODE ~= "quickplay") or game.PrivateServerId == "" then
 		return
 	end
 	local ok, problem = pcall(function()
-		local listings = MemoryStoreService:GetSortedMap("Deathmatches")
+		local listings = MemoryStoreService:GetSortedMap(if FLAGS.MODE == "quickplay" then "Quickplays" else "Deathmatches")
 		local old = listings:GetAsync(game.PrivateServerId)
 		if old then
 			listings:SetAsync(serverId, { code = code, map = map, players = #Players:GetPlayers() }, LISTING_TIME)

@@ -316,27 +316,27 @@ local function fill()
 end
 
 -- Someone joined a match going on: a bot on their team gives up its place. A dead one goes at once; a living
--- one plays out the round and doesn't come back for the next.
+-- one plays out the round and doesn't come back for the next, but in quickplay's buy phase it goes at once too. The one
+-- playing their agent goes first.
 local function makeRoom(player: Player)
 	local team = player.Team
 	if not team or staying(team) <= TEAM_SIZE then
 		return
 	end
-	local pick = nil
+	local pick, best = nil, -1
 	for _, who in TeamService:members(team) do
 		local brain = brains[who]
 		if brain and not brain.leaving then
-			pick = pick or who
-			if not living(who) then
-				pick = who
-				break
+			local score = (if who:GetAttribute("Agent") == player:GetAttribute("Agent") then 2 else 0) + (if living(who) then 0 else 1)
+			if score > best then
+				pick, best = who, score
 			end
 		end
 	end
 	if not pick then
 		return
 	end
-	if living(pick) then
+	if living(pick) and not (FLAGS.MODE == "quickplay" and MatchService:isBuying()) then
 		brains[pick].leaving = true
 	else
 		removeBot(pick)

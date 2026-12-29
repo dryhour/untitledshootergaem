@@ -2,6 +2,7 @@
 return {
 	Duel = "rbxassetid://113273597935033",
 	DuelWide = "rbxassetid://79074076587534",
+	Quickplay = "rbxassetid://126725983583247", -- art/thumbnail/op_recruit.png, cropped (up/quickplay.jpg)
 	Case = "rbxassetid://98645007198054",
 	Locker = "rbxassetid://120072881894556",
 	Rays = "rbxassetid://126487855879431", -- light, behind what comes out of a case (up/rays.py)

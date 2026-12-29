@@ -55,8 +55,8 @@ end
 
 -- Gives a player their one life for this round.
 local function spawnPlayer(player: Player)
-	if player:GetAttribute("InTutorial") then
-		return
+	if player:GetAttribute("InTutorial") or (FLAGS.MODE == "quickplay" and not player.Team) then
+		return -- (in quickplay without a team they are still choosing one: MatchService.side)
 	end
 	waitForTeam(player)
 	player.ReplicationFocus = nil

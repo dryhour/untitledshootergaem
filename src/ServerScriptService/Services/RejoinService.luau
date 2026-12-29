@@ -17,6 +17,8 @@ local RejoinService = {}
 function RejoinService.init(_self)
 	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED or RunService:IsStudio() or game.PrivateServerId == "" then
 		return
+	elseif FLAGS.MODE == "quickplay" then
+		return -- (it has no end to come back for: the menu sends them into one again)
 	end
 	local ok, matches, rejoin = pcall(function()
 		return MemoryStoreService:GetHashMap("Matches"), MemoryStoreService:GetHashMap("Rejoin")
