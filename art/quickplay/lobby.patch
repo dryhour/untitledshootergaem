@@ -2,15 +2,16 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 
 --- a/menu/src/ServerScriptService/Services/QueueService.luau
 +++ b/menu/src/ServerScriptService/Services/QueueService.luau
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  -- The Match, Ranked and Practice buttons. Players in this server who queue are sent together to a new server of the game place;
  -- Practice (deathmatch) waits PRACTICE_WAIT seconds for others, then joins a deathmatch that is running and has room,
  -- or starts one. Teleporting doesn't work in Studio.
-+-- Quickplay waits for nobody: it joins the fullest quickplay that is running and has room, or starts one (its bots fill it up).
++-- Quickplay waits for nobody: it joins the fullest quickplay that is running and has room, whoever is in it, and starts one
++-- only when all of them are full (its bots fill it up).
  -- The leader of a party (PartyService) queues everyone in it together, so they go to the same server. The others' buttons do nothing while they are in one.
  -- Whoever has sat out rounds of matches (the game's AfkService) can't queue for one until their ban is over, nor can their party.
  -- Someone who lost their connection in the middle of a match goes straight back to it as they join (the game's RejoinService).
-@@ -31,6 +32,7 @@
+@@ -31,6 +33,7 @@
  	match = { most = Config.MaxPlayers },
  	ranked = { most = Config.MaxPlayers },
  	practice = { most = Config.MaxPlayers },
@@ -18,43 +19,154 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  	duel = { most = 2 }, -- a 1v1 (its maps: MapPools in the game)
  	gungame = { most = 2 }, -- the same, as a gun game (a new gun with every kill)
  }
-@@ -42,7 +44,7 @@
+@@ -42,7 +45,10 @@
  local RANKED_NEAR, RANKED_WIDER = 400, 30 -- how far apart in MMR they can be, and how much further for each second of waiting
  local SOLO_WAIT = 15 -- seconds alone in the match queue before a match is made with bots
  local PRACTICE_WAIT = 10 -- seconds the deathmatch queue waits for others
 -local OPEN_TTL = 60 -- a new deathmatch server's listing, until the server keeps it up itself (DeathmatchService)
++local COMING = 45 -- seconds someone sent to a quickplay has to get there; then their place is free again (QuickplayService's too)
++local MAKING_TTL = 15 -- and that one server of the menu has to make a new quickplay, while the others wait for it
++local TRIES = 5 -- times the MemoryStore is asked for a quickplay
 +local OPEN_TTL = 60 -- a new deathmatch or quickplay server's listing, until the server keeps it up itself (DeathmatchService, QuickplayService)
  local MATCH_TTL = 3 * 60 * 60 -- how long after it began a match can be gone back to at most
  local BAN_STORE, BAN_KEY = "QueueBans", "User_" -- the game's
  local TICK = 2
-@@ -59,6 +61,7 @@
+@@ -59,6 +65,8 @@
  local entries = MemoryStoreService:GetSortedMap("Queue")
  local tickets = MemoryStoreService:GetSortedMap("Tickets")
  local deathmatches = MemoryStoreService:GetSortedMap("Deathmatches") -- running ones, by PrivateServerId
-+local quickplays = MemoryStoreService:GetSortedMap("Quickplays") -- the same
++local quickplays = MemoryStoreService:GetSortedMap("Quickplays") -- the same, with who is on their way: `coming`, by UserId, os.time()
++local making = MemoryStoreService:GetHashMap("QuickplayMaking") -- "one" is there while a new quickplay is being made
  local matches = MemoryStoreService:GetHashMap("Matches") -- the same for matches: { code, map, ai }, for the server itself (RejoinService)
  local rejoin = MemoryStoreService:GetHashMap("Rejoin") -- by UserId, the match they are in: the server's entry in Matches
  
-@@ -323,9 +326,15 @@
+@@ -323,9 +331,123 @@
  	end, ENTRY_TTL)
  end
  
---- A running deathmatch with room for this many more, with their places taken: its access code and map.
--local function joinRunning(people: number): (string?, string?)
--	local ok, list = pcall(deathmatches.GetRangeAsync, deathmatches, Enum.SortDirection.Ascending, 200)
-+-- A running one of these (`running`: deathmatches or quickplays) with room for this many more, with their places taken: its
-+-- access code and map. `fullest`: the one with the most people in it goes first.
-+local function joinRunning(running: MemoryStoreSortedMap, people: number, fullest: boolean?): (string?, string?)
-+	local ok, list = pcall(running.GetRangeAsync, running, Enum.SortDirection.Ascending, 200)
-+	if ok and fullest then
-+		table.sort(list, function(a, b)
-+			return a.value.players > b.value.players
++-- Tries that up to TRIES times: whether it worked, and what it gave.
++local function insist(ask: () -> any): (boolean, any)
++	local ok, result = false, nil
++	for try = 1, TRIES do
++		ok, result = pcall(ask)
++		if ok then
++			break
++		elseif try < TRIES then
++			task.wait(try * (0.2 + math.random() * 0.2)) -- (not all at the same moment again)
++		end
++	end
++	return ok, result
++end
++
++-- How many are in a quickplay or on their way to it, without these.
++local function filled(listing: any, group: { Player }): number
++	local total = listing.players
++	for id, at in listing.coming or {} do
++		local ours = false
++		for _, user in group do
++			ours = ours or tostring(user.UserId) == id
++		end
++		if not ours and os.time() - at < COMING then
++			total += 1
++		end
++	end
++	return total
++end
++
++-- The fullest quickplay with room for all of them, with their places taken: its access code and map.
++local function joinQuickplay(group: { Player }): (string?, string?)
++	local ok, list = insist(function()
++		return quickplays:GetRangeAsync(Enum.SortDirection.Ascending, 200)
++	end)
++	if not ok then
++		warn(`Couldn't look for a quickplay: {list}`)
++		return nil, nil
++	end
++	table.sort(list, function(a, b)
++		return filled(a.value, group) > filled(b.value, group)
++	end)
++	local function room(listing: any): boolean
++		return listing ~= nil and filled(listing, group) + #group <= Config.MaxPlayers
++	end
++	for _, item in list do
++		if not room(item.value) then
++			continue
++		end
++		local took, listing = insist(function()
++			return quickplays:UpdateAsync(item.key, function(old, sort)
++				if not room(old) then
++					return nil
++				end
++				old.coming = old.coming or {}
++				for _, user in group do
++					old.coming[tostring(user.UserId)] = os.time()
++				end
++				return old, sort
++			end, OPEN_TTL)
++		end)
++		if took and listing then
++			return listing.code, listing.map
++		end
++	end
++	return nil, nil
++end
++
++-- When all of them are full: a new quickplay, listed for everyone else, with their places taken. Only one is made at a time,
++-- so that people who press it together don't each get their own: the others join that one. Nil if it couldn't be made.
++local function makeQuickplay(group: { Player }): (string?, string?)
++	local mine = false
++	for _ = 1, MAKING_TTL do
++		local ok, got = insist(function()
++			return making:UpdateAsync("one", function(old)
++				return if old then nil else true
++			end, MAKING_TTL)
++		end)
++		mine = ok and got ~= nil
++		if mine or not ok then
++			break
++		end
++		task.wait(1)
++		local code, map = joinQuickplay(group)
++		if code then
++			return code, map
++		end
++	end
++	local code, map = joinQuickplay(group) -- (one may have been made just before)
++	if not code then
++		local ok, made, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
++		if ok then
++			code, map = made, pickMap("quickplay")
++			local coming = {}
++			for _, user in group do
++				coming[tostring(user.UserId)] = os.time()
++			end
++			local listed, problem = insist(function()
++				return quickplays:SetAsync(serverId, { code = made, map = map, players = 0, coming = coming }, OPEN_TTL)
++			end)
++			if not listed then
++				warn(`Couldn't list the quickplay: {problem}`)
++			end
++		else
++			warn(`Couldn't reserve a server: {made}`)
++		end
++	end
++	if mine then
++		insist(function()
++			return making:RemoveAsync("one")
 +		end)
 +	end
++	return code, map
++end
++
+ -- A running deathmatch with room for this many more, with their places taken: its access code and map.
+-local function joinRunning(people: number): (string?, string?)
+-	local ok, list = pcall(deathmatches.GetRangeAsync, deathmatches, Enum.SortDirection.Ascending, 200)
++local function joinRunning(running: MemoryStoreSortedMap, people: number): (string?, string?)
++	local ok, list = pcall(running.GetRangeAsync, running, Enum.SortDirection.Ascending, 200)
  	for _, item in if ok then list else {} do
  		local function room(value: any): boolean
  			return value ~= nil and value.open ~= false and value.players + people <= Config.MaxPlayers
-@@ -333,7 +342,7 @@
+@@ -333,7 +455,7 @@
  		if not room(item.value) then
  			continue
  		end
@@ -63,7 +175,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  			if not room(old) then
  				return nil
  			end
-@@ -371,7 +380,7 @@
+@@ -371,7 +493,7 @@
  	end
  	local code: string?, map: string?
  	if mode == "practice" then
@@ -72,11 +184,11 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  	end
  	if not code then
  		local ok, made, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
-@@ -587,6 +596,41 @@
+@@ -587,6 +709,38 @@
  	versus(self, player, "gungame")
  end
  
-+-- Nobody is waited for: their group goes to a running one with room for all of it, or to a new one.
++-- Nobody is waited for: their group goes to a running one with room for all of it, or to a new one if there is none.
 +function QueueService.quickplay(self, player: Player)
 +	if sending[player] then
 +		return
@@ -95,18 +207,15 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 +		sending[user] = true
 +		self.networker:fire(user, "state", "queued", #group, MODES.quickplay.most, "quickplay")
 +	end
-+	local code, map = joinRunning(quickplays, #group, true)
++	local code, map = joinQuickplay(group)
 +	if not code then
-+		local ok, made, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
-+		if not ok then
-+			warn(`Couldn't reserve a server: {made}`)
-+			for _, user in group do
-+				failed(self, user)
-+			end
-+			return
++		code, map = makeQuickplay(group)
++	end
++	if not code then
++		for _, user in group do
++			failed(self, user)
 +		end
-+		code, map = made, pickMap("quickplay")
-+		pcall(quickplays.SetAsync, quickplays, serverId, { code = code, map = map, players = #group }, OPEN_TTL)
++		return
 +	end
 +	teleport(self, group, "quickplay", code, true, map)
 +end
@@ -114,7 +223,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  function QueueService.practice(self, player: Player)
  	if sending[player] then
  		return
-@@ -606,7 +650,7 @@
+@@ -606,7 +760,7 @@
  end
  
  function QueueService.init(self)
