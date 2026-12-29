@@ -6,5 +6,5 @@ return {
 	RoundTime = 100, -- after buy time; if the bomb isn't planted by then, the defenders win
 	WallTransparency = 0.4, -- while they are up
 	BombDelay = 2, -- into the round, before a random attacker gets the bomb
-	NextRound = 8, -- after the bomb explodes or is defused
+	NextRound = 4, -- after a round is over (RoundResult's banner has to be gone by then)
 }

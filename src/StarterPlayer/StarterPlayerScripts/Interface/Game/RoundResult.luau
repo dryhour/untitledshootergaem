@@ -8,7 +8,7 @@ local Audio = require(Shared:WaitForChild("Audio"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Banner = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Banner"))
 
-local TIME = 4.5 -- seconds it stays up
+local TIME = 3.5 -- seconds it stays up (less than RoundConfig.NextRound)
 local ORDER = 26 -- over the HUD and the kill cam
 
 local RoundResult = {}
