@@ -93,7 +93,7 @@ function CurrentMap.load(): Instance?
 	end
 	local original = chosen or choices[Random.new():NextInteger(1, #choices)]
 	if flags.MODE == "quickplay" then
-		(require(script.Parent.SmallMaps) :: any).apply(original) -- (the original, so that everything that reads it there gets the small one)
+		original = (require(script.Parent.SmallMaps) :: any).apply(original) -- (takes its place, so that everything that reads it there gets the small one)
 	end
 	local map = original:Clone()
 	map.Parent = holder

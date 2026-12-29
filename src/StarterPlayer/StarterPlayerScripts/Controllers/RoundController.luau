@@ -159,9 +159,11 @@ end
 local function update()
 	local now = workspace:GetServerTimeNow()
 	updateBarrierSound(now)
-	if now >= buyEnds or Players.LocalPlayer:GetAttribute("InTutorial") then
+	-- (CanBuy: quickplay's, until we leave our spawn)
+	local canBuy = now < buyEnds or Players.LocalPlayer:GetAttribute("CanBuy") == true
+	if not canBuy or Players.LocalPlayer:GetAttribute("InTutorial") then
 		BuyTimer.set(nil)
-	elseif os.clock() < refusedUntil then
+	elseif now < buyEnds and os.clock() < refusedUntil then
 		BuyTimer.set("NO THROWABLES UNTIL BUY TIME ENDS")
 	else
 		BuyTimer.set("BUY TIME")

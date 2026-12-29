@@ -1,4 +1,4 @@
--- The first screen of quickplay, over agent select's scene, which it cuts in two with a slanted line: red for the attackers and
+-- The first screen of quickplay, over agent select's dark, which it cuts in two with a slanted line: red for the attackers and
 -- blue for the defenders, each half a button to join that side. On it are two operators, the side's rounds won and who is on
 -- it. The half the mouse is over grows. The bots on a side don't take up its places. AgentSelect shows it, until we have a side.
 local ContentProvider = game:GetService("ContentProvider")
@@ -65,7 +65,8 @@ local function slot(parent: Instance, index: number)
 		Name = "Picture",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0.04),
-		Size = UDim2.fromScale(1.75, 1.75),
+		ScaleType = Enum.ScaleType.Fit,
+		Size = UDim2.fromScale(1.75 * 0.75, 1.75), -- (their shape: the head and shoulders are in the slot)
 	}
 	local name: TextLabel = New "TextLabel" {
 		Name = "Who",
@@ -364,9 +365,8 @@ function SideSelect.new(join: (string) -> ())
 	end
 	task.spawn(function() -- so that they are there when it comes up
 		local pictures = {}
-		for _, side in SIDES do
-			table.insert(pictures, Pictures.Agents[side.Front])
-			table.insert(pictures, Pictures.Agents[side.Back])
+		for _, picture in Pictures.Agents do -- (all of them: the slots and the choice after this show them too)
+			table.insert(pictures, picture)
 		end
 		ContentProvider:PreloadAsync(pictures)
 	end)

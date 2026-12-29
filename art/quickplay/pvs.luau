@@ -1,15 +1,13 @@
 -- Saves the PVS of Quickplay's small maps (ServerStorage.PvsSaved, "<map> Small"), which Modules/Pvs loads for them. Run in
--- Studio (Edit) in the game place whenever such a map, or its line in Shared/SmallMaps, has changed. It goes on in the
+-- Studio (Edit) in the game place whenever such a map (ServerStorage.SmallMaps) has changed. It goes on in the
 -- background; _G.SmallPvs says how far it is.
-local Maps = game:GetService("ReplicatedStorage").Assets.Maps
 local Modules = game:GetService("ServerScriptService").Modules
 local Saved = game:GetService("ServerStorage").PvsSaved
-local SmallMaps = require(game:GetService("ReplicatedStorage").Shared.SmallMaps:Clone())
+local SmallMaps = game:GetService("ServerStorage").SmallMaps
 
 task.spawn(function()
-	for _, name in require(game:GetService("ReplicatedStorage").Shared.MapPools).quickplay do
-		local map = Maps[name]:Clone()
-		SmallMaps.apply(map)
+	for _, small in SmallMaps:GetChildren() do
+		local name, map = small.Name, small:Clone()
 		local world = Instance.new("WorldModel") -- (in the camera, so nobody else in Studio gets it)
 		world.Name = "ZZ_pvs"
 		map.Parent = world

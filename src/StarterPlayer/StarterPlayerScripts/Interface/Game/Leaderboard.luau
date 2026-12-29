@@ -89,7 +89,7 @@ local function read(): any
 		end
 		-- a round that has been won is in the history already
 		local won = match.phase == "ended" or (match.roundOver and match.lastWinner ~= 0)
-		shown.round = math.max(#match.history + (if won then 0 else 1), 1)
+		shown.round = math.max(match.scores[1] + match.scores[2] + (if won then 0 else 1), 1)
 		shown.scores = match.scores
 		shown.endsAt = endOf(match)
 	else
