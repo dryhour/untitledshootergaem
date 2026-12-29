@@ -46,6 +46,7 @@ local MOVE = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Ou
 -- in pixels, on a screen 1080 high
 local WIDTH = 640
 local SLOT, GAP = 120, 10
+local BAND = 24 -- degrees the band behind who is in one leans
 local JOIN = 66
 local WORD = 2.2 -- the big word is drawn this much smaller and scaled up: a TextSize goes no higher than 100
 
@@ -59,28 +60,55 @@ local function sound(name: string)
 	Audio.play("Button", nil, { Sound = "Interface/" .. name })
 end
 
--- One place on the team: a small picture of who they play, and their name under it.
-local function slot(parent: Instance, index: number)
+-- One place on the team: who they play, before a slanted band in the side's color, and their name under it.
+local function slot(parent: Instance, index: number, side: any)
+	local tint: Frame = New "Frame" {
+		Name = "Tint",
+		BackgroundColor3 = Parts.White,
+		Size = UDim2.fromScale(1, 1),
+		New "UIGradient" { Rotation = 90, Color = ColorSequence.new(side.Dark, side.Deep) },
+	}
+	local band: Frame = New "Frame" { -- (and a thin line after it)
+		Name = "Band",
+		BackgroundColor3 = side.Bright,
+		Size = UDim2.fromScale(1, 1),
+		New "UIGradient" { Rotation = BAND, Transparency = Parts.fade(0, 1, 0.3, 1, 0.301, 0, 0.68, 0.4, 0.681, 1, 0.75, 1, 0.751, 0.25, 0.785, 0.25, 0.786, 1, 1, 1) },
+	}
+	local nobody = Parts.shopText(44, { -- until they have picked
+		Name = "Nobody",
+		Text = "?",
+		Position = UDim2.fromScale(0, 0.06),
+		Size = UDim2.fromScale(1, 0.66),
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
 	local picture: ImageLabel = New "ImageLabel" {
 		Name = "Picture",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.04),
+		Position = UDim2.fromScale(0.5, -0.05),
 		ScaleType = Enum.ScaleType.Fit,
-		Size = UDim2.fromScale(1.75 * 0.75, 1.75), -- (their shape: the head and shoulders are in the slot)
+		Size = UDim2.fromScale(2 * 0.75, 2), -- (their shape: the head and shoulders are in the slot)
 	}
 	local name: TextLabel = New "TextLabel" {
 		Name = "Who",
 		FontFace = Parts.Roboto,
 		TextScaled = true,
 	}
+	local mark: Frame = New "Frame" {
+		Name = "Mark",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = side.Bright,
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 3),
+	}
 	local strip: Frame = New "Frame" {
 		Name = "Strip",
 		AnchorPoint = Vector2.new(0, 1),
 		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.15,
 		Position = UDim2.fromScale(0, 1),
 		ZIndex = 2,
 		name,
+		mark,
 	}
 	local stroke: UIStroke = New "UIStroke" {
 		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
@@ -96,11 +124,14 @@ local function slot(parent: Instance, index: number)
 		Position = UDim2.fromOffset((index - 1) * (SLOT + GAP), 0),
 		Size = UDim2.fromOffset(SLOT, SLOT),
 		Parent = parent,
+		tint,
+		band,
+		nobody,
 		picture,
 		strip,
 		stroke,
 	}
-	return { picture = picture, name = name, strip = strip, stroke = stroke }
+	return { picture = picture, name = name, strip = strip, stroke = stroke, tint = tint, band = band, mark = mark, nobody = nobody }
 end
 
 local function half(gui: Instance, index: number, side: any)
@@ -203,7 +234,7 @@ local function half(gui: Instance, index: number, side: any)
 	local places: Frame = New "Frame" { Name = "Places", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 130), Size = UDim2.new(1, 0, 0, SLOT), Parent = words }
 	local slots = {}
 	for place = 1, TEAM_SIZE do
-		slots[place] = slot(places, place)
+		slots[place] = slot(places, place, side)
 	end
 	local fill: Frame = New "Frame" { Name = "Fill", BackgroundColor3 = side.Bright, Size = UDim2.fromScale(0, 1) }
 	local joinWords = label(28, { Name = "Text", Text = "JOIN", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
@@ -266,11 +297,16 @@ local function half(gui: Instance, index: number, side: any)
 			count += if person then 1 else 0
 			local agent = who and who:GetAttribute("Agent") :: string?
 			piece.picture.Image = if agent then Pictures.Agents[agent] or "" else ""
-			piece.picture.ImageTransparency = if person then 0 else 0.6
+			piece.picture.ImageColor3 = if person then Parts.White else rgb(95, 97, 104)
+			piece.nobody.Visible = agent == nil
+			piece.nobody.TextTransparency = if person then 0.1 else 0.75
+			piece.tint.BackgroundTransparency = if person then 0 else 0.75
+			piece.band.BackgroundTransparency = if person then 0.1 else 0.85
+			piece.mark.Visible = person
 			piece.name.Text = if person then Bots.nameOf(who) else "BOT"
 			piece.name.TextTransparency = if person then 0 else 0.45
 			piece.stroke.Color = if person then side.Bright else Parts.White
-			piece.stroke.Transparency = if person then 0.1 else 0.8
+			piece.stroke.Transparency = if person then 0.25 else 0.85
 		end
 		self.full = count >= TEAM_SIZE
 		score.Text = tostring(state.scores[squad])
@@ -365,7 +401,7 @@ function SideSelect.new(join: (string) -> ())
 	end
 	task.spawn(function() -- so that they are there when it comes up
 		local pictures = {}
-		for _, picture in Pictures.Agents do -- (all of them: the slots and the choice after this show them too)
+		for _, picture in Pictures.Agents do -- (all of them: the slots show them too)
 			table.insert(pictures, picture)
 		end
 		ContentProvider:PreloadAsync(pictures)
