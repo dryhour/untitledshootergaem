@@ -128,7 +128,7 @@ end
 function Kit.card(spec: { [any]: any }): Frame
 	spec.BackgroundColor3 = Parts.White
 	spec.BackgroundTransparency = spec.BackgroundTransparency or 0.03
-	for _, piece in { Kit.black(), Kit.dots(), Kit.line(0.78), Kit.halo() } :: { any } do
+	for _, piece in { Kit.black(), Kit.line(0.78) } :: { any } do
 		table.insert(spec, piece)
 	end
 	return New "Frame" (spec)

@@ -1,6 +1,6 @@
 -- An agent on the right of the screen, behind a page: their picture, their name big behind it, and the dark that rises from
--- the bottom for the words over it. The name is in letters of their own: they grow and shrink, and the bigger they are, the
--- further they are from each other.
+-- the bottom for the words over it. The name is in letters of their own: they grow once, when it comes, and the bigger they
+-- are, the further they are from each other.
 --   Standing.new(parent: a screen of their own, under the pages) -> { set(agent id), show(on), fit(middle, width, tall) }:
 --   where its middle is, how much room there is, and how high they are, in pixels of the screen
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,9 +20,8 @@ local Standing = {}
 local SHAPE = 480 / 640 -- of the agents' pictures
 local FADE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local POINTS = 100 -- the letters' TextSize, the most there is: a UIScale makes them bigger
-local LEAST, SPREAD = 0.72, 0.24 -- the smallest they get, and how far apart they are at the biggest, in their size
-local BREATH = 5.5 -- seconds from big to big
-local GROW = 0.9 -- and how long a new name takes to come
+local LEAST, SPREAD = 0.5, 0.24 -- how big they start, and how far apart they end, in their size
+local GROW = 1.6 -- seconds they grow for
 
 function Standing.new(parent: Instance)
 	local name = Kit.holder("Behind", { AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 1 })
@@ -93,8 +92,18 @@ function Standing.new(parent: Instance)
 	local since = 0
 	local function step(dt: number)
 		since += dt
-		local come = 1 - (1 - math.min(since / GROW, 1)) ^ 4
-		sized(come * (0.5 + 0.5 * math.cos(math.max(since - GROW, 0) / BREATH * math.pi * 2)) - (1 - come) * 2)
+		sized(1 - (1 - math.min(since / GROW, 1)) ^ 4)
+		if moving and since >= GROW then
+			moving:Disconnect()
+			moving = nil
+		end
+	end
+	local function grow()
+		since = 0
+		step(0)
+		if frame.Visible and not moving then
+			moving = RunService.PreRender:Connect(step)
+		end
 	end
 
 	function standing.set(id: string)
@@ -103,20 +112,21 @@ function Standing.new(parent: Instance)
 		end
 		shown = id
 		spell(string.upper(Agents.All[id].Name))
-		since = 0
-		step(0)
+		grow()
 		picture.Image = Pictures.Agents[id] or ""
 		picture.ImageTransparency = 0.5
 		TweenService:Create(picture, FADE, { ImageTransparency = 0 }):Play()
 	end
 	function standing.show(on: boolean)
-		frame.Visible = on
-		if on and not moving then
-			since = 0
-			moving = RunService.PreRender:Connect(step)
-		elseif moving and not on then
-			moving:Disconnect()
-			moving = nil
+		if on and not frame.Visible then
+			frame.Visible = true
+			grow()
+		elseif not on then
+			frame.Visible = false
+			if moving then
+				moving:Disconnect()
+				moving = nil
+			end
 		end
 	end
 	function standing.fit(middle: number, width: number, tall: number)

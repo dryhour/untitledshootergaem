@@ -117,7 +117,7 @@ local function build(): ScreenGui
 	corner.Parent = header.frame
 	Button.animate(cross)
 	cross.Activated:Connect(close)
-	local panel = Kit.card({ Name = "Window", BackgroundTransparency = 0.02 })
+	local panel = Kit.card({ Name = "Window", BackgroundTransparency = 0.02, Kit.halo() })
 	local inner = Kit.holder("Inner", { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), panel, header.frame })
 	box = Kit.holder("Box", { Active = true, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Visible = false, inner })
 	Layers.add(box, close, "CLOSE")

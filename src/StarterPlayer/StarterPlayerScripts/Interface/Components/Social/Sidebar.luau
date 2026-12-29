@@ -55,7 +55,6 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 	local body = New "Frame" {
 		Name = "Window",
 		Kit.black(),
-		Kit.dots(0.88),
 		New "Frame" { Name = "Side", Size = UDim2.new(0, 2, 1, 0), New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0, 0.5, 0.6, 1, 1) } },
 		content,
 	}

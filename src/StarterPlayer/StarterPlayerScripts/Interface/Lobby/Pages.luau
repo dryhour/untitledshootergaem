@@ -137,7 +137,7 @@ function Pages.start(_self)
 		if now == "agents" and name ~= now then
 			Roster.leave()
 		end
-		now = name
+		now, Stage.at = name, name
 		turn(before, side)
 		if TABS[name] then
 			Crates.tab(TABS[name], if before == pages[name] then side else 0)

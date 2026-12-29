@@ -206,7 +206,7 @@ local function makeCard(listing: any): Card
 	local buy = Kit.button("", false, 20)
 	Button.animate(buy.button)
 	local card: Card = {
-		frame = Kit.card({ Name = listing.id, tile.frame, seller, left, buy.frame }),
+		frame = Kit.card({ Name = listing.id, Kit.halo(), tile.frame, seller, left, buy.frame }),
 		tile = tile,
 		listing = listing,
 		seller = seller,
@@ -466,7 +466,7 @@ local function newList(name: string, parent: Frame): (ScrollingFrame, UIGridLayo
 end
 
 local function box(name: string, parent: Frame): Frame
-	return Kit.card({ Name = name, Parent = parent })
+	return Kit.card({ Name = name, Parent = parent, Kit.halo() })
 end
 
 local function lists(): { any }

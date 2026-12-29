@@ -23,6 +23,7 @@ local SMALL_HIGH = 470 -- and on a phone
 local EDGE, BESIDE, FOOT = 64, 42, 48 -- free at the left, beside the social bar on the right, and at the bottom
 local GAP, CORNER, PAD = 10, 12, 16 -- in pixels: between Roblox's buttons and the bar, how round its end there is, and free inside that
 local DARKEN = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local LEAVING = 0.5 -- seconds before it does, from the home page: you are seen walking off (MenuCharacter)
 local TAB = 44 -- the social bar on a phone, at most: as wide as the bar along the top is high
 local ROW = 34 -- how high the tabs under the title are
 -- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
@@ -31,6 +32,7 @@ local RIGHT = { { "cases", "CASES" }, { "market", "MARKET" }, { "career", "CAREE
 
 local Stage = {
 	SLIDE = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), -- from one page to another (Pages)
+	at = "home", -- the page that is open (Pages)
 	scale = 1,
 	width = 1920,
 	height = 1022,
@@ -51,6 +53,7 @@ local gui: ScreenGui? = nil
 local shades: ScreenGui
 local canvas: Frame, window: Frame, strip: Frame, words: TextLabel, dark: Frame, side: Frame, low: Frame, head: Frame, flank: Frame
 local listeners: { () -> () } = {}
+local darkens: thread? = nil -- it is about to
 local goBack: (() -> ())? = nil -- what the header's button does, while it has one
 local doAct: (() -> ())? = nil -- and the one on its right
 local tall = 60 -- the header
@@ -176,15 +179,29 @@ end
 -- (`dark`: and still have it dark and out of focus).
 function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { tabs: any, right: boolean?, share: number?, dark: boolean?, crumb: string?, act: { words: string, run: () -> () }? }?)
 	local on = title ~= nil
+	local fromHome = not window.Visible
 	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
-	local before = dark.Visible
-	dark.Visible = on and (share == 1 or more ~= nil and more.dark == true)
-	if dark.Visible and not before then
+	local wanted = on and (share == 1 or more ~= nil and more.dark == true)
+	local function darken()
+		darkens = nil
+		dark.Visible, side.Visible, low.Visible = true, false, false
 		dark.BackgroundTransparency = 1
 		TweenService:Create(dark, DARKEN, { BackgroundTransparency = 0.3 }):Play()
 	end
-	side.Visible, low.Visible = not dark.Visible, not dark.Visible
+	if not wanted then
+		if darkens then
+			task.cancel(darkens)
+			darkens = nil
+		end
+		dark.Visible, side.Visible, low.Visible = false, true, true
+	elseif not dark.Visible and not darkens then
+		if fromHome then
+			darkens = task.delay(LEAVING, darken)
+		else
+			darken()
+		end
+	end
 	local new = more and more.tabs
 	if tabs and tabs ~= new then
 		tabs.frame.Visible = false

@@ -55,8 +55,6 @@ function AgentsPlayed.new()
 				ClipsDescendants = true,
 				Parent = frame,
 				Kit.black(),
-				Kit.dots(0.82),
-				Kit.halo(if index == 1 then 0.6 else 0.78),
 				wash,
 				picture,
 				Kit.rise(0.4, 0.95),

@@ -1,6 +1,7 @@
 -- You, on the right of the home page: standing in the world before the menu's camera (MenuCamera) with a gun, in the
 -- uniform players wear in a deathmatch (PlayerBody, no agent), and looking at the mouse: the eyes first, then the
--- head, and the chest and the gun some of the way. The server builds it (CharacterService).
+-- head, and the chest and the gun some of the way. Going to another page, you walk off the screen; coming back, in again.
+-- The server builds it (CharacterService).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,6 +13,7 @@ local Held = require(Shared:WaitForChild("Held"))
 local PlayerBody = require(Shared:WaitForChild("PlayerBody"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local MenuCamera = require(script.Parent.MenuCamera)
+local Stage = require(script.Parent.Stage) :: any
 
 local AHEAD = 7.6 -- studs in front of the camera
 local ACROSS = 0.54 -- how far to the right: 0 is the middle of the screen, 1 its edge
@@ -25,6 +27,11 @@ local EYES_MOST = Vector2.new(30, 18) -- the rest of the way; further, and the p
 local CHEST_SPEED, HEAD_SPEED, EYES_SPEED, DAMPING = 5, 8, 20, 0.95
 local IDLE = "rbxassetid://507766388" -- as AnimationController's
 local AWAY = Vector3.new(0, -400, 0) -- where it waits while another page is open
+local WALK, WALK_SPEED = "rbxassetid://10921541949", 9.6 -- Shared/Locomotion's, and the studs a second its feet go back with these legs
+local LEAVES = Vector3.new(0.88, 0, -0.47) -- which way it walks off, as the camera sees it: to the right, and away
+local PACE, SETS_OFF, TURNS = 8.5, 9, 9 -- studs a second, how quickly it gets to that, and how quickly it turns
+local HALF = 2.4 -- studs: about half as wide as it is with the gun
+local FURTHEST = 30 -- studs from its place at most
 
 local MenuCharacter = {}
 
@@ -69,6 +76,45 @@ local function spotOf(stands: number): CFrame?
 	end
 	local floor = (part.CFrame * CFrame.new(0, -part.Size.Y / 2, 0)).Position
 	return CFrame.new(floor + Vector3.yAxis * stands) * part.CFrame.Rotation
+end
+
+-- Walks it off and back. `walker.step(dt, here, place, off)`: whether it is to be at its place (`here`), where that is, the way
+-- off, and whether it can't be seen so many studs that way. Returns where it is, or nil when it is gone.
+function MenuCharacter.walker()
+	local walker = { out = 0, pace = 0 } -- studs from its place, and studs a second
+	local facing: CFrame? = nil
+	function walker.step(dt: number, here: boolean, place: CFrame, way: Vector3, off: (number) -> boolean): CFrame?
+		if walker.out < 0 then -- it was gone
+			if not here then
+				return nil
+			end
+			walker.out = 0
+			while walker.out < FURTHEST and not off(walker.out) do
+				walker.out += 0.5
+			end
+			walker.pace = PACE
+			facing = CFrame.lookAlong(Vector3.zero, -way)
+		end
+		local toward = if here then (if walker.out > 0.5 then CFrame.lookAlong(Vector3.zero, -way) else place.Rotation) else CFrame.lookAlong(Vector3.zero, way)
+		local now = (facing or place.Rotation):Lerp(toward, 1 - math.exp(-TURNS * dt))
+		facing = now
+		-- slower as it gets back to its place; and going, only as far as it has turned that way
+		local wanted = if not here then PACE * math.max(now.LookVector:Dot(way), 0) elseif walker.out > 0 then math.min(PACE, walker.out * 5 + 0.5) else 0
+		walker.pace += (wanted - walker.pace) * (1 - math.exp(-SETS_OFF * dt))
+		walker.out += (if here then -1 else 1) * walker.pace * dt
+		if here and walker.out <= 0.02 then
+			walker.out, walker.pace = 0, 0
+		elseif not here and (walker.out >= FURTHEST or off(walker.out)) then
+			walker.out, walker.pace = -1, 0
+			return nil
+		end
+		return CFrame.new(place.Position + way * walker.out) * now
+	end
+	-- at once at its place
+	function walker.reset()
+		walker.out, walker.pace, facing = 0, 0, nil
+	end
+	return walker
 end
 
 function MenuCharacter.start(_self)
@@ -124,6 +170,13 @@ function MenuCharacter.start(_self)
 		track.Priority = Enum.AnimationPriority.Idle
 		track:Play(0)
 	end
+	local walks = Instance.new("Animation")
+	walks.AnimationId = WALK
+	local ready, steps = pcall((animator :: Animator).LoadAnimation, animator :: Animator, walks)
+	if ready and steps then
+		steps.Looped = true
+		steps.Priority = Enum.AnimationPriority.Movement
+	end
 
 	local eyes = eyesOf(head)
 	local chestLook = Springs.new(Vector2.zero, CHEST_SPEED, DAMPING) -- each yaw and pitch
@@ -141,8 +194,11 @@ function MenuCharacter.start(_self)
 
 	local mouse = player:GetMouse()
 	local stands = humanoid.HipHeight + root.Size.Y / 2
+	local walker = MenuCharacter.walker()
 	RunService.PreRender:Connect(function(dt: number)
-		if not page.Visible then
+		local here = Stage.at == "home"
+		if here and not page.Visible then
+			walker.reset()
 			model:PivotTo(CFrame.new(AWAY))
 			return
 		end
@@ -155,13 +211,32 @@ function MenuCharacter.start(_self)
 		local view = CFrame.lookAlong(home.Position, home.LookVector * Vector3.new(1, 0, 1))
 		local tall = math.tan(math.rad(MenuCamera.FOV / 2))
 		local wide = tall * size.X / size.Y
-		local body = spotOf(stands) or view * CFrame.new(AHEAD * wide * ACROSS, stands - FLOOR, -AHEAD) * CFrame.Angles(0, math.pi - YAW, 0)
-		model:PivotTo(body)
-
-		-- where the mouse is in the world, as seen from where the camera rests; with none (a phone), into the camera
+		local place = spotOf(stands) or view * CFrame.new(AHEAD * wide * ACROSS, stands - FLOOR, -AHEAD) * CFrame.Angles(0, math.pi - YAW, 0)
 		local rest, fov = MenuCamera.rest()
 		tall = math.tan(math.rad(fov / 2))
 		wide = tall * size.X / size.Y
+		local leaving = view:VectorToWorldSpace(LEAVES).Unit
+		local body = walker.step(math.min(dt, 0.1), here, place, leaving, function(out: number)
+			local at = rest:PointToObjectSpace(place.Position + leaving * out)
+			return at.X - HALF > -at.Z * wide
+		end)
+		local walking = body ~= nil and walker.pace > 0.3
+		if ready and steps then
+			if walking then
+				if not steps.IsPlaying then
+					steps:Play(0.15)
+				end
+				steps:AdjustSpeed(walker.pace / WALK_SPEED)
+			elseif steps.IsPlaying then
+				steps:Stop(0.25)
+			end
+		end
+		model:PivotTo(body or CFrame.new(AWAY))
+		if not body then
+			return
+		end
+
+		-- where the mouse is in the world, as seen from where the camera rests; with none (a phone), into the camera
 		local point = rest.Position
 		if UserInputService.MouseEnabled then
 			local x = math.clamp(mouse.X / size.X * 2 - 1, -1, 1)
@@ -169,14 +244,15 @@ function MenuCharacter.start(_self)
 			point = rest:PointToWorldSpace(Vector3.new(x * wide, y * tall, -1) * NEAR)
 		end
 		local way = anglesTo(body.Rotation + head.Position, point)
-		chestLook.target = within(way * CHEST, CHEST_MOST)
-		headLook.target = within(way * HEAD, HEAD_MOST)
+		local looks = if here and walker.out < 0.5 then 1 else 0 -- walking, it looks where it goes
+		chestLook.target = within(way * CHEST, CHEST_MOST) * looks
+		headLook.target = within(way * HEAD, HEAD_MOST) * looks
 		local chestTurn, headTurn = chestLook:step(dt), headLook:step(dt)
 		waist.C0 = CFrame.new(waistRest.Position) * CFrame.Angles(0, chestTurn.X, 0) * waistRest.Rotation
 		neck.C0 = CFrame.new(neckRest.Position) * turned(headTurn) * neckRest.Rotation
 
 		if #eyes > 0 then
-			eyesLook.target = within(anglesTo(head.CFrame * CFrame.new((eyes[1].at + eyes[#eyes].at) / 2), point), EYES_MOST)
+			eyesLook.target = within(anglesTo(head.CFrame * CFrame.new((eyes[1].at + eyes[#eyes].at) / 2), point), EYES_MOST) * looks
 			local turn = turned(eyesLook:step(dt))
 			for _, eye in eyes do
 				eye.bone.CFrame = eye.rest * (eye.turned:Inverse() * turn * eye.turned)

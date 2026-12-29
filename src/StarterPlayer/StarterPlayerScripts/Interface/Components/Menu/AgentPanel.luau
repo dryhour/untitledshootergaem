@@ -174,7 +174,6 @@ function AgentPanel.new()
 	Button.animate(buy.button)
 	panel.buy = buy
 
-	local side = New "Frame" { Name = "Side", Size = UDim2.new(0, 4, 1, 0) }
 	local content = New "ScrollingFrame" {
 		Name = "Content",
 		BackgroundTransparency = 1,
@@ -187,7 +186,7 @@ function AgentPanel.new()
 		stats,
 		parts,
 	}
-	panel.frame = Kit.card({ Name = "Agent", Visible = false, side, content, buy.frame })
+	panel.frame = Kit.card({ Name = "Agent", Visible = false, content, buy.frame })
 
 	local wide, high, compact = 700, 796, false
 	local mine, passive = true, false
@@ -273,7 +272,6 @@ function AgentPanel.new()
 	function panel.set(id: string, own: any)
 		local agent = Agents.All[id]
 		role.Text, role.BackgroundColor3, role.TextColor3 = string.upper(agent.Role), agent.Color, Kit.on(agent.Color)
-		side.BackgroundColor3 = agent.Color
 		called.Text = string.upper(agent.Name)
 		about.Text = AgentWords.Agents[id] or ""
 		for index, slot in AgentPanel.Slots do

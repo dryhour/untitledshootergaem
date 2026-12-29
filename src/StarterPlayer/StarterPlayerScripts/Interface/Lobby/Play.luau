@@ -60,9 +60,6 @@ local function newFind()
 	goes = New "Frame" { Name = "End", Parent = made.button, chevrons }
 	New "Frame" { Name = "Round", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = made.button, Kit.line(0, 2.5) }
 	under = Kit.text(14, { Name = "Mode", Parent = made.button })
-	local sweep = Parts.dots(UDim2.fromOffset(12, 12), 0.8, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.5, 0, 1, 1) })
-	sweep.Name, sweep.ImageColor3 = "Texture", Parts.Black -- (runs across while the mouse is on it: Button)
-	sweep.Parent = made.button
 	return made
 end
 

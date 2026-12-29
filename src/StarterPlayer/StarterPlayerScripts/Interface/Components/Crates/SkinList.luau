@@ -88,7 +88,6 @@ function SkinList.new(mine: any, actions: any)
 	local down, after = arrow("After", -90)
 	local agent = face("Agent")
 	agent.frame.Parent = frame
-	Kit.halo().Parent = agent.button
 	local function step(way: number)
 		local at = table.find(Agents.Order, mine.agent) or 1
 		actions.agent(Agents.Order[(at - 1 + way) % #Agents.Order + 1])
@@ -167,7 +166,7 @@ function SkinList.new(mine: any, actions: any)
 	type Slot = { tile: any, slot: string?, model: string, plain: any }
 	local slots: { Slot } = {}
 	for index, words in SLOTS do
-		local tile = ItemTile.new({ name = words, title = "", slot = words, halo = true })
+		local tile = ItemTile.new({ name = words, title = "", slot = words })
 		tile.title.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
 		tile.frame.Parent = frame
 		slots[index] = { tile = tile, slot = nil, model = "", plain = nil }

@@ -92,7 +92,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
 +		if now == "agents" and name ~= now then
 +			Roster.leave()
  		end
-+		now = name
++		now, Stage.at = name, name
 +		turn(before, side)
  		if TABS[name] then
 -			Crates.tab(TABS[name])
@@ -216,7 +216,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  return Home
 --- Play.luau
 +++ Play.luau
-@@ -42,19 +42,35 @@
+@@ -42,19 +42,32 @@
  local cards: { any } = {}
  local idle: Frame, search: Frame, maps: Frame, mapsTitle: TextLabel
  local find: any, cancel: any
@@ -245,16 +245,13 @@ SkinService). They are in both places already; this is for a copy that doesn't h
 +	goes = New "Frame" { Name = "End", Parent = made.button, chevrons }
 +	New "Frame" { Name = "Round", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = made.button, Kit.line(0, 2.5) }
 +	under = Kit.text(14, { Name = "Mode", Parent = made.button })
-+	local sweep = Parts.dots(UDim2.fromOffset(12, 12), 0.8, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.5, 0, 1, 1) })
-+	sweep.Name, sweep.ImageColor3 = "Texture", Parts.Black -- (runs across while the mouse is on it: Button)
-+	sweep.Parent = made.button
 +	return made
 +end
 +
  local function drawMaps()
  	local pool = MapPools[if chosen == "ranked" then "match" else chosen] or {}
  	local at = Stage.inside
-@@ -68,19 +84,29 @@
+@@ -68,19 +81,29 @@
  	end
  	local small = Stage.small
  	local high = maps.AbsoluteSize.Y / Stage.scale
@@ -289,7 +286,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  		}
  	end
  end
-@@ -109,16 +135,18 @@
+@@ -109,16 +132,18 @@
  	local ranked = chosen == "ranked"
  	local soon = ranked and Config.RankedSoon == true
  	find.label.Text = if soon then "COMING SOON" elseif not mine then "LEADER STARTS IT" elseif chosen == "practice" then "PLAY" else "FIND MATCH"
@@ -314,7 +311,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  	drawMaps()
  end
  
-@@ -189,7 +217,8 @@
+@@ -189,7 +214,8 @@
  		cards[place].frame.Parent = frame
  	end
  
@@ -324,7 +321,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  	maps = Kit.holder("Maps", {})
  	strip = RankStrip.new()
  	strip.button.Activated:Connect(function()
-@@ -197,8 +226,8 @@
+@@ -197,8 +223,8 @@
  			Play.onRanked()
  		end
  	end)
@@ -335,7 +332,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  	find.button.Activated:Connect(function()
  		Queue.press(chosen)
  	end)
-@@ -216,7 +245,7 @@
+@@ -216,7 +242,7 @@
  	local middle = Kit.holder("Middle", { Parent = nil, people, row })
  	rule = Kit.text(16, { Name = "Rule", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.5, 0, 0, 20), Parent = middle })
  	cancel = Kit.button("CANCEL", false, 26)
@@ -344,7 +341,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  		Name = "Search",
  		Visible = false,
  		Parent = frame,
-@@ -250,8 +279,8 @@
+@@ -250,8 +276,8 @@
  
  		local x = at.x + wide + (if small then 14 else 46)
  		local room = at.x + at.width - x
@@ -355,7 +352,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  		-- five places, or three where five would be too thin; yours is wider and higher
  		local many = if (room - gap * 4) / 5.18 < 118 then 3 else 5
  		local each = math.min((room - gap * (many - 1)) / (many + 0.18), if small then 200 else 260)
-@@ -268,24 +297,31 @@
+@@ -268,24 +294,31 @@
  			across += size.X + gap
  		end
  
@@ -393,7 +390,7 @@ SkinService). They are in both places already; this is for a copy that doesn't h
  		cancel.frame.AnchorPoint, cancel.frame.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
  		cancel.frame.Size = UDim2.fromOffset(if small then 120 else 220, if small then 44 else 64)
  		cancel.label.TextSize = if small then 15 else 20
-@@ -296,9 +332,9 @@
+@@ -296,9 +329,9 @@
  		rule.Visible = free > 340
  		middle.AnchorPoint = Vector2.new(0, 0.5)
  		middle.Position = UDim2.new(0, if small then 130 else 280, 0.5, if small then 8 else 0)
