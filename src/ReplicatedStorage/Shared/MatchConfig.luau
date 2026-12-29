@@ -26,17 +26,21 @@ return {
 	},
 
 	Credits = {
-		-- VALORANT's economy, scaled to our prices: their amounts × about 0.42, as their full buy (rifle, heavy
-		-- armor and 400 of abilities: 4,300) is about 1,800 here (a 900 rifle, the 500 shield, 400 of abilities).
-		Start = 350, -- at the start of the match and of the second half: the free gun, a 25 shield and an ability
-		Max = 3800, -- the most anyone can have
-		Kill = 75, -- for each enemy killed
-		Plant = 125, -- for every attacker when the bomb goes down, even if they lose the round
-		Win = 1250, -- for everyone on the team that wins
-		Loss = { 800, 1000, 1200 }, -- the team's first, second, and third (and more) loss in a row; a win resets it
+		-- VALORANT's economy, scaled to our prices: their amounts × about 0.56, as their full buy (rifle, heavy armor
+		-- and abilities) is about 4,300, and ours up to 2,400 (a 900 rifle, the 500 shield, 450 of abilities, a gadget
+		-- and attachments). So, as there: a win pays for most of a full buy, and saving for a round after a loss for all of it.
+		Start = 450, -- at the start of the match and of the second half: the free gun, a 25 shield, an ability and a gadget
+		Max = 5000, -- the most anyone can have
+		Kill = 125, -- for each enemy killed
+		Plant = 175, -- for every attacker when the bomb goes down, even if they lose the round
+		Win = 1700, -- for everyone on the team that wins
+		Loss = { 1100, 1350, 1600 }, -- the team's first, second, and third (and more) loss in a row; a win resets it
 		-- instead of the loss pay: an attacker alive when time runs out with no plant, or a defender alive when
 		-- the bomb goes off (they could have saved the round, and keep their guns)
-		Survivor = 425,
-		Overtime = 2100, -- everyone has exactly this at the start of each overtime round
+		Survivor = 550,
+		Overtime = 2800, -- everyone has exactly this at the start of each overtime round
 	},
+	-- Quickplay: the least anyone has in each round of a half, with their kills and plants on top (like VALORANT's
+	-- Swiftplay, which pays everyone a set amount by round). From the third on it is a full buy, attachments too.
+	QuickCredits = { 800, 1600, 2400, 2400 },
 }

@@ -178,6 +178,7 @@ for _, a in { { "Attackers", -92, -255, 60, -205 }, { "Attackers", 60, -251, 112
 	p.Parent = areas
 end
 areas.Parent = map
+@ledges@ledges(map)
 
 -- the look
 local pieces = {}

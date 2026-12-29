@@ -54,13 +54,16 @@ local function asBody(item: Instance)
 end
 
 -- Server: the map's RoofBarriers (invisible parts over its roofs) are only there for people: bullets, grenades, drones and
--- every other ray go through them.
+-- every other ray go through them. So are its Ledges: what stops people at things lower than their hips, where the cylinder
+-- begins, like the edge of a bomb site or a crate (art/smalltown/ledges.luau).
 function CharacterCollider.fitMap(map: Instance?)
-	local barriers = map and map:FindFirstChild("RoofBarriers")
-	for _, part in if barriers then barriers:GetDescendants() else {} do
-		if part:IsA("BasePart") then
-			part.CollisionGroup = CharacterCollider.CutCoverGroup
-			part.CanCollide = true
+	for _, name in { "RoofBarriers", "Ledges" } do
+		local barriers = map and map:FindFirstChild(name)
+		for _, part in if barriers then barriers:GetDescendants() else {} do
+			if part:IsA("BasePart") then
+				part.CollisionGroup = CharacterCollider.CutCoverGroup
+				part.CanCollide = true
+			end
 		end
 	end
 end
