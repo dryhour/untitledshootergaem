@@ -207,7 +207,7 @@ function SpreadCheck.direction(player: Player, cfg: any, aim: Vector3, said: any
 			CheatFlags.count(player, "spread cleared later")
 		end
 	end)
-	if FLAGS.CORRECT_SPREAD and now < watch.distrust then
+	if FLAGS.CORRECT_SPREAD and now < watch.distrust and not CheatFlags.isExempt(player) then
 		CheatFlags.count(player, "corrected")
 		return GunSpread.direction(aim, worked, watch.seed, roll)
 	end

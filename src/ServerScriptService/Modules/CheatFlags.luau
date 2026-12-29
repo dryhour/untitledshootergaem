@@ -31,6 +31,7 @@ type Record = {
 	caught: boolean,
 }
 local records: { [Player]: Record } = {}
+local exempted: { [Player]: boolean } = {}
 
 local function recordOf(player: Player): Record
 	local record = records[player]
@@ -55,9 +56,23 @@ local function words(record: Record): string
 	return table.concat(list, "; ")
 end
 
+-- An admin trying out cheats with "toggle derek" (the owner asked for this, 2026-12-29): while it is on they get no flags,
+-- so no ban, and SelfService and SpreadCheck let them be. Only that command may set it. Everyone else is still checked.
+function CheatFlags.exempt(player: Player, on: boolean)
+	exempted[player] = if on and player.Parent then true else nil
+	CheatFlags.clear(player)
+end
+
+function CheatFlags.isExempt(player: Player): boolean
+	return exempted[player] == true
+end
+
 function CheatFlags.raise(player: Player, kind: string, detail: string)
 	local record = recordOf(player)
 	CheatFlags.count(player, kind)
+	if exempted[player] then
+		return
+	end
 	local now = os.clock()
 	record.clean = 0
 	if record.caught or now - (record.last[kind] or -math.huge) < INCIDENT then
@@ -102,6 +117,7 @@ end
 
 function CheatFlags.forget(player: Player)
 	records[player] = nil
+	exempted[player] = nil
 end
 
 -- For the `suspects` command: lines about one player.

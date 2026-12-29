@@ -185,7 +185,7 @@ local function report(self, player: Player, seq: any, position: any, velocity: a
 	-- inside a Rift they are carried, through walls and fast (AgentAbilities.warp)
 	-- and someone who has just stopped flying may fall through the barriers over the roofs (FlyService)
 	local carried = s.body:GetAttribute("Phased") or s.root:GetAttribute("Busy") or s.root:GetAttribute("SoftLanding")
-	if not carried and FLAGS.SERVER_AUTHORITY then
+	if not carried and FLAGS.SERVER_AUTHORITY and not CheatFlags.isExempt(player) then
 		local across = Vector3.new(moved.X, 0, moved.Z).Magnitude
 		local up = math.max(moved.Y, 0)
 		if across > s.across + SLACK or up > s.up + SLACK then
