@@ -316,8 +316,8 @@ local function fill()
 end
 
 -- Someone joined a match going on: a bot on their team gives up its place. A dead one goes at once; a living
--- one plays out the round and doesn't come back for the next, but in quickplay's buy phase it goes at once too. The one
--- playing their agent goes first.
+-- one plays out the round and doesn't come back for the next, but in quickplay it goes at once too while they can still play
+-- this round. The one playing their agent goes first.
 local function makeRoom(player: Player)
 	local team = player.Team
 	if not team or staying(team) <= TEAM_SIZE then
@@ -336,7 +336,7 @@ local function makeRoom(player: Player)
 	if not pick then
 		return
 	end
-	if living(pick) and not (FLAGS.MODE == "quickplay" and MatchService:isBuying()) then
+	if living(pick) and not (FLAGS.MODE == "quickplay" and MatchService:canJoin()) then
 		brains[pick].leaving = true
 	else
 		removeBot(pick)
@@ -4128,7 +4128,9 @@ local function think(brain: Brain, now: number)
 			brain.bought = true
 			if FLAGS.MATCHES_ENABLED then
 				-- with a player on its team it holds on to its credits for a while, in case they ask it for a gun
-				local wait = if withPlayer(bot) then rng:NextNumber(14, 19) else rng:NextNumber(0.5, 3)
+				local wait = if FLAGS.MODE == "quickplay" then rng:NextNumber(0.3, 2) -- (its buy phase is short)
+					elseif withPlayer(bot) then rng:NextNumber(14, 19)
+					else rng:NextNumber(0.5, 3)
 				task.delay(wait, function()
 					if living(bot) then
 						MatchService:botBuy(bot)

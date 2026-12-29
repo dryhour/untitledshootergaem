@@ -66,6 +66,9 @@ local function buying(): boolean
 		return character ~= nil and character:GetAttribute("SpawnField") ~= nil
 	end
 	local state = MatchController.current
+	if state and state.quick then
+		return state.phase == "playing" and game:GetService("Players").LocalPlayer:GetAttribute("CanBuy") == true -- until we leave our spawn
+	end
 	return state ~= nil and state.phase == "playing" and RoundController:isBuying()
 end
 

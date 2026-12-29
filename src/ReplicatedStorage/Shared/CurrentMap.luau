@@ -55,6 +55,9 @@ function CurrentMap.load(): Instance?
 	local chosen: Instance? = nil
 	local flags = require(script.Parent.FLAGS) :: any
 	local wanted = flags.MAP :: string
+	if flags.MODE == "quickplay" and not table.find((require(script.Parent.MapPools) :: any).quickplay, wanted) then
+		wanted = "" -- (there is no small one of that)
+	end
 	if type(wanted) == "string" and wanted ~= "" then
 		for _, choice in choices do
 			if choice.Name:lower() == wanted:lower() then

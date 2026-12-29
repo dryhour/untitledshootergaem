@@ -14,7 +14,15 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local CollectionService = game:GetService("CollectionService")
  local Players = game:GetService("Players")
  local ReplicatedStorage = game:GetService("ReplicatedStorage")
-@@ -65,6 +69,7 @@
+@@ -41,6 +45,7 @@
+ local KillFeedService = require(script.Parent.KillFeedService)
+ local LobbyService = require(script.Parent.LobbyService)
+ local LoadoutService = require(script.Parent.LoadoutService)
++local CurrentMap = require(ReplicatedStorage:WaitForChild("Shared").CurrentMap)
+ local RoundService = require(script.Parent.RoundService)
+ local TeamService = require(script.Parent.TeamService)
+ local OwnsAgent = require(Shared.OwnsAgent)
+@@ -65,11 +70,13 @@
  	squad: number,
  	hover: string?, -- the agent they are looking at, before locking in
  	agent: string?, -- once locked in
@@ -22,7 +30,13 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	credits: number,
  	guns: { [number]: Gun }, -- by place in their agent's Guns; the first is always there
  	extra: { [string]: { gun: string, attached: { [string]: string } } }, -- guns picked up and kept, by slot
-@@ -86,6 +91,9 @@
+ 	gadget: string?, -- what they have for inventory slot 4 (an Agents Item)
+ 	gadgetFresh: boolean?, -- bought this round, as for the rest here
++	gadgetBought: boolean?, -- the same, but still so once it has been thrown
+ 	ability: boolean?, -- a use of their Q ability
+ 	abilityFresh: boolean?,
+ 	expensive: boolean?, -- and of their E
+@@ -86,6 +93,9 @@
  local phase: Phase = "lobby"
  local BOT_GIFT_DELAY = 1 -- seconds after being asked for a gun before a bot buys it
  local calledOff = false -- someone left in agent select: no other match starts in this server
@@ -32,7 +46,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local SETTLE = 3 -- seconds with nobody new joining before a lobby where everyone has loaded starts the match
  local loaded: { [Player]: boolean } = {} -- their MatchController is listening, and all their assets are here
  local mapLoaded: { [Player]: boolean } = {} -- and, in the loading phase, the map
-@@ -211,7 +219,7 @@
+@@ -211,7 +221,7 @@
  local function publish(player: Player)
  	local member = members[player]
  	if not member then
@@ -41,7 +55,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			player:SetAttribute(name, nil)
  		end
  		return
-@@ -222,12 +230,13 @@
+@@ -222,12 +232,13 @@
  			table.insert(names, entry.Gun)
  		end
  	end
@@ -56,7 +70,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- What one player's screen needs; their own things only for themselves.
-@@ -246,6 +255,7 @@
+@@ -246,6 +257,7 @@
  			squad = member.squad,
  			credits = member.credits,
  			agent = member.agent,
@@ -64,7 +78,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			guns = guns,
  			gadget = member.gadget ~= nil,
  			gadgetFresh = member.gadgetFresh == true,
-@@ -262,6 +272,7 @@
+@@ -262,6 +274,7 @@
  	end
  	return {
  		phase = phase,
@@ -72,7 +86,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		players = #Players:GetPlayers(),
  		selectEnds = selectEnds,
  		buyEnds = buyEnds,
-@@ -316,8 +327,12 @@
+@@ -316,8 +329,12 @@
  -- Teams and agents
  
  local function taken(squad: number, agent: string, except: Player?): boolean
@@ -86,7 +100,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			return true
  		end
  	end
-@@ -349,9 +364,24 @@
+@@ -349,9 +366,24 @@
  -- Puts everyone on the team of their squad's side.
  local function placeTeams()
  	for player, member in members do
@@ -111,7 +125,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  local function squadOfTeam(player: Player): number
-@@ -363,8 +393,8 @@
+@@ -363,8 +395,8 @@
  end
  
  local function join(player: Player)
@@ -122,13 +136,13 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	local member: Member
  	local entry = if Roster.isBot(player) then nil else log[player.UserId]
-@@ -402,6 +432,90 @@
+@@ -402,6 +434,91 @@
  	self:tellAll()
  end
  
-+-- For BotService: whether it is the buy phase.
-+function MatchService.isBuying(_self): boolean
-+	return phase == "playing" and not roundOver and workspace:GetServerTimeNow() < buyEnds
++-- For BotService: whether someone who joins now still plays this round, in quickplay.
++function MatchService.canJoin(_self): boolean
++	return phase == "playing" and RoundService:canJoin()
 +end
 +
 +-- Quickplay: what everyone plays on as in the next match.
@@ -184,16 +198,17 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +	if MatchService.onJoined then
 +		MatchService.onJoined(player)
 +	end
++	RoundService:join(player)
 +end
 +
-+-- Called by the AgentSelect screen in a buy phase of quickplay: who they want to be from the next round on.
++-- Called by the AgentSelect screen in quickplay, while they can buy: who they want to be from the next round on.
 +function MatchService.change(self, player: Player, agent: any)
 +	local member = members[player]
 +	if not QUICK or phase ~= "playing" or not member or not member.agent or typeof(agent) ~= "string" or not Agents.All[agent] then
 +		return
 +	end
-+	if not self:isBuying() then
-+		self.networker:fire(player, "refused", "YOU CAN ONLY CHANGE OPERATOR DURING THE BUY PHASE")
++	if roundOver or not player:GetAttribute("CanBuy") then
++		self.networker:fire(player, "refused", "YOU CAN ONLY CHANGE OPERATOR IN YOUR SPAWN")
 +		return
 +	end
 +	if agent == member.agent then
@@ -213,7 +228,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  -- For RejoinService: everyone who has been in the match going on, by UserId (see Logged); nobody without one.
  function MatchService.logged(_self): { [number]: Logged }
  	return if phase == "select" or phase == "loading" or phase == "playing" then log else {}
-@@ -440,7 +554,8 @@
+@@ -440,7 +557,8 @@
  -- Called by MatchController: they are looking at an agent.
  function MatchService.hover(self, player: Player, agent: any)
  	local member = members[player]
@@ -223,7 +238,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return
  	end
  	member.hover = agent
-@@ -450,7 +565,8 @@
+@@ -450,7 +568,8 @@
  -- Called by MatchController: they lock in the agent they are looking at. There is no changing it after.
  function MatchService.lock(self, player: Player)
  	local member = members[player]
@@ -233,7 +248,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return
  	end
  	if not OwnsAgent(player, member.hover) then
-@@ -462,6 +578,9 @@
+@@ -462,6 +581,9 @@
  		return
  	end
  	member.agent = member.hover
@@ -243,7 +258,104 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	self:tellAll()
  end
  
-@@ -1087,11 +1206,63 @@
+@@ -512,6 +634,9 @@
+ 		character:SetAttribute("Shield", member.shield or 0)
+ 	end
+ 	charge(player, member)
++	if QUICK and not Roster.isBot(player) then
++		player:SetAttribute("CanBuy", true) -- until they leave their spawn (watchSpawns)
++	end
+ end
+ 
+ -- Their tools, in hand or in the backpack.
+@@ -614,13 +739,54 @@
+ 
+ -- Why they can't buy now, or nil if they can.
+ local function cantBuy(player: Player, selling: boolean?): string?
+-	if roundOver or workspace:GetServerTimeNow() >= buyEnds then
++	if roundOver or (not QUICK and workspace:GetServerTimeNow() >= buyEnds) then
+ 		return if selling then "YOU CAN ONLY SELL DURING THE BUY PHASE" else "YOU CAN ONLY BUY DURING THE BUY PHASE"
+ 	end
+ 	if not player:GetAttribute("Alive") then
+ 		return "YOU CAN'T BUY WHILE DEAD"
+ 	end
++	if QUICK and not Roster.isBot(player) and not player:GetAttribute("CanBuy") then
++		return if selling then "YOU CAN ONLY SELL IN YOUR SPAWN" else "YOU CAN ONLY BUY IN YOUR SPAWN"
++	end
+ 	return nil
++end
++
++-- Whether they are in their own team's spawn (the map's SpawnAreas, or near their pad on a map without them).
++local function inSpawn(player: Player, position: Vector3): boolean
++	local map = CurrentMap.get()
++	local team = player.Team
++	local areas = map and map:FindFirstChild("SpawnAreas")
++	if not map or not team then
++		return true
++	elseif areas then
++		for _, area in areas:GetChildren() do
++			local at = area.CFrame:PointToObjectSpace(position)
++			if area.Name == team.Name and math.abs(at.X) <= area.Size.X / 2 and math.abs(at.Z) <= area.Size.Z / 2 then
++				return true
++			end
++		end
++		return false
++	end
++	local spawns = map:FindFirstChild("Spawns")
++	local pad = spawns and spawns:FindFirstChild(if team.Name == "Attackers" then "AttackerSpawn" else "DefenderSpawn") :: BasePart?
++	return pad == nil or ((pad.Position - position) * Vector3.new(1, 0, 1)).Magnitude < 32
++end
++
++-- Quickplay: its buy phase is short, but whoever stays in their spawn after it can go on buying. Once they have left it, that is
++-- over for the round. The clients go by the attribute.
++local function watchSpawns()
++	while true do
++		task.wait(0.15)
++		if phase ~= "playing" or workspace:GetServerTimeNow() < buyEnds then
++			continue
++		end
++		for _, player in Players:GetPlayers() do
++			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
++			if player:GetAttribute("CanBuy") and (roundOver or (root and not inSpawn(player, root.Position))) then
++				player:SetAttribute("CanBuy", nil)
++			end
++		end
++	end
+ end
+ 
+ -- Gives back `amount` for something bought this round: to whoever paid for it (a teammate, for a gun bought
+@@ -799,15 +965,18 @@
+ 			end
+ 			tool:Destroy()
+ 			refund(thing.Price)
+-			member.gadget, member.gadgetFresh = nil, false
++			member.gadget, member.gadgetFresh, member.gadgetBought = nil, false, nil
+ 		else
+ 			if gadgetTool(player) then
+ 				return refuse("YOUR GADGET SLOT IS FULL")
+ 			end
++			if QUICK and member.gadgetBought then
++				return refuse("ONE A ROUND") -- (it has been thrown: from the spawn there would be no end to them)
++			end
+ 			if not pay(thing.Price) then
+ 				return
+ 			end
+-			member.gadget, member.gadgetFresh = thing.Item, true
++			member.gadget, member.gadgetFresh, member.gadgetBought = thing.Item, true, true
+ 			AbilityService:giveGadget(player, thing.Item)
+ 		end
+ 	elseif kind == "ability" or kind == "expensive" then
+@@ -834,6 +1003,9 @@
+ 		else
+ 			if has then
+ 				return refuse("YOU ALREADY HAVE IT")
++			end
++			if QUICK and record[kind] and fresh then
++				return refuse("ONE A ROUND")
+ 			end
+ 			if not pay(thing.Price) then
+ 				return
+@@ -1087,11 +1259,63 @@
  ---------------------------------------------------------------------
  -- Playing
  
@@ -307,7 +419,16 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	for _, member in members do -- what was bought last round can't be sold any more
  		for _, gun in member.guns do
  			gun.fresh = false
-@@ -1221,6 +1392,8 @@
+@@ -1099,7 +1323,7 @@
+ 		end
+ 		member.gadgetFresh, member.abilityFresh, member.expensiveFresh, member.armorFresh = false, false, false, false
+ 		member.request = nil
+-		member.gadgetKept = nil
++		member.gadgetKept, member.gadgetBought = nil, nil
+ 		member.earned = { kill = 0, plant = 0 }
+ 	end
+ 	if MatchService.onRoundStarted then
+@@ -1221,6 +1445,8 @@
  	return nil
  end
  
@@ -316,7 +437,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  -- Gets everyone the map, and the server its PVS, behind the loading screen. Whoever is too slow is not waited for.
  local function loadMap(self)
  	local began = os.clock()
-@@ -1258,12 +1431,21 @@
+@@ -1258,12 +1484,21 @@
  		task.defer(callOff, self, problem) -- (once this thread is over: it is the one that would be stopped)
  		return
  	end
@@ -340,7 +461,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	attacking = 1
  	scores = { 0, 0 }
  	losses = { 0, 0 }
-@@ -1276,9 +1458,21 @@
+@@ -1276,9 +1511,21 @@
  			player.Team = nil
  			continue
  		end
@@ -365,7 +486,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		end
  		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
  			player:SetAttribute(name, 0)
-@@ -1290,8 +1484,8 @@
+@@ -1290,8 +1537,8 @@
  	end
  	placeTeams()
  
@@ -376,7 +497,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	-- bots pick last, once every real player has, from what their team hasn't got
  	local botsPicked = false
  	local function pickBots()
-@@ -1347,13 +1541,16 @@
+@@ -1347,13 +1594,16 @@
  		task.wait(0.1)
  	end
  	for player, member in members do
@@ -395,7 +516,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  	phase = "playing"
  	for _, entry in log do
-@@ -1419,9 +1616,15 @@
+@@ -1419,9 +1669,15 @@
  		player:SetAttribute("Alive", nil)
  	end
  	BombService:clear()
@@ -411,7 +532,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	calledOff = calledOff or self.afterMatch ~= nil
  	phase = "lobby"
-@@ -1466,7 +1669,11 @@
+@@ -1466,7 +1722,11 @@
  		return -- (typing "start" can't leave out whoever is still on their way)
  	end
  	phase = "select" -- right away, so a second "start" does nothing
@@ -424,7 +545,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- Calls off the match being played: no result, no bots, back to the lobby. For when everyone here is in the tutorial.
-@@ -1487,6 +1694,9 @@
+@@ -1487,6 +1747,9 @@
  			player:SetAttribute("Alive", nil)
  		end
  	end
@@ -434,7 +555,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	table.clear(members)
  	table.clear(log) -- nobody wins or loses it
  	if self.onHalted then
-@@ -1504,7 +1714,7 @@
+@@ -1504,7 +1767,7 @@
  	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
  		return
  	end
@@ -443,7 +564,17 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	LoadoutService.kit = equip
  	RoundService.onStart = roundStarted
  	RoundService.onEnd = roundEnded
-@@ -1537,6 +1747,9 @@
+@@ -1529,6 +1792,9 @@
+ 			end
+ 		end
+ 	end)
++	if QUICK then
++		task.spawn(watchSpawns)
++	end
+ 	Players.PlayerRemoving:Connect(function(player)
+ 		loaded[player], mapLoaded[player], joinedAt[player] = nil, nil, nil
+ 		local member = members[player]
+@@ -1537,6 +1803,9 @@
  		if member and entry then
  			entry.away, entry.quit = os.clock(), LobbyService:isLeaving(player)
  		end
@@ -549,7 +680,19 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return -- (they are already standing there, with nothing to do again)
  	end
  	endEmote()
-@@ -515,7 +527,11 @@
+@@ -476,8 +488,9 @@
+ 		text(frame, left, if small then 12 else 10, { Position = UDim2.fromOffset(x, top), TextColor3 = Parts.Muted, Size = UDim2.new(1, -x, 0, 13) })
+ 		text(frame, middle, if model then 14 else 15, {
+ 			Position = UDim2.fromOffset(x, top + 15),
+-			Size = UDim2.new(1, -x - 72, 0, 20),
+-			TextTruncate = Enum.TextTruncate.AtEnd,
++			Size = UDim2.new(1, -x - (if right == "FREE" then 48 else 72), 0, 20),
++			TextScaled = true, -- (the longest gun names)
++			New "UITextSizeConstraint" { MaxTextSize = if model then 14 else 15 },
+ 		})
+ 		text(frame, right, 14, {
+ 			Position = UDim2.new(1, -72, 0, top + 15),
+@@ -515,7 +528,15 @@
  	if not state or not state.selectEnds then
  		return
  	end
@@ -559,10 +702,14 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +		return
 +	end
 +	local left = (if changing then state.buyEnds else state.selectEnds) - workspace:GetServerTimeNow()
++	if changing and left <= 0 then
++		timer.Text = "" -- until we leave our spawn
++		return
++	end
  	timer.Text = UI.clock(left)
  	local second = math.ceil(left)
  	if second == lastSecond then
-@@ -535,7 +551,7 @@
+@@ -535,7 +556,7 @@
  	if not MatchController.current then
  		return
  	end
@@ -571,7 +718,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	local mine = player:GetAttribute("Agent")
  	if locked and mine then
  		looking = mine
-@@ -556,11 +572,24 @@
+@@ -556,11 +577,24 @@
  			playEmote(looking)
  		end
  	end
@@ -597,7 +744,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	lockButton.BackgroundColor3 = if ready then Parts.White else Parts.Black
  	lockButton.BackgroundTransparency = if ready then 0 else SHEER
  	lockButton.TextColor3 = if ready then Parts.Black elseif locked then Parts.White else Parts.Muted
-@@ -610,10 +639,13 @@
+@@ -610,10 +644,13 @@
  		return
  	end
  	showing = show
@@ -612,7 +759,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		Hud.cover(show)
  	end
  	if show then
-@@ -643,6 +675,49 @@
+@@ -643,6 +680,49 @@
  	end
  end
  
@@ -620,12 +767,12 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +	return changing
 +end
 +
-+-- Quickplay, in the buy phase: it is up over the game, to choose who to be from the next round on. MatchService decides.
++-- Quickplay, while we can buy: it is up over the game, to choose who to be from the next round on. MatchService decides.
 +function AgentSelect.setChanging(_self, open: boolean)
 +	local function may(): boolean
 +		local state = MatchController.current
 +		return state ~= nil and state.quick == true and state.phase == "playing" and state.me ~= nil and state.me.agent ~= nil
-+			and not state.roundOver and workspace:GetServerTimeNow() < state.buyEnds
++			and not state.roundOver and player:GetAttribute("CanBuy") == true
 +	end
 +	if open == changing or showing or (open and not may()) then
 +		return
@@ -662,7 +809,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  -- Where `part` goes, by its top left corner, wherever its anchor is (Button.animate moves a button's to the middle).
  local function put(part: GuiObject, x: number, y: number, width: number, height: number)
  	part.Size = UDim2.fromOffset(width, height)
-@@ -676,7 +751,13 @@
+@@ -676,7 +756,13 @@
  	for index, id in Agents.Order do
  		put(tiles[id].button, (index - 1) % columns * (tile + gap), under + (index - 1) // columns * (tile + gap), tile, tile)
  	end
@@ -677,7 +824,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 416) else 1
  	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
-@@ -816,12 +897,14 @@
+@@ -816,12 +902,14 @@
  		})
  		Button.animate(button)
  		button.Activated:Connect(function()
@@ -695,7 +842,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			refresh()
  		end)
  		tiles[id] = { button = button, taken = taken, stroke = stroke }
-@@ -853,7 +936,23 @@
+@@ -853,7 +941,23 @@
  	})
  	lockStroke = outline(lockButton, 2, 0.8)
  	Button.animate(lockButton)
@@ -719,7 +866,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		if looking and not player:GetAttribute("Locked") and not takenBy(looking) and OwnsAgent(player, looking) then
  			MatchController:send("lock")
  		end
-@@ -882,9 +981,35 @@
+@@ -882,9 +986,35 @@
  	end
  	build()
  	player:GetAttributeChangedSignal("Operators"):Connect(refresh)
@@ -779,7 +926,35 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local GunHud = require(script.Parent.GunHud)
  local Hud = require(script.Parent.Hud)
  local DeathmatchController = require(script.Parent.Parent.Parent.Controllers.DeathmatchController)
-@@ -296,6 +297,12 @@
+@@ -68,8 +69,18 @@
+ 	return if amount > 0 then "$" .. UI.credits(amount) else "FREE"
+ end
+ 
++-- Whether it is time to buy: the buy phase, or in quickplay until they leave their spawn (MatchService says so).
++local function buyTime(state: any): boolean
++	if state.roundOver then
++		return false
++	elseif state.quick then
++		return player:GetAttribute("CanBuy") == true
++	end
++	return workspace:GetServerTimeNow() < state.buyEnds
++end
++
+ local function canBuy(state: any): boolean
+-	return not state.roundOver and workspace:GetServerTimeNow() < state.buyEnds and player:GetAttribute("Alive") == true
++	return buyTime(state) and player:GetAttribute("Alive") == true
+ end
+ 
+ -- Buys `item`, or with `selling` sells it back; or says why not.
+@@ -80,6 +91,7 @@
+ 	end
+ 	if not canBuy(state) then
+ 		MatchController:say(if not player:GetAttribute("Alive") then "YOU CAN'T BUY WHILE DEAD"
++			elseif state.quick then (if selling then "YOU CAN ONLY SELL IN YOUR SPAWN" else "YOU CAN ONLY BUY IN YOUR SPAWN")
+ 			elseif selling then "YOU CAN ONLY SELL DURING THE BUY PHASE"
+ 			else "YOU CAN ONLY BUY DURING THE BUY PHASE")
+ 		return
+@@ -296,6 +308,12 @@
  	local least, fresh = MatchController:minNext(state)
  	window.credits.Text = `CREDITS - {UI.credits(state.me.credits)}`
  	window.nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
@@ -792,9 +967,12 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	fillTeam()
  	fillGoods(state.me)
  end
-@@ -331,6 +338,9 @@
+@@ -329,8 +347,11 @@
+ 		if not alive() or deathmatchOver() or not fieldEnds() then
+ 			return
  		end
- 	elseif open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
+-	elseif open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
++	elseif open and (not state or state.phase ~= "playing" or not state.me or not buyTime(state)) then
  		return -- only in the buy phase
 +	end
 +	if open then
@@ -802,7 +980,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	if open == self.open then
  		return
-@@ -364,6 +374,10 @@
+@@ -364,6 +385,10 @@
  	window.message.Text = HINTS[Keybinds.device()]
  	window.close.Activated:Connect(function()
  		ShopScreen:setOpen(false)
@@ -813,6 +991,20 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end)
  	for index = 1, TEAM_MAX do
  		team[index] = TeamCard.new(index)
+@@ -492,11 +517,11 @@
+ 			return
+ 		end
+ 		local left = math.ceil(state.buyEnds - workspace:GetServerTimeNow())
+-		if left <= 0 or state.roundOver then
++		if not buyTime(state) then
+ 			self:setOpen(false) -- the buy phase is over
+ 			return
+ 		end
+-		window.timer.Text = string.format("Ends in %02d:%02d", left // 60, left % 60)
++		window.timer.Text = if left > 0 then string.format("Ends in %02d:%02d", left // 60, left % 60) else "Until you leave spawn"
+ 		window.message.Text = if canBuy(state) then HINTS[Keybinds.device()] else "YOU CAN'T BUY WHILE DEAD"
+ 	end)
+ 	if self.deathmatch then
 --- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
 +++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
 @@ -7,6 +7,7 @@

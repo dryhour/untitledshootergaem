@@ -25,6 +25,8 @@ local Spawner = require(script.Parent.Parent.Modules.Spawner)
 local buyEnds = 0
 local roundEnds = 0 -- unless the bomb is planted by then
 local playing = false -- a round is going on
+local QUICK = FLAGS.MODE == "quickplay"
+local open = false -- quickplay: everyone who was there has been spawned, so whoever comes now has to be too
 local joinable = false -- it is early enough to join it
 local fielded: { [string]: boolean } = {} -- the teams that had anyone in this round
 
@@ -210,7 +212,7 @@ function RoundService.play(self)
 	end
 	joinable = true
 	-- before anyone spawns, so they can't do anything early
-	buyEnds = workspace:GetServerTimeNow() + Config.BuyTime
+	buyEnds = workspace:GetServerTimeNow() + (if QUICK then Config.QuickBuyTime else Config.BuyTime)
 	roundEnds = buyEnds + Config.RoundTime
 	GrenadeService:lockUntil(buyEnds)
 	self.networker:fireAll("buying", buyEnds)
@@ -218,6 +220,7 @@ function RoundService.play(self)
 	if self.onStart then
 		self.onStart(buyEnds, roundEnds) -- MatchService
 	end
+	open = true
 	spawnAll()
 	BombService:handOut(Config.BombDelay)
 	playing = true
@@ -240,7 +243,7 @@ function RoundService.play(self)
 		task.wait(0.1)
 	end
 	playing = false
-	joinable = false
+	joinable, open = false, false
 	self.networker:fireAll("ended") -- the round is over: no more watching the bomb
 	if self.onEnd then
 		self.onEnd(BombService:outcome()) -- MatchService
@@ -248,9 +251,22 @@ function RoundService.play(self)
 	task.wait(Config.NextRound)
 end
 
+-- Quickplay: whether someone who comes in now still plays this round.
+function RoundService.canJoin(_self): boolean
+	return open and not BombService:isOver() and not BombService:isPlanted() and workspace:GetServerTimeNow() < buyEnds + Config.QuickJoin
+end
+
+-- Quickplay: they have chosen a side and who to be (MatchService). They get their life for this round if it has only just
+-- begun, or else the next one's.
+function RoundService.join(self, player: Player)
+	if self:canJoin() and not player:GetAttribute("Alive") then
+		task.spawn(spawnPlayer, player)
+	end
+end
+
 -- The match was called off in the middle of a round (MatchService.halt, which has stopped the thread playing it).
 function RoundService.stop(self)
-	playing, joinable = false, false
+	playing, joinable, open = false, false, false
 	buyEnds, roundEnds = 0, 0
 	GrenadeService:lockUntil(0)
 	GrenadeService:reset()
@@ -271,6 +287,9 @@ function RoundService.init(self)
 	-- one life; spawnPlayer does it (Roblox makes no bodies at all: Modules/Spawner)
 	setWalls(true)
 	Players.PlayerAdded:Connect(function(player)
+		if QUICK then
+			return -- (they choose a side first: join)
+		end
 		waitForTeam(player)
 		if not player.Team then
 			return
