@@ -1,6 +1,6 @@
 import re,sys
 R=sys.argv[1]
-N=[f'{k}{d}' for k in('Copper','Bronze','Silver','Gold','Platinum','Diamond') for d in(3,2,1)]+['Vanguard','SpecialOperator','EliteOperator']
+N=[f'{k}{d}' for k in('Copper','Bronze','Silver','Gold','Platinum','Diamond') for d in(3,2,1)]+['Vanguard','SpecialOperator','EliteOperator','Unranked']
 def body(n):
     s=open(f'{R}/{n}.svg').read()
     s,c=re.subn(r'<circle id="[^"]*Glow[^"]*"[^>]*/>','',s,count=1); assert c==1,n

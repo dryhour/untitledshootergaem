@@ -113,8 +113,11 @@ plat(n){halo(0,125,'#6fe3e0',.26);const y=-3,pl=(O,I)=>{band(O,I,P.plat);band(mi
 diamond(n){halo(0,135,'#4d8dff',.34);const d=dia(98,112,17,0,26,22);d[0][1][0]+=10;d[0][3][0]-=10;wset(FIN.diamond[n],P.dia);if(n>1)G('Lower blades',()=>both(blade([34,114],[108,26],19,P.dia),P.dia));G('Plate',()=>plate(d,'#0a1226','#2f66d8'));lines(n===1?1:0,134,1.24,[58,43],P.dia);G('Frame and bottom 1',()=>band(...d,P.dia,1));G('Star',()=>star(0,50,74,P.dia,'#9fd0ff'))},
 vanguard(){halo(0,130,'#a24be0',.34);const y=-14,d=dia(80,98,17,y);G('Wings',()=>both([[[40,-70],[122,-128],[112,-50],[78,-14]],[[84,-68]]],P.vio));G('Plate',()=>plate(d,'#150a20','#8a35c8',y));G('Bottom',()=>duo([[92,34],[68,70],[0,136]],[[85,32],[46,50],[0,88]],P.lil));G('Frame',()=>band(...d,P.vio,1));G('Arrow',()=>gem([[0,y-64],[42,y+56],[0,y+32],[-42,y+56]],[[0,y+16]],P.lil))},
 special(){EL(P.red,[Wh],y=>{G('Cross',()=>spike(y,[134,112,122,112],[[.12,11],[.42,17]],P.silver));core(y,1)},0)},
-elite(){E.elite()}
+elite(){E.elite()},
+// nobody's rank yet: bare iron, and a star that isn't lit
+unranked(){halo(0,110,'#7d838b',.12);halves(0,88,104,18,0,P.iron,'#0b0c0e','#4a4f56',null,()=>G('Star',()=>gem([[0,-62],[9,-10],[40,0],[9,10],[0,62],[-9,10],[-40,0],[-9,-10]],[[0,0]],P.unlit)))}
 };
+P.iron=['#0d0e10','#2b2e33','#4d5259','#7c828a','#b9bfc7'];P.unlit=['#0b0c0e','#212429','#363a40','#50555c','#747a82'];
 
 const fs=require('fs'),OUT=process.argv[2];const list=[];
 const D={copper:'Copper',bronze:'Bronze',silver:'Silver',gold:'Gold',plat:'Platinum',diamond:'Diamond'};
@@ -124,6 +127,7 @@ Object.keys(D).forEach((k,c)=>{for(const q of[3,2,1])list.push([D[k]+q,c,3-q,(D[
 let sheet='',DF='',h='';
 for(const[n,c,r,l,g]of list){const s=(w,ht)=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${ht}" viewBox="-140 -170 280 370" fill="none"><defs>${g.d}</defs>${g.b}</svg>`;fs.writeFileSync(OUT+'/'+n+'.svg',s(240.8,318.2));
 const x=160+c*260,y=80+r*465+160;DF+=g.d;sheet+=`<g id="${n}" transform="translate(${x} ${y}) scale(.86)">${g.b}</g>`;l.replace(' OPERATOR','|OPERATOR').split('|').forEach((t,i)=>sheet+=`<text x="${x}" y="${y+222+i*34}" text-anchor="middle" font-family="Rajdhani, DIN Alternate, Arial, sans-serif" font-weight="700" font-size="32" fill="#C9CBCE">${t}</text>`);h+=s(420,555)}
+{const g=grab('Unranked',()=>F.unranked());fs.writeFileSync(OUT+'/Unranked.svg',`<svg xmlns="http://www.w3.org/2000/svg" width="240.8" height="318.2" viewBox="-140 -170 280 370" fill="none"><defs>${g.d}</defs>${g.b}</svg>`)}
 const all=`<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1510" viewBox="0 0 2400 1510" fill="none"><defs>${DF}</defs><rect width="2400" height="1510" fill="${process.env.BG||'#3a3f45'}"/>${sheet}</svg>`;fs.writeFileSync(OUT+'/AllRanks.svg',all);
 fs.writeFileSync('p.html',`<body style="margin:0;width:2400px">${all}</body>`);
 fs.writeFileSync('q.html',`<body style="margin:0;background:transparent;width:2940px;font-size:0">${h}</body>`);fs.writeFileSync('names.txt',list.map(a=>a[0]).join('\n'))

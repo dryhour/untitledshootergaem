@@ -1,0 +1,259 @@
+# The ranks page in colour, UNRANKED and its badge (lobby place, 2026-12-28). Goes on after ranked_soon and ranked_single.
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.Emblem
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.Emblem
+@@ -1,67 +1,25 @@
+--- A rank's emblem (RankBadges). For someone without a rank it is a grey diamond with a question mark.
++-- A rank's emblem (RankBadges), or the unlit one of someone without a rank.
+ --   Emblem.new(spec) -> { frame, set(place) }: `place` is what Ranks.at gives, or nil for someone without a rank. It fills
+ --   what `spec` makes it, and wants to be square.
+-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+-
+-local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks")) :: any
+ local New = require(script.Parent.Parent.New)
+-local Parts = require(script.Parent.Parent.Parts)
+ local Kit = require(script.Parent.Kit)
+ local RankBadges = require(script.Parent.RankBadges)
+ 
+-local scale = UDim2.fromScale
+-local MIDDLE = Vector2.new(0.5, 0.5)
+-local NONE = Color3.fromRGB(120, 124, 132)
+-
+ local Emblem = {}
+ 
+--- "Special Operator": SO
+-local function letters(name: string): string
+-	local text = ""
+-	for word in string.gmatch(name, "%a+") do
+-		text ..= string.sub(word, 1, 1)
+-	end
+-	return text
+-end
+-
+ function Emblem.new(spec: { [any]: any })
+-	local function square(name: string, size: number, zIndex: number, ...: Instance): Frame
+-		return New "Frame" { Name = name, AnchorPoint = MIDDLE, Position = scale(0.5, 0.46), Size = scale(size, size), Rotation = 45, ZIndex = zIndex, ... }
+-	end
+-	local function outline(thickness: number, transparency: number): UIStroke
+-		return New "UIStroke" { BorderStrokePosition = Enum.BorderStrokePosition.Inner, LineJoinMode = Enum.LineJoinMode.Miter, StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize, Thickness = thickness, Transparency = transparency }
+-	end
+-	local rim, inner = outline(0.05, 0), outline(0.025, 0.45)
+-	local shine = New "UIGradient" { Rotation = 45 }
+-	local back = square("Back", 0.66, 1, rim)
+-	local face = square("Face", 0.53, 2, shine, inner)
+-	local text = Kit.text(20, { Name = "Letters", TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = MIDDLE, Position = scale(0.5, 0.46), Size = scale(0.5, 0.3), ZIndex = 3 })
+-	local pips = Kit.holder("Divisions", { AnchorPoint = Vector2.new(0.5, 1), Position = scale(0.5, 1), Size = scale(0.36, 0.09) })
+-	local marks = {}
+-	for index = 1, Ranks.DIVISIONS do
+-		marks[index] = New "Frame" { Name = "Mark", AnchorPoint = MIDDLE, Position = scale((index - 1) / (Ranks.DIVISIONS - 1), 0.5), Size = scale(0.7, 0.7), SizeConstraint = Enum.SizeConstraint.RelativeYY, Rotation = 45, Parent = pips }
+-	end
+-	local drawn = Kit.holder("Drawn", { Size = scale(1, 1), back, face, text, pips })
+-	local picture = New "ImageLabel" { Name = "Picture", ScaleType = Enum.ScaleType.Fit, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1.2, 1.2), Visible = false } -- (there is room round a badge)
+-	table.insert(spec, drawn)
++	local picture = New "ImageLabel" { -- (there is room round a badge)
++		Name = "Picture",
++		ScaleType = Enum.ScaleType.Fit,
++		AnchorPoint = Vector2.new(0.5, 0.5),
++		Position = UDim2.fromScale(0.5, 0.5),
++	}
+ 	table.insert(spec, picture)
+ 	local emblem = { frame = Kit.holder("Emblem", spec) }
+-
+ 	function emblem.set(place: any)
+-		local color = if place then place.color else NONE
+-		picture.Visible, drawn.Visible = place ~= nil, place == nil
+-		if place then
+-			RankBadges.show(picture, place.index, place.division)
+-		end
+-		back.BackgroundColor3 = color:Lerp(Kit.Night, 0.72)
+-		rim.Color, inner.Color = color, Parts.White
+-		shine.Color = ColorSequence.new(color:Lerp(Parts.White, 0.18), color:Lerp(Kit.Night, 0.55))
+-		text.Text = if place then letters(place.name) else "?"
+-		pips.Visible = place ~= nil and place.division ~= nil
+-		for index, mark in marks do
+-			mark.BackgroundColor3 = color
+-			mark.BackgroundTransparency = if place and place.division and index <= Ranks.DIVISIONS + 1 - place.division then 0 else 0.75
+-		end
++		RankBadges.show(picture, place and place.index, place and place.division)
++		local size = if place then 1.2 else 1.5 -- (the one without a rank is the smallest)
++		picture.Size = UDim2.fromScale(size, size)
+ 	end
+ 	emblem.set(nil)
+ 	return emblem
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankBadges
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankBadges
+@@ -1,9 +1,11 @@
+ -- The ranks' badges, from two pictures with twelve places each: Copper 3, 2 and 1, then Bronze, and so on. (Drawn in
+ -- art/ranks; src/sheets.py there makes the pictures.)
+---   RankBadges.show(picture, index, division): puts a badge in an ImageLabel. `index` is the rank's in Ranks.List.
+-local SHEETS = { "rbxassetid://87291163969417", "rbxassetid://121200455488248" }
++--   RankBadges.show(picture, index, division): puts a badge in an ImageLabel. `index` is the rank's in Ranks.List; nil is
++--     the one for someone without a rank.
++local SHEETS = { "rbxassetid://87291163969417", "rbxassetid://76906489190827" }
+ local CELL = Vector2.new(256, 341)
+ local ACROSS, EACH = 4, 12 -- places in a row, and in a picture
++local NONE = 21 -- the place of the one without a rank: after all the others
+ 
+ local RankBadges = {}
+ 
+@@ -10,8 +12,8 @@
+ RankBadges.SHEETS = SHEETS
+ RankBadges.DIVIDED = 6 -- Copper to Diamond have a badge for each division; each rank after those has one
+ 
+-function RankBadges.show(picture: ImageLabel, index: number, division: number?)
+-	local place = if index <= RankBadges.DIVIDED then index * 3 - (division or 3) else RankBadges.DIVIDED * 2 + index - 1
++function RankBadges.show(picture: ImageLabel, index: number?, division: number?)
++	local place = if not index then NONE elseif index <= RankBadges.DIVIDED then index * 3 - (division or 3) else RankBadges.DIVIDED * 2 + index - 1
+ 	local on = place % EACH
+ 	picture.Image = SHEETS[place // EACH + 1]
+ 	picture.ImageRectSize = CELL
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankStrip
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankStrip
+@@ -69,8 +69,9 @@
+ 	function strip.set(now: any, place: any, words: string?, soon: boolean?)
+ 		open.label.Text = if soon then "VIEW RANKS" else "LEADERBOARD"
+ 		if soon then
+-			emblem.set(Ranks.at(Ranks.TOP))
+-			name.Text, points.Text = "COPPER TO ELITE", ""
++			emblem.set(nil)
++			name.Text, points.Text = "UNRANKED", ""
++			name.Position, name.Size = offset(name.Position.X.Offset, 0), UDim2.new(0, name.Size.X.Offset, 1, 0) -- (nothing under it)
+ 			bar.frame.Visible, pips.frame.Visible = false, false
+ 			return
+ 		end
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Ranked
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Ranked
+@@ -21,7 +21,8 @@
+ local LEFT, RIGHT, CENTRE = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+ local SHARE, SMALL_SHARE = 0.34, 0.36 -- of the window's width, for your rank; and on a phone
+ 
+-local BOARD, NAME = Color3.fromRGB(58, 63, 69), Color3.fromRGB(201, 203, 206) -- all the ranks: what is behind them, and their names
++local GLOW = "rbxassetid://6673021984"
++local WIDER = 1.4 -- all the ranks: the columns of those without divisions, next to the others
+ 
+ local player = Players.LocalPlayer
+ 
+@@ -123,47 +124,78 @@
+ 	emblemIn(row, on[3], best, face)
+ end
+ 
+--- All the ranks on one board: a column for each, from 3 down to 1, and the ones without divisions in the middle row. The
+--- name of yours is white.
++-- All the ranks: a column in its colour for each, from 3 down to 1, and the ones without divisions bigger, beside the
++-- middle row. The name of yours is white.
+ local function newEvery()
+-	local inside = Kit.holder("Inside", { Position = scale(0.01, 0.02), Size = scale(0.98, 0.96) })
+-	local frame = New "Frame" { Name = "Every", BackgroundColor3 = BOARD, BackgroundTransparency = 0.06, inside }
++	local divided, columnsWide = RankBadges.DIVIDED, RankBadges.DIVIDED + (#Ranks.List - RankBadges.DIVIDED) * WIDER
++	local inside = Kit.holder("Inside", { Size = scale(1, 1) })
++	local frame = Kit.panel({ Name = "Every", BackgroundTransparency = 0.25, ClipsDescendants = true, inside, Kit.marks(11) })
+ 	local cells = {}
++	local x = 0
+ 	for index, rank in Ranks.List do
+-		local divided = index <= RankBadges.DIVIDED
+-		for row = if divided then 1 else 2, if divided then Ranks.DIVISIONS else 2 do
+-			local division = if divided then Ranks.DIVISIONS + 1 - row else nil
+-			local picture = New "ImageLabel" { Name = "Badge", ScaleType = Enum.ScaleType.Fit, Size = scale(1, 0.86) }
++		local single = index > divided
++		local wide = (if single then WIDER else 1) / columnsWide
++		local column = New "Frame" {
++			Name = rank.name,
++			BackgroundColor3 = rank.color,
++			Position = scale(x, 0),
++			Size = scale(wide, 1),
++			Parent = inside,
++			New "UIGradient" { Rotation = 90, Transparency = if single then Parts.fade(0, 0.97, 0.45, 0.84, 1, 0.94) else Parts.fade(0, 0.98, 1, 0.86) },
++		}
++		if index > 1 then
++			New "Frame" { Name = "Edge", BackgroundTransparency = 0.92, Position = scale(x, 0), Size = UDim2.new(0, 2, 1, 0), Parent = inside }
++		end
++		x += wide
++		for row = 1, if single then 1 else Ranks.DIVISIONS do
++			local division = if single then nil else Ranks.DIVISIONS + 1 - row
++			local picture = New "ImageLabel" {
++				Name = "Badge",
++				ScaleType = Enum.ScaleType.Fit,
++				AnchorPoint = Vector2.new(0.5, 0.5),
++				Position = scale(0.5, 0.45),
++				Size = scale(0.98, 1.02),
++				ZIndex = 2,
++			}
+ 			RankBadges.show(picture, index, division)
+ 			local label = Kit.text(20, {
+ 				Name = "Name",
+ 				Text = string.upper(rank.name) .. (if division then ` {division}` else ""),
+ 				TextXAlignment = CENTRE,
+-				TextYAlignment = Enum.TextYAlignment.Top,
+-				TextWrapped = true,
+-				Position = scale(0.04, 0.84),
+-				Size = scale(0.92, 0.16),
++				Position = scale(0, 0.85),
++				Size = scale(1, 0.1),
++				ZIndex = 3,
+ 			})
+ 			Kit.holder(label.Text, {
+-				Position = scale((index - 1) / #Ranks.List, (row - 1) / Ranks.DIVISIONS),
+-				Size = scale(1 / #Ranks.List, 1 / Ranks.DIVISIONS),
+-				Parent = inside,
++				Position = if single then scale(0, 0.24) else scale(0, (row - 1) / Ranks.DIVISIONS),
++				Size = scale(1, if single then 0.52 else 1 / Ranks.DIVISIONS),
++				Parent = column,
++				New "ImageLabel" {
++					Name = "Glow",
++					Image = GLOW,
++					ImageColor3 = rank.color,
++					ImageTransparency = if single then 0.72 else 0.84,
++					AnchorPoint = Vector2.new(0.5, 0.5),
++					Position = scale(0.5, 0.45),
++					Size = scale(1.3, 1.3),
++					SizeConstraint = Enum.SizeConstraint.RelativeXX,
++				},
+ 				picture,
+ 				label,
+ 			})
+-			table.insert(cells, { label = label, index = index, division = division })
++			table.insert(cells, { label = label, index = index, division = division, color = rank.color:Lerp(Parts.White, 0.35) })
+ 		end
+ 	end
+ 	local all = { frame = frame }
+ 	function all.fit(small: boolean)
+ 		for _, cell in cells do
+-			cell.label.TextSize = if small then 10 else 20
++			cell.label.TextSize = if cell.division then (if small then 10 else 17) else (if small then 12 else 22)
+ 		end
+ 	end
+ 	function all.set(place: any)
+ 		for _, cell in cells do
+-			local mine = place ~= nil and place.index == cell.index and (cell.division == nil or cell.division == place.division)
+-			cell.label.TextColor3 = if mine then Parts.White else NAME
++			local mine = place ~= nil and place.index == cell.index and cell.division == place.division
++			cell.label.TextColor3 = if mine then Parts.White else cell.color
+ 		end
+ 	end
+ 	all.set(nil)
+@@ -284,7 +316,7 @@
+ 	function mine.set()
+ 		local now, place = Rank.now, Rank.place()
+ 		season.Text = Rank.season()
+-		emblem.set(place or (if Config.RankedSoon then Ranks.at(Ranks.TOP) else nil))
++		emblem.set(place)
+ 		bar.frame.Visible, pips.frame.Visible = place ~= nil, place == nil
+ 		if place then
+ 			name.Text, name.TextColor3 = place.text, place.color
+@@ -297,7 +329,7 @@
+ 			local played = if now then now.placements else {}
+ 			local soon = Config.RankedSoon == true
+ 			pips.frame.Visible = not soon
+-			name.Text, name.TextColor3 = if soon then "COMING SOON" else "PLACEMENTS", Parts.White
++			name.Text, name.TextColor3 = if soon then "UNRANKED" else "PLACEMENTS", Parts.White
+ 			points.Text, after.Text = if soon then "" else `{#played} OF {Ranks.PLACEMENTS} PLAYED`, if soon then "" else "YOUR RANK COMES AFTER THEM"
+ 			pips.set(played)
+ 		end
+@@ -384,7 +416,7 @@
+ end
+ 
+ function Ranked.title(): (string, string?, any, any)
+-	return "Ranked", if Config.RankedSoon then "COMING SOON" else nil, Ranked.onBack, { tabs = tabs, crumb = "HOME / PLAY / RANKED" }
++	return "Ranked", if Config.RankedSoon then "UNRANKED" else nil, Ranked.onBack, { tabs = tabs, crumb = "HOME / PLAY / RANKED" }
+ end
+ 
+ function Ranked.open()
