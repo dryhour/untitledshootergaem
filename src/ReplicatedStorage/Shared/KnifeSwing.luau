@@ -37,26 +37,25 @@ local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swu
 
 local REST: Pose = { 0.62, -0.62, -1.75, 62, 24, 0 }
 
--- Where the knife is at each moment (seconds). Every slash is drawn back over the one shoulder and cut down across to the
--- other hip, on past the target and slowly back: down to the left, then down to the right, in turn. The arm carries it
--- (KnifeController), so the blade stays much as it lies in the hand at rest, the edge turned to where it goes: a pose that
--- turns it far from the forearm looks like a broken wrist. It runs smoothly through every place, from wherever it is at the start.
-local FOREHAND: Path = { -- down to the left
-	{ at = 0.12, pose = { 1.25, 0.34, -1.6, 27, -1, -84 } },
-	{ at = 0.17, pose = { 0.95, 0.08, -2, 19, -1, -84 } },
-	{ at = 0.215, pose = { 0.15, -0.42, -2.35, 6, 2, -78 } },
-	{ at = 0.275, pose = { -0.6, -0.86, -2.1, 4, 16, -67 } },
-	{ at = 0.37, pose = { -0.88, -1.02, -1.85, 6, 24, -59 } },
-	{ at = 0.54, pose = { -0.8, -1.04, -1.75, 11, 27, -58 } }, -- low until the next swing could begin (Config.Interval)
+-- Where the knife is at each moment (seconds). It is laid flat as it is drawn back, then the arm carries it
+-- across with the blade level, on past the target and slowly back. It runs smoothly through every place, from wherever
+-- it is at the start.
+local FOREHAND: Path = { -- right to left, palm up, with the blade out to the right
+	{ at = 0.12, pose = { 0.9, -0.56, -1.6, 6, -88, -104 } },
+	{ at = 0.17, pose = { 0.62, -0.5, -1.95, 4, -76, -112 } },
+	{ at = 0.215, pose = { 0.08, -0.5, -2.15, 4, -54, -114 } },
+	{ at = 0.275, pose = { -0.48, -0.55, -1.9, 6, -34, -110 } },
+	{ at = 0.37, pose = { -0.6, -0.62, -1.7, 10, -28, -102 } },
+	{ at = 0.54, pose = { -0.55, -0.68, -1.66, 14, -26, -94 } }, -- low until the next swing could begin (Config.Interval)
 	{ at = 0.88, pose = REST },
 }
-local BACKHAND: Path = { -- and down to the right
-	{ at = 0.1, pose = { -0.72, 0.3, -1.65, 60, 84, 107 } },
-	{ at = 0.155, pose = { -0.42, 0.1, -2.05, 57, 49, 85 } },
-	{ at = 0.2, pose = { 0.3, -0.4, -2.35, 55, 45, 83 } },
-	{ at = 0.26, pose = { 1, -0.82, -2.2, 55, 53, 90 } },
-	{ at = 0.36, pose = { 1.32, -1.02, -2, 56, 59, 93 } },
-	{ at = 0.54, pose = { 1.24, -1.04, -1.9, 56, 64, 95 } },
+local BACKHAND: Path = { -- and left to right
+	{ at = 0.1, pose = { -0.55, -0.62, -1.6, 6, 94, 108 } },
+	{ at = 0.155, pose = { -0.25, -0.54, -1.95, 4, 78, 114 } },
+	{ at = 0.2, pose = { 0.3, -0.51, -2.15, 4, 54, 116 } },
+	{ at = 0.26, pose = { 0.85, -0.52, -1.9, 6, 32, 110 } },
+	{ at = 0.36, pose = { 0.95, -0.57, -1.7, 10, 28, 102 } },
+	{ at = 0.54, pose = { 0.92, -0.62, -1.66, 14, 26, 94 } },
 	{ at = 0.88, pose = REST },
 }
 -- Taken out: up from the hip with the blade lying across, which then flicks upright past where it is held and settles.
@@ -74,16 +73,16 @@ local DRAW: Draw = {
 local STAB_REST: Pose = { 0.5, -0.5, -1.75, 12, 28, 70 } -- turned in a little, so the blade shows past the fist
 local JAB: Path = {
 	{ at = 0.07, pose = { 0.62, -0.55, -1.4, 14, 30, 70 } }, -- drawn back
-	{ at = 0.13, pose = { 0.18, -0.4, -2.8, 6, 14, 80 } }, -- and in
-	{ at = 0.22, pose = { 0.19, -0.41, -2.72, 7, 15, 80 } },
+	{ at = 0.13, pose = { 0.18, -0.42, -2.55, 6, 14, 80 } }, -- and in
+	{ at = 0.22, pose = { 0.19, -0.43, -2.48, 7, 15, 80 } },
 	{ at = 0.4, pose = { 0.42, -0.52, -1.85, 10, 24, 72 } },
 	{ at = 0.54, pose = { 0.48, -0.52, -1.78, 11, 26, 70 } },
 	{ at = 0.8, pose = STAB_REST },
 }
 local HOOK_STAB: Path = {
-	{ at = 0.07, pose = { 1.12, -0.45, -1.45, 14, 58, 55 } },
-	{ at = 0.13, pose = { -0.08, -0.36, -2.68, 6, 0, 75 } },
-	{ at = 0.22, pose = { -0.18, -0.38, -2.6, 7, -4, 78 } },
+	{ at = 0.07, pose = { 0.85, -0.45, -1.45, 14, 48, 55 } },
+	{ at = 0.13, pose = { 0.02, -0.36, -2.45, 6, 4, 75 } },
+	{ at = 0.22, pose = { -0.02, -0.38, -2.4, 7, 2, 78 } },
 	{ at = 0.4, pose = { 0.3, -0.5, -1.85, 10, 18, 70 } },
 	{ at = 0.54, pose = { 0.46, -0.52, -1.78, 11, 24, 70 } },
 	{ at = 0.8, pose = STAB_REST },
@@ -103,25 +102,34 @@ local STAB_DRAW: Draw = {
 -- The karambit, held in the fist with the index finger through the ring and the hooked blade out below the little
 -- finger, curving the way the knuckles face. Its poses are the fist's, not the blade's: at no turn the fist punches
 -- straight ahead with the thumb up; pitch raises the knuckles, yaw turns them left and roll turns the thumb to the left.
--- Its slashes cut with the hook, the palm to the floor and the blade out below the little finger: down to the left, pulled
--- along behind the hand, and down to the right, going ahead of it.
+-- Its slashes cut with the hook. Across from the right with the palm to the floor, the blade out below the little
+-- finger and its edge to the front; coming back a rising hook, the blade turned out ahead and the knuckles leading.
 local HOOK_REST: Pose = { 0.52, -0.4, -1.75, 20, 25, -50 }
-local HOOK_LEFT: Path = {
-	{ at = 0.12, pose = { 1.2, 0.32, -1.45, 49, 4, 101 } },
-	{ at = 0.17, pose = { 0.9, 0.08, -1.95, 39, 10, 104 } },
-	{ at = 0.215, pose = { 0.15, -0.42, -2.35, 27, 22, 108 } },
-	{ at = 0.275, pose = { -0.6, -0.88, -2.05, 20, 36, 115 } },
-	{ at = 0.37, pose = { -0.85, -1.08, -1.75, 17, 43, 118 } },
-	{ at = 0.54, pose = { -0.78, -1.1, -1.65, 17, 43, 118 } },
+local DOWN_SLASH: Path = {
+	{ at = 0.12, pose = { 0.95, -0.3, -1.55, 7, -29, 59 } },
+	{ at = 0.17, pose = { 0.6, -0.38, -1.95, 0, -14, 73 } },
+	{ at = 0.215, pose = { 0.05, -0.45, -2.15, 0, 11, 76 } },
+	{ at = 0.275, pose = { -0.45, -0.55, -1.95, 0, 31, 76 } },
+	{ at = 0.37, pose = { -0.6, -0.62, -1.75, -3, 55, 76 } },
+	{ at = 0.54, pose = { -0.55, -0.64, -1.7, 0, 53, 71 } },
 	{ at = 0.88, pose = HOOK_REST },
 }
-local HOOK_RIGHT: Path = {
-	{ at = 0.1, pose = { -0.72, 0.3, -1.65, 56, 24, 41 } },
-	{ at = 0.155, pose = { -0.42, 0.1, -2.05, 51, 15, 36 } },
-	{ at = 0.2, pose = { 0.3, -0.4, -2.35, 45, 3, 35 } },
-	{ at = 0.26, pose = { 1, -0.82, -2.2, 49, 14, 40 } },
-	{ at = 0.36, pose = { 1.32, -1.02, -2, 51, 17, 41 } },
-	{ at = 0.54, pose = { 1.24, -1.04, -1.9, 52, 22, 42 } },
+local ACROSS_SLASH: Path = { -- back the other way, palm still down, the blade pointing the way it goes
+	{ at = 0.13, pose = { -0.42, -0.62, -1.65, 6, 61, 71 } },
+	{ at = 0.18, pose = { -0.2, -0.53, -2.0, 0, 27, 73 } },
+	{ at = 0.225, pose = { 0.25, -0.45, -2.15, 0, 0, 73 } },
+	{ at = 0.28, pose = { 0.7, -0.35, -1.95, 3, -22, 73 } },
+	{ at = 0.38, pose = { 0.95, -0.3, -1.75, 3, -29, 71 } },
+	{ at = 0.56, pose = { 0.9, -0.32, -1.72, 0, -27, 68 } },
+	{ at = 0.88, pose = HOOK_REST },
+}
+local UP_SLASH: Path = {
+	{ at = 0.1, pose = { 0.75, -0.85, -1.55, 21, 11, 4 } },
+	{ at = 0.155, pose = { 0.35, -0.55, -2.0, 50, 27, 27 } },
+	{ at = 0.2, pose = { 0, -0.25, -2.1, 66, 63, 92 } },
+	{ at = 0.26, pose = { -0.3, 0.0, -1.95, 45, 98, 132 } },
+	{ at = 0.36, pose = { -0.4, 0.05, -1.8, 38, 105, 133 } },
+	{ at = 0.54, pose = { -0.35, 0.0, -1.78, 38, 105, 133 } },
 	{ at = 0.88, pose = HOOK_REST },
 }
 -- The fist at no turn, in camera space: the wrist (its +Y) back toward the eyes and the thumb (its -Z) up.
@@ -130,25 +138,34 @@ local RING_GRIP = Vector3.new(0, -0.073, -0.012) -- the middle of the handle in 
 -- The karambit in the fist (in the fist's space): toward the ring is toward the thumb, its spine toward the wrist.
 local HOOK_IN_FIST = CFrame.fromMatrix(RING_GRIP, -Vector3.zAxis, Vector3.yAxis)
 
--- The combat knife: heavy. Hacked down to the left, then down to the right.
+-- The combat knife: heavy. Hacked down from over the shoulder to the left hip, ripped back up the same way, then run
+-- straight in and twisted.
 local COMBAT_REST: Pose = { 0.6, -0.6, -1.75, 64, 28, -10 }
 local HACK: Path = {
-	{ at = 0.12, pose = { 1.25, 0.34, -1.6, 35, -13, -94 } },
-	{ at = 0.17, pose = { 0.95, 0.08, -2, 27, -13, -92 } },
-	{ at = 0.215, pose = { 0.15, -0.42, -2.35, 12, -10, -84 } },
-	{ at = 0.275, pose = { -0.6, -0.86, -2.1, 10, 7, -73 } },
-	{ at = 0.37, pose = { -0.88, -1.02, -1.85, 13, 18, -66 } },
-	{ at = 0.54, pose = { -0.8, -1.04, -1.75, 19, 21, -65 } },
+	{ at = 0.11, pose = { 0.9, -0.2, -1.5, 78, -30, -40 } },
+	{ at = 0.165, pose = { 0.6, -0.3, -1.9, 52, -34, -46 } },
+	{ at = 0.21, pose = { 0.12, -0.45, -2.1, 26, -20, -52 } },
+	{ at = 0.27, pose = { -0.32, -0.62, -1.9, 4, 30, -50 } },
+	{ at = 0.37, pose = { -0.45, -0.7, -1.72, 2, 52, -42 } },
+	{ at = 0.54, pose = { -0.4, -0.72, -1.68, 10, 52, -34 } },
 	{ at = 0.88, pose = COMBAT_REST },
 }
-local HACK_BACK: Path = {
-	{ at = 0.1, pose = { -0.72, 0.3, -1.65, 48, 88, 111 } },
-	{ at = 0.155, pose = { -0.42, 0.1, -2.05, 49, 63, 94 } },
-	{ at = 0.2, pose = { 0.3, -0.4, -2.35, 46, 54, 89 } },
-	{ at = 0.26, pose = { 1, -0.82, -2.2, 46, 65, 97 } },
-	{ at = 0.36, pose = { 1.32, -1.02, -2, 46, 71, 100 } },
-	{ at = 0.54, pose = { 1.24, -1.04, -1.9, 46, 75, 102 } },
-	{ at = 0.88, pose = COMBAT_REST },
+local RIP: Path = {
+	{ at = 0.1, pose = { -0.45, -0.7, -1.6, 4, 66, 110 } },
+	{ at = 0.155, pose = { -0.15, -0.58, -1.98, 10, 56, 122 } },
+	{ at = 0.2, pose = { 0.32, -0.42, -2.12, 26, 36, 130 } },
+	{ at = 0.26, pose = { 0.78, -0.26, -1.9, 50, 0, 122 } },
+	{ at = 0.36, pose = { 0.92, -0.2, -1.72, 58, -18, 104 } },
+	{ at = 0.54, pose = { 0.86, -0.3, -1.68, 54, -6, 70 } },
+	{ at = 0.9, pose = COMBAT_REST },
+}
+local THRUST: Path = {
+	{ at = 0.08, pose = { 0.72, -0.62, -1.35, 14, 18, -16 } },
+	{ at = 0.145, pose = { 0.18, -0.5, -2.55, 16, 18, -66 } },
+	{ at = 0.24, pose = { 0.18, -0.51, -2.5, 17, 19, -104 } }, -- twisted
+	{ at = 0.4, pose = { 0.42, -0.57, -1.9, 26, 24, -44 } },
+	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 42, 30, -20 } },
+	{ at = 0.82, pose = COMBAT_REST },
 }
 -- Taken out: from a sheath across the chest, pointing down; it is tossed over into the hand (InspectPose.Draws).
 local COMBAT_DRAW: Draw = {
@@ -161,25 +178,34 @@ local COMBAT_DRAW: Draw = {
 	},
 }
 
--- The butterfly knife: light and quick. Down to the left, then down to the right.
+-- The butterfly knife: light and quick, all in the wrist. Flicked up across from the low right, back down the same way,
+-- then a jab with the palm down.
 local BUTTERFLY_REST: Pose = { 0.6, -0.6, -1.75, 54, 30, -16 }
 local FLICK: Path = {
-	{ at = 0.11, pose = { 1.25, 0.34, -1.6, 38, -3, -86 } },
-	{ at = 0.16, pose = { 0.95, 0.08, -2, 30, -4, -85 } },
-	{ at = 0.205, pose = { 0.15, -0.42, -2.35, 16, 0, -79 } },
-	{ at = 0.265, pose = { -0.6, -0.86, -2.1, 13, 17, -68 } },
-	{ at = 0.36, pose = { -0.88, -1.02, -1.85, 14, 27, -60 } },
-	{ at = 0.54, pose = { -0.8, -1.04, -1.75, 20, 30, -58 } },
+	{ at = 0.09, pose = { 0.92, -0.72, -1.55, 0, -70, -112 } },
+	{ at = 0.145, pose = { 0.6, -0.58, -1.95, 8, -62, -122 } },
+	{ at = 0.19, pose = { 0.1, -0.44, -2.1, 20, -40, -128 } },
+	{ at = 0.25, pose = { -0.36, -0.34, -1.9, 34, -4, -122 } },
+	{ at = 0.35, pose = { -0.46, -0.32, -1.72, 40, 14, -108 } },
+	{ at = 0.54, pose = { -0.42, -0.4, -1.68, 40, 20, -90 } },
 	{ at = 0.88, pose = BUTTERFLY_REST },
 }
 local FLICK_BACK: Path = {
-	{ at = 0.09, pose = { -0.72, 0.3, -1.65, 48, 77, 103 } },
-	{ at = 0.145, pose = { -0.42, 0.1, -2.05, 46, 53, 88 } },
-	{ at = 0.19, pose = { 0.3, -0.4, -2.35, 43, 47, 86 } },
-	{ at = 0.25, pose = { 1, -0.82, -2.2, 44, 56, 92 } },
-	{ at = 0.35, pose = { 1.32, -1.02, -2, 45, 61, 94 } },
-	{ at = 0.54, pose = { 1.24, -1.04, -1.9, 45, 66, 96 } },
+	{ at = 0.09, pose = { -0.45, -0.26, -1.55, 44, 50, 62 } },
+	{ at = 0.145, pose = { -0.15, -0.34, -1.95, 34, 54, 60 } },
+	{ at = 0.19, pose = { 0.3, -0.46, -2.1, 20, 44, 58 } },
+	{ at = 0.25, pose = { 0.72, -0.58, -1.9, 6, 10, 52 } },
+	{ at = 0.35, pose = { 0.85, -0.66, -1.72, 8, -14, 44 } },
+	{ at = 0.54, pose = { 0.82, -0.66, -1.68, 20, -6, 24 } },
 	{ at = 0.88, pose = BUTTERFLY_REST },
+}
+local POKE: Path = {
+	{ at = 0.07, pose = { 0.66, -0.5, -1.35, 16, 24, 50 } },
+	{ at = 0.13, pose = { 0.16, -0.46, -2.5, 16, 18, 84 } },
+	{ at = 0.21, pose = { 0.18, -0.47, -2.44, 17, 19, 84 } },
+	{ at = 0.38, pose = { 0.42, -0.54, -1.88, 28, 24, 30 } },
+	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 46, 30, -6 } },
+	{ at = 0.8, pose = BUTTERFLY_REST },
 }
 -- Taken out: folded; the wrist cocks back and whips it open (InspectPose.Draws has it unfold).
 local BUTTERFLY_DRAW: Draw = {
@@ -193,24 +219,24 @@ local BUTTERFLY_DRAW: Draw = {
 }
 
 KnifeSwing.Styles = {
-	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.9, 1, 1.5) },
-	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-1, 0.3, 0.5) },
-	Hook = { Rest = HOOK_REST, Swings = { HOOK_LEFT, HOOK_RIGHT }, Low = 0.54, Lean = Vector3.new(-0.9, 1, 1.7) },
+	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
+	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
+	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
 	Combat = {
 		Rest = COMBAT_REST,
-		Swings = { HACK, HACK_BACK },
+		Swings = { HACK, RIP, THRUST },
 		Draw = COMBAT_DRAW,
 		Low = 0.54,
-		Lean = Vector3.new(-1, 1, 1.6),
-		Marks = { "Hook", "Hook" },
+		Lean = Vector3.new(-0.8, 0.7, 1.2),
+		Marks = { "Hook", "Hook", "Stab" },
 	},
 	Butterfly = {
 		Rest = BUTTERFLY_REST,
-		Swings = { FLICK, FLICK_BACK },
+		Swings = { FLICK, FLICK_BACK, POKE },
 		Draw = BUTTERFLY_DRAW,
 		Low = 0.54,
-		Lean = Vector3.new(-0.7, 0.85, 1.3),
-		Marks = { "Slash", "Slash" },
+		Lean = Vector3.new(0.3, 0.6, 1),
+		Marks = { "Slash", "Slash", "Stab" },
 	},
 } :: { [string]: Style }
 

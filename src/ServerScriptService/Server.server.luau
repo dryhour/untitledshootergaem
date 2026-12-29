@@ -39,7 +39,7 @@ if game.PlaceId ~= MENU_PLACE then
 		-- a match that never stops, with bots, on a smaller map (CurrentMap): people join a side of it at any time (MatchService)
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
 		flags:SetAttribute("AI_ENABLED", true)
-		flags:SetAttribute("AI_DIFFICULTY", 1.5) -- between easy and normal: people come here to warm up
+		flags:SetAttribute("AI_DIFFICULTY", 1) -- easy: people come here to warm up
 		flags:SetAttribute("MODE", "quickplay")
 	elseif type(teleport) == "table" and teleport.mode == "match" and teleport.ai == true then
 		-- the queue waited for people and nobody came: a normal match with bots in the empty places

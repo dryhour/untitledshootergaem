@@ -35,7 +35,6 @@ local FORWARD = CFrame.Angles(0, -math.pi / 2, 0) -- the models' blades point al
 local HELD_SCALE = 0.95 -- how big it is drawn, next to the one in the world
 local ELBOW = Vector3.new(1.2, -1.25, -0.2) -- about where the forearm comes from, in camera space
 local HANDLE = Vector3.new(0.14, -0.021, 0) -- where on the knife the hand is
-local CARRY = 0.35 -- of how far a swing takes the hand from where it rests, the shoulder and the elbow go along
 
 -- How each style is held (KnifeSwing.Styles): where on the knife the hand is, and which way the thumb points, as the
 -- knife sees it. A knife is held by the handle with the thumb toward the blade; the T-dagger in the fist by its bar,
@@ -56,16 +55,9 @@ local function restWrist(style: KnifeSwing.Style): Vector3
 	return rest:VectorToObjectSpace((ELBOW - rest.Position).Unit)
 end
 
--- How far a pose of a swing takes the whole arm along, in camera space.
-local function carried(pose: KnifeSwing.Pose, style: KnifeSwing.Style): Vector3
-	local rest = style.Rest
-	return Vector3.new(pose[1] - rest[1], pose[2] - rest[2], pose[3] - rest[3]) * CARRY
-end
-
 -- Where a pose has the knife in camera space, and the hand on it. The hand keeps its hold on the handle; only the wrist
--- gives a little, half the way to where the forearm is. `style` is the knife's (the plain slashes' without it), `carry` how
--- far the arm has gone along (carried).
-local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, carry: Vector3?): (CFrame, CFrame)
+-- gives a little, half the way to where the forearm is. `style` is the knife's (the plain slashes' without it).
+local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, CFrame)
 	local chosen = style or KnifeSwing.Styles.Slash
 	local knife = KnifeSwing.blade(pose, chosen)
 	if chosen.Hold then -- the fist's pose: the hand fixed on it, drawn HELD_SCALE times the size
@@ -75,7 +67,7 @@ local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, carry: Vec
 	if not grip.wrist then
 		grip.wrist = restWrist(chosen)
 	end
-	local forearm = knife:VectorToObjectSpace((ELBOW + (carry or Vector3.zero) - knife.Position).Unit)
+	local forearm = knife:VectorToObjectSpace((ELBOW - knife.Position).Unit)
 	return knife, ViewmodelController.gripPose(grip.handle, (grip.wrist :: Vector3) + forearm, grip.thumb)
 end
 local _, RIGHT_HAND = place(KnifeSwing.Rest)
@@ -161,14 +153,7 @@ local stopUntil = -math.huge -- the blade hangs in them until then
 local KnifeController = { networker = nil :: any }
 
 -- How it is held, for the kill cam: `Place` gives the knife and the hand on it for a KnifeSwing pose.
-KnifeController.Held = {
-	Scale = HELD_SCALE,
-	Right = RIGHT_HAND,
-	Place = function(pose: KnifeSwing.Pose, style: KnifeSwing.Style): (CFrame, CFrame)
-		return place(pose, style, carried(pose, style))
-	end,
-	Forward = FORWARD,
-}
+KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, Forward = FORWARD }
 
 local function refreshInput()
 	context.Enabled = held ~= nil and not MouseController.free
@@ -364,13 +349,6 @@ local function update(dt: number)
 		swinger.held = (swinger.held or 0) + dt
 	end
 	local pose = KnifeSwing.step(swinger, wanted)
-	local carry = if swinger.drawnAt then Vector3.zero else carried(pose, swinger.style)
-	for _, arm in viewmodel.arms do
-		if arm.side == "Right" then
-			arm.shoulderRest = arm.shoulderRest or arm.shoulder
-			arm.shoulder = arm.shoulderRest + carry
-		end
-	end
 	lean(os.clock() - swinger.swungAt)
 	if wanted then
 		InspectPose.stop(inspector)
@@ -387,7 +365,7 @@ local function update(dt: number)
 			pose[i] += offset[i]
 		end
 	end
-	local knife, hand = place(pose, swinger.style, carry)
+	local knife, hand = place(pose, swinger.style)
 	local grip = viewmodel.body:FindFirstChild("RightGrip")
 	local spinning: number? = nil
 	local hooked = InspectPose.hooked(inspector)

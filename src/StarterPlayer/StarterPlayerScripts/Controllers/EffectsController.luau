@@ -1443,7 +1443,7 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		end
 	else
 		-- the blade's way over the wall, as seen from the eyes: falling to the left, or to the right going back
-		local across, fall = 26, 22
+		local across, fall = 19, if style == "Hook" then 13 else 6
 		local rows = CUT_ROWS[kind] or CUT_ROWS.hard
 		local row = rows[rng:NextInteger(1, #rows)]
 		local first: RaycastResult? = nil -- where the piece being followed began, and how far along the cut that is
@@ -1465,7 +1465,7 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		for step = 0, CUT_STEPS do
 			local done = step / CUT_STEPS
 			local along = done * 2 - 1 -- -1 to 1
-			local yaw, pitch = math.rad(along * across * side), math.rad(-along * fall)
+			local yaw, pitch = math.rad(-along * across * side), math.rad(-along * fall)
 			local hit = Ballistics.cast(origin, (aim * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector, KnifeConfig.Range, ignored)
 			if hit and not holds(hit.Instance :: BasePart) then
 				hit = nil
