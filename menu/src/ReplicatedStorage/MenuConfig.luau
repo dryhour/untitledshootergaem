@@ -10,7 +10,7 @@ return {
 	MinPlayers = 2, -- a match starts when this many are queued
 	MaxPlayers = 10,
 	Countdown = 5, -- seconds after that for others to join
-	QuickplaySoon = true, -- QUICKPLAY says "coming soon", until the game place that can play it is published
+	QuickplaySoon = false, -- true: QUICKPLAY says "coming soon" and can't be played
 
 	Market = {
 		Time = 3600, -- seconds a listing lasts
