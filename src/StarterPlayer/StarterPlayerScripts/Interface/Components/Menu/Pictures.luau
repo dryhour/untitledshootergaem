@@ -27,7 +27,7 @@ return {
 		Anchor2 = "rbxassetid://136674134538586", -- Graverobber
 		Fragger1 = "rbxassetid://93087789175773", -- Jumper
 		Anchor1 = "rbxassetid://110753140247840", -- Pigeon
-		Smokes2 = "rbxassetid://121023198486478", -- Reaper
+		Smokes2 = "rbxassetid://81606405659538", -- Reaper
 		Fragger2 = "rbxassetid://115891126227561", -- Recruit
 		Smokes1 = "rbxassetid://131200018461294", -- Sailor
 		Scanner1 = "rbxassetid://95440710017668", -- Zemlya
