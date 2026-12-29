@@ -1,5 +1,5 @@
 # Vanguard and Special Operator are single ranks, 600 RR each (lobby place, 2026-12-28). Goes on after ranked_soon.patch.
-# The game place's copy of Shared/Ranks needs the first part too.
+# The game place has the first part (Shared/Ranks) too, since 2026-12-28; its copy is the same as the lobby's.
 --- a/ReplicatedStorage.Shared.Ranks
 +++ b/ReplicatedStorage.Shared.Ranks
 @@ -3,7 +3,8 @@
