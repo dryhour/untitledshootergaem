@@ -1,0 +1,24 @@
+ClothController is in Studio only, not in this repo. Changes made to it there on 2026-12-29, so that flags on a wall
+no longer wave through it. Put them in again if a sync takes them out.
+
+--- this
+local RUSTLE_EVERY =
++++ becomes
+local INTO = 0.15 -- studs that what hangs on a wall can go toward it from where it rests
+local RUSTLE_EVERY =
+
+--- this
+		keepOut(knot)
+	end
+	set(cloth)
++++ becomes
+		keepOut(knot)
+		if way and knot.wall then -- never through the wall behind it
+			local out = knot.off:Dot(way)
+			if out < -INTO then
+				knot.off -= way * (out + INTO)
+				knot.speed -= way * math.min(knot.speed:Dot(way), 0)
+			end
+		end
+	end
+	set(cloth)

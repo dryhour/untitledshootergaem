@@ -51,7 +51,7 @@ local function copyBody(character: Model): Model?
 			item.LocalTransparencyModifier = 0
 		elseif item:IsA("Highlight") and item.Name == "EnemyOutline" then
 			item:Destroy() -- not the body's
-		elseif item:IsA("Tool") or item.Name == "HeldLook" or item:IsA("Sound") or item:IsA("LuaSourceContainer") or item:IsA("Animator") then
+		elseif item:IsA("Tool") or item.Name == "HeldLook" or item.Name == "AbilityOrb" or item.Name == "DefuseKit" or item:IsA("Sound") or item:IsA("LuaSourceContainer") or item:IsA("Animator") then
 			item:Destroy()
 		end
 	end

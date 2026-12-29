@@ -83,9 +83,9 @@ type Kit = { viewmodel: any, bar: BasePart?, up: number, taps: number, of: Model
 local kit: Kit? = nil
 local typed = 0 -- keys pressed of the code so far
 
--- Our view while planting: which way it looked before, how far it has been turned from there, and once we stop, since when
--- it goes back and how much of that is left to undo.
-type Glance = { root: BasePart, since: number, yaw: number, pitch: number, turned: number, tilted: number, back: number?, left: number }
+-- Our view while planting: which way it looked before, how far it is to turn to the side for `spot`, how far it has been
+-- turned from there, and once we stop, since when it goes back and how much of that is left to undo.
+type Glance = { root: BasePart, spot: Vector3, since: number, yaw: number, pitch: number, aside: number, turned: number, tilted: number, back: number?, left: number }
 local glance: Glance? = nil
 
 local heldTool: Tool? = nil -- the bomb in our own hand
@@ -431,9 +431,14 @@ local function updateGlance(time: number)
 	local spot = if using and using.kind == "plant" then plantingAt(root) elseif typeof(other) == "Vector3" then other else nil
 	if spot then
 		local now = glance
-		if not now or now.back then
+		if not now or now.back or now.spot ~= spot then
 			local yaw, pitch = anglesOf(camera.CFrame)
-			now = { root = root, since = time, yaw = yaw, pitch = pitch, turned = 0, tilted = 0, back = nil, left = 0 }
+			-- which way it is from where we stand, settled once: seen from right above, the least move of the head would
+			-- change it, and spin the view (right under us: only down)
+			local from = (spot - root.Position) * Vector3.new(1, 0, 1)
+			local aside = (math.atan2(-from.X, -from.Z) - yaw + math.pi) % (2 * math.pi) - math.pi
+			aside *= smooth((from.Magnitude - 0.6) / 0.8)
+			now = { root = root, spot = spot, since = time, yaw = yaw, pitch = pitch, aside = aside, turned = 0, tilted = 0, back = nil, left = 0 }
 			glance = now
 		end
 		local current = now :: Glance
@@ -441,8 +446,7 @@ local function updateGlance(time: number)
 		local flat = math.sqrt(to.X * to.X + to.Z * to.Z)
 		local part = smooth((time - current.since) / GLANCE_IN)
 		local pitch = math.max(math.atan2(to.Y, flat), -GLANCE_PITCH)
-		local yaw = if flat > 0.6 then math.atan2(-to.X, -to.Z) else current.yaw -- (right under us: only down)
-		current.turned = ((yaw - current.yaw + math.pi) % (2 * math.pi) - math.pi) * part
+		current.turned = current.aside * part
 		current.tilted = (pitch - current.pitch) * part
 		turnView(current.yaw + current.turned, current.pitch + current.tilted)
 		return

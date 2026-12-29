@@ -15,10 +15,10 @@ local CUT_LONG, CUT_TIME = 3.2, 0.05 -- the line across someone: studs, and seco
 -- It is ribbons on top of one another: how wide (studs, in the middle), how see-through, what colour, and how much
 -- it adds to what is behind it. The last is the bright edge, in two halves that run out to a point.
 local LAYERS = {
-	{ 0.5, 0.94, Color3.fromRGB(176, 204, 240), 0.2 },
-	{ 0.34, 0.9, Color3.fromRGB(190, 212, 242), 0.25 },
-	{ 0.2, 0.8, Color3.fromRGB(222, 234, 250), 0.35 },
-	{ 0.08, 0.05, Color3.new(1, 1, 1), 0.7 },
+	{ 0.5, 0.975, Color3.fromRGB(176, 204, 240), 0.2 },
+	{ 0.34, 0.955, Color3.fromRGB(190, 212, 242), 0.25 },
+	{ 0.2, 0.91, Color3.fromRGB(222, 234, 250), 0.35 },
+	{ 0.08, 0.62, Color3.new(1, 1, 1), 0.7 },
 }
 
 type Set = { start: Attachment, middle: Attachment, finish: Attachment, whole: { Beam }, first: Beam, second: Beam }
@@ -121,12 +121,13 @@ local function draw(arc: Arc, frame: CFrame, head: number, tail: number, left: n
 		beam.Transparency = shades(0, 1, 1 - math.min((1 - LAYERS[i][2]) * arc.bold, 1), true)
 	end
 	local edge = LAYERS[#LAYERS]
+	local clear = 1 - math.min((1 - edge[2]) * arc.bold, 0.95)
 	local first, second = set.first, set.second
 	first.CurveSize0, first.CurveSize1 = into.Magnitude / 3, through.Magnitude / 3
 	second.CurveSize0, second.CurveSize1 = through.Magnitude / 3, out.Magnitude / 3
 	first.Width0, first.Width1 = 0, edge[1] * arc.width
 	second.Width0, second.Width1 = edge[1] * arc.width, 0
-	first.Transparency, second.Transparency = shades(0, 0.5, edge[2], false), shades(0.5, 1, edge[2], false)
+	first.Transparency, second.Transparency = shades(0, 0.5, clear, false), shades(0.5, 1, clear, false)
 	show(set, true)
 end
 
@@ -161,7 +162,7 @@ local function add(points: { Vector3 }, starts: number, lands: number, width: nu
 	for i, beam in set.whole do
 		beam.Color = ColorSequence.new(color or LAYERS[i][3])
 	end
-	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 3 else 1 })
+	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 6 else 1 })
 	if not bound then
 		bound = true
 		RunService:BindToRenderStep("KnifeArc", Enum.RenderPriority.Camera.Value + 4, step) -- (after the view has moved with the swing)

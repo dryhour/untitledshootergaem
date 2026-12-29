@@ -1796,6 +1796,10 @@ local function refresh(character: Instance)
 	if not character:IsA("Model") then
 		return
 	end
+	if character:GetAttribute("Fallen") then -- dead, and hidden (DeathController)
+		drop(character)
+		return
+	end
 	local name = character:GetAttribute("HeldAbility")
 	local had = held[character]
 	if had and (had.name ~= name or not had.item.Parent) then
@@ -1829,7 +1833,7 @@ local function updateHeld()
 		end
 	end
 	for character, record in held do
-		if not character.Parent or not record.item.Parent then
+		if not character.Parent or not record.item.Parent or character:GetAttribute("Fallen") then
 			drop(character)
 			continue
 		end

@@ -58,7 +58,7 @@ for _, name in { "Floor", "Walls", "Ramps", "Spawns", "Cover", "Signs", "Callout
 end
 local wall, prop
 for _, p in town.Walls:GetChildren() do
-	if p.Name == "Building" and p.Transparency == 0 and p.Material == Enum.Material.Concrete then
+	if p.Name == "Building" and p.Transparency == 0 and p.Material == Enum.Material.Concrete and p:IsA("Part") and p.Shape == Enum.PartType.Block then
 		wall = p
 	elseif p.Name == "Prop" and p.ClassName == "Part" then
 		prop = p
