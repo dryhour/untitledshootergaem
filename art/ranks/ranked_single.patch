@@ -1,0 +1,101 @@
+# Vanguard and Special Operator are single ranks, 600 RR each (lobby place, 2026-12-28). Goes on after ranked_soon.patch.
+# The game place's copy of Shared/Ranks needs the first part too.
+--- a/ReplicatedStorage.Shared.Ranks
++++ b/ReplicatedStorage.Shared.Ranks
+@@ -3,7 +3,8 @@
+ -- menu's screens turn an ELO into a rank.
+ --   ELO is one number that everyone sees. Every 200 of it is a division, and three divisions are a rank: you start a rank in
+ --   division 3 and leave it from division 1. RR is how far you are into the division you are in (0 to 199).
+---   Over the last rank is Elite Operator, which has no divisions: its RR is everything above where it starts.
++--   Vanguard and Special Operator (`single`) have no divisions: each is as long as three, and its RR goes from 0 to 599.
++--   Over them is Elite Operator, which has none either: its RR is everything above where it starts.
+ --   MMR is how good we think they are. It is never sent to anyone.
+ local Ranks = {}
+ 
+@@ -19,8 +20,8 @@
+ 	{ name = "Gold", color = Color3.fromRGB(244, 200, 80), image = "" },
+ 	{ name = "Platinum", color = Color3.fromRGB(98, 214, 205), image = "" },
+ 	{ name = "Diamond", color = Color3.fromRGB(120, 170, 255), image = "" },
+-	{ name = "Vanguard", color = Color3.fromRGB(170, 120, 255), image = "" },
+-	{ name = "Special Operator", color = Color3.fromRGB(255, 104, 104), image = "" },
++	{ name = "Vanguard", color = Color3.fromRGB(170, 120, 255), single = true, image = "" },
++	{ name = "Special Operator", color = Color3.fromRGB(255, 104, 104), single = true, image = "" },
+ 	{ name = "Elite Operator", color = Color3.fromRGB(255, 226, 150), image = "" },
+ }
+ Ranks.TOP = (#Ranks.List - 1) * Ranks.DIVISIONS * Ranks.STEP -- the ELO Elite Operator starts at
+@@ -76,12 +77,13 @@
+ 	index: number, -- in Ranks.List
+ 	name: string,
+ 	color: Color3,
+-	division: number?, -- 3 to 1; Elite Operator has none
++	division: number?, -- 3 to 1; Vanguard and above have none
+ 	rr: number,
+-	need: number?, -- what is left to the next division; Elite Operator has none
++	size: number?, -- the RR it takes to get through it; Elite Operator has no end
++	need: number?, -- what is left of that
+ 	part: number, -- 0 to 1 of the way there
+ 	text: string, -- GOLD 2
+-	step: number, -- counts divisions from the very lowest, 0
++	step: number, -- counts divisions from the very lowest, 0; a rank without them counts as its first
+ }
+ export type Result = {
+ 	id: string,
+@@ -140,8 +142,13 @@
+ 		return { index = #Ranks.List, name = top.name, color = top.color, rr = elo - Ranks.TOP, part = 1, text = string.upper(top.name), step = Ranks.TOP / Ranks.STEP }
+ 	end
+ 	local step = elo // Ranks.STEP
+-	local index, division = step // Ranks.DIVISIONS + 1, Ranks.DIVISIONS - step % Ranks.DIVISIONS
+-	local rank, rr = Ranks.List[index], elo % Ranks.STEP
++	local index = step // Ranks.DIVISIONS + 1
++	local rank = Ranks.List[index]
++	local division: number?, size = Ranks.DIVISIONS - step % Ranks.DIVISIONS, Ranks.STEP
++	if rank.single then
++		step, division, size = (index - 1) * Ranks.DIVISIONS, nil, Ranks.DIVISIONS * Ranks.STEP
++	end
++	local rr = elo - step * Ranks.STEP
+ 	return {
+ 		index = index,
+ 		name = rank.name,
+@@ -148,9 +155,10 @@
+ 		color = rank.color,
+ 		division = division,
+ 		rr = rr,
+-		need = Ranks.STEP - rr,
+-		part = rr / Ranks.STEP,
+-		text = `{string.upper(rank.name)} {division}`,
++		size = size,
++		need = size - rr,
++		part = rr / size,
++		text = string.upper(rank.name) .. (if division then ` {division}` else ""),
+ 		step = step,
+ 	}
+ end
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Rank
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Rank
+@@ -41,12 +41,12 @@
+ 
+ -- "120 / 200 RR", or "410 RR" at the top
+ function Rank.points(place: any): string
+-	return if place.division then `{place.rr} / {Ranks.STEP} RR` else `{place.rr} RR`
++	return if place.size then `{place.rr} / {place.size} RR` else `{place.rr} RR`
+ end
+ 
+--- The next division, by name.
++-- The next division or rank, by name.
+ function Rank.after(place: any): string?
+-	return if place.division then Ranks.at((place.step + 1) * Ranks.STEP).text else nil
++	return if place.size then Ranks.at(place.step * Ranks.STEP + place.size).text else nil
+ end
+ 
+ -- "SEASON 1 ENDS IN 12 DAYS"
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.RankResult
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.RankResult
+@@ -92,7 +92,7 @@
+ 	local next = Rank.after(place)
+ 	ui.next.Text = if next then `{place.need} RR TO {next}` else `RATING {Kit.comma(math.floor(elo))}`
+ 	ui.bar.fill.BackgroundColor3 = place.color
+-	ui.bar.set(if place.division then (elo % Ranks.STEP) / Ranks.STEP else 1)
++	ui.bar.set(if place.size then (elo % place.size) / place.size else 1)
+ 	return place
+ end
+ 
