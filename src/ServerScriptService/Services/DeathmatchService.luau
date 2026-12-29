@@ -130,13 +130,14 @@ local function list()
 	if RunService:IsStudio() or game.PrivateServerId == "" then
 		return
 	end
-	local open = not over and ((state:GetAttribute("LeaderKills") or 0) :: number) < Config.Target - NO_JOINING
+	-- (nor to an empty one: whoever plays next gets a new server, with the latest update)
+	local open = not over and #Players:GetPlayers() > 0 and ((state:GetAttribute("LeaderKills") or 0) :: number) < Config.Target - NO_JOINING
 	local ok, problem = pcall(function()
 		MemoryStoreService:GetSortedMap("Deathmatches"):UpdateAsync(game.PrivateServerId, function(old: any, sort)
 			if not old then
 				return nil
 			end
-			old.players, old.open = #Players:GetPlayers(), open
+			old.players, old.open, old.version = #Players:GetPlayers(), open, game.PlaceVersion
 			return old, sort
 		end, LIST_TTL)
 	end)

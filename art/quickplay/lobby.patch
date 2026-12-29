@@ -2,16 +2,17 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 
 --- a/menu/src/ServerScriptService/Services/QueueService.luau
 +++ b/menu/src/ServerScriptService/Services/QueueService.luau
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,9 @@
  -- The Match, Ranked and Practice buttons. Players in this server who queue are sent together to a new server of the game place;
  -- Practice (deathmatch) waits PRACTICE_WAIT seconds for others, then joins a deathmatch that is running and has room,
  -- or starts one. Teleporting doesn't work in Studio.
 +-- Quickplay waits for nobody: it joins the fullest quickplay that is running and has room, whoever is in it, and starts one
-+-- only when all of them are full (its bots fill it up).
++-- only when all of them are full (its bots fill it up). Nobody is sent to one that is empty or runs an older version of the
++-- game than the newest there is: those run out and close, and what is made instead has the latest update.
  -- The leader of a party (PartyService) queues everyone in it together, so they go to the same server. The others' buttons do nothing while they are in one.
  -- Whoever has sat out rounds of matches (the game's AfkService) can't queue for one until their ban is over, nor can their party.
  -- Someone who lost their connection in the middle of a match goes straight back to it as they join (the game's RejoinService).
-@@ -31,6 +33,7 @@
+@@ -31,6 +34,7 @@
  	match = { most = Config.MaxPlayers },
  	ranked = { most = Config.MaxPlayers },
  	practice = { most = Config.MaxPlayers },
@@ -19,7 +20,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  	duel = { most = 2 }, -- a 1v1 (its maps: MapPools in the game)
  	gungame = { most = 2 }, -- the same, as a gun game (a new gun with every kill)
  }
-@@ -42,7 +45,10 @@
+@@ -42,7 +46,10 @@
  local RANKED_NEAR, RANKED_WIDER = 400, 30 -- how far apart in MMR they can be, and how much further for each second of waiting
  local SOLO_WAIT = 15 -- seconds alone in the match queue before a match is made with bots
  local PRACTICE_WAIT = 10 -- seconds the deathmatch queue waits for others
@@ -31,16 +32,17 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  local MATCH_TTL = 3 * 60 * 60 -- how long after it began a match can be gone back to at most
  local BAN_STORE, BAN_KEY = "QueueBans", "User_" -- the game's
  local TICK = 2
-@@ -59,6 +65,8 @@
+@@ -59,6 +66,9 @@
  local entries = MemoryStoreService:GetSortedMap("Queue")
  local tickets = MemoryStoreService:GetSortedMap("Tickets")
  local deathmatches = MemoryStoreService:GetSortedMap("Deathmatches") -- running ones, by PrivateServerId
 +local quickplays = MemoryStoreService:GetSortedMap("Quickplays") -- the same, with who is on their way: `coming`, by UserId, os.time()
++local versions = MemoryStoreService:GetHashMap("GameVersions") -- "latest": the newest PlaceVersion a server of the game has had (QuickplayService)
 +local making = MemoryStoreService:GetHashMap("QuickplayMaking") -- "one" is there while a new quickplay is being made
  local matches = MemoryStoreService:GetHashMap("Matches") -- the same for matches: { code, map, ai }, for the server itself (RejoinService)
  local rejoin = MemoryStoreService:GetHashMap("Rejoin") -- by UserId, the match they are in: the server's entry in Matches
  
-@@ -323,9 +331,123 @@
+@@ -323,17 +333,146 @@
  	end, ENTRY_TTL)
  end
  
@@ -56,6 +58,19 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 +		end
 +	end
 +	return ok, result
++end
++
++-- The newest version of the game that is running, if we can tell.
++local function latest(): number?
++	local ok, version = insist(function()
++		return versions:GetAsync("latest")
++	end)
++	return if ok then version else nil
++end
++
++-- Whether more people may be sent to a running one: it isn't empty or closing, and has the `newest` version.
++local function isOpen(listing: any, newest: number?): boolean
++	return listing ~= nil and listing.open ~= false and not (newest and listing.version and listing.version < newest)
 +end
 +
 +-- How many are in a quickplay or on their way to it, without these.
@@ -82,11 +97,12 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 +		warn(`Couldn't look for a quickplay: {list}`)
 +		return nil, nil
 +	end
++	local newest = if #list > 0 then latest() else nil
 +	table.sort(list, function(a, b)
 +		return filled(a.value, group) > filled(b.value, group)
 +	end)
 +	local function room(listing: any): boolean
-+		return listing ~= nil and filled(listing, group) + #group <= Config.MaxPlayers
++		return isOpen(listing, newest) and filled(listing, group) + #group <= Config.MaxPlayers
 +	end
 +	for _, item in list do
 +		if not room(item.value) then
@@ -163,10 +179,12 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
 -	local ok, list = pcall(deathmatches.GetRangeAsync, deathmatches, Enum.SortDirection.Ascending, 200)
 +local function joinRunning(running: MemoryStoreSortedMap, people: number): (string?, string?)
 +	local ok, list = pcall(running.GetRangeAsync, running, Enum.SortDirection.Ascending, 200)
++	local newest = if ok and #list > 0 then latest() else nil
  	for _, item in if ok then list else {} do
  		local function room(value: any): boolean
- 			return value ~= nil and value.open ~= false and value.players + people <= Config.MaxPlayers
-@@ -333,7 +455,7 @@
+-			return value ~= nil and value.open ~= false and value.players + people <= Config.MaxPlayers
++			return isOpen(value, newest) and value.players + people <= Config.MaxPlayers
+ 		end
  		if not room(item.value) then
  			continue
  		end
@@ -175,7 +193,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  			if not room(old) then
  				return nil
  			end
-@@ -371,7 +493,7 @@
+@@ -371,7 +510,7 @@
  	end
  	local code: string?, map: string?
  	if mode == "practice" then
@@ -184,7 +202,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  	end
  	if not code then
  		local ok, made, serverId = pcall(TeleportService.ReserveServer, TeleportService, Config.GamePlaceId)
-@@ -587,6 +709,38 @@
+@@ -587,6 +726,38 @@
  	versus(self, player, "gungame")
  end
  
@@ -223,7 +241,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  function QueueService.practice(self, player: Player)
  	if sending[player] then
  		return
-@@ -606,7 +760,7 @@
+@@ -606,7 +777,7 @@
  end
  
  function QueueService.init(self)
