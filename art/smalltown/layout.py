@@ -33,13 +33,18 @@ HC(28.5, 12.6, -316, (3, 23.2, 20)); HC(106.5, 5.1, -401.5, (23, 8.2, 3)); HC(11
 for p in ((105, 6.4, -371), (137, 4, -376), (-49, 4, -379), (-49, 10, -379), (-69, 4, -399), (-69, 10, -399), (-69, 4, -405), (-69, 10, -405), (-87, 4, -311), (-46, 4, -317),
           (26, 4, -353), (26, 10, -353), (26, 4, -359), (2, 4, -301), (2, 10, -301), (8, 4, -301), (8, 10, -301),
           (83, 4, -293), (83, 10, -293), (89, 4, -293), (89, 10, -293), (89, 4, -287), (128, 4, -268), (134, 4, -268), (134, 10, -268), (-63, 4, -297), (-57, 4, -297)): C(*p)
-C(14, 2.5, -301, (6, 3, 6)); C(-4, 4, -311); C(2, 2.5, -311, (6, 3, 6))      # (the last two: a way up to the catwalk)
+C(14, 2.5, -301, (6, 3, 6)); C(2, 4, -324); C(2, 2.5, -318, (6, 3, 6))      # (the last two: a way up to the catwalk)
 # the catwalk
-add('Ramps', 'Catwalk', -16, -1, -390, -314, 1, 9, 'Diam'); add('Ramps', 'Catwalk', -30, -16, -390, -370, 1, 9, 'Diam')
+add('Ramps', 'Catwalk', -16, -1, -390, -318, 1, 9, 'Diam'); add('Ramps', 'Catwalk', -30, -16, -390, -370, 1, 9, 'Diam')
 add('Ramps', 'Ramp', -30, -16, -404, -390, 1, 9, 'Diam', 'PW')
 R.append(dict(folder='Ramps', name='Ramp', kind='PW', size=[30, 2.4, 10], pos=[90, 2.2, -355], rot=[-1, 0, 0, 0, 1, 0, 0, 0, -1], mat='Conc'))
 add('Spawns', 'AttackerSpawn', -7, 7, -239, -225, 1, 1.2, 'Smoo'); add('Spawns', 'DefenderSpawn', -4, 10, -482, -468, 1, 1.2, 'Smoo', ry=180)
+# The catwalk's end is closed: the attackers' camp can't see along it. The town is built without this wall and it is built by itself (build.py),
+# so that the other houses stay as they look (their styles go by how many there are).
+W(-16, -1, -318, -314); END = R[-1]
 if __name__ == '__main__':
-    json.dump(R, open(H + 'layout.json', 'w'))
+    json.dump([r for r in R if r is not END], open(H + 'layout.json', 'w'))
+    END2 = dict(END, size=[14.95, 24, 4], pos=[-8.475, 13, -316])      # (a hair off the house next to it, or they would be one)
+    json.dump([r if r is not END else END2 for r in R], open(H + 'layout_wall.json', 'w'))
     yaw = lambda r: round(math.degrees(math.atan2(r['rot'][2], r['rot'][0])), 3)
     open(H + 'parts.txt', 'w').write(';'.join('%s %s %s %s %s %g' % (r['folder'], r['name'], r['kind'], ' '.join('%g' % round(v, 4) for v in r['pos']), ' '.join('%g' % round(v, 4) for v in r['size']), yaw(r)) for r in R)); print(len(R), 'parts')

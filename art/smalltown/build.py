@@ -1,4 +1,4 @@
-"""Builds the look of the small Nuked Town (quickplay): blender -b -t 4 -P build.py. It is the big map's own builder
+"""Builds the look of the small Nuked Town (quickplay): blender -b -t 4 -P build.py, then again with WALL=1. It is the big map's own builder
 (art/towers/build.py) run over layout.json (from layout.py), with what stood on the big map's roofs and outskirts put elsewhere."""
 import os
 H = os.path.dirname(os.path.abspath(__file__)) + '/'; T = H + '../towers/'
@@ -22,4 +22,6 @@ sub("((-176,-240,1.2,1.5),", "((-126,-275,1.2,1.5),"); sub("(-100,-92,2.9,1.4)",
 sub("(('Heap',-45,-205,0),('Heap',-50,-330,1),('Tank',12,-190,0),('Antenna',18,-200,.4),('Heap',46,-240,2),('Antenna',-38,-300,0),('Heap',-40,-411,.6),('Tank',-88,-227,0),('Antenna',-120,-310,0),('Tank',-125,-318,0),('Antenna',30,-420,1),('Heap',85,-255,.9),('Antenna',92,-262,0),",
     "(('Heap',44,-265,0),('Heap',-23,-335,1),('Tank',12,-270,0),('Antenna',22,-270,.4),('Heap',36,-338,2),('Antenna',-23,-352,0),('Antenna',-80,-322,0),('Tank',-66,-322,0),('Antenna',30,-408,1),('Heap',130,-318,.9),('Tank',40,-388,0),('Antenna',70,-256,0),")
 sub("towers2.blend", "smalltown.blend")
+if os.environ.get('WALL'):      # only for the wall at the catwalk's end, which export.py takes out of it
+    sub("smalltown.blend", "wall.blend"); sub("layout.json", "layout_wall.json"); sub("'opn_v4.json'", "'wall_opn.json'"); sub("'stats2.json'", "'wall_stats.json'")
 exec(compile(s, T + 'build.py', 'exec'))

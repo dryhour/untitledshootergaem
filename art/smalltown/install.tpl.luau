@@ -1,7 +1,7 @@
 -- Puts the small Nuked Town of Quickplay in ServerStorage.SmallMaps. Run in Studio's Edit mode; safe to run again. Made by
 -- make_install.py from this template and the lists that layout.py and export.py write. MODEL is art/towers/roblox/smalltown.glb.
 -- Textures, crates, the skyline, both spawns and the patio's plants are copies of what the big Nuked Town has, at their own size.
-local MODEL = 121546286252214
+local MODEL = 94437365990143
 local PARTS = "@parts@"
 local PIECES = "@pieces@"
 local PROPS = "@props@"
