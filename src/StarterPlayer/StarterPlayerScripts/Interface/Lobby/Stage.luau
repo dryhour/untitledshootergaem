@@ -4,7 +4,9 @@
 --   Stage.arranged(f): f is called now, and again whenever the screen changes. Stage.width, height, scale and small say how
 --     big the stage is then, and Stage.inside where the window's inside is (x, y, width, height).
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local components = script.Parent.Parent:WaitForChild("Components")
@@ -20,6 +22,7 @@ local HIGH, WIDE, LEAST = 1090, 1820, 0.55 -- the room it is drawn for, and the 
 local SMALL_HIGH = 470 -- and on a phone
 local EDGE, BESIDE, FOOT = 64, 42, 48 -- free at the left, beside the social bar on the right, and at the bottom
 local GAP, CORNER, PAD = 10, 12, 16 -- in pixels: between Roblox's buttons and the bar, how round its end there is, and free inside that
+local DARKEN = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local TAB = 44 -- the social bar on a phone, at most: as wide as the bar along the top is high
 local ROW = 34 -- how high the tabs under the title are
 -- on either side of the diamond, which is PLAY (NavBar has SETTINGS as well, at the end)
@@ -27,6 +30,7 @@ local LEFT = { { "home", "HOME" }, { "agents", "OPERATORS" }, { "locker", "LOCKE
 local RIGHT = { { "cases", "CASES" }, { "market", "MARKET" }, { "career", "CAREER" } }
 
 local Stage = {
+	SLIDE = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), -- from one page to another (Pages)
 	scale = 1,
 	width = 1920,
 	height = 1022,
@@ -53,6 +57,8 @@ local tall = 60 -- the header
 local full, deep = 1792, 844 -- the window at its widest, and how high it is
 local share = 1 -- of that width: a page may leave the world beside it
 local tabs: any, tabsRight = nil, false -- in the header (Tabs)
+local over: Frame -- what shows over the pages
+local titleAt, sliding = UDim2.new(), nil :: Tween? -- where the header is, and what moves it there
 
 -- How high the row of Roblox's own buttons is, in pixels, and how far right they reach: the bar along the top is as high,
 -- and leaves them their corner. 0 where there are none.
@@ -92,6 +98,8 @@ local function arrange()
 	Stage.width, Stage.height = screen.X / size, screen.Y / size
 	canvas.Size = UDim2.fromScale(1 / size, 1 / size);
 	(canvas:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
+	over.Size = canvas.Size;
+	(over:FindFirstChildOfClass("UIScale") :: UIScale).Scale = size
 
 	local row, reach = robloxRow()
 	local high = if row > 0 then row / size elseif small then NavBar.SMALL else NavBar.HEIGHT
@@ -117,7 +125,11 @@ local function arrange()
 	Stage.bar, Stage.top, Stage.row = high, y, if small then 0 else ROW + 20
 	local header, wide = Stage.header, math.floor(Stage.width - edge - Stage.side - (if small then 20 else BESIDE))
 	tall = if small then 30 else 64
-	header.frame.Position = UDim2.fromOffset(edge, y)
+	if sliding then
+		sliding:Cancel()
+	end
+	titleAt = UDim2.fromOffset(edge, y)
+	header.frame.Position = titleAt
 	local start = y + tall + (if small then 6 else 20)
 	window.Position = UDim2.fromOffset(edge, start)
 	full, deep = wide, math.floor(Stage.height - start - (if small then 10 else FOOT))
@@ -166,7 +178,12 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 	local on = title ~= nil
 	share = more and more.share or 1
 	window.Visible, Stage.header.frame.Visible = on, on
+	local before = dark.Visible
 	dark.Visible = on and (share == 1 or more ~= nil and more.dark == true)
+	if dark.Visible and not before then
+		dark.BackgroundTransparency = 1
+		TweenService:Create(dark, DARKEN, { BackgroundTransparency = 0.3 }):Play()
+	end
 	side.Visible, low.Visible = not dark.Visible, not dark.Visible
 	local new = more and more.tabs
 	if tabs and tabs ~= new then
@@ -187,6 +204,17 @@ function Stage.window(title: string?, note: string?, back: (() -> ())?, more: { 
 		doAct = act and act.run
 		shape()
 	end
+end
+
+-- The header comes in from the side with its page: from the right (1) or the left (-1).
+function Stage.slide(way: number)
+	if sliding then
+		sliding:Cancel()
+	end
+	local frame = Stage.header.frame
+	frame.Position = titleAt + UDim2.fromOffset(way * Stage.width, 0)
+	sliding = TweenService:Create(frame, Stage.SLIDE, { Position = titleAt });
+	(sliding :: Tween):Play()
 end
 
 -- What goes back from here, if anything does; and the tabs in the header, if it has any.
@@ -316,6 +344,16 @@ function Stage.build(): (ScreenGui, ScreenGui)
 		flank,
 	}
 	Stage.shades = shades
+	over = Kit.holder("Over", { New "UIScale" {}, Stage.nav.tip })
+	New "ScreenGui" {
+		Name = "MenuOver",
+		DisplayOrder = 4,
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
+		over,
+	}
 	gui = screen
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(arrange)

@@ -19,6 +19,8 @@ local Tabs = require(menu:WaitForChild("Tabs"))
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
 
+local HEAVY = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
+
 local CareerView = {}
 
 local SHAPE = 640 / 480 -- of the agents' pictures
@@ -79,17 +81,17 @@ local function matchRow(match: any, order: number, small: boolean): Frame
 		Name = "Match",
 		LayoutOrder = order,
 		Size = UDim2.new(1, -12, 0, high),
-		BackgroundColor3 = Kit.Night,
-		BackgroundTransparency = 0.36,
 		ClipsDescendants = true,
-		Kit.line(0.84),
+		Kit.black(),
+		Kit.line(0.82),
+		New "Frame" { Name = "Tint", BackgroundColor3 = color, Size = scale(1, 1), New "UIGradient" { Transparency = Parts.fade(0, 0.72, 0.5, 0.95, 1, 1) } },
 		New "ImageLabel" {
 			Name = "Map",
 			Image = MapViews.image(tostring(match.map)) or "",
 			ScaleType = Enum.ScaleType.Crop,
 			Size = scale(0.4, 1),
 			ZIndex = 0,
-			New "UIGradient" { Transparency = Parts.fade(0, 0.6, 0.55, 0.75, 1, 1) },
+			New "UIGradient" { Transparency = Parts.fade(0, 0.45, 0.55, 0.7, 1, 1) },
 		},
 		New "Frame" { Name = "Side", BackgroundColor3 = color, Size = UDim2.new(0, if small then 3 else 6, 1, 0) },
 		Kit.holder("Agent", { -- their head and shoulders
@@ -120,16 +122,18 @@ function CareerView.new()
 	local mode = GameModes[1].Id
 
 	local function box(name: string): Frame
-		return Kit.panel({ Name = name })
+		return Kit.card({ Name = name })
 	end
-	local profile = Kit.panel({ Name = "Player" })
+	local profile = Kit.card({ Name = "Player" })
 	local head: Frame? = nil
 	local userId = 1
 	local name = Kit.text(25, { Name = "PlayerName", TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
+	name.FontFace = HEAVY
 	local level = Kit.text(17, { Name = "Level", TextColor3 = Kit.Soft, Parent = profile })
 	local xpText = Kit.text(17, { Name = "XP" })
 	local nextText = Kit.text(17, { Name = "Next", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right })
 	local bar = Kit.bar({})
+	New "UIGradient" { Color = ColorSequence.new(Color3.fromRGB(150, 154, 162), Parts.White), Parent = bar.fill }
 	local progress = Kit.holder("Progress", { Visible = false, Parent = profile, xpText, nextText, bar.frame })
 	local act = Kit.button("", false, 18)
 	act.frame.Visible = false
@@ -148,11 +152,14 @@ function CareerView.new()
 		local number = Kit.text(42, { Name = "Number", Text = "-", TextXAlignment = Enum.TextXAlignment.Center })
 		local small = Kit.text(16, { Name = "Words", Text = words, TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center })
 		local each = box(words)
+		number.FontFace = HEAVY
 		number.Parent, small.Parent, each.Parent = each, each, row
+		Kit.wash(Parts.White, 0.12).Parent = each
+		New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0.5, 1), Position = scale(0.5, 1), Size = UDim2.new(0.34, 0, 0, 3), Parent = each }
 		totals[index] = { frame = each, number = number, words = small }
 	end
 
-	local heading = Kit.heading("LAST MATCHES", 19)
+	local heading = Kit.rule("LAST MATCHES", 19)
 	local list = New "ScrollingFrame" {
 		Name = "Matches",
 		BackgroundTransparency = 1,
@@ -261,7 +268,7 @@ function CareerView.new()
 	function view.fit(width: number, height: number, compact: boolean)
 		small = compact
 		frame.Size = offset(width, height)
-		local gap = if small then 6 else 10
+		local gap = if small then 6 else 14
 		local high = if small then 42 else 88
 		profile.Size = offset(width, high)
 		local x = if small then 48 else 94
@@ -288,7 +295,7 @@ function CareerView.new()
 		y += high + (if small then 7 else 24)
 		local words = heading:FindFirstChild("Words") :: TextLabel
 		words.TextSize = if small then 12 else 18
-		heading.Position, heading.Size = offset(0, y), offset(0, if small then 15 else 26)
+		heading.Position, heading.Size = offset(0, y), offset(width - 12, if small then 15 else 26)
 		y += if small then 23 else 32
 		list.Position, list.Size = offset(0, y), offset(width, height - y);
 		(list:FindFirstChildOfClass("UIListLayout") :: UIListLayout).Padding = UDim.new(0, if small then 4 else 8)

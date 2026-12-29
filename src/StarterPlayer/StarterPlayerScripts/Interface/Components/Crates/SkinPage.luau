@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Agents = require(Shared:WaitForChild("Agents")) :: any
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
 local ItemTile = require(script.Parent.ItemTile)
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
@@ -80,7 +81,6 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		Button.animate(each.button)
 	end
 
-	local compact = false
 	local cell = Vector2.new(260, 214)
 	type Card = { tile: any, slot: string }
 	local cards: { [number]: Card } = {} -- made when their gun is first opened
@@ -125,6 +125,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 	end
 	local plains: { [string]: any } = {} -- the same table each time, or it would be drawn again
 
+	local compact = false
 	local function drawPicked()
 		local at = slot :: string
 		plains[at] = plains[at] or plain()
@@ -137,7 +138,7 @@ function SkinPage.new(mine: any, actions: any, filters: any)
 		rarity.Text = if not skin then "THEY COME OUT OF CASES" elseif at == Skins.KNIFE_SLOT then `{Rarities[skin.Rarity].Name}  ·  {string.upper(skin.Weapon.Name)}` else Rarities[skin.Rarity].Name
 		rarity.TextColor3, glow.ImageColor3 = if skin then color else Kit.Soft, color
 		look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil
-		equip.label.Text = if not skin then "SEE CASES" elseif mine.on[at] == id then "TAKE OFF" else "EQUIP"
+		equip.label.Text = if not skin then "SEE CASES" elseif mine.on[at] == id then "TAKE OFF" elseif compact then "EQUIP" else `EQUIP ON {string.upper(Agents.All[mine.agent].Name)}`
 	end
 
 	local function pick(id: number?)

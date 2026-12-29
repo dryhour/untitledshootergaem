@@ -6,12 +6,15 @@
 --     width, on the right, that the weapon has, over the footer too; without it the weapon is above the footer.
 --   tile.set(reward): the weapon, or nothing. tile.tone(color), tile.badge(text, color), tile.pick(on), tile.dim(on)
 --   tile.users(agents): who carry it, their heads in a black box in the corner
+--   tile.gun(name): instead of a reward, one of the game's guns that has no skins, as it comes (GunPicture)
+--   With `slot` that is written in its top left corner, and with `halo` it has a white light round it.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
+local GunPicture = require(script.Parent.Parent.Menu:WaitForChild("GunPicture"))
 local WeaponView = require(script.Parent.WeaponView)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
@@ -29,7 +32,7 @@ function ItemTile.new(info: any)
 	local light = New "ImageLabel" { -- behind the weapon, so that a dark one can be seen
 		Name = "Light",
 		Image = GLOW,
-		ImageTransparency = 0.8,
+		ImageTransparency = 0.62,
 		AnchorPoint = MIDDLE,
 		Position = scale(0.5, 0.5),
 		Size = scale(1.5, 1.9),
@@ -46,7 +49,7 @@ function ItemTile.new(info: any)
 	local foot = Kit.foot(56)
 	foot.BackgroundTransparency = if wrap then 0.1 else 1
 	words.Parent = foot
-	local wash = Kit.wash(PLAIN, 0.45)
+	local wash = Kit.wash(PLAIN, 0.38)
 	local bar = New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), BackgroundColor3 = PLAIN, ZIndex = 5 }
 	local badge = Kit.text(14, {
 		Name = "Badge",
@@ -71,8 +74,10 @@ function ItemTile.new(info: any)
 	local spec: { [any]: any } = {
 		BackgroundColor3 = Parts.White,
 		ClipsDescendants = true,
-		Kit.steel(),
+		Kit.black(),
+		Kit.dots(0.9),
 		wash,
+		Kit.glow(nil, 0.45),
 		if wrap then wrap else Kit.rise(0.45, 0.72),
 		foot,
 		bar,
@@ -82,6 +87,15 @@ function ItemTile.new(info: any)
 		shade,
 		edge,
 	}
+	local halo: any = if info.halo then Kit.halo() else nil
+	if halo then
+		table.insert(spec, halo)
+	end
+	local slot: TextLabel? = nil
+	if info.slot then
+		slot = Kit.text(14, { Name = "Slot", Text = info.slot, TextColor3 = Kit.Soft, ZIndex = 6 })
+		table.insert(spec, slot)
+	end
 	foot.Visible, bar.Visible, room.Visible = info.foot ~= false, info.foot ~= false, wrap == nil
 	local place: Frame, button: TextButton? = nil, nil
 	if info.still then
@@ -95,6 +109,9 @@ function ItemTile.new(info: any)
 
 	function tile.fit(width: number, height: number, high: number, size: number, side: number?)
 		place.Size = offset(width, height)
+		if halo then
+			halo.BlurRadius = UDim.new(0, if size < 12 then 7 else 16) -- (they are closer together on a small screen)
+		end
 		foot.Size = UDim2.new(1, 0, 0, high)
 		local thick, inset = if size < 12 then 2 else 4, if size < 12 then 7 else 12
 		bar.Size = UDim2.new(1, 0, 0, thick)
@@ -102,6 +119,9 @@ function ItemTile.new(info: any)
 		title.TextSize, line.TextSize = size, if size < 12 then math.max(size - 2, 9) else size - 1
 		title.Position, title.Size = scale(0, 0.1), scale(1, 0.46)
 		line.Position, line.Size = scale(0, 0.54), scale(1, 0.36)
+		if slot then
+			slot.Position, slot.Size, slot.TextSize = offset(inset, if size < 12 then 5 else 12), UDim2.new(1, -inset * 2, 0, if size < 12 then 11 else 18), if size < 12 then 9 else 15
+		end
 		badge.TextSize, badge.Size = if size < 12 then 10 else 12, offset(0, if size < 12 then 16 else 20)
 		if wrap then
 			wrap.Size = UDim2.new(1, 0, 1, -high)
@@ -123,8 +143,21 @@ function ItemTile.new(info: any)
 			room.Position, room.Size = offset(8, 6), UDim2.new(1, -16, 1, -high - 10)
 		end
 	end
+	local other: any = nil
 	function tile.set(reward: any)
 		view.set(reward)
+		if other then
+			other.set(nil)
+		end
+	end
+	function tile.gun(name: string?)
+		if name and not other then
+			other = GunPicture.new({ AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1, 1), Parent = room, Parts.aspect(ASPECT) })
+		end
+		view.set(nil)
+		if other then
+			other.set(name)
+		end
 	end
 	function tile.tone(color: Color3?)
 		bar.BackgroundColor3, wash.BackgroundColor3 = color or PLAIN, color or PLAIN

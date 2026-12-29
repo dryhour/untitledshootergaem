@@ -8,8 +8,8 @@ local GunPicture = {}
 
 local FIELD = 15 -- degrees the camera sees: little, so that the gun looks flat to the side
 local ROOM = 1.08 -- how much more than the gun fits in the picture
-local STEEL, PALER = Color3.fromRGB(158, 161, 166), 0.38 -- a picture like this doesn't have their surfaces, so their colors
--- are too strong and too dark in it: how far they go to this grey
+local LEAST, MORE = 0.05, 0.16 -- they are shown black, with a light behind them: how light the darkest of their parts is, and
+-- how much lighter the lightest
 local TURN = CFrame.Angles(math.rad(-8), math.rad(14), 0)
 
 local function find(name: string): Model?
@@ -24,7 +24,7 @@ function GunPicture.new(spec: { [any]: any })
 	local camera = New "Camera" { FieldOfView = FIELD }
 	spec.Name = "Gun"
 	spec.BackgroundTransparency = 1
-	spec.Ambient = Color3.fromRGB(175, 175, 180)
+	spec.Ambient = Color3.fromRGB(190, 193, 202)
 	spec.LightColor = Color3.new(1, 1, 1)
 	spec.LightDirection = Vector3.new(-0.4, -1, -0.8)
 	spec.CurrentCamera = camera
@@ -57,7 +57,8 @@ function GunPicture.new(spec: { [any]: any })
 			local copy = gun:Clone()
 			for _, part in copy:GetDescendants() do
 				if part:IsA("BasePart") then
-					part.Color = part.Color:Lerp(STEEL, PALER)
+					local _, _, light = part.Color:ToHSV()
+					part.Color = Color3.fromHSV(0.62, 0.08, LEAST + light * MORE)
 				end
 			end
 			copy.Parent = frame

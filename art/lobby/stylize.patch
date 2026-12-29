@@ -1,0 +1,592 @@
+Changes to scripts whose newer versions are only in Studio (the lobby's Pages, Home, Play and DataService, and the game's
+SkinService). They are in both places already; this is for a copy that doesn't have them. Apply with: patch -p0 < stylize.patch
+
+--- Pages.luau
++++ Pages.luau
+@@ -1,5 +1,6 @@
+ -- Moving between the menu's pages with the bar along the top (Stage), and the points and the level on it.
+ local Players = game:GetService("Players")
++local TweenService = game:GetService("TweenService")
+ 
+ local Career = require(script.Parent.Career)
+ local Crates = require(script.Parent.Crates) :: any
+@@ -36,7 +37,7 @@
+ 
+ -- What X goes through: the tabs in the header, or the page's own.
+ function Pages.tabs(): any
+-	return Stage.tabs() or (if now == "settings" then Settings.sections elseif now == "agents" then Roster.tabs() else nil)
++	return Stage.tabs() or (if now == "settings" then Settings.sections else nil)
+ end
+ 
+ function Pages.show(name: string)
+@@ -54,6 +55,61 @@
+ 	return (text:gsub("^,", ""))
+ end
+ 
++-- From one page to another they slide past, the way the bar along the top has them.
++local moving: { Tween } = {}
++
++local function rest(page: GuiObject) -- where it belongs
++	if page == pages.home or page == pages.play then
++		page.Position = UDim2.new()
++	else
++		Stage.place(page)
++	end
++end
++
++-- Which side a page is on: 1 is the right.
++local function way(from: string, to: string): number
++	if from == to then
++		return 0
++	elseif from == "ranked" or to == "ranked" then -- (it is a part of PLAY)
++		local other = if from == "ranked" then to else from
++		if other == "play" then
++			return if to == "ranked" then 1 else -1
++		end
++		from, to = if from == "ranked" then "play" else from, if to == "ranked" then "play" else to
++	end
++	return if (table.find(ORDER, to) or 1) > (table.find(ORDER, from) or 1) then 1 else -1
++end
++
++local function turn(before: GuiObject?, side: number)
++	for _, tween in moving do
++		tween:Cancel()
++	end
++	table.clear(moving)
++	local new = pages[now]
++	local old = if side ~= 0 and before ~= new then before else nil
++	for _, page in pages do
++		page.Visible = page == new or page == old
++		rest(page)
++	end
++	if not old then
++		return
++	end
++	local by = UDim2.fromScale(side, 0)
++	local gone = TweenService:Create(old, Stage.SLIDE, { Position = old.Position - by })
++	local come = TweenService:Create(new, Stage.SLIDE, { Position = new.Position })
++	new.Position += by
++	gone.Completed:Connect(function(how)
++		if how == Enum.PlaybackState.Completed then
++			old.Visible = false
++			rest(old)
++		end
++	end)
++	table.insert(moving, gone)
++	table.insert(moving, come)
++	gone:Play()
++	come:Play()
++end
++
+ function Pages.start(_self)
+ 	local nav = Stage.nav
+ 	pages = { home = Home.build(), play = Play.build(), market = Market.build(), career = Career.build(), ranked = Ranked.build(), cases = Crates.build(), agents = Roster.build(), settings = Settings.build() }
+@@ -80,12 +136,14 @@
+ 	end
+ 	local show: (string, string?) -> ()
+ 	function show(name: string, mode: string?) -- `mode`: of PLAY
+-		now = name
+-		for _, page in pages do
+-			page.Visible = page == pages[name]
++		local side, before = way(now, name), pages[now]
++		if now == "agents" and name ~= now then
++			Roster.leave()
+ 		end
++		now = name
++		turn(before, side)
+ 		if TABS[name] then
+-			Crates.tab(TABS[name])
++			Crates.tab(TABS[name], if before == pages[name] then side else 0)
+ 		end
+ 		if mode and name == "play" then
+ 			Play.choose(mode)
+@@ -98,6 +156,9 @@
+ 		end
+ 		nav.select(if name == "ranked" then "play" else name) -- (it is a part of PLAY)
+ 		title()
++		if side ~= 0 then
++			Stage.slide(side)
++		end
+ 	end
+ 	Crates.onTitle = function(tab: string) -- it goes from the one to the other by itself, too
+ 		if pages.cases.Visible then
+@@ -128,11 +189,7 @@
+ 	nav.onTab = show
+ 	nav.onPlus = PointsShop.open
+ 	Stage.arranged(function()
+-		for name, page in pages do
+-			if name ~= "home" and name ~= "play" then
+-				Stage.place(page)
+-			end
+-		end
++		turn(nil, 0)
+ 		if now == "career" or now == "agents" then
+ 			title() -- a phone's is another width
+ 		end
+@@ -162,8 +219,7 @@
+ 		PointsShop.points(note)
+ 		Career.xp(xp, max)
+ 		Crates.points(data.SeigePoints.Value)
+-		nav.level(level, xp / math.max(max, 1))
+-		Home.level(level, xp, max, comma)
++		nav.level(level, xp, max)
+ 		title()
+ 	end
+ 	for _, value in data:GetChildren() do
+--- Home.luau
++++ Home.luau
+@@ -1,5 +1,4 @@
+--- The home page: the modes, CASES and LOCKER on the left, how far you are to the next level under them, and you on the
+--- right (MenuCharacter). Pages says what the buttons open.
++-- The home page: the modes, CASES and LOCKER on the left, and you on the right (MenuCharacter). Pages says what the buttons open.
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+@@ -7,7 +6,6 @@
+ local MapViews = require(Shared:WaitForChild("MapViews")) :: any
+ local Config = require(Shared:WaitForChild("MenuConfig")) :: any
+ local components = script.Parent.Parent:WaitForChild("Components")
+-local Parts = require(components:WaitForChild("Parts")) :: any
+ local menu = components:WaitForChild("Menu")
+ local Kit = require(menu:WaitForChild("Kit")) :: any
+ local Pictures = require(menu:WaitForChild("Pictures")) :: any
+@@ -16,7 +14,7 @@
+ 
+ local GAP = 14
+ local SHARE = 0.33 -- of the screen's width: the buttons, all together
+-local WIDE, SHAPE = 620, 1.12 -- and at most, and how high they are for that
++local WIDE, SHAPE = 620, 1.04 -- and at most, and how high they are for that
+ 
+ local Home = {
+ 	onOpen = nil :: ((string, string?) -> ())?, -- a page, and the mode for PLAY's
+@@ -24,7 +22,6 @@
+ 
+ local page: Frame? = nil
+ local locker: any
+-local progress: any, badge: TextLabel, toNext: TextLabel
+ 
+ function Home.build(): Frame
+ 	if page then
+@@ -54,14 +51,6 @@
+ 	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
+ 	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
+ 
+-	-- the level
+-	local square
+-	square, badge = Kit.square(36, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0) })
+-	badge.TextSize = 15
+-	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(1, -88, 0, 18) })
+-	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(1, -88, 0, 4) })
+-	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame })
+-
+ 	Stage.arranged(function()
+ 		local small = Stage.small
+ 		local x = if small then 16 else Stage.inside.x
+@@ -70,8 +59,8 @@
+ 		local room = Stage.height - Stage.top - (if small then 14 else 44)
+ 		local all = math.floor(math.min(wide * SHAPE, room))
+ 		local y = Stage.top + math.floor((room - all) / 2) -- in the middle, up and down
+-		local high = all - gap * (if small then 2 else 3)
+-		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.41, 0.215, 0.295 } -- (the rest is the level's)
++		local high = all - gap * 2
++		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.45, 0.235, 0.315 }
+ 		local rows = {}
+ 		for index, share in shares do
+ 			rows[index] = math.floor(high * share)
+@@ -91,9 +80,6 @@
+ 			tile.frame.Position = UDim2.fromOffset(if index == 1 then x else x + first + gap, y)
+ 			tile.fit(Vector2.new(if index == 1 then first else wide - gap - first, rows[3]), if small then 13 else 24, small)
+ 		end
+-		y += rows[3] + gap
+-		level.Visible = not small
+-		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
+ 
+ 		-- you, in the middle of what is left
+ 		Stage.free = Rect.new(x + wide, Stage.bar, Stage.width - Stage.side, Stage.height - (if small then 14 else 46))
+@@ -108,10 +94,4 @@
+ 	end
+ end
+ 
+-function Home.level(level: number, xp: number, most: number, words: (number) -> string)
+-	badge.Text = tostring(level)
+-	toNext.Text = `{words(math.max(most - xp, 0))} XP TO LEVEL {level + 1}`
+-	progress.set(xp / math.max(most, 1))
+-end
+-
+ return Home
+--- Play.luau
++++ Play.luau
+@@ -42,19 +42,35 @@
+ local cards: { any } = {}
+ local idle: Frame, search: Frame, maps: Frame, mapsTitle: TextLabel
+ local find: any, cancel: any
++local mapsRule: Frame, goes: Frame, chevrons: TextLabel, under: TextLabel -- (the last three are FIND MATCH's)
+ local strip: any, rule: TextLabel
+ local clock: TextLabel, people: TextLabel, pips: { Frame } = nil :: any, nil :: any, {}
+ local chosen = "match"
+ local shownMaps = ""
+ 
+ -- What the window says over it, when it is open: a title and a note.
+-function Play.title(): (string, string, nil, any)
++function Play.title(): (string, string?, nil, any)
+ 	return if Queue.mode then "Searching" else "Choose a mode",
+-		if Queue.mode then `{Queue.count} OF {Queue.most} PLAYERS` else `PARTY {#Social.now.members} OF {Config.PartyMax}`,
++		if Queue.mode then `{Queue.count} OF {Queue.most} PLAYERS` else nil,
+ 		nil,
+ 		{ crumb = "HOME / PLAY" }
+ end
+ 
++-- FIND MATCH: a dark end with an arrow, the words, and the mode under them. White while it can be pressed.
++local function newFind()
++	local made = Kit.button("FIND MATCH", true, 38)
++	made.label.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
++	made.label.TextXAlignment = Enum.TextXAlignment.Left
++	chevrons = Kit.text(44, { Name = "Arrow", Text = "»", TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, -3), ZIndex = 2 })
++	goes = New "Frame" { Name = "End", Parent = made.button, chevrons }
++	New "Frame" { Name = "Round", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = made.button, Kit.line(0, 2.5) }
++	under = Kit.text(14, { Name = "Mode", Parent = made.button })
++	local sweep = Parts.dots(UDim2.fromOffset(12, 12), 0.8, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.5, 0, 1, 1) })
++	sweep.Name, sweep.ImageColor3 = "Texture", Parts.Black -- (runs across while the mouse is on it: Button)
++	sweep.Parent = made.button
++	return made
++end
++
+ local function drawMaps()
+ 	local pool = MapPools[if chosen == "ranked" then "match" else chosen] or {}
+ 	local at = Stage.inside
+@@ -68,19 +84,29 @@
+ 	end
+ 	local small = Stage.small
+ 	local high = maps.AbsoluteSize.Y / Stage.scale
+-	local size = Vector2.new(math.min(168, (maps.AbsoluteSize.X / Stage.scale - 24) / 3), high)
++	local size = Vector2.new(math.min(if small then 168 else 250, (maps.AbsoluteSize.X / Stage.scale - 24) / 3), high)
+ 	for index, name in pool do
+-		local foot = Kit.foot(if small then 18 else 24)
+-		Kit.text(if small then 10 else 12, { Name = "MapName", Text = string.upper(name), TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(if small then 6 else 12, 0), Size = UDim2.new(1, if small then -8 else -16, 1, 0), Parent = foot })
++		local called = Kit.text(if small then 11 else 17, {
++			Name = "MapName",
++			Text = string.upper(name),
++			TextTruncate = Enum.TextTruncate.AtEnd,
++			TextYAlignment = Enum.TextYAlignment.Bottom,
++			Position = UDim2.fromOffset(if small then 9 else 16, if small then -4 else -8),
++			Size = UDim2.new(1, if small then -12 else -24, 1, 0),
++			ZIndex = 4,
++		})
++		called.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
+ 		New "Frame" {
+ 			Name = name,
+ 			BackgroundColor3 = Parts.Black,
+-			BackgroundTransparency = 0.45,
+ 			Position = UDim2.fromOffset((index - 1) * (size.X + 12), 0),
+ 			Size = UDim2.fromOffset(size.X, size.Y),
+ 			Parent = maps,
+ 			New "ImageLabel" { Name = "Picture", Image = MapViews.image(name) or "", ScaleType = Enum.ScaleType.Crop, Size = UDim2.fromScale(1, 1), ZIndex = 2 },
+-			foot,
++			Kit.rise(0.25, 0.92),
++			called,
++			New "Frame" { Name = "Mark", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromOffset(if small then 3 else 5, if small then 18 else 32), ZIndex = 4 },
++			(Kit.rim(1.5)),
+ 		}
+ 	end
+ end
+@@ -109,16 +135,18 @@
+ 	local ranked = chosen == "ranked"
+ 	local soon = ranked and Config.RankedSoon == true
+ 	find.label.Text = if soon then "COMING SOON" elseif not mine then "LEADER STARTS IT" elseif chosen == "practice" then "PLAY" else "FIND MATCH"
+-	find.label.TextSize = if Stage.small then 17 elseif mine then 28 else 20
+-	find.button.BackgroundTransparency = if mine and not soon then 0 else 0.35
++	local ready = mine and not soon
++	find.label.TextSize = if Stage.small then 15 elseif mine then 30 else 22
++	find.look(ready)
++	goes.BackgroundColor3 = if ready then Parts.Black else Parts.White
++	goes.BackgroundTransparency = if ready then 0.06 else 0.9
++	under.Text = if chosen == "practice" then "DEATHMATCH" elseif chosen == "match" then "5V5 MATCH" else string.upper(chosen)
++	under.TextColor3 = if ready then Color3.fromRGB(84, 88, 96) else Kit.Soft
+ 	mapsTitle.Text = if soon then "RANKED IS COMING SOON" elseif ranked then Rank.season() else "MAPS IN THIS MODE"
+ 	maps.Visible, strip.frame.Visible = not ranked, ranked
+ 	local place = Rank.place()
+ 	strip.set(Rank.now, place, if place then Rank.points(place) else nil, soon)
+-	rule.Text = if queued ~= "ranked"
+-		then `STARTS WITH {Config.MinPlayers} OR MORE`
+-		elseif Queue.starts then `STARTS IN {math.max(math.ceil(Queue.starts - os.clock()), 0)}, BOTS FILL THE REST`
+-		else `STARTS WITH {Config.RankedMin} OR MORE`
++	rule.Text = if queued == "ranked" and Queue.starts then `STARTS IN {math.max(math.ceil(Queue.starts - os.clock()), 0)}, BOTS FILL THE REST` else ""
+ 	drawMaps()
+ end
+ 
+@@ -189,7 +217,8 @@
+ 		cards[place].frame.Parent = frame
+ 	end
+ 
+-	mapsTitle = Kit.text(16, { Name = "Title", Text = "MAPS IN THIS MODE", TextColor3 = Kit.Soft, Size = UDim2.fromOffset(300, 20) })
++	mapsRule = Kit.rule("MAPS IN THIS MODE", 16)
++	mapsTitle = mapsRule:FindFirstChild("Words") :: TextLabel
+ 	maps = Kit.holder("Maps", {})
+ 	strip = RankStrip.new()
+ 	strip.button.Activated:Connect(function()
+@@ -197,8 +226,8 @@
+ 			Play.onRanked()
+ 		end
+ 	end)
+-	find = Kit.button("FIND MATCH", true, 38)
+-	idle = Kit.panel({ Name = "Idle", Parent = frame, New "UIPadding" {}, mapsTitle, maps, strip, find })
++	find = newFind()
++	idle = Kit.card({ Name = "Idle", Parent = frame, New "UIPadding" {}, mapsRule, maps, strip, find })
+ 	find.button.Activated:Connect(function()
+ 		Queue.press(chosen)
+ 	end)
+@@ -216,7 +245,7 @@
+ 	local middle = Kit.holder("Middle", { Parent = nil, people, row })
+ 	rule = Kit.text(16, { Name = "Rule", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right, Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0.5, 0, 0, 20), Parent = middle })
+ 	cancel = Kit.button("CANCEL", false, 26)
+-	search = Kit.panel({
++	search = Kit.card({
+ 		Name = "Search",
+ 		Visible = false,
+ 		Parent = frame,
+@@ -250,8 +279,8 @@
+ 
+ 		local x = at.x + wide + (if small then 14 else 46)
+ 		local room = at.x + at.width - x
+-		local under = if small then 80 else 138
+-		local tall = all - under - gap
++		local foot = if small then 80 else 152
++		local tall = all - foot - gap
+ 		-- five places, or three where five would be too thin; yours is wider and higher
+ 		local many = if (room - gap * 4) / 5.18 < 118 then 3 else 5
+ 		local each = math.min((room - gap * (many - 1)) / (many + 0.18), if small then 200 else 260)
+@@ -268,24 +297,31 @@
+ 			across += size.X + gap
+ 		end
+ 
+-		local from, pad = at.y + all - under, if small then 8 else 22
++		local from, pad = at.y + all - foot, if small then 8 else 22
+ 		for _, bottom in { idle, search } do
+-			bottom.Position, bottom.Size = UDim2.fromOffset(x, math.floor(from)), UDim2.fromOffset(room, under)
++			bottom.Position, bottom.Size = UDim2.fromOffset(x, math.floor(from)), UDim2.fromOffset(room, foot)
+ 			local padding = bottom:FindFirstChildOfClass("UIPadding") :: UIPadding
+ 			padding.PaddingLeft, padding.PaddingRight = UDim.new(0, pad), UDim.new(0, pad)
+ 			padding.PaddingTop, padding.PaddingBottom = UDim.new(0, pad - (if small then 2 else 5)), UDim.new(0, pad - (if small then 2 else 3))
+ 		end
+ 		room -= pad * 2
+-		local high = under - pad * 2 + (if small then 4 else 8)
++		local high = foot - pad * 2 + (if small then 4 else 8)
+ 		local button = math.floor(math.min(360, room * 0.36))
+ 		mapsTitle.TextSize = if small then 11 else 14
+-		mapsTitle.Size = UDim2.fromOffset(300, if small then 12 else 18)
++		mapsRule.Size = UDim2.new(1, -button - (if small then 14 else 40), 0, if small then 12 else 18)
+ 		maps.Position = UDim2.fromOffset(0, if small then 16 else 26)
+-		maps.Size = UDim2.new(1, -button - 40, 0, high - (if small then 16 else 26))
++		maps.Size = UDim2.new(1, -button - (if small then 14 else 40), 0, high - (if small then 16 else 26))
+ 		strip.frame.Position = maps.Position
+ 		strip.fit(room - button - (if small then 14 else 40), high - (if small then 16 else 26), small)
+ 		find.frame.AnchorPoint, find.frame.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+-		find.frame.Size = UDim2.fromOffset(button, if small then 44 else 78)
++		local side = if small then 50 else 92 -- how high FIND MATCH is
++		find.frame.Size = UDim2.fromOffset(button, side)
++		goes.Size = UDim2.new(0, math.floor(side * (if small then 0.62 else 0.78)), 1, 0)
++		chevrons.TextSize = if small then 28 else 54
++		local words, pads = goes.Size.X.Offset + (if small then 9 else 20), if small then 9 else 18
++		find.label.Position, find.label.Size = UDim2.fromOffset(words, pads), UDim2.new(1, -words, 0, if small then 18 else 32)
++		under.TextSize = if small then 10 else 15
++		under.Position, under.Size = UDim2.new(0, words, 1, -pads - (if small then 11 else 18)), UDim2.new(1, -words, 0, if small then 12 else 18)
+ 		cancel.frame.AnchorPoint, cancel.frame.Position = Vector2.new(1, 0.5), UDim2.new(1, 0, 0.5, 0)
+ 		cancel.frame.Size = UDim2.fromOffset(if small then 120 else 220, if small then 44 else 64)
+ 		cancel.label.TextSize = if small then 15 else 20
+@@ -296,9 +332,9 @@
+ 		rule.Visible = free > 340
+ 		middle.AnchorPoint = Vector2.new(0, 0.5)
+ 		middle.Position = UDim2.new(0, if small then 130 else 280, 0.5, if small then 8 else 0)
+-		local words = search:FindFirstChild("Title") :: TextLabel
+-		words.TextSize, people.TextSize = if small then 11 else 16, if small then 12 else 16
+-		words.Size = UDim2.fromOffset(300, if small then 12 else 20)
++		local title = search:FindFirstChild("Title") :: TextLabel
++		title.TextSize, people.TextSize = if small then 11 else 16, if small then 12 else 16
++		title.Size = UDim2.fromOffset(300, if small then 12 else 20)
+ 		middle.Size = UDim2.fromOffset(free, 46)
+ 		draw()
+ 	end)
+--- DataService.luau
++++ DataService.luau
+@@ -21,6 +21,8 @@
+ type Profile = {
+ 	skins: Skins.Counts,
+ 	equipped: { [string]: number }, -- the skins they have on, by Skins.slot
++	loadouts: { [string]: { [string]: number } }, -- what an agent (by id) has on instead of those: 0 is no skin
++	locker: { agent: string? }, -- the agent their locker showed last
+ 	crates: { [string]: number }, -- how many of each, by CrateConfig's ids
+ 	receipts: { string }, -- the Robux purchases already given
+ 	operators: { string }, -- the ids (Agents) of those they have bought
+@@ -72,6 +74,19 @@
+ 	return profile and profile.equipped
+ end
+ 
++-- What single agents have on instead, by their id and then by Skins.slot, or nil until they have loaded. Change the table to
++-- change it.
++function DataService.loadouts(_self, player: Player): { [string]: { [string]: number } }?
++	local profile = profiles[player]
++	return profile and profile.loadouts
++end
++
++-- The agent their locker showed last ({ agent }), or nil until they have loaded. Change the table to change it.
++function DataService.locker(_self, player: Player): { agent: string? }?
++	local profile = profiles[player]
++	return profile and profile.locker
++end
++
+ -- How many of each crate the player has, or nil until they have loaded. Change the table to change it.
+ function DataService.crates(_self, player: Player): { [string]: number }?
+ 	local profile = profiles[player]
+@@ -120,6 +135,8 @@
+ 	profiles[player] = {
+ 		skins = Skins.counts(saved.Skins or Config.StarterSkins),
+ 		equipped = saved.Equipped or {},
++		loadouts = saved.Loadouts or {},
++		locker = { agent = saved.Locker },
+ 		crates = saved.Crates or {},
+ 		receipts = saved.Receipts or {},
+ 		operators = saved.Operators or {},
+@@ -138,6 +155,8 @@
+ 	local data: { [string]: any } = {
+ 		Skins = profile.skins,
+ 		Equipped = profile.equipped,
++		Loadouts = profile.loadouts,
++		Locker = profile.locker.agent,
+ 		Crates = profile.crates,
+ 		Receipts = profile.receipts,
+ 		Operators = profile.operators,
+--- SkinService.luau
++++ SkinService.luau
+@@ -1,38 +1,65 @@
+ -- The skins players bring from the main menu: which they have on each gun, and which knife. The menu (its EquipService)
+--- saves them; here they are only read. LoadoutService and KnifeService put them on. The operators they have bought come
++-- saves them; here they are only read. LoadoutService and KnifeService put them on. Each agent can have their own on (the
++-- menu's locker), so what is on goes by the Agent they play. The operators they have bought come
+ -- the same way, as their Operators attribute (ids with commas between), which MatchService and agent select go by.
+ local DataStoreService = game:GetService("DataStoreService")
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
++local Agents = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Agents")) :: any
+ local Skins = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Skins"))
+ 
+ local STORE = "PlayerData" -- the menu's: written by its DataService
+ local TRIES = 3
+ local AGAIN_AFTER = 10 -- seconds: the menu may still be saving when they arrive, so it is read once more
++local NONE = 0 -- an agent has no skin on that, whatever the others have
+ 
+ local SkinService = {
+ 	changed = {} :: { (Player) -> () }, -- called when what a player has on is loaded or changes
+ }
+ 
+-local equipped: { [Player]: { [string]: number } } = {} -- by Skins.slot
++type On = { [string]: number } -- by Skins.slot
++local equipped: { [Player]: On } = {}
++local loadouts: { [Player]: { [string]: On } } = {} -- what an agent (by id) has on instead of those
+ local forced: { [Player]: number } = {} -- a skin on everything, given by the setskin command: its id for weapon 0
+ 
+--- What they have on out of the saved data: only what they own, on what it is for.
+-local function clean(saved: any): { [string]: number }
++-- What is on out of the saved data: only what they own, on what it is for.
++local function clean(on: any, owned: Skins.Counts): On
+ 	local result = {}
+-	if type(saved) == "table" and type(saved.Equipped) == "table" then
+-		local owned = Skins.counts(saved.Skins)
+-		for slot, id in saved.Equipped do
+-			if type(id) == "number" and Skins.slot(id) == slot and owned[tostring(id)] then
+-				result[slot] = id
+-			end
++	for slot, id in if type(on) == "table" then on else {} do
++		if id == NONE or type(id) == "number" and Skins.slot(id) == slot and owned[tostring(id)] then
++			result[slot] = id
+ 		end
+ 	end
+ 	return result
+ end
+ 
+-local function same(a: { [string]: number }, b: { [string]: number }): boolean
++-- What the agent they play has on a slot, if anything. A gun that agent doesn't carry (deathmatch) is as somebody else has it.
++local function wearing(player: any, slot: string): number?
++	local all, own = equipped[player], loadouts[player]
++	if not all or not own then
++		return nil
++	end
++	local agent = player:GetAttribute("Agent")
++	local id = own[agent] and own[agent][slot] or all[slot]
++	if not id and slot ~= Skins.KNIFE_SLOT then
++		local info = Agents.All[agent]
++		for _, gun in if info then info.Guns else {} do
++			if tostring(Skins.ByModel[gun.Gun]) == slot then
++				return nil
++			end
++		end
++		for _, other in Agents.Order do
++			local theirs = own[other] and own[other][slot]
++			if theirs and theirs ~= NONE then
++				return theirs
++			end
++		end
++	end
++	return if id ~= NONE then id else nil
++end
++
++local function same(a: On, b: On): boolean
+ 	for slot, id in a do
+ 		if b[slot] ~= id then
+ 			return false
+@@ -62,9 +89,17 @@
+ 		elseif ok then
+ 			local bought = type(saved) == "table" and saved.Operators
+ 			player:SetAttribute("Operators", if type(bought) == "table" then table.concat(bought, ",") else "")
+-			local now = clean(saved)
+-			if not same(now, equipped[player] or {}) then
+-				equipped[player] = now
++			local data = if type(saved) == "table" then saved else {}
++			local owned = Skins.counts(data.Skins)
++			local had, before = equipped[player] or {}, loadouts[player] or {}
++			local now, own = clean(data.Equipped, owned), {}
++			local new = not same(now, had)
++			for _, id in Agents.Order do
++				own[id] = clean(type(data.Loadouts) == "table" and data.Loadouts[id], owned)
++				new = new or not same(own[id], before[id] or {})
++			end
++			equipped[player], loadouts[player] = now, own
++			if new then
+ 				changed(player)
+ 			end
+ 			return
+@@ -83,14 +118,12 @@
+ 	elseif forced[player] then
+ 		return SkinService:forced(player, weapon)
+ 	end
+-	local mine = equipped[player]
+-	return mine and mine[tostring(weapon)]
++	return wearing(player, tostring(weapon))
+ end
+ 
+ -- The knife skin they have on, if any.
+ function SkinService.knife(_self, player: any): number?
+-	local mine = equipped[player]
+-	return mine and mine[Skins.KNIFE_SLOT]
++	return wearing(player, Skins.KNIFE_SLOT)
+ end
+ 
+ -- The skin the setskin command gave that weapon of theirs (its id in Skins), if any: none for a knife if the wrap is
+@@ -108,13 +141,16 @@
+ 
+ function SkinService.init(_self)
+ 	Players.PlayerRemoving:Connect(function(player)
+-		equipped[player], forced[player] = nil, nil
++		equipped[player], loadouts[player], forced[player] = nil, nil, nil
+ 	end)
+ 	local ok, store = pcall(DataStoreService.GetDataStore, DataStoreService, STORE)
+ 	if not ok then
+ 		return -- Studio without API access: nobody has any
+ 	end
+ 	local function onPlayer(player: Player)
++		player:GetAttributeChangedSignal("Agent"):Connect(function()
++			changed(player)
++		end)
+ 		read(store, player)
+ 		task.wait(AGAIN_AFTER)
+ 		if player.Parent then

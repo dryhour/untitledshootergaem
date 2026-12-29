@@ -17,10 +17,18 @@ local function look(info: any, small: boolean): string
 end
 
 function Section.new(name: string, order: number, empty: string?)
-	local heading = Kit.heading(name, 15);
-	(heading:FindFirstChild("Words") :: TextLabel).TextColor3 = Kit.Soft
-	local count = Kit.text(15, { Name = "Count", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Right })
-	local title = Kit.holder("Title", { heading, count })
+	local heading = Kit.rule(name, 15)
+	local count = Kit.text(15, {
+		Name = "Count",
+		TextXAlignment = Enum.TextXAlignment.Center,
+		LayoutOrder = 4,
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.88,
+		Parent = heading,
+		New "UIPadding" { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) },
+	})
+	local title = Kit.holder("Title", { heading })
 	local nobody = Kit.text(14, {
 		Name = "Nobody",
 		Text = empty or "",
@@ -76,8 +84,8 @@ function Section.new(name: string, order: number, empty: string?)
 		local size = if small then 11 else 13;
 		(heading:FindFirstChild("Words") :: TextLabel).TextSize, count.TextSize, nobody.TextSize = size, size, if small then 10 else 13
 		title.Size = UDim2.new(1, 0, 0, if small then 20 else 28)
-		heading.Size = UDim2.fromOffset(0, if small then 15 else 24)
-		count.Size = UDim2.new(1, 0, 0, if small then 15 else 24)
+		heading.Size = UDim2.new(1, 0, 0, if small then 15 else 22)
+		count.Size = UDim2.fromScale(0, 1)
 		layout.Padding = UDim.new(0, if small then 4 else 6)
 		self.set(last, lastCount)
 	end

@@ -142,6 +142,7 @@ end
 
 local cell, lower = Vector2.new(280, 300), 88 -- a listing's card, and what is under its weapon
 local pick = Vector2.new(260, 240) -- one of their own
+local AROUND = 16 -- what a list has round its cards, for the light they have
 
 local function fitCard(card: Card)
 	local compact = Stage.small
@@ -155,6 +156,10 @@ local function fitCard(card: Card)
 	y += line + (if compact then 3 else 8)
 	card.buy.frame.Position, card.buy.frame.Size = offset(pad, y), offset(cell.X - pad * 2, cell.Y - y - pad)
 	card.buy.label.TextSize = if compact then 13 else 16
+	local halo = card.frame:FindFirstChild("Halo") :: any
+	if halo then
+		halo.BlurRadius = UDim.new(0, if compact then 7 else 16)
+	end
 end
 
 local function drawBuy(card: Card)
@@ -201,7 +206,7 @@ local function makeCard(listing: any): Card
 	local buy = Kit.button("", false, 20)
 	Button.animate(buy.button)
 	local card: Card = {
-		frame = Kit.panel({ Name = listing.id, tile.frame, seller, left, buy.frame }),
+		frame = Kit.card({ Name = listing.id, tile.frame, seller, left, buy.frame }),
 		tile = tile,
 		listing = listing,
 		seller = seller,
@@ -311,7 +316,7 @@ local function drawSell()
 		local tile = choices[id]
 		if not tile then
 			local skin = Skins.All[id]
-			tile = ItemTile.new({ name = key, title = string.upper(skin.Wrap.Name), line = lineOf(skin) })
+			tile = ItemTile.new({ name = key, title = string.upper(skin.Wrap.Name), line = lineOf(skin), halo = true })
 			tile.tone(Rarities[skin.Rarity].Color)
 			tile.pick(chosen == id)
 			tile.fit(pick.X, pick.Y, if Stage.small then 30 else 48, if Stage.small then 11 else 14)
@@ -416,7 +421,7 @@ local function named(parent: Frame): Named
 	local weapon = Kit.text(18, { Name = "Weapon", TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd })
 	local view = WeaponView.new(2, { AnchorPoint = Vector2.new(0.5, 0.5), Position = scale(0.5, 0.5), Size = scale(1, 1) })
 	Parts.aspect(2).Parent = view.frame
-	local room = Kit.holder("Room", { view.frame })
+	local room = Kit.holder("Room", { Kit.glow(), view.frame })
 	local frame = Kit.holder("Named", { Parent = parent, rarity, title, weapon, room })
 	return {
 		frame = frame,
@@ -451,7 +456,7 @@ local function newList(name: string, parent: Frame): (ScrollingFrame, UIGridLayo
 		CanvasSize = UDim2.new(),
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		grid,
-		New "UIPadding" { PaddingLeft = UDim.new(0, 1), PaddingTop = UDim.new(0, 1), PaddingBottom = UDim.new(0, 1) },
+		New "UIPadding" { PaddingLeft = UDim.new(0, AROUND), PaddingTop = UDim.new(0, AROUND), PaddingBottom = UDim.new(0, AROUND) },
 		Parent = parent,
 	}
 	for _, property in { "CanvasPosition", "AbsoluteSize", "AbsoluteCanvasSize" } do
@@ -461,7 +466,7 @@ local function newList(name: string, parent: Frame): (ScrollingFrame, UIGridLayo
 end
 
 local function box(name: string, parent: Frame): Frame
-	return Kit.panel({ Name = name, Parent = parent })
+	return Kit.card({ Name = name, Parent = parent })
 end
 
 local function lists(): { any }
@@ -547,7 +552,7 @@ function Market.build(): Frame
 	browse, browseGrid = newList("Listings", views.browse)
 	nothing = Kit.text(18, { Name = "Nothing", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center, Visible = false, Parent = views.browse })
 
-	local heading = Kit.heading("PICK A SKIN TO SELL", 19)
+	local heading = Kit.rule("PICK A SKIN TO SELL", 19)
 	heading.Parent = views.sell
 	choose, chooseGrid = newList("Skins", views.sell)
 	noSkins = Kit.text(17, { Name = "Nothing", Text = "NO SKINS TO SELL: THEY COME OUT OF CASES", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Visible = false, Parent = views.sell })
@@ -587,7 +592,7 @@ function Market.build(): Frame
 		local compact, width, height = Stage.small, Stage.inside.width, Stage.inside.height
 		zoom.Scale = Stage.scale
 		root.Size = offset(width, height)
-		local gap = if compact then 6 else 14
+		local gap = if compact then 8 else 22
 
 		-- on a big screen the tabs are at the top of the page, and the filters are beside them
 		local bar = if compact then 27 else 34
@@ -595,7 +600,7 @@ function Market.build(): Frame
 		filters.fit(across, bar, compact)
 		filters.frame.Position = offset(width - across, 0)
 		local from = if compact then bar + 8 else Stage.row
-		browse.Position, browse.Size = offset(0, from), offset(width, height - from)
+		browse.Position, browse.Size = offset(-AROUND, from - AROUND), offset(width + AROUND, height - from + AROUND)
 		nothing.Position, nothing.Size, nothing.TextSize = offset(0, from + (if compact then 40 else 120)), offset(width, 30), if compact then 13 else 20
 		local columns = if compact then 4 else 6
 		lower = if compact then 52 else 86
@@ -607,13 +612,13 @@ function Market.build(): Frame
 
 		views.sell.Position, views.sell.Size = offset(0, Stage.row), UDim2.new(1, 0, 1, -Stage.row)
 		height -= Stage.row
-		gap = if compact then 6 else 12
+		gap = if compact then 8 else 20
 		local left = math.floor(width * (if compact then 0.62 else 0.64))
 		local words = heading:FindFirstChild("Words") :: TextLabel
 		words.TextSize = if compact then 13 else 18
-		heading.Size = offset(0, if compact then 17 else 26)
+		heading.Size = offset(left - 16, if compact then 17 else 26)
 		from = if compact then 25 else 42
-		choose.Position, choose.Size = offset(0, from), offset(left, height - from)
+		choose.Position, choose.Size = offset(-AROUND, from - AROUND), offset(left + AROUND, height - from + AROUND)
 		noSkins.Position, noSkins.Size, noSkins.TextSize = offset(0, from + (if compact then 30 else 100)), offset(left - 16, 40), if compact then 12 else 17
 		columns = if compact then 3 else 5
 		pick = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if compact then 92 else 176)

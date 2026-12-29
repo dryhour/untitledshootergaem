@@ -5,6 +5,9 @@ return {
 	Case = "rbxassetid://98645007198054",
 	Locker = "rbxassetid://120072881894556",
 	Rays = "rbxassetid://126487855879431", -- light, behind what comes out of a case (up/rays.py)
+	-- Seige Points: one, and what the shop sells, the least first (made by art/currency/coins.py)
+	Coin = "rbxassetid://88748312766437",
+	Bundles = { "rbxassetid://85347475812389", "rbxassetid://139341018791614", "rbxassetid://103051473878985", "rbxassetid://128251788094175" },
 	-- each agent from the hips up on nothing, by their id in Agents
 	Agents = {
 		Striker1 = "rbxassetid://73797784240247", -- Ace

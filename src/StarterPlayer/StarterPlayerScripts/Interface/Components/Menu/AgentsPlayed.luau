@@ -17,7 +17,7 @@ local WORDS = { "MATCHES", "WINS", "K/D" }
 local HEAVY = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
 
 function AgentsPlayed.new()
-	local heading = Kit.heading("BEST OPERATORS", 18)
+	local heading = Kit.rule("BEST OPERATORS", 18)
 	local frame = Kit.holder("BestOperators", { Visible = false, heading })
 	local cards = {}
 	for index = 1, MOST do
@@ -54,7 +54,9 @@ function AgentsPlayed.new()
 				BackgroundColor3 = Parts.White,
 				ClipsDescendants = true,
 				Parent = frame,
-				Kit.steel(),
+				Kit.black(),
+				Kit.dots(0.82),
+				Kit.halo(if index == 1 then 0.6 else 0.78),
 				wash,
 				picture,
 				Kit.rise(0.4, 0.95),
@@ -107,7 +109,7 @@ function AgentsPlayed.new()
 		small = compact
 		frame.Size = offset(width, height)
 		local top, gap = if small then 21 else 36, if small then 5 else 12
-		heading.Size = offset(0, if small then 15 else 26);
+		heading.Size = offset(width, if small then 15 else 26);
 		(heading :: any).Words.TextSize = if small then 12 else 18
 		wide = math.floor((width - gap * (MOST - 1)) / MOST)
 		local high = height - top

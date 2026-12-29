@@ -13,20 +13,20 @@ local offset = UDim2.fromOffset
 
 local PlayerRow = {}
 
-local REST, OVER = 1, 0.9 -- the row's transparency, and with the mouse on it
 local AWAY = Color3.fromRGB(110, 114, 124) -- the square on the picture of someone who isn't online
 
 function PlayerRow.new(info: any, small: boolean): TextButton
 	local actions = info.actions or {}
-	local high, face, gap = if small then 40 else 56, if small then 26 else 40, if small then 5 else 7
+	local high, face, gap = if small then 42 else 62, if small then 28 else 42, if small then 5 else 7
 	local size = if small then 10 else 12
 	local head = Kit.head(info.id, face, if info.there then Kit.Good else AWAY)
-	head.Position = offset(4, (high - face) / 2)
+	local inset = if small then 9 else 14
+	head.Position = offset(inset, (high - face) / 2)
 	if info.dim then
 		(head:FindFirstChild("Picture") :: ImageLabel).ImageTransparency = 0.5
 	end
-	local x = face + 18
-	local room = if small then 6 else 10
+	local x = inset + face + (if small then 10 else 14)
+	local room = if small then 8 else 12
 	local buttons = {}
 	for index = #actions, 1, -1 do
 		local action = actions[index]
@@ -52,13 +52,16 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 		AutoButtonColor = false,
 		Size = UDim2.new(1, 0, 0, high),
 		BackgroundColor3 = Parts.White,
-		BackgroundTransparency = REST,
+		BackgroundTransparency = if info.dim then 0.35 else 0,
+		Kit.black(),
+		Kit.line(0.86),
+		New "Frame" { Name = "Side", BackgroundColor3 = if info.there then Kit.Good else AWAY, Size = UDim2.new(0, if small then 2 else 3, 1, 0) },
 		head,
 		Kit.text(if small then 12 else 15, {
 			Name = "PlayerName",
 			Text = info.display,
 			TextTransparency = if info.dim then 0.4 else 0,
-			Position = offset(x, if small then 5 else 9),
+			Position = offset(x, if small then 6 else 11),
 			Size = UDim2.new(1, -x - room, 0, if small then 15 else 20),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}),
@@ -66,7 +69,7 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 			Name = "Line",
 			Text = info.line or "",
 			TextColor3 = info.tone or Kit.Soft,
-			Position = offset(x, if small then 21 else 29),
+			Position = offset(x, if small then 22 else 32),
 			Size = UDim2.new(1, -x - room, 0, if small then 13 else 18),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}),
@@ -80,11 +83,7 @@ function PlayerRow.new(info: any, small: boolean): TextButton
 			before = button
 		end
 	end
-	for signal, on in { [row.MouseEnter] = true, [row.SelectionGained] = true, [row.MouseLeave] = false, [row.SelectionLost] = false } do
-		signal:Connect(function()
-			row.BackgroundTransparency = if on then OVER else REST
-		end)
-	end
+	Kit.hover(row)
 	row.Activated:Connect(info.open)
 	return row
 end

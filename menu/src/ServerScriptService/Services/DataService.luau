@@ -21,6 +21,8 @@ local store: DataStore? = nil
 type Profile = {
 	skins: Skins.Counts,
 	equipped: { [string]: number }, -- the skins they have on, by Skins.slot
+	loadouts: { [string]: { [string]: number } }, -- what an agent (by id) has on instead of those: 0 is no skin
+	locker: { agent: string? }, -- the agent their locker showed last
 	crates: { [string]: number }, -- how many of each, by CrateConfig's ids
 	receipts: { string }, -- the Robux purchases already given
 	market: Market,
@@ -71,6 +73,19 @@ function DataService.equipped(_self, player: Player): { [string]: number }?
 	return profile and profile.equipped
 end
 
+-- What single agents have on instead, by their id and then by Skins.slot, or nil until they have loaded. Change the table to
+-- change it.
+function DataService.loadouts(_self, player: Player): { [string]: { [string]: number } }?
+	local profile = profiles[player]
+	return profile and profile.loadouts
+end
+
+-- The agent their locker showed last ({ agent }), or nil until they have loaded. Change the table to change it.
+function DataService.locker(_self, player: Player): { agent: string? }?
+	local profile = profiles[player]
+	return profile and profile.locker
+end
+
 -- How many of each crate the player has, or nil until they have loaded. Change the table to change it.
 function DataService.crates(_self, player: Player): { [string]: number }?
 	local profile = profiles[player]
@@ -113,6 +128,8 @@ local function load(player: Player)
 	profiles[player] = {
 		skins = Skins.counts(saved.Skins or Config.StarterSkins),
 		equipped = saved.Equipped or {},
+		loadouts = saved.Loadouts or {},
+		locker = { agent = saved.Locker },
 		crates = saved.Crates or {},
 		receipts = saved.Receipts or {},
 		market = { listing = saved.Market and saved.Market.listing, buying = saved.Market and saved.Market.buying or {} },
@@ -130,6 +147,8 @@ local function write(player: Player, profile: Profile): boolean
 	local data: { [string]: any } = {
 		Skins = profile.skins,
 		Equipped = profile.equipped,
+		Loadouts = profile.loadouts,
+		Locker = profile.locker.agent,
 		Crates = profile.crates,
 		Receipts = profile.receipts,
 		Market = profile.market,

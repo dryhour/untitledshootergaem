@@ -62,7 +62,6 @@ local played: { [string]: any } = {} -- by id, as CareerStats.agents
 local role = "all"
 local chosen: string = Agents.Order[1]
 local opened: string? = nil
-local tab = "info"
 
 local function has(id: string): boolean
 	return not Agents.All[id].Price or bought ~= nil and table.find(bought, id) ~= nil
@@ -187,7 +186,6 @@ local function draw()
 	grid.Visible, side.Visible, panel.frame.Visible = opened == nil, opened == nil, opened ~= nil
 	if opened then
 		panel.set(opened, played[opened])
-		panel.pick(tab)
 		panel.owned(has(opened))
 		drawBuy(panel.buy, opened)
 	end
@@ -261,8 +259,7 @@ function Roster.build(): Frame
 	side = Kit.holder("Picked", { nameText, roleText, view.frame, buy.frame })
 	for index = 1, #AgentPanel.Slots do
 		local icon = ItemIcon.new(scale(0.5, 0.5), 1, 0, 0.74)
-		local box = Kit.holder("Box", { icon.frame, Kit.line(0.7) })
-		box.BackgroundTransparency = 0.9
+		local box = New "Frame" { Name = "Box", Kit.black(), Kit.line(0.6), icon.frame }
 		local key = Kit.text(13, { Name = "Key", TextXAlignment = Enum.TextXAlignment.Center, Kit.line(0.5) })
 		local name = Kit.text(14, { Name = "ItemName", TextTruncate = Enum.TextTruncate.AtEnd })
 		rows[index] = { icon = icon, box = box, key = key, name = name, frame = Kit.holder("Item", { Parent = side, box, key, name }) }
@@ -279,10 +276,6 @@ function Roster.build(): Frame
 
 	-- the one that is open
 	panel = AgentPanel.new()
-	panel.onTab = function(id: string)
-		tab = id
-		panel.pick(id)
-	end
 	panel.buy.button.Activated:Connect(function()
 		if opened then
 			press(opened)
@@ -353,11 +346,6 @@ function Roster.build(): Frame
 	return frame
 end
 
--- What a controller's X goes through on one agent's page (Pages.tabs).
-function Roster.tabs(): any
-	return if opened then panel else nil
-end
-
 function Roster.title(): (string, string?, any, any)
 	if opened then
 		local agent = Agents.All[opened]
@@ -374,7 +362,7 @@ function Roster.open(id: string?)
 	if id and not Agents.All[id] then
 		return
 	end
-	opened, tab, sure = id, "info", nil
+	opened, sure = id, nil
 	chosen = id or chosen
 	draw()
 	backdrop(true)
@@ -390,6 +378,12 @@ function Roster.open(id: string?)
 			draw()
 		end
 	end)
+end
+
+-- Another page is coming: they don't stay standing behind it.
+function Roster.leave()
+	standing.show(false)
+	scene.Visible = false
 end
 
 function Roster.start(_self)

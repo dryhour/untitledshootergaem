@@ -2,12 +2,14 @@
 -- them, white where something is picked, and grey steel behind weapons and agents. Sizes are in the pixels of Lobby/Stage,
 -- which scales all of it.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 
 local offset, scale = UDim2.fromOffset, UDim2.fromScale
 local MIDDLE = Vector2.new(0.5, 0.5)
+local HOVER = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local Kit = {}
 
@@ -17,6 +19,7 @@ Kit.Bad = Color3.fromRGB(255, 96, 96)
 Kit.Rim = Color3.fromRGB(150, 154, 162) -- the outer one of a double frame
 Kit.Bar, Kit.Diamond = Color3.fromRGB(12, 13, 16), Color3.fromRGB(34, 37, 43)
 Kit.Night = Color3.fromRGB(6, 7, 9) -- panels
+Kit.Gold = Color3.fromRGB(236, 182, 84) -- Seige Points
 Kit.Faint = 0.66 -- how see-through the line round a card is while it isn't picked
 
 -- 14,250
@@ -82,6 +85,70 @@ end
 -- What is behind a weapon: steel, lighter at the top. For something white.
 function Kit.steel(): UIGradient
 	return New "UIGradient" { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(84, 91, 103), Color3.fromRGB(30, 33, 39)) }
+end
+
+-- What is behind a card that has to stand out: black, a little lighter at the top. For something white.
+function Kit.black(): UIGradient
+	return New "UIGradient" {
+		Name = "Black",
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(33, 35, 41)),
+			ColorSequenceKeypoint.new(0.42, Color3.fromRGB(14, 15, 18)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(4, 5, 6)),
+		}),
+	}
+end
+
+-- The soft white light round a card, which lifts it off what is behind it.
+function Kit.halo(transparency: number?, blur: number?): any
+	return New "UIShadow" { Name = "Halo", Color = Parts.White, BlurRadius = UDim.new(0, blur or 16), Transparency = transparency or 0.72 }
+end
+
+-- The soft light behind something on a card, in the middle of it.
+function Kit.glow(color: Color3?, transparency: number?, blur: number?): Frame
+	return New "Frame" {
+		Name = "Glow",
+		AnchorPoint = MIDDLE,
+		Position = scale(0.5, 0.5),
+		Size = scale(0.42, 0.06),
+		BackgroundTransparency = 1, -- (only its shadow is seen)
+		New "UIShadow" { Color = color or Parts.White, BlurRadius = UDim.new(0, blur or 60), Spread = UDim2.fromOffset(26, 26), Transparency = transparency or 0.5 },
+	}
+end
+
+-- The dots in a card's top right corner.
+function Kit.dots(transparency: number?): ImageLabel
+	local dots = Parts.dots(offset(14, 14), transparency or 0.9, New "UIGradient" { Rotation = -35, Transparency = Parts.fade(0, 1, 0.62, 1, 1, 0) })
+	dots.Name = "Dots" -- (a button only shows its Texture while the mouse is on it)
+	return dots
+end
+
+-- A black card, with a line and a soft white light round it.
+function Kit.card(spec: { [any]: any }): Frame
+	spec.BackgroundColor3 = Parts.White
+	spec.BackgroundTransparency = spec.BackgroundTransparency or 0.03
+	for _, piece in { Kit.black(), Kit.dots(), Kit.line(0.78), Kit.halo() } :: { any } do
+		table.insert(spec, piece)
+	end
+	return New "Frame" (spec)
+end
+
+-- The title of a part of a card: a mark, the words, and a line on to the end of it. rule.Words is the text.
+function Kit.rule(words: string, size: number): Frame
+	return Kit.holder("Rule", {
+		New "UIListLayout" { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder },
+		New "Frame" { Name = "Mark", LayoutOrder = 1, Rotation = 45, Size = offset(7, 7) },
+		Kit.text(size, { Name = "Words", Text = words, LayoutOrder = 2, Size = scale(0, 1), AutomaticSize = Enum.AutomaticSize.X }),
+		New "Frame" {
+			Name = "Line",
+			LayoutOrder = 3,
+			BackgroundTransparency = 0.45,
+			Size = offset(0, 2), -- (thinner, and it is lost on a small screen)
+			New "UIFlexItem" { FlexMode = Enum.UIFlexMode.Fill },
+			New "UIGradient" { Transparency = Parts.fade(0, 0.35, 1, 1) },
+		},
+	})
 end
 
 -- A square with a number or a sign in it.
@@ -215,8 +282,54 @@ function Kit.rim(thickness: number): (Frame, UIStroke)
 	return Kit.holder("Edge", { Size = scale(1, 1), ZIndex = 5, line }), line
 end
 
+-- The white line round a button while the mouse is on it: inside its edge, or outside a white one, where it wouldn't be seen.
+-- `inset`: how much lower than the button it is. (A controller has its own line: PadMenu.)
+function Kit.hover(button: GuiButton, inset: number?)
+	local stroke = New "UIStroke" {
+		Name = "HoverLine",
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		BorderStrokePosition = Enum.BorderStrokePosition.Inner,
+		LineJoinMode = Enum.LineJoinMode.Miter,
+		Color = Parts.White,
+		Thickness = 2.5,
+		Transparency = 1,
+	}
+	local ring = Kit.holder("Hover", { AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1, 1), ZIndex = 20, Parent = button, stroke })
+	local on = false
+	local function set(now: boolean)
+		if now == on then
+			return
+		end
+		on = now
+		if on then
+			local white = button.BackgroundColor3 == Parts.White and button.BackgroundTransparency < 0.5 and not button:FindFirstChildOfClass("UIGradient")
+			ring.Size = if white then UDim2.new(1, 11, 1, 11) else UDim2.new(1, 0, 1, -(inset or 0) * 2)
+			task.spawn(function() -- (hidden under the mouse, it isn't told that the mouse has left)
+				while on do
+					task.wait(0.2)
+					local at: Instance? = button
+					while at and at:IsA("GuiObject") and at.Visible do
+						at = at.Parent
+					end
+					if not at or at:IsA("GuiObject") then
+						set(false)
+					end
+				end
+			end)
+		end
+		TweenService:Create(stroke, HOVER, { Transparency = if on then 0 else 1 }):Play()
+	end
+	button.MouseEnter:Connect(function()
+		set(button.Interactable)
+	end)
+	button.MouseLeave:Connect(function()
+		set(false)
+	end)
+end
+
 -- A button in a frame of its own: place the frame, and the button (which moves when it is pressed) stays in its middle.
-function Kit.pressable(name: string, spec: { [any]: any }): (Frame, TextButton)
+-- `ring`: how much lower than the button its hover line is, or false for none.
+function Kit.pressable(name: string, spec: { [any]: any }, ring: any): (Frame, TextButton)
 	spec.Name = name
 	spec.Text = ""
 	spec.AutoButtonColor = false
@@ -225,6 +338,9 @@ function Kit.pressable(name: string, spec: { [any]: any }): (Frame, TextButton)
 	spec.Size = scale(1, 1)
 	spec.BackgroundColor3 = spec.BackgroundColor3 or Parts.Black
 	local button: TextButton = New "TextButton" (spec)
+	if ring ~= false then
+		Kit.hover(button, ring)
+	end
 	return Kit.holder(name .. "Place", { button }), button
 end
 

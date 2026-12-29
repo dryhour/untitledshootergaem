@@ -11,6 +11,7 @@ local Networker = require(ReplicatedStorage.Packages.Networker)
 local Stage = require(script.Parent.Stage)
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Agents = require(Shared:WaitForChild("Agents")) :: any
 local Config = require(Shared:WaitForChild("CrateConfig")) :: any
 local Skins = require(Shared:WaitForChild("Skins")) :: any
 
@@ -45,7 +46,6 @@ local page: Frame? = nil
 local root: Frame
 local layer: Frame -- over the whole menu, its bar and the friends too: the lists of filters, a skin up close and the opening
 local shop: ScrollingFrame
-local find: TextBox -- in the window's header
 local inside: any, opener: any, guns: any, gun: any, filters: any
 local cards: { [string]: any } = {}
 local view = "shop" -- or "inside" a case, "open" (where they are opened), "guns" or one "gun"
@@ -57,9 +57,13 @@ local points, allowed = 0, true
 local mine = { -- their skins, as the server last said. SkinList and SkinPage look in here
 	counts = {} :: { [number]: number }, -- how many of each
 	slots = {} :: { [string]: { number } }, -- the ones they have for each gun, by Skins.slot
-	on = {} :: { [string]: number }, -- what is on, by the same
+	on = {} :: { [string]: number }, -- what is on, by the same, for the agent the locker shows
+	agent = Agents.Order[1] :: string, -- who that is
 	total = 0,
 }
+local everyone: { [string]: number } = {} -- what every agent has on who has nothing else for it
+local loadouts: { [string]: { [string]: number } } = {} -- and what each has instead, by id: 0 is no skin
+local known = false -- which agent the locker showed last
 local busy = false -- waiting for the server, or opening
 
 local function say(text: string)
@@ -80,8 +84,17 @@ local function retitle()
 	end
 end
 
-local function setSkins(skins: { [string]: number }?, on: { [string]: number })
-	mine.on = on
+-- What the locker's agent has on.
+local function wear()
+	mine.on = table.clone(everyone)
+	for slot, id in loadouts[mine.agent] or {} do
+		mine.on[slot] = if id ~= 0 then id else nil
+	end
+end
+
+local function setSkins(skins: { [string]: number }?, on: { [string]: number }, own: any)
+	everyone, loadouts = on, own or {}
+	wear()
 	if skins then
 		table.clear(mine.counts)
 		table.clear(mine.slots)
@@ -110,43 +123,67 @@ local function loadSkins()
 	if not equips then
 		return
 	end
-	local ok, skins, on = pcall(equips.fetch, equips, "ready")
+	local ok, skins, on, own, last = pcall(equips.fetch, equips, "ready")
 	if ok and skins then
-		setSkins(skins, on or {})
+		if not known then
+			known = true
+			mine.agent = if Agents.All[last] then last else mine.agent
+		end
+		setSkins(skins, on or {}, own)
+	end
+end
+
+-- Shows another agent in the locker, and has the server remember them.
+local function showAgent(id: string)
+	mine.agent, known = id, true
+	wear()
+	drawSkins()
+	retitle()
+	if Crates.equips then
+		Crates.equips:fire("agent", id)
 	end
 end
 
 local toggling = false
-local function toggleSkin(id: number)
+-- Puts a skin on the locker's agent, or takes it off; for `all`, puts it on everyone who can have it.
+local function toggleSkin(id: number, all: boolean?)
 	local equips = Crates.equips
 	if toggling or not equips then
 		return
 	end
 	toggling = true
-	local ok, on = pcall(equips.fetch, equips, "toggle", id)
+	local ok, on, own = pcall(equips.fetch, equips, if all then "everyone" else "toggle", id, if all then nil else mine.agent)
 	toggling = false
 	if ok and on then
-		setSkins(nil, on)
+		setSkins(nil, on, own)
 	else
 		say("COULDN'T DO THAT, TRY AGAIN")
 		loadSkins()
 	end
 end
 
+-- Whether everyone who can have it has it on.
 local function isOn(id: number): boolean
-	return mine.on[Skins.slot(id)] == id
+	local slot = Skins.slot(id)
+	for _, own in loadouts do
+		if own[slot] and own[slot] ~= id then
+			return false
+		end
+	end
+	return everyone[slot] == id
 end
 
--- Puts a skin on, if it isn't already. Returns whether it is on now.
+-- Puts a skin that just came out of a case on everyone who can have it, if it isn't already. Returns whether it is on now.
 local function equip(id: number): boolean
 	if not isOn(id) then
-		toggleSkin(id)
+		toggleSkin(id, true)
 	end
 	return isOn(id)
 end
 
--- Goes to one of the views: a case's inside, or a gun's skins, with which.
-local function go(to: string, what: any)
+-- Goes to one of the views: a case's inside, or a gun's skins, with which. `side`: from the right (1) or the left (-1), as
+-- the pages do, instead of from below.
+local function go(to: string, what: any, side: number?)
 	view = to
 	crateOpen = if to == "inside" then what else nil
 	slotOpen = if to == "gun" then what else nil
@@ -155,23 +192,25 @@ local function go(to: string, what: any)
 	opener.show(to == "open")
 	guns.show(to == "guns")
 	gun.show(slotOpen)
-	find.Visible = to == "guns" and page ~= nil and page.Visible
-	-- slides up into place
-	root.Position = UDim2.fromOffset(0, 18)
-	TweenService:Create(root, TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, 0) }):Play()
+	if side then
+		root.Position = UDim2.fromOffset(side * Stage.width * Stage.scale, 0)
+	else
+		root.Position = UDim2.fromOffset(0, 18)
+	end
+	TweenService:Create(root, if side then Stage.SLIDE else TweenInfo.new(0.25, Enum.EasingStyle.Quint), { Position = UDim2.fromOffset(0, 0) }):Play()
 	retitle()
 end
 
--- "shop" (the cases) or "skins" (the locker), once it is built.
-function Crates.tab(name: string)
+-- "shop" (the cases) or "skins" (the locker), once it is built. `side`: it comes from the other of the two, on that side.
+function Crates.tab(name: string, side: number?)
+	local from = if side ~= 0 then side else nil
 	if name == "skins" then
-		find.Text = ""
 		filters.search("")
 		filters.clear()
-		go("guns")
+		go("guns", nil, from)
 		task.spawn(loadSkins)
 	else
-		go("shop")
+		go("shop", nil, from)
 	end
 end
 
@@ -203,10 +242,10 @@ function Crates.title(): (string, string, (() -> ())?, any)
 		end
 		local name = if slotOpen == Skins.KNIFE_SLOT then "Knives" else Weapons.short(Skins.Weapons[tonumber(slotOpen)].Name)
 		return name, if count == 1 then "1 SKIN" else `{count} SKINS`, function()
+			filters.search("")
 			filters.clear()
-			find.Text = filters.words()
 			go("guns")
-		end, { crumb = "HOME / LOCKER" }
+		end, { crumb = `HOME / LOCKER / {string.upper(Agents.All[mine.agent].Name)}` }
 	elseif view == "guns" then
 		return "Locker", if mine.total == 1 then "1 SKIN" else `{mine.total} SKINS`
 	end
@@ -329,9 +368,6 @@ local function fit()
 	end
 	shop.Size = UDim2.fromOffset(at.width, at.height)
 	shop.CanvasSize = UDim2.fromOffset(if scrolls then (wide + gap) * count - gap else 0, 0)
-	find.TextSize = if small then 11 else 14
-	find.Position = UDim2.fromScale(0.5, 0.5)
-	find.Size = UDim2.new(0, if small then 180 else 360, 0, if small then 24 else 40)
 end
 
 -- Makes the page, hidden, in a gui of its own, and returns it: what is opened from it goes over the menu's top bar.
@@ -343,14 +379,7 @@ function Crates.build(): Frame
 	layer = Kit.holder("Layer", { ZIndex = 2, New "UIScale" {} })
 	local frame = Kit.holder("CratesPage", { Visible = false, root })
 
-	find = Kit.search("SEARCH YOUR SKINS", { AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, Parent = Stage.header.frame })
 	filters = SkinFilters.new({}, layer, drawSkins)
-	find:GetPropertyChangedSignal("Text"):Connect(function()
-		filters.search(find.Text)
-	end)
-	frame:GetPropertyChangedSignal("Visible"):Connect(function()
-		find.Visible = frame.Visible and view == "guns"
-	end)
 
 	shop = New "ScrollingFrame" { Name = "Cases", BackgroundTransparency = 1, ScrollBarThickness = 4, ScrollingDirection = Enum.ScrollingDirection.X, Parent = root }
 	for _, crate in Config.List do
@@ -378,9 +407,16 @@ function Crates.build(): Frame
 	opener = OpenPanel.new(function(crate)
 		open(Crates, crate)
 	end, toCases)
-	guns = SkinList.new(mine, function(slot)
-		go("gun", slot)
-	end, filters)
+	guns = SkinList.new(mine, {
+		layer = layer,
+		agent = showAgent,
+		open = function(slot)
+			go("gun", slot)
+		end,
+		none = function()
+			say("NO SKINS FOR THIS GUN YET")
+		end,
+	})
 	gun = SkinPage.new(mine, {
 		toggle = toggleSkin,
 		inspect = function(reward)

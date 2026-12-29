@@ -17,6 +17,7 @@ local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI
 local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
 local Layers = require(script.Parent.Parent.Menu:WaitForChild("Layers"))
 local New = require(script.Parent.Parent.New)
+local Parts = require(script.Parent.Parent.Parts)
 
 local Sidebar = {}
 
@@ -51,7 +52,14 @@ function Sidebar.new(gui: GuiObject, rail: GuiObject)
 	local corner, cross = Kit.close(28)
 	corner.Parent = header.frame
 	Button.animate(cross)
-	local body = Kit.panel({ Name = "Window", BackgroundColor3 = Color3.fromRGB(10, 11, 14), BackgroundTransparency = 0.03, content })
+	local body = New "Frame" {
+		Name = "Window",
+		Kit.black(),
+		Kit.dots(0.88),
+		New "Frame" { Name = "Side", Size = UDim2.new(0, 2, 1, 0), New "UIGradient" { Rotation = 90, Transparency = Parts.fade(0, 0, 0.5, 0.6, 1, 1) } },
+		content,
+	}
+	header.title.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
 	local panel = Kit.holder("Sidebar", {
 		Active = true,
 		Position = UDim2.fromScale(1, 0),

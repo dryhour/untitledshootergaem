@@ -29,8 +29,9 @@ function InviteCard.new(invite: any, small: boolean, accept: () -> (), decline: 
 		Name = "Invite",
 		Active = true,
 		Size = UDim2.new(1, 0, 0, high),
-		BackgroundColor3 = Parts.Black,
-		BackgroundTransparency = 0.03,
+		BackgroundTransparency = 0.02,
+		Kit.black(),
+		Kit.dots(),
 		head,
 		Kit.text(if small then 13 else 15, {
 			Name = "PlayerName",

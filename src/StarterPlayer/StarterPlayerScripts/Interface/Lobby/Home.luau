@@ -1,12 +1,10 @@
--- The home page: the modes, CASES and LOCKER on the left, how far you are to the next level under them, and you on the
--- right (MenuCharacter). Pages says what the buttons open.
+-- The home page: the modes, CASES and LOCKER on the left, and you on the right (MenuCharacter). Pages says what the buttons open.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CrateConfig = require(Shared:WaitForChild("CrateConfig")) :: any
 local MapViews = require(Shared:WaitForChild("MapViews")) :: any
 local components = script.Parent.Parent:WaitForChild("Components")
-local Parts = require(components:WaitForChild("Parts")) :: any
 local menu = components:WaitForChild("Menu")
 local Kit = require(menu:WaitForChild("Kit")) :: any
 local Pictures = require(menu:WaitForChild("Pictures")) :: any
@@ -15,7 +13,7 @@ local Stage = require(script.Parent.Stage)
 
 local GAP = 14
 local SHARE = 0.33 -- of the screen's width: the buttons, all together
-local WIDE, SHAPE = 620, 1.12 -- and at most, and how high they are for that
+local WIDE, SHAPE = 620, 1.04 -- and at most, and how high they are for that
 
 local Home = {
 	onOpen = nil :: ((string, string?) -> ())?, -- a page, and the mode for PLAY's
@@ -23,7 +21,6 @@ local Home = {
 
 local page: Frame? = nil
 local locker: any
-local progress: any, badge: TextLabel, toNext: TextLabel
 
 function Home.build(): Frame
 	if page then
@@ -53,14 +50,6 @@ function Home.build(): Frame
 	local cases = tile({ id = "CasesButton", name = "CASES", note = string.upper(newest.Name), noteColor = Color3.fromRGB(217, 184, 255), picture = Pictures.Case, color = Color3.fromRGB(89, 64, 110) }, "cases")
 	locker = tile({ id = "LockerButton", name = "LOCKER", note = "", picture = Pictures.Locker, color = Color3.fromRGB(78, 85, 97) }, "locker")
 
-	-- the level
-	local square
-	square, badge = Kit.square(36, "1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.5, 0) })
-	badge.TextSize = 15
-	toNext = Kit.text(14, { Name = "ToNext", Position = UDim2.new(0, 68, 0.5, -18), Size = UDim2.new(1, -88, 0, 18) })
-	progress = Kit.bar({ Position = UDim2.new(0, 68, 0.5, 9), Size = UDim2.new(1, -88, 0, 4) })
-	local level = Kit.panel({ Name = "Level", Parent = frame, square, toNext, progress.frame })
-
 	Stage.arranged(function()
 		local small = Stage.small
 		local x = if small then 16 else Stage.inside.x
@@ -69,8 +58,8 @@ function Home.build(): Frame
 		local room = Stage.height - Stage.top - (if small then 14 else 44)
 		local all = math.floor(math.min(wide * SHAPE, room))
 		local y = Stage.top + math.floor((room - all) / 2) -- in the middle, up and down
-		local high = all - gap * (if small then 2 else 3)
-		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.41, 0.215, 0.295 } -- (the rest is the level's)
+		local high = all - gap * 2
+		local shares = if small then { 0.46, 0.23, 0.31 } else { 0.45, 0.235, 0.315 }
 		local rows = {}
 		for index, share in shares do
 			rows[index] = math.floor(high * share)
@@ -90,9 +79,6 @@ function Home.build(): Frame
 			tile.frame.Position = UDim2.fromOffset(if index == 1 then x else x + first + gap, y)
 			tile.fit(Vector2.new(if index == 1 then first else wide - gap - first, rows[3]), if small then 13 else 24, small)
 		end
-		y += rows[3] + gap
-		level.Visible = not small
-		level.Position, level.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(wide, high - rows[1] - rows[2] - rows[3])
 
 		-- you, in the middle of what is left
 		Stage.free = Rect.new(x + wide, Stage.bar, Stage.width - Stage.side, Stage.height - (if small then 14 else 46))
@@ -105,12 +91,6 @@ function Home.skins(count: number)
 	if locker then
 		locker.note.Text = if count == 1 then "1 SKIN" else `{count} SKINS`
 	end
-end
-
-function Home.level(level: number, xp: number, most: number, words: (number) -> string)
-	badge.Text = tostring(level)
-	toNext.Text = `{words(math.max(most - xp, 0))} XP TO LEVEL {level + 1}`
-	progress.set(xp / math.max(most, 1))
 end
 
 return Home
