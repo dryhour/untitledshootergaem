@@ -1,0 +1,349 @@
+# What was changed in the lobby place for the rank badges and RANKED = coming soon (2026-12-28), on top of the ranked
+# scripts that are only in Studio. New script: Interface/Components/Menu/RankBadges. RankedSoon in MenuConfig opens ranked.
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.Emblem
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.Emblem
+@@ -1,5 +1,4 @@
+--- A rank's emblem. Until there are pictures for them (`image` in Shared/Ranks.List) it is a placeholder: a diamond in the
+--- rank's colour with its first letters, and a mark for each division they are through.
++-- A rank's emblem (RankBadges). For someone without a rank it is a grey diamond with a question mark.
+ --   Emblem.new(spec) -> { frame, set(place) }: `place` is what Ranks.at gives, or nil for someone without a rank. It fills
+ --   what `spec` makes it, and wants to be square.
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+@@ -8,6 +7,7 @@
+ local New = require(script.Parent.Parent.New)
+ local Parts = require(script.Parent.Parent.Parts)
+ local Kit = require(script.Parent.Kit)
++local RankBadges = require(script.Parent.RankBadges)
+ 
+ local scale = UDim2.fromScale
+ local MIDDLE = Vector2.new(0.5, 0.5)
+@@ -42,7 +42,7 @@
+ 		marks[index] = New "Frame" { Name = "Mark", AnchorPoint = MIDDLE, Position = scale((index - 1) / (Ranks.DIVISIONS - 1), 0.5), Size = scale(0.7, 0.7), SizeConstraint = Enum.SizeConstraint.RelativeYY, Rotation = 45, Parent = pips }
+ 	end
+ 	local drawn = Kit.holder("Drawn", { Size = scale(1, 1), back, face, text, pips })
+-	local picture = New "ImageLabel" { Name = "Picture", ScaleType = Enum.ScaleType.Fit, Size = scale(1, 1), Visible = false }
++	local picture = New "ImageLabel" { Name = "Picture", ScaleType = Enum.ScaleType.Fit, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1.2, 1.2), Visible = false } -- (there is room round a badge)
+ 	table.insert(spec, drawn)
+ 	table.insert(spec, picture)
+ 	local emblem = { frame = Kit.holder("Emblem", spec) }
+@@ -49,8 +49,10 @@
+ 
+ 	function emblem.set(place: any)
+ 		local color = if place then place.color else NONE
+-		local image = if place then Ranks.List[place.index].image else ""
+-		picture.Image, picture.Visible, drawn.Visible = image, image ~= "", image == ""
++		picture.Visible, drawn.Visible = place ~= nil, place == nil
++		if place then
++			RankBadges.show(picture, place.index, place.division)
++		end
+ 		back.BackgroundColor3 = color:Lerp(Kit.Night, 0.72)
+ 		rim.Color, inner.Color = color, Parts.White
+ 		shine.Color = ColorSequence.new(color:Lerp(Parts.White, 0.18), color:Lerp(Kit.Night, 0.55))
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Home
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Home
+@@ -5,6 +5,7 @@
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local CrateConfig = require(Shared:WaitForChild("CrateConfig")) :: any
+ local MapViews = require(Shared:WaitForChild("MapViews")) :: any
++local Config = require(Shared:WaitForChild("MenuConfig")) :: any
+ local components = script.Parent.Parent:WaitForChild("Components")
+ local Parts = require(components:WaitForChild("Parts")) :: any
+ local menu = components:WaitForChild("Menu")
+@@ -45,7 +46,7 @@
+ 	local play = tile({ id = "PlayButton", name = "PLAY", picture = MapViews.image("Oilrig") }, "play", "match")
+ 	play.pick(true)
+ 	local modes = {
+-		tile({ id = "RankedButton", name = "RANKED", picture = MapViews.image("Nuked Town") }, "play", "ranked"),
++		tile({ id = "RankedButton", name = "RANKED", note = if Config.RankedSoon then "COMING SOON" else nil, picture = MapViews.image("Nuked Town") }, "play", "ranked"),
+ 		tile({ id = "PracticeButton", name = "DEATHMATCH", picture = MapViews.image("La Vida") }, "play", "practice"),
+ 		tile({ id = "DuelButton", name = "1V1", picture = Pictures.Duel }, "play", "duel"),
+ 	}
+--- a/ReplicatedStorage.Shared.MenuConfig
++++ b/ReplicatedStorage.Shared.MenuConfig
+@@ -8,6 +8,7 @@
+ 	GamePlaceId = 105595112353407, -- the place the matches are played in
+ 
+ 	MinPlayers = 2, -- a match starts when this many are queued
++	RankedSoon = true, -- RANKED says it is coming soon: its page can be looked at, but nobody can queue. false opens it
+ 	RankedMin = 6, -- and a ranked one: 3v3 at least
+ 	RankedWait = 20, -- seconds it then waits for more; bots take the places that are left
+ 	MaxPlayers = 10,
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Play
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Play
+@@ -25,7 +25,7 @@
+ 
+ local MODES = {
+ 	{ id = "match", name = "MATCH", line = "5v5. Plant the spike or stop it.", picture = MapViews.image("Oilrig") },
+-	{ id = "ranked", name = "RANKED", line = "Climb the ranks & Reach the leaderboard.", picture = MapViews.image("Nuked Town") },
++	{ id = "ranked", name = "RANKED", line = if Config.RankedSoon then "Coming soon. See the ranks you can climb." else "Climb the ranks & Reach the leaderboard.", picture = MapViews.image("Nuked Town") },
+ 	{ id = "practice", name = "DEATHMATCH", line = "Everyone for themselves. Most kills wins.", picture = MapViews.image("La Vida") },
+ 	{ id = "duel", name = "1V1", line = "Gun game. Every kill hands you the next gun.", picture = Pictures.DuelWide },
+ }
+@@ -106,14 +106,15 @@
+ 		pip.BackgroundTransparency = if index <= Queue.count then 0 else 0.84
+ 	end
+ 	local mine = Social.now.leader == nil or Social.now.leader == Players.LocalPlayer.UserId
+-	find.label.Text = if not mine then "LEADER STARTS IT" elseif chosen == "practice" then "PLAY" else "FIND MATCH"
+-	find.label.TextSize = if Stage.small then 17 elseif mine then 28 else 20
+-	find.button.BackgroundTransparency = if mine then 0 else 0.35
+ 	local ranked = chosen == "ranked"
+-	mapsTitle.Text = if ranked then Rank.season() else "MAPS IN THIS MODE"
++	local soon = ranked and Config.RankedSoon == true
++	find.label.Text = if soon then "COMING SOON" elseif not mine then "LEADER STARTS IT" elseif chosen == "practice" then "PLAY" else "FIND MATCH"
++	find.label.TextSize = if Stage.small then 17 elseif mine then 28 else 20
++	find.button.BackgroundTransparency = if mine and not soon then 0 else 0.35
++	mapsTitle.Text = if soon then "RANKED IS COMING SOON" elseif ranked then Rank.season() else "MAPS IN THIS MODE"
+ 	maps.Visible, strip.frame.Visible = not ranked, ranked
+ 	local place = Rank.place()
+-	strip.set(Rank.now, place, if place then Rank.points(place) else nil)
++	strip.set(Rank.now, place, if place then Rank.points(place) else nil, soon)
+ 	rule.Text = if queued ~= "ranked"
+ 		then `STARTS WITH {Config.MinPlayers} OR MORE`
+ 		elseif Queue.starts then `STARTS IN {math.max(math.ceil(Queue.starts - os.clock()), 0)}, BOTS FILL THE REST`
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Queue
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Queue
+@@ -5,6 +5,7 @@
+ 
+ local Networker = require(ReplicatedStorage.Packages.Networker)
+ local Audio = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Audio"))
++local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MenuConfig")) :: any
+ 
+ local MatchFound = require(script.Parent.MatchFound)
+ local Stage = require(script.Parent.Stage)
+@@ -45,6 +46,10 @@
+ 
+ -- Joins the queue for a mode, or leaves it: the server does the one or the other, whichever we aren't.
+ function Queue.press(mode: string)
++	if mode == "ranked" and Config.RankedSoon then
++		Stage.news("RANKED IS COMING SOON", 3)
++		return
++	end
+ 	if Queue.networker then
+ 		Queue.networker:fire(ASKS[mode])
+ 	end
+--- a/ServerScriptService.Services.QueueService
++++ b/ServerScriptService.Services.QueueService
+@@ -525,6 +525,10 @@
+ end
+ 
+ function QueueService.ranked(self, player: Player)
++	if Config.RankedSoon then
++		say(self, player, "Ranked is coming soon")
++		return
++	end
+ 	five(self, player, "ranked")
+ end
+ 
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Rank
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Rank
+@@ -4,6 +4,7 @@
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
+ local Networker = require(ReplicatedStorage.Packages.Networker)
++local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MenuConfig")) :: any
+ local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks")) :: any
+ 
+ local TRIES = 4
+@@ -50,7 +51,7 @@
+ 
+ -- "SEASON 1 ENDS IN 12 DAYS"
+ function Rank.season(): string
+-	if not Rank.now then
++	if not Rank.now or Config.RankedSoon then
+ 		return "RANKED"
+ 	end
+ 	local left = math.max(Rank.now.left - (os.clock() - at), 0)
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankStrip
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.RankStrip
+@@ -65,8 +65,15 @@
+ 		open.frame.Size = offset(button, if small then 30 else 52)
+ 	end
+ 
+-	-- `now`: Rank.now; `place`: the rank, if they have one; `words`: how many points that is
+-	function strip.set(now: any, place: any, words: string?)
++	-- `now`: Rank.now; `place`: the rank, if they have one; `words`: how many points that is. `soon`: ranked isn't open yet
++	function strip.set(now: any, place: any, words: string?, soon: boolean?)
++		open.label.Text = if soon then "VIEW RANKS" else "LEADERBOARD"
++		if soon then
++			emblem.set(Ranks.at(Ranks.TOP))
++			name.Text, points.Text = "COPPER TO ELITE", ""
++			bar.frame.Visible, pips.frame.Visible = false, false
++			return
++		end
+ 		emblem.set(place)
+ 		bar.frame.Visible, pips.frame.Visible = place ~= nil, place == nil
+ 		if place then
+--- a/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Ranked
++++ b/StarterPlayer.StarterPlayerScripts.Interface.Lobby.Ranked
+@@ -1,8 +1,9 @@
+--- The ranked page, opened from PLAY: your rank on the left, and on the right the leaderboard or your past seasons.
++-- The ranked page, opened from PLAY: all the ranks, or your rank on the left and the leaderboard or your past seasons on the right.
+ -- Ranked.title() is what the window says (Stage.window), Ranked.open() asks for the leaderboard again.
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
++local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MenuConfig")) :: any
+ local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks")) :: any
+ local components = script.Parent.Parent:WaitForChild("Components")
+ local New = require(components:WaitForChild("New")) :: any
+@@ -10,6 +11,7 @@
+ local menu = components:WaitForChild("Menu")
+ local Emblem = require(menu:WaitForChild("Emblem")) :: any
+ local Kit = require(menu:WaitForChild("Kit")) :: any
++local RankBadges = require(menu:WaitForChild("RankBadges")) :: any
+ local RankStrip = require(menu:WaitForChild("RankStrip")) :: any
+ local Tabs = require(menu:WaitForChild("Tabs")) :: any
+ local Rank = require(script.Parent.Rank)
+@@ -19,6 +21,8 @@
+ local LEFT, RIGHT, CENTRE = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+ local SHARE, SMALL_SHARE = 0.34, 0.36 -- of the window's width, for your rank; and on a phone
+ 
++local BOARD, NAME = Color3.fromRGB(58, 63, 69), Color3.fromRGB(201, 203, 206) -- all the ranks: what is behind them, and their names
++
+ local player = Players.LocalPlayer
+ 
+ local Ranked = {
+@@ -27,7 +31,8 @@
+ 
+ local page: Frame? = nil
+ local tabs: any
+-local shown = "board"
++local shown = "ranks"
++local every: any, own: Frame -- all the ranks, and your rank (which makes room for them)
+ local board: { any }? = nil
+ local asking, failed = false, false
+ local list: ScrollingFrame, message: TextLabel, columns: Frame
+@@ -118,6 +123,53 @@
+ 	emblemIn(row, on[3], best, face)
+ end
+ 
++-- All the ranks on one board: a column for each, from 3 down to 1, and the ones without divisions in the middle row. The
++-- name of yours is white.
++local function newEvery()
++	local inside = Kit.holder("Inside", { Position = scale(0.01, 0.02), Size = scale(0.98, 0.96) })
++	local frame = New "Frame" { Name = "Every", BackgroundColor3 = BOARD, BackgroundTransparency = 0.06, inside }
++	local cells = {}
++	for index, rank in Ranks.List do
++		local divided = index <= RankBadges.DIVIDED
++		for row = if divided then 1 else 2, if divided then Ranks.DIVISIONS else 2 do
++			local division = if divided then Ranks.DIVISIONS + 1 - row else nil
++			local picture = New "ImageLabel" { Name = "Badge", ScaleType = Enum.ScaleType.Fit, Size = scale(1, 0.86) }
++			RankBadges.show(picture, index, division)
++			local label = Kit.text(20, {
++				Name = "Name",
++				Text = string.upper(rank.name) .. (if division then ` {division}` else ""),
++				TextXAlignment = CENTRE,
++				TextYAlignment = Enum.TextYAlignment.Top,
++				TextWrapped = true,
++				Position = scale(0.04, 0.84),
++				Size = scale(0.92, 0.16),
++			})
++			Kit.holder(label.Text, {
++				Position = scale((index - 1) / #Ranks.List, (row - 1) / Ranks.DIVISIONS),
++				Size = scale(1 / #Ranks.List, 1 / Ranks.DIVISIONS),
++				Parent = inside,
++				picture,
++				label,
++			})
++			table.insert(cells, { label = label, index = index, division = division })
++		end
++	end
++	local all = { frame = frame }
++	function all.fit(small: boolean)
++		for _, cell in cells do
++			cell.label.TextSize = if small then 10 else 20
++		end
++	end
++	function all.set(place: any)
++		for _, cell in cells do
++			local mine = place ~= nil and place.index == cell.index and (cell.division == nil or cell.division == place.division)
++			cell.label.TextColor3 = if mine then Parts.White else NAME
++		end
++	end
++	all.set(nil)
++	return all
++end
++
+ function drawList()
+ 	for _, item in list:GetChildren() do
+ 		if item:IsA("Frame") then
+@@ -125,6 +177,11 @@
+ 		end
+ 	end
+ 	columns:ClearAllChildren()
++	every.frame.Visible, list.Visible, own.Visible = shown == "ranks", shown ~= "ranks", shown ~= "ranks"
++	if shown == "ranks" then
++		message.Visible, columns.Visible = false, false
++		return
++	end
+ 	for _, column in COLUMNS[shown] do
+ 		cell(column, if Stage.small then 9 else 13, column.words, Kit.Soft).Parent = columns
+ 	end
+@@ -227,7 +284,7 @@
+ 	function mine.set()
+ 		local now, place = Rank.now, Rank.place()
+ 		season.Text = Rank.season()
+-		emblem.set(place)
++		emblem.set(place or (if Config.RankedSoon then Ranks.at(Ranks.TOP) else nil))
+ 		bar.frame.Visible, pips.frame.Visible = place ~= nil, place == nil
+ 		if place then
+ 			name.Text, name.TextColor3 = place.text, place.color
+@@ -238,8 +295,10 @@
+ 			bar.set(place.part)
+ 		else
+ 			local played = if now then now.placements else {}
+-			name.Text, name.TextColor3 = "PLACEMENTS", Parts.White
+-			points.Text, after.Text = `{#played} OF {Ranks.PLACEMENTS} PLAYED`, "YOUR RANK COMES AFTER THEM"
++			local soon = Config.RankedSoon == true
++			pips.frame.Visible = not soon
++			name.Text, name.TextColor3 = if soon then "COMING SOON" else "PLACEMENTS", Parts.White
++			points.Text, after.Text = if soon then "" else `{#played} OF {Ranks.PLACEMENTS} PLAYED`, if soon then "" else "YOUR RANK COMES AFTER THEM"
+ 			pips.set(played)
+ 		end
+ 		local wins, losses = if now then now.wins else 0, if now then now.losses else 0
+@@ -276,7 +335,7 @@
+ 	}
+ 	message = Kit.text(18, { Name = "Message", TextColor3 = Kit.Soft, TextXAlignment = CENTRE, TextWrapped = true })
+ 	columns = Kit.holder("Columns", {})
+-	tabs = Tabs.new({ { "board", "LEADERBOARD" }, { "seasons", "PAST SEASONS" } }, function(id: string)
++	tabs = Tabs.new({ { "ranks", "ALL RANKS" }, { "board", "LEADERBOARD" }, { "seasons", "PAST SEASONS" } }, function(id: string)
+ 		shown = id
+ 		tabs.select(id)
+ 		list.CanvasPosition = Vector2.zero
+@@ -283,8 +342,9 @@
+ 		drawList()
+ 	end)
+ 	tabs.select(shown)
++	every, own = newEvery(), mine.frame
+ 	local zoom = New "UIScale" {}
+-	local root = Kit.holder("Root", { zoom, mine.frame, columns, list, message })
++	local root = Kit.holder("Root", { zoom, mine.frame, every, columns, list, message })
+ 	local frame = Kit.holder("RankedPage", { Visible = false, root })
+ 	page = frame
+ 	Stage.arranged(function()
+@@ -298,6 +358,8 @@
+ 		local wide, line = inside.width - x, if small then 14 else 24
+ 		columns.Position, columns.Size = offset(x, top), offset(wide - 12, line)
+ 		list.Position, list.Size = offset(x, top + line + 4), offset(wide, high - line - 4)
++		every.frame.Position, every.frame.Size = offset(0, top), offset(inside.width, high)
++		every.fit(small)
+ 		message.Position, message.Size = offset(x + wide * 0.1, top), offset(wide * 0.8, high)
+ 		message.TextSize = if small then 12 else 18
+ 		drawList()
+@@ -304,6 +366,7 @@
+ 	end)
+ 	Rank.listen(function()
+ 		mine.set()
++		every.set(Rank.place())
+ 		if shown == "seasons" then
+ 			drawList()
+ 		end
+@@ -321,7 +384,7 @@
+ end
+ 
+ function Ranked.title(): (string, string?, any, any)
+-	return "Ranked", nil, Ranked.onBack, { tabs = tabs, crumb = "HOME / PLAY / RANKED" }
++	return "Ranked", if Config.RankedSoon then "COMING SOON" else nil, Ranked.onBack, { tabs = tabs, crumb = "HOME / PLAY / RANKED" }
+ end
+ 
+ function Ranked.open()
