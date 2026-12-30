@@ -72,7 +72,7 @@ Both have the M4's receiver with a carry handle that is part of it (`m4.receiver
 | Test wrap in Blender | face whole on the receiver, both sides | the same, and a second whole face on the stock |
 | Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
 
-Studio's picture area was in use by another session, so these two were drawn from measurements alone, which fill in hollows. The ejection port, the trigger guard's opening, the carry handle's window and the front sight's window are therefore my reading (after the M4's photos), to be compared with the old guns by eye.
+Studio's picture area was in use by another session, so these two were drawn from measurements alone, which fill in hollows. Compared by eye in Studio since, on the left side: the carry handles' windows were too short and square and have been redrawn (below). The right side with the ejection port is still to be compared.
 
 ## The five rifles in Studio (uploaded 2026-12-30 with the user's OK)
 
@@ -86,3 +86,6 @@ Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model
 | Different meshes for the five guns | 22 |
 | The game's GunBuilder, old against new, irons, default and each attachment | 11 of 11 fittings each: same number of parts, sliding parts and magazine, same attachment points (difference 0.0000) |
 | Not tested | hands and reloads in play |
+| Pictures, left side: old and new, one wrap (Ion Circuit), usual sight, bolt back and magazine out | `previews/five_rifles_studio.jpg`, `previews/five_rifles_wrap_sight_moved.jpg` |
+
+**Mended after those pictures, in Blender and `out/` only (the uploaded copies still have the faults; a new upload needs the user's OK):** both carry handles have the old guns' long round-ended window; the older receiver has the lug round its front pin; the magazine well's lip has no bevel any more, since it was thinner than a pixel and is the likely cause of a dashed line there. Now: M4 5,856, C8 5,948, Police 5,940, XR177 5,538, M-16-A1 4,678 triangles; aiming lines free up to the front post, magazines slide out clear. Not looked at yet in Studio: the right side, close-ups, other wraps.
