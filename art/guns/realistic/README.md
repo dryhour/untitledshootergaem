@@ -108,6 +108,24 @@ Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model
 
 A pistol's wrap picture covers .95 studs (rifles 2.19), so that a face fits the grip. The slide is solid but for the port and the muzzle, so the overlap check always names the parts inside it. Left out on purpose: two odd shards on the old gun's left grip and by its safety; the grip screws and the plunger tube are there instead.
 
-## Next: Forge Tac SCAR L and SCAR H
+## Forge Tac SCAR L and SCAR H (Blender only, nothing of them in Studio yet)
 
-Measured (`data/Forge_Tac_SCAR_L.npz`, `_H.npz`), not modelled. Eight parts are shared; the H's Part, Constant and Bolt look like the L's made about 5 to 7% smaller. Before modelling, photograph the old ones in Studio: the measurements fill in hollows, so the ejection port, the trigger guard, the slot of the charging handle and the vents cannot be seen in them.
+`scar.py` builds fifteen parts for the two (`out/scar.blend`, `out/scar.fbx`). Drawn once, in the L's place, off Studio photos and measurements; the H's body, bolt and rails are the same drawings pulled to where the old H had them (HX, HC, HY). The H's Stock End is the L's mesh at the H's size, as in the old guns. The L's magazine is the M4's.
+
+| Check | SCAR L | SCAR H |
+|---|---|---|
+| Triangles, limit 6,000 | 5,584 | 5,546 |
+| Box and place of each part | the old ones, but the round barrel is .017 wider | the same |
+| Outline shared, side / top / end | 94.3 / 91.6 / 92.8% | 94.0 / 89.9 / 90.1% |
+| Bolt with its handle | its own mesh, goes back .458 studs along its slot | .443 studs |
+| Magazine | its own mesh, touches nothing after .70 studs | after .28 studs |
+| Aiming line through the irons | clear | clear |
+| UVs | nothing stretched by over 15% | the same |
+| Test wrap in Blender | whole face over the magazine well on both sides; the bolt catch crosses one eye on the left, the release button one on the right | not pictured |
+| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
+
+With the bolt back, the two front vents show the body's own colour instead of black. The H's magazine is as wide as its receiver, so its receiver is widened round the magazine, and the magazine's lips are narrower than the old ones so that they stay behind the bolt.
+
+## The rifles in Studio, second round of pictures (2026-12-30)
+
+`previews/rifles_right_studio.jpg` (old left, new right, from the right side) and `previews/five_rifles_five_wraps.jpg` (Green Camo, Jade Scales, Crimson Circuit, Molten Lava, White Arctic; both sides). The wraps were put on by hand as MaterialVariants, not by SkinLook. Faults found and mended in Blender and `out/`, so **not yet in the uploaded meshes**: the selector pin over the grip was buried on the M4, C8 and Police M4 (the receiver was fitted .0045 off to the side), and the back of the XR177's and M-16-A1's carry handle had a bump. Triangles now: XR177 5,506, M-16-A1 4,646, others as before.

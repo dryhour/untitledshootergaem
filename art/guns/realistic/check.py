@@ -5,7 +5,7 @@ from scipy import ndimage as nd
 H=os.path.dirname(os.path.abspath(__file__)); key=sys.argv[1]; d=np.load(f'{H}/data/{key}.npz'); m=np.load(sys.argv[2]); g=[g for g in json.load(open(H+'/data/inventory.json')) if re.sub(r'[^A-Za-z0-9]+','_',g['gun'])==key][0]; parts=[p for p in g['parts'] if p['c']=='MeshPart']; S=200; lo=np.array([-8,-3,-2]); tot=0
 A=[None]*3; Bt=[None]*3
 for i,p in enumerate(parts):
-    n=p['n']; 
+    n=p['n'] if p['n'] not in [q['n'] for q in parts[:i]] else p['n']+' 2'
     if n+'|v' not in m: print(n,'IS MISSING'); continue
     v,f=m[n+'|v'],m[n+'|f']; tot+=len(f); c,s=np.array(p['cf'][:3]),np.array(p['s']); nl,nh=v.min(0),v.max(0); e=np.abs(np.r_[nl-(c-s/2),nh-(c+s/2)]).max(); r=[]
     for q,(a,b,k) in enumerate(((0,1,'+z'),(0,2,'+y'),(2,1,'+x'))):

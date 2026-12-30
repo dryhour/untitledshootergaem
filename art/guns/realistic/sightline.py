@@ -1,6 +1,6 @@
 """blender -b -P sightline.py -- <blend> : looks along the irons as the game does (GunModels' Irons, as shares of the gun's box) and names every part the line goes through. The front post itself may be touched."""
 import bpy,sys,os,re,json; from mathutils import Vector as V; from mathutils.bvhtree import BVHTree
-a=sys.argv[sys.argv.index('--')+1:]; H=os.path.dirname(os.path.abspath(__file__)); G={'m4':'Klobb M4-A1 TACTICAL','c8':'C8-Tactical','police':'Klobb POLICE M4-A1','xr177':'Klobb XR177','m16':'Klobb M-16-A1','m1911':'Klobb M1911','px9109':'Hawk & Little PX9109L','aceshot':'AceShot .45'}
+a=sys.argv[sys.argv.index('--')+1:]; H=os.path.dirname(os.path.abspath(__file__)); G={'m4':'Klobb M4-A1 TACTICAL','c8':'C8-Tactical','police':'Klobb POLICE M4-A1','xr177':'Klobb XR177','m16':'Klobb M-16-A1','m1911':'Klobb M1911','px9109':'Hawk & Little PX9109L','aceshot':'AceShot .45','scarl':'Forge Tac SCAR L','scarh':'Forge Tac SCAR H'}
 src=open(H+'/../../../src/ReplicatedStorage/Shared/GunModels.luau').read(); inv={g['gun']:g for g in json.load(open(H+'/data/inventory.json'))}
 for f in a:
     k=os.path.basename(f)[:-6]; n=G[k]; m=re.search(r'\["'+re.escape(n)+r'"\] = \{.*?Irons = \{ \{ ([\d.]+), ([\d.]+) \}, \{ ([\d.]+), ([\d.]+) \} \}',src); ps=[p for p in inv[n]['parts'] if p['c']=='MeshPart']

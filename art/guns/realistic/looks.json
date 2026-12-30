@@ -350,5 +350,105 @@
    "Gun Bright Steel",
    "a3a2a5"
   ]
+ },
+ "scarl": {
+  "MeshPart": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "MeshPart 2": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Front Sight": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Grip": [
+   "Gun Grip",
+   "bc9b5d"
+  ],
+  "Bolt": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Stock End": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Part": [
+   "Gun Polymer",
+   "a0844f"
+  ],
+  "Barrel": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Release Rig": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Constant": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Catch Rig": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "30rd 5.56x45 NATO STD Magazine": [
+   "Gun Polymer",
+   "c7ac78"
+  ]
+ },
+ "scarh": {
+  "Release Rig": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Catch Rig": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Grip": [
+   "Gun Grip",
+   "bc9b5d"
+  ],
+  "Constant": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Stock End": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Front Sight": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Barrel": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Part": [
+   "Gun Polymer",
+   "c7ac78"
+  ],
+  "Bolt": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Magazine": [
+   "Gun Polymer",
+   "d3be96"
+  ],
+  "Back Sight": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Sight 2": [
+   "Gun Steel",
+   "1b2a35"
+  ]
  }
 }
