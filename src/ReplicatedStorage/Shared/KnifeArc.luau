@@ -1,6 +1,7 @@
 -- The cut a knife leaves in the air (this client only): a thin pale crescent along the way the blade goes, a
 -- little past its tip, which runs after the blade and is gone at once. The same for your own swings and other people's, off
--- the places in KnifeSwing. And the bright line across whoever it hits.
+-- the places in KnifeSwing, except that your own keeps to the tip itself where it is known. And the bright line across
+-- whoever it hits.
 local RunService = game:GetService("RunService")
 
 local KnifeSwing = require(script.Parent:WaitForChild("KnifeSwing"))
@@ -8,6 +9,7 @@ local KnifeSwing = require(script.Parent:WaitForChild("KnifeSwing"))
 local TIP = 0.72 -- studs from the hand to the tip of a blade, about
 local PAST = 0.75 -- and how far past it the crescent goes
 local TAIL = 0.09 -- seconds its end is behind its head
+local TRAIL = 0.11 -- how much of the tip's way there is to see behind it, when it follows that
 local FADE = 0.13 -- seconds it takes to go, once it is all there
 local KEYS = 10 -- places along each ribbon with their own see-throughness, besides its start
 local CUT_LONG, CUT_TIME = 2.6, 0.05 -- the line across someone: studs (as long as the cut on a wall: EffectsController), and seconds to get to its end
@@ -32,6 +34,8 @@ type Arc = {
 	map: ((Vector3) -> Vector3)?,
 	width: number,
 	bold: number, -- how much more than usual its colour shows
+	tip: (() -> Vector3?)?, -- where the tip of the blade is now, in the frame's space: it goes along behind that instead
+	trail: { { at: number, place: Vector3 } }, -- where that was
 }
 
 local free: { Set } = {}
@@ -131,6 +135,42 @@ local function draw(arc: Arc, frame: CFrame, head: number, tail: number, left: n
 	show(set, true)
 end
 
+-- The one that keeps to the tip of the blade: from where that was TRAIL ago to where it is now, so it is gone once that stops.
+local function follow(arc: Arc, frame: CFrame, time: number, long: number)
+	local trail = arc.trail
+	local place = (arc.tip :: any)()
+	if place then
+		table.insert(trail, { at = time, place = place })
+	end
+	while #trail > 1 and trail[2].at <= time - TRAIL do
+		table.remove(trail, 1)
+	end
+	if #trail > 1 and trail[1].at < time - TRAIL then
+		local from, to = trail[1], trail[2]
+		trail[1] = { at = time - TRAIL, place = from.place:Lerp(to.place, (time - TRAIL - from.at) / (to.at - from.at)) }
+	end
+	local whole = 0
+	for i = 2, #trail do
+		whole += (trail[i].place - trail[i - 1].place).Magnitude
+	end
+	if whole < 0.05 then
+		show(arc.set, false)
+		return
+	end
+	local middle, left = trail[1].place, whole / 2 -- halfway along it
+	for i = 2, #trail do
+		local from, to = trail[i - 1].place, trail[i].place
+		local step = (to - from).Magnitude
+		if step >= left then
+			middle = from:Lerp(to, left / math.max(step, 0.001))
+			break
+		end
+		left -= step
+	end
+	arc.points = { trail[1].place, middle, trail[#trail].place }
+	draw(arc, frame, 1.1, 0, 1 - math.clamp((time - long) / FADE, 0, 1))
+end
+
 local function release(index: number)
 	local arc = table.remove(busy, index) :: Arc
 	show(arc.set, false)
@@ -146,6 +186,8 @@ local function step()
 		local frame = arc.frame()
 		if not frame or time >= long + math.max(TAIL, FADE) then
 			release(index)
+		elseif time > 0 and arc.tip then
+			follow(arc, frame, time, long)
 		elseif time > 0 then
 			-- its head goes a little past the end, where it is soft
 			draw(arc, frame, math.clamp(time / long, 0, 1) * 1.1, math.clamp((time - TAIL) / long, 0, 1), 1 - math.clamp((time - long) / FADE, 0, 1))
@@ -157,12 +199,12 @@ local function step()
 	end
 end
 
-local function add(points: { Vector3 }, starts: number, lands: number, width: number, color: Color3?, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?)
+local function add(points: { Vector3 }, starts: number, lands: number, width: number, color: Color3?, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?, tip: (() -> Vector3?)?)
 	local set = table.remove(free) or newSet()
 	for i, beam in set.whole do
 		beam.Color = ColorSequence.new(color or LAYERS[i][3])
 	end
-	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 6 else 1 })
+	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 6 else 1, tip = tip, trail = {} })
 	if not bound then
 		bound = true
 		RunService:BindToRenderStep("KnifeArc", Enum.RenderPriority.Camera.Value + 4, step) -- (after the view has moved with the swing)
@@ -182,7 +224,8 @@ local function shape(name: string, which: number): ({ Vector3 }, number, number,
 	end
 	local cut, stab = style.Cut, KnifeSwing.mark(name, which) == "Stab"
 	if cut then
-		return cut.ways[which] or cut.ways[1], cut.from, cut.to, stab
+		local times = cut.times[which] or cut.times[1]
+		return cut.ways[which] or cut.ways[1], times[1], times[2], stab
 	end
 	if stab then -- in over the fist, to the middle of the view
 		local from, to = tip(1, 0) + Vector3.new(0.1, 0.5, 0), Vector3.new(0, -0.08, -5)
@@ -192,10 +235,11 @@ local function shape(name: string, which: number): ({ Vector3 }, number, number,
 end
 
 -- The cut of a swing that begins now: `name` and `which` as in KnifeSwing. `frame`: where the eyes are, until it is nil.
--- `map`: where in the world a place shows up, for what is drawn on the screen (the viewmodel's).
-function KnifeArc.play(name: string, which: number, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?)
+-- `map`: where in the world a place shows up, for what is drawn on the screen (the viewmodel's). `tip`: where the tip of
+-- the blade is now, as the eyes see it, for it to keep to that.
+function KnifeArc.play(name: string, which: number, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?, tip: (() -> Vector3?)?)
 	local points, starts, lands, stab = shape(name, which)
-	add(points, starts, lands, if stab then 0.6 else 1, nil, frame, map)
+	add(points, starts, lands, if stab then 0.6 else 1, nil, frame, map, tip)
 end
 
 -- Which way the blade goes across what it hits, as seen from the eyes.

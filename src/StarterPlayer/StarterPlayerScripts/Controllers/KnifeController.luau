@@ -83,19 +83,21 @@ end
 -- the palm. `along`: how far the body goes forward with it.
 local SHOULDERS = { Right = Vector3.new(1.05, -1.25, 0.3), Left = Vector3.new(-1.05, -1.25, 0.3) }
 local OUTWARD = { Right = Vector3.new(0.6, -0.8, 0), Left = Vector3.new(-0.6, -0.8, 0) }
+local TOGETHER, TUCKED = 0.2, Vector3.new(0.2, 0.3, 0) -- with both hands on it the shoulders come this far in, and the elbows
 local FOLLOWS = 0.6
-local function follow(arm: any, hold: CFrame, lean: number, along: number)
+local function follow(arm: any, hold: CFrame, lean: number, along: number, on: number)
+	local inward = if arm.side == "Right" then -1 else 1
 	local hand = hold * CFrame.new(-arm.gripC)
 	local behind = hand * arm.wristC + (hand.YVector + hand.ZVector * lean).Unit * arm.lowerLength
-	arm.shoulder = SHOULDERS[arm.side] - Vector3.zAxis * along
-	arm.pole = OUTWARD[arm.side] + (behind - arm.shoulder) * FOLLOWS
+	arm.shoulder = SHOULDERS[arm.side] + Vector3.new(inward * TOGETHER * on, 0, -along)
+	arm.pole = OUTWARD[arm.side] + Vector3.new(inward * TUCKED.X, -TUCKED.Y, 0) * on + (behind - arm.shoulder) * FOLLOWS
 end
 
 -- That hand closed round the right fist, for a swing with both of them (KnifeSwing: Both): where it is as the right hand
 -- sees it, and its fingers.
-local BOTH_AT = CFrame.fromMatrix(Vector3.new(0.0692, -0.2783, 0.0691), Vector3.new(-0.6118, 0.791, 0.0016), Vector3.new(-0.5962, -0.4597, -0.6582))
-local BOTH_LIFT = 0.6 -- and it comes onto it, and off it, from above
-local BOTH_FINGERS: HandPose.Pose = { 47, 5, 5, 10, 50, 4, 6, 2, 58, 7, 9, -2, 79, 18, 15, -9, -23, 64, 11, 4, 0, 0, 0 }
+local BOTH_AT = CFrame.fromMatrix(Vector3.new(-0.1945, -0.1205, 0.1083), Vector3.new(0.6918, 0.6212, -0.3682), Vector3.new(-0.7219, 0.5827, -0.3733))
+local BOTH_LIFT = 0.6 -- and it comes onto it, and off it, from outside
+local BOTH_FINGERS: HandPose.Pose = { 39, 49, 19, 4, 32, 68, 18, 6, 52, 96, 24, 6, 73, 77, 36, -1, -30, 12, 60, -15, 0, 0, 0 }
 -- How far it is there by now, 0 to 1.
 local function joined(swinging: KnifeSwing.Swinger): number
 	local both = swinging.style.Both
@@ -106,6 +108,7 @@ local function joined(swinging: KnifeSwing.Swinger): number
 	local x = math.clamp(math.min((since - both.from) / (both.on - both.from), (both.back - since) / (both.back - both.off)), 0, 1)
 	return x * x * (3 - 2 * x)
 end
+local tipAt: Vector3? = nil -- where the tip of our blade is now, as seen from the eyes (for the cut it leaves in the air)
 local LUNGES = 1 -- and how far out (studs) the hands go before the body goes along with them
 
 -- The arms of such a style, once the right hand is on the knife: both go the way the hands do. `away`: the empty hand is
@@ -119,7 +122,7 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.
 	local along = on * math.max(-(knife * grip.CFrame).Z - LUNGES, 0)
 	for _, arm in shown.arms do
 		if arm.side == "Right" then
-			follow(arm, knife * grip.CFrame, 0.3, along)
+			follow(arm, knife * grip.CFrame, 0.3, along, on)
 		else
 			local now = os.clock()
 			local to = if away or (swinging.drawnAt and now - swinging.drawnAt < LOOSE_WAITS) then 1 else 0
@@ -133,7 +136,7 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.
 				fingers = HandPose.lerp(fingers, BOTH_FINGERS, math.min(on * 2.5, 1))
 			end
 			shown.left, shown.fingers.Left = knife:Inverse() * hold, fingers
-			follow(arm, hold, 0, along)
+			follow(arm, hold, 0, along, on)
 		end
 	end
 end
@@ -372,7 +375,9 @@ local function swing(heavy: boolean)
 	swish(name, camera.CFrame.Position)
 	KnifeArc.play(name, swinger.which, function()
 		return if viewmodel and not ReplayLog.active then camera.CFrame else nil
-	end, onScreen)
+	end, onScreen, if swinger.style.Cut then function()
+		return tipAt
+	end else nil)
 	CharacterPose.swingKnife(player.Character, if heavy then name else skin.Style)
 	-- what it leaves on a wall, where we are looking as it lands
 	local style, backhand, character = KnifeSwing.mark(name, swinger.which), swinger.backhand, player.Character
@@ -576,7 +581,9 @@ local function update(dt: number)
 	-- (looking it over, the empty hand goes as the knife is turned to the front, and is back by the end)
 	arms(viewmodel, swinger, swung, knife, offset ~= nil and inspected > 0.5 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.4)
 	-- the sway is about the way the blade points, as it is for guns
-	ViewmodelController:pivotTo(viewmodel, camera.CFrame * knife * FORWARD:Inverse() * lowered * moved * FORWARD)
+	local shown = knife * FORWARD:Inverse() * lowered * moved * FORWARD
+	tipAt = if swinger.style.Cut then shown * Vector3.new(-swinger.style.Cut.tip, 0, 0) else nil
+	ViewmodelController:pivotTo(viewmodel, camera.CFrame * shown)
 end
 
 function KnifeController.init(self)

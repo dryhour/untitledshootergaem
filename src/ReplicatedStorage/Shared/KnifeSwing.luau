@@ -40,8 +40,9 @@ export type Style = {
 	-- style go the way the hands do, so that the wrists hardly bend (KnifeController)
 	Loose: { Rest: Pose, Swings: { Path } }?,
 	Rigid: boolean?, -- the hand never moves on the handle: it goes round with the knife
-	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
-	-- middle and its end for each swing, as seen from the eyes, and when
+	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, times: { { number } } }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
+	-- middle and its end for each swing, as seen from the eyes, and when. Your own runs along behind the tip of the blade, `tip`
+	-- studs from where it is held, between those `times` of each swing
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
 	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
 	-- until `off`, and back in its own place at `back`
@@ -248,17 +249,18 @@ local FIST_DRAW: Draw = {
 		{ at = DRAW_TIME, pose = FIST_REST },
 	},
 }
--- The plain knife in first person (KnifeConfig: Swing), three in turn: drawn back at the right edge of the view and jabbed
--- far out, the point going straight at the middle of it; low on the left behind the other hand, then up into the middle with
--- the thumb up; and a backhand cut from the left right across, the back of the hand up all the way. Each is quick, then
--- hangs where it ended.
+-- The plain knife in first person (KnifeConfig: Swing), three in turn: drawn back low on the right and jabbed far out in
+-- one straight line, the point going at the middle of the view; low on the left behind the other hand, then up into the
+-- middle with the thumb up; and a wide backhand cut from the left right across, the back of the hand up, the blade opening
+-- from toward us to outward. Each is quick, then hangs where it ended.
 local WIDE_JAB: Path = {
-	{ at = 0.07, pose = { 1.29, -0.58, -1.15, 10, 67, -240 } }, -- drawn back
-	{ at = 0.135, pose = { 0.99, -0.61, -2.86, 12, 20, -245 } }, -- in, the arm nearly straight
-	{ at = 0.23, pose = { 0.99, -0.61, -2.86, 12, 20, -245 } },
-	{ at = 0.38, pose = { 1.08, -0.62, -2.38, 10, 20, -246 } },
-	{ at = 0.54, pose = { 1.08, -0.62, -2.38, 10, 20, -246 } },
-	{ at = 0.92, pose = FIST_REST },
+	{ at = 0.07, pose = { 0.82, -0.83, -1.63, 35, 46, -221 } }, -- drawn back, already pointing the way it goes
+	{ at = 0.135, pose = { 0.34, -0.17, -2.67, 10, 26, -221 } }, -- in, straight to the middle, the arm nearly straight
+	{ at = 0.23, pose = { 0.34, -0.17, -2.67, 10, 26, -221 } },
+	{ at = 0.38, pose = { 0.48, -0.3, -2.22, 12, 25, -219 } },
+	{ at = 0.54, pose = { 0.48, -0.3, -2.22, 12, 25, -219 } },
+	{ at = 0.72, pose = { 0.18, -0.71, -1.93, 22, 60, -240 } },
+	{ at = 0.95, pose = FIST_REST },
 }
 local WIDE_THRUST: Path = {
 	{ at = 0.04, pose = { -0.05, -0.9, -0.92, 53, 121, -242 } },
@@ -273,13 +275,14 @@ local WIDE_THRUST: Path = {
 	{ at = 0.98, pose = FIST_REST },
 }
 local WIDE_CUT: Path = {
-	{ at = 0.085, pose = { -0.42, -0.44, -1.77, -2, 75, -228 } }, -- over to the left
-	{ at = 0.13, pose = { -0.42, -0.44, -1.77, -2, 75, -228 } },
-	{ at = 0.165, pose = { 0.16, -0.37, -2.08, 0, 51, -232 } }, -- across
-	{ at = 0.2, pose = { 1, -0.43, -2.28, 1, 31, -236 } },
-	{ at = 0.25, pose = { 1.48, -0.51, -1.97, 7, 31, -239 } },
-	{ at = 0.4, pose = { 1.48, -0.51, -1.97, 7, 31, -239 } },
-	{ at = 0.54, pose = { 1.48, -0.51, -1.97, 7, 31, -239 } },
+	{ at = 0.085, pose = { -0.84, -0.56, -1.05, -3, 120, -238 } }, -- over to the left, the blade back toward us
+	{ at = 0.125, pose = { -0.61, -0.51, -1.57, -3, 93, -236 } },
+	{ at = 0.165, pose = { 0.16, -0.45, -2.22, -2, 53, -238 } }, -- opening outward as it goes across
+	{ at = 0.2, pose = { 1.18, -0.47, -2.29, -1, 15, -242 } },
+	{ at = 0.24, pose = { 1.89, -0.46, -2.01, 5, 7, -240 } }, -- out in front of us, on the right
+	{ at = 0.4, pose = { 1.89, -0.46, -2.01, 5, 7, -240 } },
+	{ at = 0.54, pose = { 1.89, -0.46, -2.01, 5, 7, -240 } },
+	{ at = 0.72, pose = { 1.12, -0.73, -1.99, 17, 39, -237 } },
 	{ at = 0.95, pose = FIST_REST },
 }
 -- What the empty hand does meanwhile: up in front as the knife is drawn back, out of its way as it comes.
@@ -306,17 +309,17 @@ local LOOSE_CUT: Path = {
 }
 
 -- Its heavy attack, an overhand jab with both hands: the knife is turned over in the fist, to point out past the little
--- finger (a pose's seventh), and drawn back to the chest, where the other hand comes down over this one; then both drive it
--- out at the middle of the view, where it stays for a moment.
+-- finger (a pose's seventh), and taken up to the left, where the other hand closes round this one; then both drive it down
+-- into the middle of the view, where it stays for a moment.
 local HEAVY: Path = {
-	{ at = 0.07, pose = { -0.09, -0.71, -0.98, -17, 127, -216, 0.4 } },
-	{ at = 0.15, pose = { -0.36, -0.43, -1, -25, 134, -215, 1 } },
-	{ at = 0.21, pose = { -0.36, -0.43, -1, -25, 134, -215, 1 } },
-	{ at = 0.3, pose = { -0.57, -0.41, -2.01, -21, 140, -226, 1 } },
-	{ at = 0.42, pose = { -0.57, -0.41, -2.01, -21, 140, -226, 1 } },
-	{ at = 0.58, pose = { -0.53, -0.44, -1.75, -22, 141, -225, 1 } },
-	{ at = 0.74, pose = { -0.34, -0.64, -1.02, -23, 135, -216, 1 } },
-	{ at = 0.87, pose = { -0.09, -0.71, -0.98, -17, 127, -216, 0.45 } },
+	{ at = 0.08, pose = { -0.44, -0.34, -1.06, -2, 130, -217, 0.45 } },
+	{ at = 0.16, pose = { -1.27, 0, -1.46, -25, 114, -228, 1 } }, -- both hands up on the left
+	{ at = 0.22, pose = { -1.27, 0, -1.46, -25, 114, -228, 1 } },
+	{ at = 0.3, pose = { -0.7, -0.43, -1.9, -26, 123, -212, 1 } }, -- down into the middle
+	{ at = 0.42, pose = { -0.7, -0.43, -1.9, -26, 123, -212, 1 } },
+	{ at = 0.58, pose = { -0.76, -0.42, -1.72, -27, 122, -213, 1 } },
+	{ at = 0.74, pose = { -1.27, 0, -1.46, -25, 114, -228, 1 } },
+	{ at = 0.87, pose = { -0.44, -0.34, -1.06, -2, 130, -217, 0.45 } },
 	{ at = 1, pose = { 0.38, -0.66, -0.98, 14, 107, -219, 0 } },
 	{ at = 1.2, pose = FIST_REST },
 }
@@ -342,12 +345,14 @@ KnifeSwing.Styles = {
 		Loose = { Rest = LOOSE_REST, Swings = {} },
 		Rigid = true,
 		Cut = {
-			ways = { { Vector3.new(0.12, -0.5, -2.4), Vector3.new(0.05, -0.24, -3.7), Vector3.new(0, -0.08, -5) } },
-			from = 0.24,
-			to = 0.32,
+			ways = { { Vector3.new(-0.7, 0.4, -1.9), Vector3.new(-0.35, 0.18, -3.45), Vector3.new(0, -0.04, -5) } },
+			from = 0.22,
+			to = 0.31,
+			tip = 0.768,
+			times = { { 0.21, 0.31 } },
 		},
 		Lands = 0.3,
-		Both = { from = 0.12, on = 0.26, off = 0.58, back = 0.74 },
+		Both = { from = 0.03, on = 0.16, off = 0.58, back = 0.78 },
 	},
 	Wide = {
 		Rest = FIST_REST,
@@ -360,12 +365,14 @@ KnifeSwing.Styles = {
 		Rigid = true,
 		Cut = {
 			ways = {
-				{ Vector3.new(0.75, -0.5, -1.7), Vector3.new(0.3, -0.25, -3.2), Vector3.new(0, -0.08, -5) },
+				{ Vector3.new(0.7, -0.7, -1.8), Vector3.new(0.35, -0.37, -3.4), Vector3.new(0, -0.04, -5) },
 				{ Vector3.new(-0.25, -0.6, -1.7), Vector3.new(-0.1, -0.28, -3.2), Vector3.new(0, -0.08, -5) },
-				{ Vector3.new(-2, -0.25, -2.2), Vector3.new(0, 0.02, -2.75), Vector3.new(2, -0.35, -2.2) },
+				{ Vector3.new(-2, -0.5, -1.2), Vector3.new(0, -0.35, -2.9), Vector3.new(2, -0.35, -2.4) },
 			},
 			from = 0.1,
 			to = 0.22,
+			tip = 0.768,
+			times = { { 0.07, 0.14 }, { 0.115, 0.17 }, { 0.1, 0.25 } },
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
