@@ -1,6 +1,18 @@
 """The outlines of a gun's parts as numbers, in studs from the gun's middle: python3 outline.py <gun file name> [part number ...]"""
 import sys,os,json,re,numpy as np
-from scipy import ndimage as nd
+try: from scipy import ndimage as nd
+except ImportError:      # Blender's own Python has no scipy
+    class nd:
+        def label(m):
+            m=np.asarray(m); L=np.zeros(m.shape,int); n=0; h,w=m.shape
+            for y,x in zip(*np.nonzero(m)):
+                if L[y,x]: continue
+                n+=1; L[y,x]=n; S=[(y,x)]
+                while S:
+                    a,b=S.pop()
+                    for c,d in ((a+1,b),(a-1,b),(a,b+1),(a,b-1)):
+                        if 0<=c<h and 0<=d<w and m[c,d] and not L[c,d]: L[c,d]=n; S.append((c,d))
+            return L,n
 H=os.path.dirname(os.path.abspath(__file__))
 def trace(m):   # border of the biggest blob, as pixel corners, going round
     lab,n=nd.label(m); out=[]

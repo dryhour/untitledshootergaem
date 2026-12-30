@@ -1,5 +1,10 @@
 {
 "usp":{"gun":"Charlie and Satina USP .45","parts":{"4814561405":"Base","4814569525":"Muzzle","4814568011":"Mag","4814560987":"Things","4814565988":"Slide"}},
 "hipower":{"gun":"Bloxxing Hi-Power","parts":{"4357318019":"Wood","4357311720":"Magazine","4357233254":"Part","4357266271":"Trigger Guard","4357277365":"Trigger","4357302129":"Constant","4357330915":"Hammer","4357237646":"Slide","4357306813":"Barrel"}},
-"p226":{"gun":"Hawk & Little P226","parts":{"4635970527":"Constant","4635968943":"Slide","4635972132":"Plates","4635962577":"Magazine","4635954133":"Part"}}
+"p226":{"gun":"Hawk & Little P226","parts":{"4635970527":"Constant","4635968943":"Slide","4635972132":"Plates","4635962577":"Magazine","4635954133":"Part"}},
+"m92fs":{"gun":"Bernadetta M92FS","parts":{"4452701130":"Magazine","4452684782":"Grip","4452682808":"Constant","4452691417":"Barrel","4452692246":"Slide","4452681232":"Part","4452696434":"Hammer"},"names":["Magazine","Grip","Constant","Barrel","Slide","Part","Hammer"],"wrap":["Grip","Slide"],"z":0,"wide":1.86,"tall":0.649},
+"d151":{"gun":"AM D151","parts":{"4913518959":"Hammer","4913507454":"Barrel","4913516783":"Slide Release","4913513929":"Wood","4913511583":"MeshPart","4913521204":"Magazine","4913500743":"Part","4913501136":"Slide","4913505613":"Trigger"},"names":["Hammer","Barrel","Slide Release","Wood","MeshPart","Magazine","Part","Slide","Trigger"],"wrap":["Slide","Wood"],"z":-0.0145,"wide":1.801,"tall":0.688},
+"pp7":{"gun":"Wolfram PP7","parts":{"4452660769":"Barrel","4452662708":"Hammer","4452649734":"Wood","4452653585":"Constant","4452655126":"Slide","4452666768":"Magazine","4452648760":"Part"},"names":["Barrel","Hammer","Wood","Constant","Slide","Magazine","Part"],"wrap":["Slide","Wood"],"z":-0.0055,"wide":1.596,"tall":0.701},
+"makarova":{"gun":"Makarova","parts":{"4569850783":"Part","4569837031":"Slide","4569845663":"Wood","4569851079":"Constant","4569858469":"Magazine"},"names":["Part","Slide","Wood","Constant","Magazine"],"wrap":["Slide","Wood"],"z":-0.0158,"wide":1.493,"tall":0.794},
+"l35":{"gun":"L35","parts":{"4523185676":"Wood","4523186900":"Trigger and Switch","4523185063":"Magazine","4523187567":"Constant","4523183773":"Part","4523179578":"Slide"},"names":["Wood","Trigger and Switch","Magazine","Constant","Part","Slide"],"wrap":["Part","Wood"],"z":0,"wide":1.702,"tall":0.599}
 }

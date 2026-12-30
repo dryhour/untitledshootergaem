@@ -43,3 +43,28 @@ def straps(x_of,ys,w,d=.005,h=.006,back=False):      # grooves across a front or
 def rear(pts,w,notch,y): r=bev(both(pts,w),.004,50); return cut(r,end([(-notch,y),(notch,y),(notch,y+.2),(-notch,y+.2)],min(p[0] for p in pts)-.1,max(p[0] for p in pts)+.1))      # a rear sight and its notch
 def bored(x0,x1,r,bore,y,n=14,deep=.14,crown=.005): return cut(lathe([(x0,r-crown),(x0+crown,r),(x1,r)],y,n=n),lathe([(x0-.1,bore),(x0+deep,bore)],y,n=10))
 def union(a,*b): return cut(a,*b,op='UNION')
+from auto import Old,rnd
+from reg import reg
+def guard(o,i,w,x0,x1,y0,y1,k=0,hi=62,big=.004,hole=None):      # the trigger guard out of an old part's own outline, rounder: what of it lies in the box
+    q=o.side(i)[k]; g=both(rnd(q[0],hi=hi),w); area=lambda P:abs(sum(P[j-1][0]*P[j][1]-P[j][0]*P[j-1][1] for j in range(len(P))))/2
+    for h in ([hole] if hole else q[1:]):
+        if area(h)>big: g=cut(g,both(rnd(h,hi=hi),w*3))
+    return cut(g,box(x0,x1,y0,y1,-1,1),op='INTERSECT')
+def mir(U): return U+[(-a,b) for a,b in U[::-1]]      # half a cross-section (w,y) from the bottom up, made whole
+def maker(*F):      # build() out of (part name, middle plane, function) triples
+    def build():
+        P=[]
+        for n,z,f in F: p=Part(n,z); f(p); P.append(p)
+        return [p.finish() for p in P],P
+    return build
+def leaned(a,b):      # x at a height on a leaning line: x=a-b*y
+    return lambda y:a-b*y
+def magbody(f,k,h,rows,wf=.55,c=.04):      # a magazine's body: f = its front line, k = depth; rows (y, how much of the width)
+    return loft([[(f(y),y,-h*wf*t),(f(y)+c,y,-h*t),(f(y)+k,y,-h*t),(f(y)+k,y,h*t),(f(y)+c,y,h*t),(f(y),y,h*wf*t)] for y,t in rows])
+def lips(m,f,k,h,y0,y1,tip=.004):      # feed lips with a round between them, above the body
+    for q in (1,-1): m.add(side([(f(y0)+.02,y0-.01),(f(y0)+k,y0-.01),(f(y1)+k-.004,y1),(f(y1)+k*.42,y1),(f(y1)+k*.36,y0+(y1-y0)*.55),(f(y0)+.02,y0+(y1-y0)*.45)],q*h*.52,q*h*.86),bevel=.003,angle=60)
+    m.add(lathe([(f(y1)+tip,.008),(f(y1)+tip+.012,.020),(f(y1)+tip+.032,.029),(f(y1)+k*.95,.029)],y0+(y1-y0)*.42,n=8))
+def witness(m,f,k,h,ys,at=.62,r=.0125):      # the round holes to count by
+    for q in (1,-1):
+        for y in ys: m.add(lathe([(q*(h-.001),r),(q*(h+.002),r),(q*(h+.002),r-.0045),(q*(h-.001),r-.0045)],y,n=8,axis='w',at=f(y)+k*at))
+def well(f,k,h,y0,y1,a=.014,b=.010,wf=.55,c=.04): return magbody(lambda y:f(y)-a,k+a+b,h,[(y0,1),(y1,1)],wf,c+a*.4)      # the hole a magazine goes in
