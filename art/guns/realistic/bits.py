@@ -92,8 +92,8 @@ def knob(ax,lo,hi,r,cx,o,n=10,d=.007):      # a turret's knob with a notched rim
     return loft([[(a,u,b) if ax=='y' else (a,b,u) for a,b in P] for u in (lo,hi)])
 def glass(g,ay,*R): [g.add(lathe([(x-.003,r-.004),(x,r),(x+.006,r)] if q<0 else [(x-.006,r),(x,r),(x+.003,r-.004)],ay,n=14)) for x,r,q in R]      # a scope's lenses: (x, radius, -1 front or 1 back)
 def mir2(U): return U+[(y,-w) for y,w in U[::-1]]      # a half cross-section (y,w), bottom up, closed on the other side
-class Whole:      # a part whose shapes are given sideways from the gun's own middle instead of the part's
-    def __init__(s,p): s.p=p
+class Whole:      # a part whose shapes are given sideways from the gun's own middle (or from a plane c of the gun) instead of the part's
+    def __init__(s,p,c=0): s.p,s.c=p,c
     def add(s,*o,**k):
-        for q in o: move(q,Matrix.Translation((0,0,-s.p.z0)))
+        for q in o: move(q,Matrix.Translation((0,0,s.c-s.p.z0)))
         s.p.add(*o,**k); return s

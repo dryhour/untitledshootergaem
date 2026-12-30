@@ -35,5 +35,6 @@
 "ump":{"Handle":["Gun Steel","5b5d69"],"Part":["Gun Polymer","2c2c2c"],"Constant":["Gun Steel","635f62"],"Bolt":["Gun Steel","5b5d69"],"Magazine":["Gun Steel","1b2a35"]},
 "tecci":{"Bolt":["Gun Bright Steel","a3a2a5"],"Trigger and Release":["Gun Steel","5b5d69"],"Magazine":["Gun Steel","1b2a35"],"Part":["Gun Polymer","1b2a35"]},
 "uzi":{"Part":["Gun Steel","1b2a35"],"Magazine":["Gun Steel","5b5d69"],"Bolt":["Gun Steel","635f62"],"Part2":["Gun Polymer","1b2a35"],"Handle":["Gun Steel","635f62"]},
-"u100":{"Constant":["Gun Steel","000000"],"Handle":["Gun Bright Steel","9fa1ac"],"Bolt":["Gun Bright Steel","9fa1ac"],"Part":["Gun Steel","1b2a35"],"Grip, Stock, Pistol Grip":["Gun Polymer","353535"],"Magazine":["Gun Steel","1b2a35"]}
+"u100":{"Constant":["Gun Steel","000000"],"Handle":["Gun Bright Steel","9fa1ac"],"Bolt":["Gun Bright Steel","9fa1ac"],"Part":["Gun Steel","1b2a35"],"Grip, Stock, Pistol Grip":["Gun Polymer","353535"],"Magazine":["Gun Steel","1b2a35"]},
+"m60":{"Belt":["Gun Bright Steel","efb838"],"Bolt Mechanism":["Gun Bright Steel","f8f8f8"],"Part2":["Gun Polymer","1b2a35"],"Lid":["Gun Steel","1b2a35"],"Part":["Gun Steel","5b5d69"],"Box":["Gun Polymer","27462d"],"Bolt":["Gun Bright Steel","f8f8f8"]}
 }
