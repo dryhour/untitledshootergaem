@@ -6,7 +6,7 @@ local SoundService = game:GetService("SoundService")
 
 local Audio = require(script.Parent:WaitForChild("Audio"))
 
-local DEFAULT = "BOOM"
+local DEFAULT = "METAL"
 
 -- Skip: seconds of silence it starts with. Level: how loud it is played, at a volume of 1 (they are recorded very differently).
 type Recording = { Id: number, Level: number, Skip: number? }
