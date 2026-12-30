@@ -37,6 +37,14 @@ for o in b.objects:
         bpy.context.scene.collection.objects.link(o); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); to[0].select_set(True); bpy.context.view_layer.objects.active = to[0]; bpy.ops.object.join()
     bm.free()
     if not left: bpy.data.objects.remove(o)
+# faces on top of each other flicker: the big map's cure (duplicates go, the rest are put .04 apart)
+fix = open(H + '../towers/fix_flicker.py').read()
+def sub(a, b):
+    global fix
+    assert fix.count(a) == 1, (fix.count(a), a); fix = fix.replace(a, b)
+sub("o.type!='MESH' or o.users_collection[0].name not in", "o.type!='MESH' or not o.users_collection or o.users_collection[0].name not in")
+sub("if o.name in ('FullCover.037'", "if o.name in () and o.name in ('FullCover.037'"); sub("bpy.ops.wm.save_as_mainfile(filepath=bpy.data.filepath)", "")
+exec(compile(fix, 'fix_flicker.py', 'exec'), {'__name__': 'fix'})
 new = bpy.data.collections.new('EXPORT'); bpy.context.scene.collection.children.link(new); bpy.ops.object.select_all(action='DESELECT')
 plain = bpy.data.materials.new('Plain'); props = []; pieces = []; tris = big = n = 0
 for o in [o for o in bpy.data.objects if o.type == 'MESH' and o not in spawn] + spawn:

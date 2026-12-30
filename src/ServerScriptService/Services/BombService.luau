@@ -538,7 +538,7 @@ function BombService.updateUse(self, now: number)
 	local look = current.root.CFrame.LookVector
 	facing = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
 	position = current.spot
-	at = now + (self.fuse or Config.Fuse)
+	at = now + (self.fuse or (if FLAGS.MODE == "quickplay" then Config.QuickFuse else Config.Fuse))
 	planter = player
 	self:enter("planted")
 	self:tellAll()

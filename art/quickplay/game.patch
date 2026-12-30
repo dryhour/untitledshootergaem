@@ -3,7 +3,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 
 --- a/src/ServerScriptService/Services/MatchService.luau
 +++ b/src/ServerScriptService/Services/MatchService.luau
-@@ -20,6 +20,11 @@
+@@ -20,6 +20,12 @@
  -- The two teams are squads 1 and 2; which one is attacking changes, and player.Team follows it.
  -- What everyone can see is in player attributes: Squad, Agent, Locked, Credits, Guns (names, with commas) and
  -- Wants (the place in their agent's Guns of the one they have asked for).
@@ -12,10 +12,11 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +-- (every two halves count as a match in everyone's history: `book`). Whoever comes picks a side (`side`), then an agent, and takes
 +-- a bot's place: at once in the buy phase, or else from the next round. In a buy phase they can choose another agent for
 +-- the round after it (`change`; the NextAgent attribute). An agent a bot has is free to take: the bot gets another.
++-- They can go over to the other side for the next round too (`switchSide`), in exchange for a bot or someone coming the other way.
  local CollectionService = game:GetService("CollectionService")
  local Players = game:GetService("Players")
  local ReplicatedStorage = game:GetService("ReplicatedStorage")
-@@ -41,6 +46,7 @@
+@@ -41,6 +47,7 @@
  local KillFeedService = require(script.Parent.KillFeedService)
  local LobbyService = require(script.Parent.LobbyService)
  local LoadoutService = require(script.Parent.LoadoutService)
@@ -23,11 +24,12 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local RoundService = require(script.Parent.RoundService)
  local TeamService = require(script.Parent.TeamService)
  local OwnsAgent = require(Shared.OwnsAgent)
-@@ -65,11 +71,13 @@
+@@ -65,11 +72,14 @@
  	squad: number,
  	hover: string?, -- the agent they are looking at, before locking in
  	agent: string?, -- once locked in
 +	next: string?, -- quickplay: the agent they change to when the next round starts
++	nextSide: string?, -- and the side they have asked to be on from then ("Attackers" or "Defenders")
  	credits: number,
  	guns: { [number]: Gun }, -- by place in their agent's Guns; the first is always there
  	extra: { [string]: { gun: string, attached: { [string]: string } } }, -- guns picked up and kept, by slot
@@ -37,7 +39,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	ability: boolean?, -- a use of their Q ability
  	abilityFresh: boolean?,
  	expensive: boolean?, -- and of their E
-@@ -86,6 +94,9 @@
+@@ -86,6 +96,9 @@
  local phase: Phase = "lobby"
  local BOT_GIFT_DELAY = 1 -- seconds after being asked for a gun before a bot buys it
  local calledOff = false -- someone left in agent select: no other match starts in this server
@@ -47,7 +49,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local SETTLE = 3 -- seconds with nobody new joining before a lobby where everyone has loaded starts the match
  local loaded: { [Player]: boolean } = {} -- their MatchController is listening, and all their assets are here
  local mapLoaded: { [Player]: boolean } = {} -- and, in the loading phase, the map
-@@ -97,6 +108,7 @@
+@@ -97,6 +110,7 @@
  local buyEnds, roundEnds = 0, 0
  local scores = { 0, 0 }
  local history: { { squad: number, side: string, how: string } } = {} -- each round that was won, in order
@@ -55,7 +57,15 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local attacking = 1 -- the squad attacking
  local losses = { 0, 0 } -- rounds lost in a row
  local roundOver = false
-@@ -186,7 +198,20 @@
+@@ -115,6 +129,7 @@
+ 	afterPlay = nil :: (() -> ())?, -- and takes them away again once it is over
+ 	onJoined = nil :: ((Player) -> ())?, -- someone joined a match going on: a bot makes room for them
+ 	onLeft = nil :: ((Player, Team?) -> ())?, -- someone left one: a bot takes their place
++	isLeaving = nil :: ((any) -> boolean)?, -- set by BotService: a bot that is only playing out its last round
+ 	onPlaying = nil :: (() -> ())?, -- set by HistoryService: agent select is over and the first round is about to start
+ 	-- and the match is over, for each one who was in it, by UserId, still here or not: their team's score, the other's, their agent
+ 	onResult = nil :: ((number, boolean, number, number, string?) -> ())?,
+@@ -186,7 +201,20 @@
  	return if squad == attacking then "Attackers" else "Defenders"
  end
  
@@ -76,7 +86,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	local a, b = scores[1], scores[2]
  	local last = Config.RoundsToWin - 1
  	if a >= last and b >= last then
-@@ -197,11 +222,18 @@
+@@ -197,11 +225,18 @@
  
  local function isOvertime(): boolean
  	local last = Config.RoundsToWin - 1
@@ -96,7 +106,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  ---------------------------------------------------------------------
-@@ -211,7 +243,7 @@
+@@ -211,7 +246,7 @@
  local function publish(player: Player)
  	local member = members[player]
  	if not member then
@@ -105,7 +115,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			player:SetAttribute(name, nil)
  		end
  		return
-@@ -222,12 +254,13 @@
+@@ -222,12 +257,24 @@
  			table.insert(names, entry.Gun)
  		end
  	end
@@ -117,18 +127,31 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	player:SetAttribute("Guns", table.concat(names, ","))
  	player:SetAttribute("Wants", member.request)
 +	player:SetAttribute("NextAgent", member.next)
++end
++
++-- Quickplay: whether everyone in a squad is a person, so that nobody can come over unless one of them leaves it.
++local function isFull(squad: number): boolean
++	local people = 0
++	for who, member in members do
++		if member.squad == squad and not Roster.isBot(who) then
++			people += 1
++		end
++	end
++	return people >= TEAM_SIZE
  end
  
  -- What one player's screen needs; their own things only for themselves.
-@@ -246,6 +279,7 @@
+@@ -246,6 +293,9 @@
  			squad = member.squad,
  			credits = member.credits,
  			agent = member.agent,
 +			next = member.next,
++			switching = member.nextSide ~= nil and member.nextSide ~= sideName(member.squad),
++			otherFull = QUICK and isFull(3 - member.squad),
  			guns = guns,
  			gadget = member.gadget ~= nil,
  			gadgetFresh = member.gadgetFresh == true,
-@@ -262,6 +296,7 @@
+@@ -262,6 +312,7 @@
  	end
  	return {
  		phase = phase,
@@ -136,7 +159,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		players = #Players:GetPlayers(),
  		selectEnds = selectEnds,
  		buyEnds = buyEnds,
-@@ -316,8 +351,12 @@
+@@ -316,8 +367,12 @@
  -- Teams and agents
  
  local function taken(squad: number, agent: string, except: Player?): boolean
@@ -150,7 +173,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			return true
  		end
  	end
-@@ -349,9 +388,24 @@
+@@ -349,9 +404,24 @@
  -- Puts everyone on the team of their squad's side.
  local function placeTeams()
  	for player, member in members do
@@ -175,7 +198,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  local function squadOfTeam(player: Player): number
-@@ -363,8 +417,8 @@
+@@ -363,8 +433,8 @@
  end
  
  local function join(player: Player)
@@ -186,7 +209,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	local member: Member
  	local entry = if Roster.isBot(player) then nil else log[player.UserId]
-@@ -375,7 +429,7 @@
+@@ -375,7 +445,7 @@
  		entry.away, entry.quit = nil, nil
  		entry.counts = entry.counts or phase == "playing"
  	else
@@ -195,7 +218,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		if not Roster.isBot(player) and phase ~= "ended" then
  			log[player.UserId] = { member = member, counts = phase == "playing" }
  		end
-@@ -399,6 +453,91 @@
+@@ -399,6 +469,102 @@
  -- For BotService: a bot leaving, to make room for a player.
  function MatchService.removeMember(self, who: any)
  	members[who] = nil
@@ -284,10 +307,21 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +	else
 +		member.next = agent
 +	end
++	self:tellAll()
++end
++
++-- Called by the shop in quickplay: they want to be on the other side from the next round on, or don't any more.
++function MatchService.switchSide(self, player: Player)
++	local member = members[player]
++	if not QUICK or phase ~= "playing" or not member or not member.agent then
++		return
++	end
++	local side = sideName(member.squad)
++	member.nextSide = if member.nextSide and member.nextSide ~= side then nil else (if side == "Attackers" then "Defenders" else "Attackers")
  	self:tellAll()
  end
  
-@@ -440,7 +579,8 @@
+@@ -440,7 +606,8 @@
  -- Called by MatchController: they are looking at an agent.
  function MatchService.hover(self, player: Player, agent: any)
  	local member = members[player]
@@ -297,7 +331,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return
  	end
  	member.hover = agent
-@@ -450,7 +590,8 @@
+@@ -450,7 +617,8 @@
  -- Called by MatchController: they lock in the agent they are looking at. There is no changing it after.
  function MatchService.lock(self, player: Player)
  	local member = members[player]
@@ -307,7 +341,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		return
  	end
  	if not OwnsAgent(player, member.hover) then
-@@ -462,6 +603,9 @@
+@@ -462,6 +630,9 @@
  		return
  	end
  	member.agent = member.hover
@@ -317,7 +351,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	self:tellAll()
  end
  
-@@ -512,6 +656,9 @@
+@@ -512,6 +683,9 @@
  		character:SetAttribute("Shield", member.shield or 0)
  	end
  	charge(player, member)
@@ -327,7 +361,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- Their tools, in hand or in the backpack.
-@@ -612,15 +759,64 @@
+@@ -612,15 +786,64 @@
  	MatchService:tellAll()
  end
  
@@ -394,7 +428,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- Gives back `amount` for something bought this round: to whoever paid for it (a teammate, for a gun bought
-@@ -799,15 +995,18 @@
+@@ -799,15 +1022,18 @@
  			end
  			tool:Destroy()
  			refund(thing.Price)
@@ -415,7 +449,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			AbilityService:giveGadget(player, thing.Item)
  		end
  	elseif kind == "ability" or kind == "expensive" then
-@@ -834,6 +1033,9 @@
+@@ -834,6 +1060,9 @@
  		else
  			if has then
  				return refuse("YOU ALREADY HAVE IT")
@@ -425,7 +459,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			end
  			if not pay(thing.Price) then
  				return
-@@ -1011,16 +1213,16 @@
+@@ -1011,16 +1240,16 @@
  	end)
  	local light, heavy = Shop.armor("light"), Shop.armor("heavy")
  	local fullCost = (if hasMain or not mains[1] then 0 else mains[1].price) + heavy.Price
@@ -446,7 +480,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		mode = "force"
  	else
  		mode = "eco"
-@@ -1087,11 +1289,63 @@
+@@ -1087,11 +1316,128 @@
  ---------------------------------------------------------------------
  -- Playing
  
@@ -499,18 +533,83 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +	end
 +end
 +
++-- Quickplay, as a round starts: whoever asked for the other side goes there, and someone from it who wants to come over takes
++-- their place, or else a bot. While there are only people on it they go on waiting. They keep their agent if nobody there has it.
++local function switchSides()
++	local moved = false
++	local gaps: { { who: Player, team: Team? } } = {}
++	local function go(who: any, squad: number)
++		local member = members[who]
++		member.squad, member.nextSide = squad, nil
++		if Roster.isBot(who) then
++			return -- (changeAgents sees to theirs)
++		end
++		local wanted = member.next or member.agent
++		if taken(squad, wanted :: string, who) then
++			for _, id in Agents.Order do
++				if not taken(squad, id, who) and OwnsAgent(who, id) then
++					wanted = id
++					break
++				end
++			end
++		end
++		member.next = if wanted ~= member.agent then wanted else nil
++	end
++	for player, member in members do
++		local from = member.squad
++		if member.nextSide == sideName(from) then
++			member.nextSide = nil -- the sides have been swapped meanwhile
++		end
++		if not member.nextSide or not member.agent then
++			continue
++		end
++		local to = 3 - from
++		local back, bot, count = nil, nil, 0
++		for who, other in members do
++			if other.squad ~= to or (MatchService.isLeaving and MatchService.isLeaving(who)) then
++				continue
++			end
++			count += 1
++			if Roster.isBot(who) then
++				bot = who
++			elseif other.agent and other.nextSide == sideName(from) then
++				back = who
++			end
++		end
++		if not back and isFull(to) then
++			continue
++		end
++		moved = true
++		go(player, to)
++		if back or (bot and count >= TEAM_SIZE) then
++			go(back or bot, from)
++		else
++			table.insert(gaps, { who = player, team = Teams:FindFirstChild(sideName(from)) :: Team? })
++		end
++	end
++	if moved then
++		placeTeams()
++	end
++	for _, gap in gaps do
++		if MatchService.onLeft then
++			MatchService.onLeft(gap.who, gap.team)
++		end
++	end
++end
++
  -- Called by RoundService when a round starts, before anyone spawns.
  local function roundStarted(buy: number, ends: number)
  	buyEnds, roundEnds = buy, ends
  	roundOver = false
  	planted = false
 +	if QUICK then
++		switchSides()
 +		changeAgents()
 +	end
  	for _, member in members do -- what was bought last round can't be sold any more
  		for _, gun in member.guns do
  			gun.fresh = false
-@@ -1099,7 +1353,7 @@
+@@ -1099,7 +1445,7 @@
  		end
  		member.gadgetFresh, member.abilityFresh, member.expensiveFresh, member.armorFresh = false, false, false, false
  		member.request = nil
@@ -519,7 +618,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		member.earned = { kill = 0, plant = 0 }
  	end
  	if MatchService.onRoundStarted then
-@@ -1137,6 +1391,9 @@
+@@ -1137,6 +1483,9 @@
  	scores[won] += 1
  	lastWinner = won
  	table.insert(history, { squad = won, side = side, how = how })
@@ -529,7 +628,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	local pay = Config.Credits
  	for player, member in members do
  		-- a survivor who could have saved the round gets less than a loss pays
-@@ -1154,14 +1411,20 @@
+@@ -1154,14 +1503,20 @@
  		local kept = math.max(member.credits - member.earned.kill - member.earned.plant, 0)
  		local before = member.credits
  		addCredits(member, amount)
@@ -552,7 +651,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			next = member.credits,
  			gained = member.credits - before,
  			capped = before + amount > pay.Max,
-@@ -1192,6 +1455,18 @@
+@@ -1192,6 +1547,18 @@
  		b.earned.kill += b.credits - had
  		MatchService:tellAll()
  	end
@@ -571,7 +670,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  local function swapSides()
-@@ -1220,6 +1495,8 @@
+@@ -1220,6 +1587,8 @@
  	end
  	return nil
  end
@@ -580,7 +679,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  -- Gets everyone the map, and the server its PVS, behind the loading screen. Whoever is too slow is not waited for.
  local function loadMap(self)
-@@ -1258,14 +1535,23 @@
+@@ -1258,14 +1627,23 @@
  		task.defer(callOff, self, problem) -- (once this thread is over: it is the one that would be stopped)
  		return
  	end
@@ -607,7 +706,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	losses = { 0, 0 }
  	table.clear(history)
  	winner = 0
-@@ -1276,9 +1562,21 @@
+@@ -1276,9 +1654,21 @@
  			player.Team = nil
  			continue
  		end
@@ -632,7 +731,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		end
  		for _, name in { "Kills", "Deaths", "Assists" } do -- counted by ReplayService, for the leaderboard
  			player:SetAttribute(name, 0)
-@@ -1290,8 +1588,8 @@
+@@ -1290,8 +1680,8 @@
  	end
  	placeTeams()
  
@@ -643,7 +742,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	-- bots pick last, once every real player has, from what their team hasn't got
  	local botsPicked = false
  	local function pickBots()
-@@ -1347,13 +1645,16 @@
+@@ -1347,13 +1737,16 @@
  		task.wait(0.1)
  	end
  	for player, member in members do
@@ -662,7 +761,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  
  	phase = "playing"
  	for _, entry in log do
-@@ -1375,7 +1676,7 @@
+@@ -1375,7 +1768,7 @@
  		self:tellAll()
  		RoundService:play()
  		local gone = emptySquad()
@@ -671,7 +770,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			winner = 3 - gone -- the other team has nobody left
  			break
  		end
-@@ -1383,13 +1684,16 @@
+@@ -1383,13 +1776,16 @@
  			winner = if scores[1] > scores[2] then 1 else 2
  			break
  		end
@@ -692,7 +791,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  					startOver(member)
  					if member.receipt then
  						member.receipt.next, member.receipt.reset = member.credits, "SIDE SWITCH"
-@@ -1419,9 +1723,15 @@
+@@ -1419,9 +1815,15 @@
  		player:SetAttribute("Alive", nil)
  	end
  	BombService:clear()
@@ -708,7 +807,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	calledOff = calledOff or self.afterMatch ~= nil
  	phase = "lobby"
-@@ -1466,7 +1776,11 @@
+@@ -1466,7 +1868,11 @@
  		return -- (typing "start" can't leave out whoever is still on their way)
  	end
  	phase = "select" -- right away, so a second "start" does nothing
@@ -721,7 +820,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- Calls off the match being played: no result, no bots, back to the lobby. For when everyone here is in the tutorial.
-@@ -1487,6 +1801,9 @@
+@@ -1487,6 +1893,9 @@
  			player:SetAttribute("Alive", nil)
  		end
  	end
@@ -731,16 +830,16 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	table.clear(members)
  	table.clear(log) -- nobody wins or loses it
  	if self.onHalted then
-@@ -1504,7 +1821,7 @@
+@@ -1504,7 +1913,7 @@
  	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
  		return
  	end
 -	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.buy, self.sell, self.request, self.gift })
-+	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.side, self.change, self.buy, self.sell, self.request, self.gift })
++	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.side, self.change, self.switchSide, self.buy, self.sell, self.request, self.gift })
  	LoadoutService.kit = equip
  	RoundService.onStart = roundStarted
  	RoundService.onEnd = roundEnded
-@@ -1529,6 +1846,9 @@
+@@ -1529,6 +1938,9 @@
  			end
  		end
  	end)
@@ -750,7 +849,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	Players.PlayerRemoving:Connect(function(player)
  		loaded[player], mapLoaded[player], joinedAt[player] = nil, nil, nil
  		local member = members[player]
-@@ -1537,6 +1857,9 @@
+@@ -1537,6 +1949,9 @@
  		if member and entry then
  			entry.away, entry.quit = os.clock(), LobbyService:isLeaving(player)
  		end
@@ -1261,20 +1360,39 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			elseif selling then "YOU CAN ONLY SELL DURING THE BUY PHASE"
  			else "YOU CAN ONLY BUY DURING THE BUY PHASE")
  		return
-@@ -296,6 +308,12 @@
+@@ -282,6 +294,8 @@
+ 	end
+ end
+ 
++local SIDE_COLORS = { Attackers = Color3.fromRGB(190, 40, 38), Defenders = Color3.fromRGB(34, 92, 200) } -- of the switch button
++
+ local function refresh()
+ 	if ShopScreen.deathmatch then
+ 		if ShopScreen.open then
+@@ -296,6 +310,22 @@
  	local least, fresh = MatchController:minNext(state)
  	window.credits.Text = `CREDITS - {UI.credits(state.me.credits)}`
  	window.nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
 +	if state.quick then -- in quickplay you can be someone else from the next round on
 +		local coming = state.me.next and Agents.All[state.me.next]
-+		window.change.Text = if coming then `NEXT ROUND: {string.upper(coming.Name)}` else "CHANGE OPERATOR"
++		local soon = if Parts.compact() then "NEXT" else "NEXT ROUND" -- (there is little room on a phone)
++		window.change.Text = if coming then `{soon}: {string.upper(coming.Name)}` else "CHANGE OPERATOR"
 +		window.change.Visible = true
++		local other = if state.me.squad == state.attacking then "Defenders" else "Attackers"
++		local on = state.me.switching == true
++		window.switch.Text = if not on
++			then `SWITCH TO {string.upper(other)}`
++			elseif state.me.otherFull then `{string.upper(other)} FULL: WAITING`
++			else `{soon}: {string.upper(other)}`
++		window.switch.BackgroundColor3 = if on then SIDE_COLORS[other] else Parts.Black
++		window.switch.BackgroundTransparency = if on then 0.15 else 0.4
++		window.switch.Visible = true
 +		window.message.Visible = not Parts.compact() -- (the button has its place on a phone)
 +	end
  	fillTeam()
  	fillGoods(state.me)
  end
-@@ -329,8 +347,11 @@
+@@ -329,8 +359,11 @@
  		if not alive() or deathmatchOver() or not fieldEnds() then
  			return
  		end
@@ -1287,7 +1405,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	end
  	if open == self.open then
  		return
-@@ -364,6 +385,10 @@
+@@ -364,6 +397,13 @@
  	window.message.Text = HINTS[Keybinds.device()]
  	window.close.Activated:Connect(function()
  		ShopScreen:setOpen(false)
@@ -1295,10 +1413,13 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
 +	window.change.Activated:Connect(function()
 +		ShopScreen:setOpen(false)
 +		AgentSelect:setChanging(true)
++	end)
++	window.switch.Activated:Connect(function()
++		MatchController:send("switchSide") -- (again: they stay)
  	end)
  	for index = 1, TEAM_MAX do
  		team[index] = TeamCard.new(index)
-@@ -492,11 +517,11 @@
+@@ -492,11 +532,11 @@
  			return
  		end
  		local left = math.ceil(state.buyEnds - workspace:GetServerTimeNow())
@@ -1342,55 +1463,64 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	local open = Instance.new("InputAction")
 --- a/src/StarterPlayer/StarterPlayerScripts/Interface/Components/Shop/Window.luau
 +++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Components/Shop/Window.luau
-@@ -132,6 +132,25 @@
- 		BackgroundTransparency = 1,
+@@ -133,6 +133,28 @@
  		Position = scale(1.1067, 1.029), -- under the armor
  		Size = scale(0.1477, 0.025),
-+	}
-+
-+	-- only in quickplay (Interface/Game/Shop): to another operator
-+	local change: TextButton = New "TextButton" {
-+		Name = "ChangeOperator",
-+		Text = "",
-+		FontFace = Parts.Roboto,
-+		TextColor3 = Parts.White,
-+		TextTruncate = Enum.TextTruncate.AtEnd,
-+		BackgroundColor3 = Parts.Black,
-+		BackgroundTransparency = 0.4,
-+		Visible = false,
-+		New "UIStroke" {
-+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-+			Color = Parts.White,
-+			LineJoinMode = Enum.LineJoinMode.Miter,
-+			Thickness = 1,
-+			Transparency = 0.6,
-+		},
  	}
++
++	-- only in quickplay (Interface/Game/Shop): to another operator, and to the other side
++	local function lower(called: string): TextButton
++		return New "TextButton" {
++			Name = called,
++			Text = "",
++			FontFace = Parts.Roboto,
++			TextColor3 = Parts.White,
++			TextTruncate = Enum.TextTruncate.AtEnd,
++			BackgroundColor3 = Parts.Black,
++			BackgroundTransparency = 0.4,
++			Visible = false,
++			New "UIStroke" {
++				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
++				Color = Parts.White,
++				LineJoinMode = Enum.LineJoinMode.Miter,
++				Thickness = 1,
++				Transparency = 0.6,
++			},
++		}
++	end
++	local change, switch = lower("ChangeOperator"), lower("SwitchSide")
  
  	local team = holder("Players", {
-@@ -206,6 +225,7 @@
+ 		Size = scale(1, 0.961),
+@@ -206,6 +228,8 @@
  				nextRound,
  				message,
  				close,
 +				change,
++				switch,
  				holder("Team", {
  					Position = scale(0.0227, 0.0571),
  					Size = scale(0.2273, 0.8822),
-@@ -327,6 +347,9 @@
+@@ -327,6 +351,13 @@
  		nextRound.Size = if small then UDim2.fromOffset(w * 0.33, 22) else scale(0.2955, 0.0286)
  		message.Position = if small then UDim2.fromOffset(w * 0.65, h + 3) else scale(0.0227, 0.9571)
  		message.Size = if small then UDim2.fromOffset(width - w * 0.65, 22) else scale(0.7841, 0.025)
-+		change.TextSize = if small then 13 else 16
++		local half = (width - w * 0.66 - 6) / 2
++		change.TextSize = if small then 12 else 16
 +		change.Position = if small then UDim2.fromOffset(w * 0.66, h + 2) else scale(0.32, 1.029)
-+		change.Size = if small then UDim2.fromOffset(width - w * 0.66, 24) else scale(0.36, 0.06)
++		change.Size = if small then UDim2.fromOffset(half, 24) else scale(0.335, 0.06)
++		switch.TextSize = change.TextSize
++		switch.Position = if small then UDim2.fromOffset(w * 0.66 + half + 6, h + 2) else scale(0.665, 1.029)
++		switch.Size = change.Size
  		message.TextSize = if small then 9 else 11 -- (all of it has to fit)
  		message.TextXAlignment = if small then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
  
-@@ -354,6 +377,7 @@
+@@ -354,6 +385,8 @@
  		nextRound = nextRound,
  		message = message,
  		close = close,
 +		change = change,
++		switch = switch,
  		team = team,
  		columns = columns,
  		items = items,

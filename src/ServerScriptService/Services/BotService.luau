@@ -4566,6 +4566,9 @@ function BotService.init(_self)
 		MatchService.afterPlay = clear
 		MatchService.onJoined = makeRoom
 		MatchService.onLeft = replace
+		MatchService.isLeaving = function(who: any): boolean
+			return brains[who] ~= nil and brains[who].leaving == true
+		end
 	else
 		local filled = false
 		local function first()

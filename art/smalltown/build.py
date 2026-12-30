@@ -21,6 +21,15 @@ sub("((-48,-243,0),(-90,-241,pi/2),(50,-256,-pi/2),(-66,-302,pi/2),(47,-189,0),(
 sub("((-176,-240,1.2,1.5),", "((-126,-275,1.2,1.5),"); sub("(-100,-92,2.9,1.4)", "(-70,-172,2.9,1.4)")
 sub("(('Heap',-45,-205,0),('Heap',-50,-330,1),('Tank',12,-190,0),('Antenna',18,-200,.4),('Heap',46,-240,2),('Antenna',-38,-300,0),('Heap',-40,-411,.6),('Tank',-88,-227,0),('Antenna',-120,-310,0),('Tank',-125,-318,0),('Antenna',30,-420,1),('Heap',85,-255,.9),('Antenna',92,-262,0),",
     "(('Heap',44,-265,0),('Heap',-23,-335,1),('Tank',12,-270,0),('Antenna',22,-270,.4),('Heap',36,-338,2),('Antenna',-23,-352,0),('Antenna',-80,-322,0),('Tank',-66,-322,0),('Antenna',30,-408,1),('Heap',130,-318,.9),('Tank',40,-388,0),('Antenna',70,-256,0),")
+# what moves in the wind on the patio (flowers, faded cloths, strings of bulbs) isn't in it here: install.luau takes those pieces from the big map
+sub("PA=MB()", "PA=MB(); STILL=PA; WINDY=MB()")
+sub("PA.face([p-t*L_*.5,p+s*L_*.36+v*.06", "WINDY.face([p-t*L_*.5,p+s*L_*.36+v*.06")
+sub("    tube(PA,[WF.p(x,PY,.15)", "    tube(WINDY,[WF.p(x,PY,.15)")
+sub("for x0,x1 in((14.4,20.3),(26.2,32.0)):\n", "PA=WINDY\nfor x0,x1 in((14.4,20.3),(26.2,32.0)):\n")
+sub("for x in(12.6,23.4,35.0):\n", "PA=STILL\nfor x in(12.6,23.4,35.0):\n")
+sub("# strings of bulbs from the pergola to the houses across, rising from the pergola\n", "PA=WINDY\n")
+sub("# pots, only in corners\n", "PA=STILL\n")
+sub("(p,1.03,q) for p,q in pts", "(p,1.05,q) for p,q in pts"); sub("(75,7.02,-385.7),(94.3,7.02,-385.7),(94.3,7.02,-403),(75,7.02,-403)", "(75,7.04,-385.7),(94.3,7.04,-385.7),(94.3,7.04,-403),(75,7.04,-403)")
 sub("towers2.blend", "smalltown.blend")
 if os.environ.get('WALL'):      # only for the wall at the catwalk's end, which export.py takes out of it
     sub("smalltown.blend", "wall.blend"); sub("layout.json", "layout_wall.json"); sub("'opn_v4.json'", "'wall_opn.json'"); sub("'stats2.json'", "'wall_stats.json'")

@@ -2,6 +2,7 @@
 return {
 	PlantTime = 3, -- holding the button
 	Fuse = 45, -- from planted to the explosion
+	QuickFuse = 25, -- the same in quickplay
 	DefuseTime = 7, -- holding the button
 	DefuseRange = 7, -- how near the bomb a defender has to be
 	PickupRange = 5, -- how near a dropped one a bot has to walk to take it
