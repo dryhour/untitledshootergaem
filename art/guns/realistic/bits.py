@@ -97,3 +97,8 @@ class Whole:      # a part whose shapes are given sideways from the gun's own mi
     def add(s,*o,**k):
         for q in o: move(q,Matrix.Translation((0,0,s.c-s.p.z0)))
         s.p.add(*o,**k); return s
+def butt(R,w,c=.045):      # a stock swept from (point under, point on top) stations, rounded all round; c = how deep the rounding goes
+    P=[]
+    for a,b in R:
+        a,b=V(a),V(b); u=(b-a).normalized(); H=[(w*.55,a),(w*.88,a+u*c*.45),(w,a+u*c*1.5),(w,b-u*c*1.35),(w*.85,b-u*c*.45),(w*.5,b)]; P.append([(p.x,p.y,h) for h,p in H]+[(p.x,p.y,-h) for h,p in H[::-1]])
+    return loft(P)
