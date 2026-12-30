@@ -1,0 +1,56 @@
+{
+ "m4": {
+  "M4 STD Grip": [
+   "Gun Grip",
+   "1b2a35"
+  ],
+  "30rd 5.56x45 NATO STD Magazine": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Release": [
+   "Gun Steel",
+   "111111"
+  ],
+  "Stock": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Switch": [
+   "Gun Steel",
+   "111111"
+  ],
+  "Catch": [
+   "Gun Steel",
+   "111111"
+  ],
+  "Part": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Charging Handle": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "M4 Railed Handguard": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Bolt": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Carry Handle": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Barrel": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Front Sight": [
+   "Gun Steel",
+   "1b2a35"
+  ]
+ }
+}
