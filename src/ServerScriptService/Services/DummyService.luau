@@ -1,7 +1,7 @@
 -- Target dummies: anything tagged "Dummy" falls limp when it dies and comes back a moment later. One with a
 -- WalkTo attribute (a Vector3) walks there and back again, over and over; the rest stand still.
 -- In Studio's test mode (FLAGS.ABILITY_TEST_MODE) copies of a dummy from ServerStorage.Dummies are put around
--- the map, about half of them walking.
+-- the map, about half of them walking; a group that only stands is before whoever spawns (Modules/StillDummies).
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -11,6 +11,7 @@ local CurrentMap = require(Shared.CurrentMap)
 local FLAGS = require(Shared.FLAGS)
 
 local DeathService = require(script.Parent.DeathService)
+local StillDummies = require(script.Parent.Parent.Modules.StillDummies)
 
 local RESPAWN_TIME = 3
 local TEST_DUMMIES = 14
@@ -174,6 +175,7 @@ function DummyService.init(_self)
 	for _, dummy in CollectionService:GetTagged("Dummy") do
 		setup(dummy)
 	end
+	StillDummies.init()
 	if FLAGS.testing() then
 		task.defer(placeTestDummies)
 	end
