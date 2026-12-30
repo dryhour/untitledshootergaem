@@ -11,10 +11,10 @@ local STUDS_PER_METER = 3.57
 local function falloff(meters: number, keep: number?): any
 	return { Start = meters * STUDS_PER_METER, End = meters * 2 * STUDS_PER_METER, Min = keep or 0.75 }
 end
--- Where a gun is held, not aiming (HipOffset): its rear sight, in studs from the eye, right, up and back. It points in toward the
--- crosshair and a little down, so that its top runs almost level to the right of the screen.
+-- Where a gun is held, not aiming (HipOffset): its rear sight, in studs from the eye, right, up and back. It points at the
+-- crosshair, at what is 9 studs ahead.
 local function hold(x: number, y: number, z: number): CFrame
-	return CFrame.new(x, y, z) * CFrame.Angles(math.rad(-2), math.rad(9), math.rad(-1))
+	return CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(0, 0, -9)) -- (at the crosshair)
 end
 -- What a category does with a suppressor on (GunStats puts it on top)
 local function suppressed(head: number, body: number, legs: number, meters: number): any
@@ -115,7 +115,7 @@ local Base: { [string]: any } = {
 	},
 
 	-- Where the rear sight sits relative to the camera
-	HipOffset = hold(0.85, -0.26, -0.75), -- close: the back of the gun goes off the screen, bottom right
+	HipOffset = hold(0.8, -0.3, -0.75), -- close: the back of the gun goes off the screen, bottom right
 	AimOffset = CFrame.new(0, 0, -0.75), -- the sight line goes through the middle of the screen, where bullets go
 	-- During a reload the gun turns its magazine well toward the left hand (at the rear sight)
 	ReloadTilt = CFrame.new(-0.15, 0.06, 0.05) * CFrame.Angles(math.rad(10), math.rad(6), math.rad(-24)),
@@ -134,9 +134,9 @@ local Base: { [string]: any } = {
 	-- the RightGrip / LeftGrip attachments on the gun; the elbows bend toward the poles. The arms come from well below, so that
 	-- the left one rises beside the gun instead of reaching across the screen to it.
 	Arms = {
-		RightShoulder = Vector3.new(1.1, -1.6, 0.3),
-		LeftShoulder = Vector3.new(-0.3, -1.8, -0.1),
-		RightElbowPole = Vector3.new(0.6, -1, 0.2),
+		RightShoulder = Vector3.new(1.3, -0.9, 1.6),
+		LeftShoulder = Vector3.new(-0.2, -1.9, 0.4),
+		RightElbowPole = Vector3.new(0.5, -1, 0),
 		LeftElbowPole = Vector3.new(-0.3, -1, 0.3),
 		Scale = 1.4, -- the gun is big next to Rthro arms
 	},
@@ -160,13 +160,13 @@ local Categories: { [string]: any } = {
 		AimFov = 58,
 		AimTime = 0.14,
 		AimWalkSpeed = 13,
-		HipOffset = hold(0.52, -0.36, -1.35), -- further off than the long guns, or it would be in the corner
+		HipOffset = hold(0.55, -0.36, -1.15), -- further off than the long guns, or it would be in the corner
 		AimOffset = CFrame.new(0, 0, -1.3), -- held out at arm's length
 		Arms = {
-			RightShoulder = Vector3.new(0.9, -1.9, 0.3),
-			LeftShoulder = Vector3.new(-0.3, -1.8, 0.2),
-			RightElbowPole = Vector3.new(0.5, -1, 0.1),
-			LeftElbowPole = Vector3.new(-0.5, -1, 0.1),
+			RightShoulder = Vector3.new(1.2, -1.5, 1.2),
+			LeftShoulder = Vector3.new(-0.4, -1.5, 1.2),
+			RightElbowPole = Vector3.new(0.5, -1, 0),
+			LeftElbowPole = Vector3.new(-0.5, -1, 0),
 			Scale = 1.15,
 		},
 		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
@@ -219,7 +219,7 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 3, VerticalMin = 3 },
 	},
 	["SMGs"] = {
-		HipOffset = hold(0.75, -0.28, -0.9),
+		HipOffset = hold(0.75, -0.3, -0.9),
 		Loudness = 1.0, -- heavier guns carry further
 		Sounds = { Fire = "GunSounds/SMG/Shoot", Suppressed = "GunSounds/SMG/Supressed" },
 		FireInterval = 0.075,
