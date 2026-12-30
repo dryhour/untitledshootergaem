@@ -1,5 +1,5 @@
 -- Puts the uploaded parts together as guns in ServerStorage.ZZGUN_ready, each part at its old one's place and in its old group (run with execute_luau in Edit).
--- Models 91761691629064 (out/m4.fbx), 113282841880475 (out/ar.fbx), 97799488324024 (out/colt.fbx) and 104502515405600 (out/scar.fbx) inserted into ServerStorage as ZZGUN_new_m4, _ar, _colt and _scar.
+-- Models 91761691629064 (out/m4.fbx), 113282841880475 (out/ar.fbx), 132846662044871 (out/colt.fbx) and 104502515405600 (out/scar.fbx) inserted into ServerStorage as ZZGUN_new_m4, _ar, _colt and _scar.
 local SS=game.ServerStorage local o={} local F={} for _,n in {"m4","ar","colt","scar"} do F[n]=SS["ZZGUN_new_"..n] end
 -- same table as LIB in guns.py: old mesh number = file/part
 local LIB={["4687713629"]="m4/M4 STD Grip",["4687702444"]="m4/30rd 5.56x45 NATO STD Magazine",["4676209826"]="m4/Release",["4687704359"]="m4/Stock",["4676212875"]="m4/Switch",["4676208387"]="m4/Catch",["4691143510"]="m4/Part",["4676192984"]="m4/Charging Handle",["4691187535"]="m4/M4 Railed Handguard",["4676196012"]="m4/Bolt",["4691583051"]="m4/Carry Handle",["4687714979"]="m4/Barrel",["4687740987"]="m4/Front Sight",
