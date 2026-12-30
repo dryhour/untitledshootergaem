@@ -17,7 +17,7 @@ Upgrading the low-poly guns to 5,000-6,000 triangles each (6,000 is the limit), 
 
 So illustrated wraps need a SurfaceAppearance on the parts of new guns (SkinLook would put a stored one on instead of the material); patterns, camo and colours can stay as they are. Sliding skins: six Textures a part, their offsets set from the part's place so the pattern runs on (previews/moving_skin_test.jpg). That works on the old guns too. Not looked at: what many of them cost on a phone, or how they look on bevels up close.
 
-## Klobb M4-A1 TACTICAL (second draft, not in Studio, nothing uploaded)
+## Klobb M4-A1 TACTICAL (second draft, in ServerStorage.ZZGUN_ready, not used by the game)
 
 The first draft was wrong in places (muzzle, rear sight, trigger guard, rails); this one takes its outlines from photos of the old gun (`kit.view`).
 
@@ -27,7 +27,13 @@ The first draft was wrong in places (muzzle, rear sight, trigger guard, rails); 
 | Box and place of each part | set equal to the old part's; the barrel is a little wider, being round instead of six-sided |
 | Outline | 92-94% of the area shared with the old one's measurements, which fill in hollows |
 | Bolt, charging handle, magazine | separate meshes, moved in Blender by GunBuilder's distances; the magazine is clear after .48 studs. Not tried in the game |
-| UVs | nothing stretched by over 15%. A wrap's face (58% across, 42% down its picture, as in the ten anime wraps) lands on the receiver on both sides (`kit.FACE`, `kit.SPOT`); on the stock its next copy is cut by the stock's shape. Blender only |
-| Not tested | the new mesh in Roblox, its wraps there, optics on it, hands, reload |
+| UVs | nothing stretched by over 15%. A wrap's face (58% across, 42% down its picture, as in the ten anime wraps) lands on the receiver on both sides (`kit.FACE`, `kit.SPOT`); on the stock its next copy is cut by the stock's shape. seen in Studio too |
+| In Studio (2026-12-30) | uploaded as model 79012418308831 (group, approved); 5,930 triangles by Roblox's count; every part where the old one is |
+| GunBuilder in Edit | with irons, the standard sight and each of the 9 attachments: same sight line, hand points, bolt and handle travel as the old gun (0.0000) |
+| Wraps in Studio | Ion Circuit, Pearl Iris and Retro Rose as SurfaceAppearances (previews/m4_studio_wraps.jpg): the face is whole on the receiver on both sides; magazine release, bolt catch and port still cross it, the stock cuts its copy |
+| Faults found there | a thin gap between trigger guard and grip; the handguard's holes don't go through as the old gun's do |
+| Not tested | hands and reload in play, the change to SkinLook, optics by eye |
 
 A new mesh has a new id, so these have to change with it: `WeaponModels` (skins know parts by mesh id), and `GunModels` and `ReloadHolds` for the guns where they name a mesh by number.
+
+The importer turned this upload's meshes half way round, so `ZZGUN_ready` has each part turned back by 180 degrees; `export.py` now turns them beforehand (not yet tried with an upload).
