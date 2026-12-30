@@ -200,4 +200,21 @@ function Volume.deafen(seconds: number, recovery: number)
 	end)
 end
 
+-- Everything but what is in our head is turned down to `level` for `seconds`, and back up over `recovery` seconds, for one sound
+-- to be heard over it (MultiKill). Not while a blast has us deafened: that is quieter still, and goes on.
+function Volume.duck(level: number, seconds: number, recovery: number)
+	build()
+	if world.fader.Volume < level - 0.01 then
+		return
+	end
+	deafenings += 1
+	local this = deafenings
+	TweenService:Create(world.fader, TweenInfo.new(0.03, Enum.EasingStyle.Linear), { Volume = level }):Play()
+	task.delay(seconds, function()
+		if deafenings == this then
+			TweenService:Create(world.fader, TweenInfo.new(recovery, Enum.EasingStyle.Linear), { Volume = 1 }):Play()
+		end
+	end)
+end
+
 return Volume

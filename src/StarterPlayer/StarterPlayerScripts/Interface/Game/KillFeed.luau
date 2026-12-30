@@ -10,11 +10,14 @@ local TweenService = game:GetService("TweenService")
 local CombatReport = require(script.Parent.CombatReport)
 local Hud = require(script.Parent.Hud)
 local MultiKill = require(script.Parent.MultiKill)
+local RoundResult = require(script.Parent.RoundResult)
+local FLAGS = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FLAGS"))
 local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local Parts = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Parts"))
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 
 local MAX_ROWS = 5
+local ACE = 5 -- kills in a round: the banner at its end is about whoever did it (RoundResult)
 local THUMBSTICK = 0.75 -- how far down a phone's screen the thumbstick begins
 local LIFETIME, FADE = 6, 0.5 -- seconds a row stays, then fades out over
 local BACKGROUND = 0.4 -- transparency
@@ -147,7 +150,15 @@ function KillFeed.killed(_self, kill: Kill)
 	table.insert(rows, row)
 	task.delay(LIFETIME, fade, row)
 	if kill.streak and kill.killerId == player.UserId then
-		MultiKill.show(kill.streak)
+		MultiKill.show(kill.streak, kill.weapon == "KNIFE", kill.head)
+	end
+	if kill.streak == ACE and kill.killer then
+		if FLAGS.TEAMS_ENABLED then
+			RoundResult.ace(kill.killer)
+		elseif FLAGS.testing() and kill.killerId == player.UserId then -- there are no rounds to end: to see it all the same
+			RoundResult.ace(kill.killer)
+			RoundResult.show(true, "ROUND WON", "DEFENDERS ELIMINATED")
+		end
 	end
 end
 

@@ -12,8 +12,17 @@ local KillFeedService = {}
 local listeners: { (any, any, Model, any) -> () } = {}
 local kills: { [any]: number } = {} -- enemies killed this round; without rounds, in this life (bots too, which are tables: not byInstance)
 
+local TEST_REST = 10 -- seconds without one after which dummies are counted from none again
+local lastDummy: { [any]: number } = {} -- when each last killed one
+
 -- Counts it for the killer. Nil if it wasn't an enemy of theirs.
 local function count(victim: any, killer: any): number?
+	if not victim and killer and FLAGS.testing() then -- a dummy, in Studio's test mode: to see what kills look like
+		local now = os.clock()
+		kills[killer] = (if now - (lastDummy[killer] or 0) < TEST_REST then kills[killer] or 0 else 0) + 1
+		lastDummy[killer] = now
+		return kills[killer]
+	end
 	if victim and not FLAGS.TEAMS_ENABLED then
 		kills[victim] = nil
 	end
@@ -58,6 +67,7 @@ function KillFeedService.init(self)
 	self.networker = Networker.server.new("KillFeedService", self, {})
 	Players.PlayerRemoving:Connect(function(player)
 		kills[player] = nil
+		lastDummy[player] = nil
 	end)
 end
 
