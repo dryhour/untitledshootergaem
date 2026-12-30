@@ -69,8 +69,8 @@ local LOOSE_SHOULDER = Vector3.new(-1.25, -1.55, 0.75)
 local LOOSE_FINGERS: HandPose.Pose = { 12, 16, 10, 2, 18, 22, 14, 0, 23, 27, 16, 0, 27, 30, 18, -3, 0, 8, 10, 0, 0, 0, 0 }
 local LOOSE_GIVE, LOOSE_BACK = Vector3.new(-0.16, -0.2, 0.18), Vector3.new(-0.25, -0.1, 0) -- it gives way to a swing by this
 local LOOSE_TIME = 0.55
-local LOOSE_DOWN, LOOSE_UP = 0.9, 0.45 -- studs it is down, out of sight, and seconds it takes to come up or go
-local LOOSE_DUCK, LOOSE_AWAY = 0.16, 0.62 -- a swing comes past it: seconds it takes to go then, and until it comes back
+local LOOSE_DOWN, LOOSE_UP = Vector3.new(-1.1, -0.9, 0), 0.45 -- where it goes to be out of sight, and seconds it takes to come up or go
+local LOOSE_ASIDE, LOOSE_AWAY = 0.2, 0.62 -- a swing comes past it: how much of that way it goes then, and seconds until it comes back
 
 -- Where that hand is. `down`: 0 there, 1 out of sight.
 local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
@@ -83,7 +83,7 @@ local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
 	down = down * down * (3 - 2 * down)
 	local way = (LOOSE_WAY + LOOSE_BACK * give).Unit
 	local thumb = (LOOSE_THUMB - way * LOOSE_THUMB:Dot(way)).Unit
-	return CFrame.fromMatrix(LOOSE_AT + LOOSE_GIVE * give - Vector3.yAxis * LOOSE_DOWN * down, way:Cross(thumb), -way, -thumb)
+	return CFrame.fromMatrix(LOOSE_AT + LOOSE_GIVE * give + LOOSE_DOWN * down, way:Cross(thumb), -way, -thumb)
 end
 
 -- The arms of such a style, before the knife is put where it goes: the right shoulder with it, and the empty hand.
@@ -99,9 +99,9 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.P
 			arm.shoulder = arm.from + carried(pose, style)
 		else
 			local now = os.clock()
-			local swung = now - swinging.swungAt < LOOSE_AWAY
-			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / (if swung then LOOSE_DUCK else LOOSE_UP)
-			shown.looseDown, shown.looseAt = math.clamp(if away or swung then down + step else down - step, 0, 1), now
+			local to = if away then 1 elseif now - swinging.swungAt < LOOSE_AWAY then LOOSE_ASIDE else 0
+			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / LOOSE_UP
+			shown.looseDown, shown.looseAt = down + math.clamp(to - down, -step, step * 2), now
 			arm.shoulder = LOOSE_SHOULDER
 			shown.left = knife:Inverse() * looseHand(swinging, shown.looseDown)
 			if shown.grips and shown.grips.Left ~= LOOSE_FINGERS then

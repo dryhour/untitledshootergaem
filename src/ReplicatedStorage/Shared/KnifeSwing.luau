@@ -223,30 +223,32 @@ local BUTTERFLY_DRAW: Draw = {
 	},
 }
 
--- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes, curving over and down from one side of
--- the view to the other: from the right to low on the left, then from the left to low on the right. The hand and the arm
--- stay in the lower half of the screen, and the wrist hardly bends.
+-- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes close to the eyes, curving over and down from
+-- one side of the view to the other: from the right to low on the left, then from the left to low on the right. Each is
+-- quick, then hangs where it ended. The hand and the arm stay in the lower half of the screen, the blade shows its side,
+-- and the wrist hardly bends.
 local WIDE_LEFT: Path = {
-	{ at = 0.075, pose = { 1.12, -0.5, -1.6, 65, -22, -82 } },
-	{ at = 0.12, pose = { 1.42, -0.38, -1.62, 57, -40, -114 } },
-	{ at = 0.155, pose = { 1, -0.33, -1.95, 42, -41, -120 } },
-	{ at = 0.185, pose = { 0.28, -0.37, -2.15, 33, -44, -114 } },
-	{ at = 0.215, pose = { -0.42, -0.53, -2.05, 31, -35, -95 } },
-	{ at = 0.255, pose = { -0.95, -0.78, -1.8, 34, -14, -75 } },
-	{ at = 0.33, pose = { -1.12, -0.94, -1.62, 39, 8, -55 } },
-	{ at = 0.54, pose = { -1.02, -0.92, -1.62, 37, 27, -40 } },
+	{ at = 0.06, pose = { 1.05, -0.52, -1.3, 70, -1, -69 } },
+	{ at = 0.1, pose = { 1.4, -0.32, -1.28, 60, -24, -110 } },
+	{ at = 0.135, pose = { 0.95, -0.27, -1.38, 58, -34, -128 } },
+	{ at = 0.165, pose = { 0.25, -0.31, -1.45, 56, -43, -136 } },
+	{ at = 0.195, pose = { -0.35, -0.43, -1.38, 56, -41, -128 } },
+	{ at = 0.23, pose = { -0.7, -0.56, -1.28, 58, -31, -108 } },
+	{ at = 0.32, pose = { -0.78, -0.64, -1.25, 62, -24, -95 } },
+	{ at = 0.41, pose = { -0.73, -0.68, -1.27, 69, 26, -29 } },
+	{ at = 0.5, pose = { -0.55, -0.68, -1.36, 66, 39, -11 } },
 	{ at = 0.9, pose = REST },
 }
 local WIDE_RIGHT: Path = {
-	{ at = 0.06, pose = { -1.12, -0.62, -1.58, 27, 65, 105 } },
-	{ at = 0.11, pose = { -1.12, -0.4, -1.66, 20, 78, 122 } },
-	{ at = 0.145, pose = { -0.7, -0.33, -1.95, 14, 69, 116 } },
-	{ at = 0.18, pose = { 0.02, -0.35, -2.15, 10, 53, 106 } },
-	{ at = 0.21, pose = { 0.72, -0.5, -2.05, 8, 54, 111 } },
-	{ at = 0.25, pose = { 1.25, -0.75, -1.8, 5, 58, 116 } },
-	{ at = 0.33, pose = { 1.5, -0.94, -1.62, 5, 61, 115 } },
-	{ at = 0.42, pose = { 1.45, -0.92, -1.6, 33, 67, 70 } },
-	{ at = 0.54, pose = { 1.25, -0.84, -1.64, 51, 55, 27 } },
+	{ at = 0.05, pose = { -0.66, -0.52, -1.28, 39, 86, 105 } },
+	{ at = 0.095, pose = { -0.72, -0.31, -1.28, 12, 84, 132 } },
+	{ at = 0.13, pose = { -0.3, -0.28, -1.36, 5, 83, 138 } },
+	{ at = 0.16, pose = { 0.3, -0.32, -1.44, 5, 78, 136 } },
+	{ at = 0.19, pose = { 0.85, -0.46, -1.38, 9, 68, 136 } },
+	{ at = 0.225, pose = { 1.25, -0.66, -1.28, 15, 70, 133 } },
+	{ at = 0.32, pose = { 1.34, -0.76, -1.25, 16, 72, 127 } },
+	{ at = 0.41, pose = { 1.3, -0.78, -1.26, 49, 70, 38 } },
+	{ at = 0.5, pose = { 1.12, -0.72, -1.38, 56, 58, 16 } },
 	{ at = 0.9, pose = REST },
 }
 
@@ -264,8 +266,8 @@ KnifeSwing.Styles = {
 				{ Vector3.new(1.55, 0.25, -2.3), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-1.5, -0.9, -2.3) },
 				{ Vector3.new(-1.55, 0.25, -2.3), Vector3.new(-0.1, 0.1, -2.75), Vector3.new(1.5, -0.9, -2.3) },
 			},
-			from = 0.12,
-			to = 0.25,
+			from = 0.1,
+			to = 0.22,
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
