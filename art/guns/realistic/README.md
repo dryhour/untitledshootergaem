@@ -144,6 +144,25 @@ Uploaded to the group, all approved: `out/m4.fbx` = 91761691629064, `out/ar.fbx`
 
 Pictures: `previews/pistols_scars_old_new_studio.jpg` (old left, new right), `previews/pistols_scars_wraps_studio.jpg`.
 
-**Pistols mended and uploaded again the same day.** In Studio: size and place of every part the old ones, GunBuilder 11 of 11 on each of the three. Not pictured in Studio since the mend (a playtest was running), so their look and wraps are checked in Blender's pictures and on the first version only. Close pictures next to the old guns showed what the ray measurement had hidden: the AceShot had a long lever over the grip that the old gun does not have (it has the M1911's round button), the step along the front of the slide was missing, six grip lines instead of twelve, a wider rear sight on the AceShot, a made-up safety lever on the right (the old ones have three pin heads), front sight .03 too far forward, thicker trigger guard, a square port. Now `previews/pistols_old_new.jpg`. Triangles: M1911 4,877, PX9109L 4,985, AceShot 4,933; boxes exact; outline side/top/end 96.0/94.0/95.4, 95.9/94.0/95.4, 96.6/93.7/95.5%; magazine free after .18; the aiming line meets only the front sight's own tip on the M1911 and PX9109L, clear on the AceShot. The numbers in the pistol table above are from before. **Lesson: always lay a close photo of the old gun beside the new one, both sides.**
+**Pistols mended and uploaded again the same day.** In Studio: size and place of every part the old ones, GunBuilder 11 of 11 on each of the three. Pictured in Studio since: `previews/pistols_mended_studio.jpg` (old left, new right) and `previews/pistols_mended_wraps_studio.jpg` (Green Camo, Molten Lava, Jade Scales, put on by hand). Close pictures next to the old guns showed what the ray measurement had hidden: the AceShot had a long lever over the grip that the old gun does not have (it has the M1911's round button), the step along the front of the slide was missing, six grip lines instead of twelve, a wider rear sight on the AceShot, a made-up safety lever on the right (the old ones have three pin heads), front sight .03 too far forward, thicker trigger guard, a square port. Now `previews/pistols_old_new.jpg`. Triangles: M1911 4,877, PX9109L 4,985, AceShot 4,933; boxes exact; outline side/top/end 96.0/94.0/95.4, 95.9/94.0/95.4, 96.6/93.7/95.5%; magazine free after .18; the aiming line meets only the front sight's own tip on the M1911 and PX9109L, clear on the AceShot. The numbers in the pistol table above are from before. **Lesson: always lay a close photo of the old gun beside the new one, both sides.**
 
-Photos of the next old guns are in `data/photos` (camera 2.6 studs away, AWPer 3.4, FOV 70, aimed at the gun's middle); Kalash-200's left side is missing.
+## Kalash-200, MP-5, E22 and AWPer (Blender only, nothing of them in Studio yet)
+
+`kalash.py`, `mp5.py`, `e22.py`, `awper.py`, one file each (`out/<gun>.blend`, `out/<gun>.fbx`), drawn from the measurements and close photos of both sides (`data/photos`). `previews/four_old_new.jpg`, `previews/four_wrap_test.jpg`.
+
+| Check | Kalash-200 | MP-5 | E22 | AWPer |
+|---|---|---|---|---|
+| Triangles, limit 6,000 | 5,899 | 5,494 | 5,146 | 5,928, of which its scope 1,542 |
+| Box and place of each part | the old ones, barrel .0097 taller and wider | the old ones | the old ones | the old ones |
+| Outline shared, side / top / end | 94.2 / 93.2 / 89.5% | 93.8 / 96.7 / 94.8% | 92.8 / 92.8 / 93.7% | 94.0 / 92.9 / 89.9% |
+| Bolt | its own mesh | bolt and cocking handle, each its own | its own mesh with the handle on top | its own mesh with its handle; shroud apart |
+| Magazine | its own mesh, touches nothing after .28 studs | after .42 | after .28 | after .14 |
+| Aiming line through the irons | meets only the front post's tip | the same | clear | through its own scope only |
+| Scope | none | none | none | two meshes of their own (body, glass), smooth base on the receiver's rail; comes off |
+| UVs | nothing stretched by over 15% | the same | the same | the same |
+| Test wrap in Blender | face on the magazine | face over the magazine well, the ejection port cuts one eyebrow on the right | small face on the hand guard (its picture covers 1.6 studs, not 2.19: nothing else is tall enough) | face over the magazine and again on the stock, bolts cross it |
+| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same | the same | the same |
+
+The bolts run inside the receiver and overlap it there, out of sight, as in the old guns. The AWPer without its scope has a toothed rail where the old one was smooth under the scope.
+
+Photos of the next old guns are in `data/photos` (camera 2.6 studs away, AWPer 3.4, FOV 70, aimed at the gun's middle).

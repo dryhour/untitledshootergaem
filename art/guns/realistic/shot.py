@@ -15,7 +15,7 @@ def mat(var,col):
     nm=N('ShaderNodeNormalMap'); L(im('Normal','Non-Color'),nm.inputs[1]); L(nm.outputs[0],b.inputs['Normal']); return m
 if 'moved' in a[4:]:      # what moves, moved as far as moves.json says
     for n,m in json.load(open(H+'/moves.json'))[key].items(): d=V((m['dir'][0],-m['dir'][2],m['dir'][1])).normalized(); bpy.data.objects[n].location+=d*m['far']
-wrap=[q[5:] for q in a[4:] if q.startswith('wrap=')]; tile=[float(q[5:]) for q in a[4:] if q.startswith('tile=')]; WR={'m4':{'M4 STD Grip','30rd 5.56x45 NATO STD Magazine','Stock','Part','M4 Railed Handguard'}}; WR['c8']=WR['m4']|{'Magazine'}; WR['police']=WR['m4']|{'Handguard'}; WR['xr177']=WR['police']|{'20rd 5.56x45 NATO STD Magazine'}; WR['m16']=WR['xr177']|{'Unfinished'}; WR['scarl']={'Part','Grip','30rd 5.56x45 NATO STD Magazine'}; WR['scarh']={'Part','Grip','Magazine'}; PIS={'m1911':2.0,'px9109':2.0,'aceshot':2.55}; [WR.__setitem__(k,{'Slide','Wood'}) for k in PIS]; WIDE=PIS.get(key,7.6 if key=='m16' else 6.75 if key=='scarl' else 6.5)
+wrap=[q[5:] for q in a[4:] if q.startswith('wrap=')]; tile=[float(q[5:]) for q in a[4:] if q.startswith('tile=')]; WR={'m4':{'M4 STD Grip','30rd 5.56x45 NATO STD Magazine','Stock','Part','M4 Railed Handguard'}}; WR['c8']=WR['m4']|{'Magazine'}; WR['police']=WR['m4']|{'Handguard'}; WR['xr177']=WR['police']|{'20rd 5.56x45 NATO STD Magazine'}; WR['m16']=WR['xr177']|{'Unfinished'}; WR['scarl']={'Part','Grip','30rd 5.56x45 NATO STD Magazine'}; WR['scarh']={'Part','Grip','Magazine'}; WR.update(kalash={'Constant2','Magazine'},mp5={'Part','Stock'},e22={'Part2'},awper={'Part','Stock'}); PIS={'m1911':2.0,'px9109':2.0,'aceshot':2.55}; [WR.__setitem__(k,{'Slide','Wood'}) for k in PIS]; WIDE=PIS.get(key,7.6 if key=='m16' else {'scarl':6.75,'mp5':3.7,'awper':8.6,'e22':5.9}.get(key,6.5))
 if wrap:
     wm=bpy.data.materials.new('wrap'); wm.use_nodes=True; t=wm.node_tree; b=t.nodes['Principled BSDF']; b.inputs['Roughness'].default_value=.45; u=t.nodes.new('ShaderNodeUVMap'); mp=t.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(1/tile[0],)*3; off=[float(z) for q in a[4:] if q.startswith('offset=') for z in q[7:].split(',')] or [0,0]; mp.inputs['Location'].default_value=(*off,0); n=t.nodes.new('ShaderNodeTexImage'); n.image=bpy.data.images.load(wrap[0]); t.links.new(u.outputs[0],mp.inputs[0]); t.links.new(mp.outputs[0],n.inputs[0]); t.links.new(n.outputs[0],b.inputs['Base Color'])
 for o in bpy.data.objects:
@@ -36,7 +36,7 @@ def look_from(p,t,fov=None,ortho=None):   # game studs in, Blender out
     if ortho: cam.data.ortho_scale=ortho
     if fov: cam.data.angle=math.radians(fov)
 for v in views:
-    h=.52 if key in PIS else .36; Z=.054
+    h=.52 if key in PIS or key in('mp5','e22','awper') else .36; Z=.054
     if v=='left': look_from((0,0,20),(0,0,0),ortho=WIDE)
     elif v=='right': look_from((0,0,-20),(0,0,0),ortho=WIDE)
     elif v=='top': look_from((0,20,0),(0,0,0),ortho=WIDE)

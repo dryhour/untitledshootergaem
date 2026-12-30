@@ -1,6 +1,6 @@
 """blender -b -P run.py -- <gun module> <out folder>: builds a gun, lists its triangles, saves <out>/<gun>.blend and its outlines for check.py"""
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); a=sys.argv[sys.argv.index('--')+1:]
-GUNS={'m4':'Klobb M4-A1 TACTICAL'}
+GUNS={'m4':'Klobb M4-A1 TACTICAL'}      # the others bring their own BOX
 import bpy,importlib,time,numpy as np
 bpy.ops.wm.read_factory_settings(use_empty=True); t=time.time(); os.makedirs(a[1],exist_ok=True); objs,P=importlib.import_module(a[0]).build(); n=0; o={}
 import re,json; from mathutils import Vector as V
