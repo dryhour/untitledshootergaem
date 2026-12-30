@@ -349,7 +349,8 @@ end
 
 -- Seconds into a swing of that style that the blade is there.
 local function landsAt(name: string, which: number): number
-	return KnifeSwing.style(name).Lands or LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
+	local style = KnifeSwing.style(name)
+	return style.Lands or (style.Strikes and style.Strikes[which]) or LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
 end
 
 -- The sound of one through the air, as the blade gets going.

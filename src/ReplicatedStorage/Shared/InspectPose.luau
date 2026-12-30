@@ -73,36 +73,40 @@ InspectPose.Looks = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.32, pose = { 0.12, 0.24, -0.04, 2, -2, 1 } }, -- its side
-			{ at = 0.68, pose = { 0.12, 0.24, -0.04, 2, -2, 1 } },
-			{ at = 0.98, pose = { 0.12, 0.21, -0.08, 15, 3, -13 } }, -- its back
-			{ at = 1.12, pose = { -0.02, 0.13, 0.06, 43, 26, -41 } },
-			{ at = 1.3, pose = { -0.01, 0.1, -0.02, 84, 66, -40 } }, -- lying in the open hand
-			{ at = 1.62, pose = { -0.01, 0.1, -0.02, 84, 66, -40 } },
-			{ at = 1.76, pose = { -0.01, -0.01, 0.03, 85, 67, -39 } }, -- dips, to throw it
-			{ at = 1.9, pose = { 0.01, 0.2, -0.08, 85, 66, -40 } },
-			{ at = 2.07, pose = { -0.01, 0.1, 0.12, 52, 61, -18 } }, -- the hand turns over under it
-			{ at = 2.22, pose = { -0.02, 0.15, 0.06, 11, 29, -10 } },
-			{ at = 2.4, pose = { 0.07, 0.23, -0.12, -14, 3, 6 } }, -- and takes it from above
-			{ at = 2.5, pose = { 0.07, 0.23, -0.12, -14, 3, 6 } },
-			{ at = 2.78, pose = { 0.09, 0.14, -0.02, 25, 4, -49 } }, -- the blade up, the other side
-			{ at = 3.12, pose = { 0.09, 0.14, -0.02, 25, 4, -49 } },
-			{ at = 3.55, pose = STILL },
+			{ at = 0.3, pose = { 0.16, 0.32, -0.02, -1, -3, 0 } }, -- its side
+			{ at = 0.72, pose = { 0.16, 0.33, -0.03, 1, -3, -2 } },
+			{ at = 1, pose = { 0.16, 0.29, -0.1, 15, 1, -15 } }, -- its back
+			{ at = 1.17, pose = { 0.25, 0.18, -0.29, 46, 26, -35 } },
+			{ at = 1.36, pose = { 0.33, 0.07, -0.47, 79, 37, -64 } }, -- lying in the open hand
+			{ at = 1.66, pose = { 0.35, 0.12, -0.48, 83, 26, -75 } },
+			{ at = 1.79, pose = { 0.35, 0, -0.46, 83, 26, -75 } }, -- dips, to throw it
+			{ at = 1.9, pose = { 0.35, 0.17, -0.48, 83, 26, -75 } },
+			{ at = 2.04, pose = { 0.28, 0.26, -0.34, 44, 52, -20 } }, -- the hand turns over under it
+			{ at = 2.18, pose = { 0.21, 0.32, -0.2, 10, 22, -19 } },
+			{ at = 2.32, pose = { 0.14, 0.35, -0.06, -20, -3, -1 } }, -- and takes it from above
+			{ at = 2.42, pose = { 0.15, 0.28, -0.04, -20, -3, -1 } },
+			{ at = 2.56, pose = { 0.13, 0.34, -0.06, -15, 0, -8 } },
+			{ at = 2.71, pose = { 0.1, 0.27, -0.05, 11, 3, -38 } },
+			{ at = 2.88, pose = { 0.07, 0.21, -0.05, 33, -17, -86 } }, -- the blade up, the other side
+			{ at = 3.2, pose = { 0.06, 0.22, -0.05, 31, -20, -97 } },
+			{ at = 3.4, pose = { 0.03, 0.1, -0.03, 18, 3, -35 } },
+			{ at = 3.58, pose = { 0, -0.04, 0, -1, -1, 3 } },
+			{ at = 3.8, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.9, time = 0.5, turns = 1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.62 },
+			{ at = 1.9, time = 0.42, turns = -1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.74 },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 1.1, "grip" },
-			{ 1.32, "Palm", true },
+			{ 1.12, "grip" },
+			{ 1.36, "Palm", true },
 			{ 1.9, "Palm" },
 			{ 2, "Splayed" },
-			{ 2.2, "Splayed" },
-			{ 2.3, "Catch" },
-			{ 2.39, "Catch" },
-			{ 2.45, "Cup" },
-			{ 2.52, "grip" },
+			{ 2.16, "Splayed" },
+			{ 2.24, "Catch" },
+			{ 2.31, "Catch" },
+			{ 2.37, "Cup" },
+			{ 2.44, "grip" },
 		},
 	},
 	-- twice round the finger, by the big hole; one side, then the other; and once round the other way
