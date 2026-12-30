@@ -16,6 +16,7 @@ Upgrading the low-poly guns to 5,000-6,000 triangles each (6,000 is the limit), 
 | Bolt, charging handle, magazine | separate meshes, moved in Blender by GunBuilder's distances; the magazine is clear after .48 studs. Not tried in the game |
 | Sights | rear sight and optics are separate. Optics not tried on it yet |
 | UVs | 0.1% or less of any part's area stretched. One picture runs on across parts and reads the right way round on both sides (Blender) |
+| Illustrated wraps | NOT right yet: on the test card the drawn face falls mostly above and below the gun, only its edge shows. The picture needs placing on the receiver and stock (offset and scale), once we know how Roblox maps wraps |
 | Wraps in Roblox | NOT tested |
 | Scrolling skins | NOT tested. Decal has UVOffset, UVScale and its own colour, normal, roughness, metalness and glow maps; MaterialVariant and SurfaceAppearance, which wraps use now, have no offset |
 
