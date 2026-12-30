@@ -17,7 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CurrentMap = require(Shared:WaitForChild("CurrentMap"))
 
 local FIRST = { "Sounds", "Anims", "Models" } -- folders of Assets a round can't do without, after the effects
-local ICONS = { "Agents", "ItemIcons", "EnemyFlames" } -- modules in Shared with pictures in them
+local ICONS = { "Agents", "ItemIcons", "EnemyFlames", "KillPictures" } -- modules in Shared with pictures in them
 local SURFACES = { "GunSurfaces", "Towers" } -- folders of MaterialService
 local SCENE = "CharacterSelect" -- in Workspace: where agent select is seen
 local SCENE_WAIT = 5 -- seconds at most for it to be sent
