@@ -107,3 +107,7 @@ Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model
 | Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same | the same |
 
 A pistol's wrap picture covers .95 studs (rifles 2.19), so that a face fits the grip. The slide is solid but for the port and the muzzle, so the overlap check always names the parts inside it. Left out on purpose: two odd shards on the old gun's left grip and by its safety; the grip screws and the plunger tube are there instead.
+
+## Next: Forge Tac SCAR L and SCAR H
+
+Measured (`data/Forge_Tac_SCAR_L.npz`, `_H.npz`), not modelled. Eight parts are shared; the H's Part, Constant and Bolt look like the L's made about 5 to 7% smaller. Before modelling, photograph the old ones in Studio: the measurements fill in hollows, so the ejection port, the trigger guard, the slot of the charging handle and the vents cannot be seen in them.
