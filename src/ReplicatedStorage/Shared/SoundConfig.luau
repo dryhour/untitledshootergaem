@@ -104,6 +104,12 @@ return {
 	TrapSnap = { Asset = "rbxassetid://9113756960", Near = 15, Far = 140, Pitch = { 0.8, 0.9 }, Volume = 2 },
 	TrapPry = { Asset = "rbxassetid://9118043651", Near = 8, Far = 60, Pitch = { 0.7, 0.8 }, Volume = 0.6 },
 	TrapOff = { Sound = "GrenadeBounce", Near = 8, Far = 70, Pitch = { 0.5, 0.6 } },
+	-- reinforcing cover (Shared/ReinforceFx)
+	ReinforcePlate = { Asset = "rbxassetid://9113756960", Near = 10, Far = 110, Pitch = { 0.95, 1.1 }, Volume = 1 }, -- a plate folding shut
+	ReinforceDrill = { Asset = "rbxassetid://9117693899", Near = 8, Far = 90, Pitch = { 1.2, 1.35 }, Volume = 0.8 },
+	ReinforceIron = { Asset = "rbxassetid://9116773463", Near = 10, Far = 110, Pitch = { 0.95, 1.05 }, Volume = 0.9 },
+	ReinforceDone = { Asset = "rbxassetid://9116888605", Near = 12, Far = 140, Pitch = { 0.95, 1 }, Volume = 1.2 },
+	ReinforceOff = { Asset = "rbxassetid://9116644054", Near = 12, Far = 140, Pitch = { 0.9, 1 }, Volume = 1.2 },
 	GraveTake = { Asset = "rbxassetid://9120735973", Near = 10, Far = 80, Pitch = { 0.75, 0.85 }, Volume = 1.2 },
 	FogHiss = { Asset = "rbxassetid://9116496074", Near = 10, Far = 90, Pitch = { 0.8, 0.9 }, Volume = 0.9 },
 	GrappleFire = { Near = 8, Far = 200, Pitch = { 0.97, 1.03 } },

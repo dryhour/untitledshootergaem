@@ -3,6 +3,7 @@ local CharacterCollider = require(script.Parent:WaitForChild("CharacterCollider"
 local CoverBreak = require(script.Parent:WaitForChild("CoverBreak"))
 
 local Ballistics = {
+	Arming = "ReinforcingCover", -- while someone is putting that on it
 	Armored = "ReinforcedCover", -- the tag of cover a Graverobber has armored (PassiveService): no bullet goes through it
 }
 

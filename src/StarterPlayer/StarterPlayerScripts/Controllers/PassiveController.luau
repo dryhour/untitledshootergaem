@@ -1,14 +1,12 @@
 -- The passives that have a key (PassiveService). Graverobber: holding the pick up key while looking at whole cover armors it;
 -- InventoryController, which has that key, asks here what it would do. Ace: pressing fire just after dying blows up.
--- Also the steel straps around armored cover, for everyone, and the bodies that blow up.
-local CollectionService = game:GetService("CollectionService")
+-- Also the bodies that blow up. (The steel around armored cover, and the hands putting it there, are ReinforceController's.)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Networker = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networker"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Audio = require(Shared:WaitForChild("Audio"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local Config = require(Shared:WaitForChild("AbilityConfig"))
 local CoverBreak = require(Shared:WaitForChild("CoverBreak"))
@@ -22,8 +20,6 @@ local MouseController = require(script.Parent.MouseController)
 local Hud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("Hud"))
 
 local GUARD = 0.25 -- seconds after dying that fire doesn't count: they were still shooting
-local STRAP = 0.55 -- studs wide
-local STEEL = Color3.fromRGB(72, 80, 92)
 
 local player = Players.LocalPlayer
 
@@ -34,7 +30,6 @@ local explodeUntil = 0 -- os.clock()
 local diedAt = 0
 local context: InputContext
 local wasShown = false
-local straps: { [Instance]: Folder } = {}
 local charges: { [number]: () -> () } = {} -- bodies about to blow up: what ends the show
 
 ---------------------------------------------------------------------
@@ -92,52 +87,9 @@ function PassiveController.release(self)
 	end
 end
 
--- Straps of steel around a block: two along it and some up it, just proud of its faces.
-local function strap(block: Instance)
-	if straps[block] or not block:IsA("BasePart") then
-		return
-	end
-	local size = block.Size
-	-- which of its own sides is the height, and which the length
-	local axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }
-	table.sort(axes, function(a, b)
-		return math.abs(block.CFrame:VectorToWorldSpace(a).Y) > math.abs(block.CFrame:VectorToWorldSpace(b).Y)
-	end)
-	local up, long, thin = axes[1], axes[2], axes[3]
-	if size:Dot(thin) > size:Dot(long) then
-		long, thin = thin, long
-	end
-	local folder = Instance.new("Folder")
-	folder.Name = "Armor"
-	local function add(across: Vector3, along: Vector3, other: Vector3, at: number, proud: number)
-		local part = Instance.new("Part")
-		part.Anchored = true
-		part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
-		part.AudioCanCollide = false
-		part.Color = STEEL
-		part.Material = Enum.Material.DiamondPlate
-		part.Size = across * math.min(STRAP, size:Dot(across)) + along * (size:Dot(along) + proud) + other * (size:Dot(other) + proud)
-		part.CFrame = block.CFrame * CFrame.new(across * at)
-		part.Parent = folder
-	end
-	local height, length = size:Dot(up), size:Dot(long)
-	add(up, long, thin, height * 0.32, 0.36)
-	add(up, long, thin, -height * 0.32, 0.36)
-	local count = math.clamp(math.round(length / 3) + 1, 3, 8)
-	for i = 0, count - 1 do
-		add(long, up, thin, (i / (count - 1) - 0.5) * (length - STRAP), 0.26)
-	end
-	folder.Parent = workspace
-	straps[block] = folder
-	Audio.play("CoverShot", block.Position, { Sound = "GunSounds/GunHits/HitMetal" })
-end
-
-local function unstrap(block: Instance)
-	local folder = straps[block]
-	if folder then
-		straps[block] = nil
-		folder:Destroy()
-	end
+-- What we hold the key at, and since when (os.clock()), or nil (ReinforceController).
+function PassiveController.reinforcing(_self): { block: BasePart, since: number }?
+	return holding
 end
 
 ---------------------------------------------------------------------
@@ -222,11 +174,6 @@ function PassiveController.start(self)
 	player.CharacterAdded:Connect(function()
 		explodeUntil = 0
 	end)
-	CollectionService:GetInstanceAddedSignal(Ballistics.Armored):Connect(strap)
-	CollectionService:GetInstanceRemovedSignal(Ballistics.Armored):Connect(unstrap)
-	for _, block in CollectionService:GetTagged(Ballistics.Armored) do
-		strap(block)
-	end
 	RunService.PreRender:Connect(update)
 end
 

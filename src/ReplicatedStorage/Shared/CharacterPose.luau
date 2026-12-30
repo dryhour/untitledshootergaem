@@ -20,6 +20,7 @@ local RackPose = require(Shared:WaitForChild("RackPose"))
 local ReloadPose = require(Shared:WaitForChild("ReloadPose"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local HandPose = require(Shared:WaitForChild("HandPose"))
+local ReinforcePose = require(Shared:WaitForChild("ReinforcePose"))
 local DefusePose = require(Shared:WaitForChild("DefusePose"))
 local PlayerBody: any = if RunService:IsClient() then require(Shared:WaitForChild("PlayerBody")) else nil -- (only clients see it)
 local Held = require(Shared:WaitForChild("Held"))
@@ -125,6 +126,7 @@ CharacterPose.CrouchAttribute = "Crouched" -- likewise
 CharacterPose.ReachAttribute = "Reaching" -- a point their left arm is held out to (CharacterPose.reach): the hook of a Grapple
 CharacterPose.BombCrouchAttribute = "BombCrouch" -- set by BombService while they plant or defuse, crouched over it: the point their hands are at
 
+CharacterPose.WallAttribute = "Reinforcing" -- the spot on the cover being reinforced (PassiveService), while it is
 CharacterPose.DefuseAttribute = "Defusing" -- likewise, only for defusing: since when (workspace:GetServerTimeNow())
 CharacterPose.PlantAttribute = "Planting" -- and only for planting
 
@@ -187,7 +189,7 @@ type Rig = {
 	flinch: Flinch?, -- while they jerk from being shot
 	reach: { at: Vector3, since: number }?, -- what the left arm is held out to
 	reaching: number, -- 0 arm as it was, 1 held out
-	work: { at: Vector3, since: number, kit: boolean }?, -- the bomb they are planting or defusing (with the kit)
+	work: { at: Vector3, since: number, kit: boolean, wall: boolean }?, -- the bomb they are planting or defusing (with the kit), or cover they reinforce
 	working: number, -- 0 as they were, 1 leaning over it
 	throw: { at: number, lob: boolean }?, -- the throw their right arm is making (os.clock())
 	throwing: number, -- 0 arm as it was, 1 following the throw
@@ -601,6 +603,26 @@ local function workJoints(rig: Rig, work: { at: Vector3, since: number }, torso:
 		local turned = CFrame.fromMatrix(Vector3.zero, across, up)
 		local hand = turned + (from + way * length - turned * arm.wristC)
 		local upper, lower = LimbIK.solve(arm, hand, from, WORK_ELBOW * Vector3.new(sign, 1, 1))
+		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
+		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
+		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
+	end
+	return joints
+end
+
+-- The arm joints reinforcing cover: the driver in the right hand, the left one flat on the steel (Shared/ReinforcePose).
+local function wallJoints(rig: Rig, work: { at: Vector3, since: number }, torso: CFrame): { [string]: CFrame }
+	local joints: { [string]: CFrame } = {}
+	local seen = torso:Inverse() * (rig.root.CFrame:PointToObjectSpace(work.at) - Vector3.yAxis * rig.size.Y / 2)
+	local arm = armOf(rig, "Right")
+	local from = { Right = rig.joints.RightShoulder.c0.Position, Left = rig.joints.LeftShoulder.c0.Position }
+	local places = {}
+	places.Right, places.Left = ReinforcePose.wall(os.clock() - work.since, seen, from.Right, from.Left, arm.upperLength + arm.lowerLength)
+	for side, sign in { Right = 1, Left = -1 } do
+		arm = armOf(rig, side)
+		local shoulder, elbow, wrist = rig.joints[side .. "Shoulder"], rig.joints[side .. "Elbow"], rig.joints[side .. "Wrist"]
+		local hand = places[side] * CFrame.new(-(if sign > 0 then rig.gripR else rig.gripL))
+		local upper, lower = LimbIK.solve(arm, hand, from[side], WORK_ELBOW * Vector3.new(sign, 1, 1))
 		joints[side .. "Shoulder"] = shoulder.c0:Inverse() * upper * shoulder.c1
 		joints[side .. "Elbow"] = (upper * elbow.c0):Inverse() * lower * elbow.c1
 		joints[side .. "Wrist"] = (lower * wrist.c0):Inverse() * hand * wrist.c1
@@ -1044,9 +1066,11 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 			bomb = placing.at
 		end
 	end
+	local wall = character:GetAttribute(CharacterPose.WallAttribute)
+	bomb = bomb or wall
 	local busy = typeof(bomb) == "Vector3"
 	if busy and (not rig.work or rig.work.at ~= bomb) then
-		rig.work = { at = bomb :: Vector3, since = os.clock(), kit = character:GetAttribute(CharacterPose.DefuseAttribute) ~= nil }
+		rig.work = { at = bomb :: Vector3, since = os.clock(), kit = character:GetAttribute(CharacterPose.DefuseAttribute) ~= nil, wall = bomb == wall }
 	end
 	rig.working = math.clamp(rig.working + (if busy then dt else -dt) / WORK_TIME, 0, 1)
 	if rig.working <= 0 then
@@ -1054,7 +1078,9 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	end
 	local working = rig.working * rig.working * (3 - 2 * rig.working)
 	local kit = if rig.work and rig.work.kit then working else 0
-	pitch += ((if kit > 0 then KIT_LEAN else WORK_LEAN) - pitch) * working
+	if not (rig.work and rig.work.wall) then -- (at a wall they stand as they are)
+		pitch += ((if kit > 0 then KIT_LEAN else WORK_LEAN) - pitch) * working
+	end
 
 	-- which parts of the pose are still there from last time
 	local settled = KEEPS and rig.swinging <= 0 and not throw and not rig.reach and not rig.work and not rig.flinch
@@ -1107,7 +1133,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 		local reaching = rig.reaching * rig.reaching * (3 - 2 * rig.reaching)
 		local thrown = if throw then throwJoints(rig, since, throw.lob, torso) else nil
 		local work = rig.work
-		local worked = if not work then nil elseif work.kit then kitJoints(rig, work.since) else workJoints(rig, work, torso, not holding)
+		local worked = if not work then nil elseif work.kit then kitJoints(rig, work.since) elseif work.wall then wallJoints(rig, work, torso) else workJoints(rig, work, torso, not holding)
 		for _, name in JOINTS do
 			local joint = joints[name]
 			local base = animated(joint)

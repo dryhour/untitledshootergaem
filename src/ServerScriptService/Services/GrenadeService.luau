@@ -195,8 +195,10 @@ local function coverNear(position: Vector3, radius: number?): { BasePart }
 	return workspace:GetPartBoundsInRadius(position, radius or Config.BreakRadius, params)
 end
 
-local function disarm(block: BasePart)
+-- `broken`: shot or blown off, rather than taken away for a new round (ReinforceController).
+local function disarm(block: BasePart, broken: boolean?)
 	armor[block] = nil
+	block:SetAttribute("ArmorBroken", broken)
 	block:RemoveTag(Ballistics.Armored)
 end
 
@@ -217,7 +219,7 @@ local function blowOut(self, blocks: { BasePart }, id: number, position: Vector3
 			table.insert(list, block.Position)
 			spared = list
 			if not keepArmor then
-				disarm(block)
+				disarm(block, true)
 			end
 		else
 			table.insert(open, block)
@@ -406,7 +408,7 @@ function GrenadeService.shootCover(self, part: Instance, position: Vector3, dama
 		if armored > damage then
 			armor[part] = armored - damage
 		else
-			disarm(part)
+			disarm(part, true)
 		end
 		return
 	end

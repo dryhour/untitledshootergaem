@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.AbilityConfig)
 local Ballistics = require(Shared.Ballistics)
+local CharacterPose = require(Shared.CharacterPose)
 local CoverBreak = require(Shared.CoverBreak)
 local CurrentMap = require(Shared.CurrentMap)
 local GrenadeConfig = require(Shared.GrenadeConfig)
@@ -25,7 +26,7 @@ local REACH_SLACK = 4 -- studs a client can be behind
 
 local PassiveService = {}
 
-local holding: { [Player]: { block: BasePart } } = {} -- armoring this now
+local holding: { [Player]: { block: BasePart, character: Model } } = {} -- armoring this now
 local used: { [Player]: number } = {} -- times this round
 local fallen: { [any]: { at: number, position: Vector3 } } = {} -- can still blow up
 local charging: { [any]: {} } = {} -- about to
@@ -55,28 +56,61 @@ local function canReinforce(player: Player, block: any): boolean
 		and not block:HasTag(Ballistics.Armored)
 end
 
+-- Everyone sees them begin (ReinforceController): the cover is tagged, with where on it they are at, and so is their body.
+local function begin(player: Player, block: BasePart, character: Model)
+	local head = character:FindFirstChild("Head") :: BasePart? or rootOf(player) :: BasePart
+	local half = block.Size / 2
+	local at = block.CFrame:PointToObjectSpace(head.Position)
+	local near = block.CFrame * at:Max(-half):Min(half)
+	local now = workspace:GetServerTimeNow()
+	block:SetAttribute("ArmingAt", now)
+	block:SetAttribute("ArmingNear", near)
+	block:SetAttribute("ArmingFrom", head.Position:Lerp(near, 0.3))
+	block:AddTag(Ballistics.Arming)
+	character:SetAttribute("ReinforcingAt", now)
+	character:SetAttribute(CharacterPose.WallAttribute, near)
+end
+
+-- They are not at it any more, done or not.
+local function letGo(player: Player)
+	local was = holding[player]
+	holding[player] = nil
+	if not was then
+		return
+	end
+	was.character:SetAttribute(CharacterPose.WallAttribute, nil)
+	for _, other in holding do
+		if other.block == was.block then
+			return -- someone else is
+		end
+	end
+	was.block:RemoveTag(Ballistics.Arming)
+end
+
 -- Called by PassiveController: the key went down at this cover.
 function PassiveService.reinforce(self, player: Player, block: any)
 	if not canReinforce(player, block) then
 		return
 	end
-	local mine = { block = block :: BasePart }
+	letGo(player)
+	local mine = { block = block :: BasePart, character = player.Character :: Model }
 	holding[player] = mine
+	begin(player, mine.block, mine.character)
 	task.wait(Config.Reinforce.Hold - 0.1) -- (their stop would take as long to get here as their start did)
 	if holding[player] ~= mine then
 		return
 	end
-	holding[player] = nil
 	if canReinforce(player, block) then
 		used[player] = (used[player] or 0) + 1
 		player:SetAttribute("Reinforced", used[player])
 		GrenadeService:reinforce(block)
 	end
+	letGo(player)
 end
 
 -- Called by PassiveController: they let go, or looked away.
 function PassiveService.stop(_self, player: Player)
-	holding[player] = nil
+	letGo(player)
 end
 
 ---------------------------------------------------------------------
@@ -148,7 +182,9 @@ function PassiveService.init(self)
 		onKilled(self, victim, character)
 	end)
 	GrenadeService.onReset = function() -- a new round
-		table.clear(holding)
+		for player in table.clone(holding) do
+			letGo(player)
+		end
 		table.clear(used)
 		table.clear(fallen)
 		table.clear(charging)
@@ -157,7 +193,8 @@ function PassiveService.init(self)
 		end
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		holding[player], used[player], fallen[player], charging[player] = nil, nil, nil, nil
+		letGo(player)
+		used[player], fallen[player], charging[player] = nil, nil, nil
 	end)
 end
 
