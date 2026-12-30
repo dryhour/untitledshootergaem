@@ -342,7 +342,139 @@ local HEAVY_SEEN: Path = {
 	{ at = 1.2, pose = REST },
 }
 
+-- The Skeleton: every swing goes from one side to the other, blade up, with the empty hand beside it, and after each the
+-- hand turns over, ready to go back the other way. The right button's goes all the way across.
+local SIDE_REST: Pose = { 0.66, -0.68, -1.3, 62, 80, 50 }
+local SIDE_LEFT: Path = { -- right to left
+	{ at = 0.09, pose = { 1.22, -0.58, -1.32, 110, 57, 65 } },
+	{ at = 0.13, pose = { 1.14, -0.58, -1.54, 139, 100, 74 } },
+	{ at = 0.17, pose = { 0.34, -0.54, -1.76, 144, 129, 89 } },
+	{ at = 0.21, pose = { -0.48, -0.55, -1.62, 146, 164, 101 } },
+	{ at = 0.255, pose = { -0.94, -0.57, -1.4, 146, 191, 111 } },
+	{ at = 0.36, pose = { -0.98, -0.61, -1.4, 137, 209, 158 } },
+	{ at = 0.54, pose = { -0.82, -0.6, -1.42, 126, 240, 157 } },
+	{ at = 0.78, pose = { -0.17, -0.78, -1.34, 119, 227, 150 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local SIDE_RIGHT: Path = { -- and left to right
+	{ at = 0.09, pose = { -0.86, -0.52, -1.28, 51, 103, 75 } },
+	{ at = 0.13, pose = { -0.66, -0.52, -1.5, 30, 81, 82 } },
+	{ at = 0.17, pose = { 0.15, -0.51, -1.8, 32, 53, 83 } },
+	{ at = 0.21, pose = { 0.98, -0.53, -1.8, 36, 34, 97 } },
+	{ at = 0.255, pose = { 1.45, -0.57, -1.65, 43, 20, 100 } },
+	{ at = 0.36, pose = { 1.41, -0.58, -1.56, 62, 14, 1 } },
+	{ at = 0.54, pose = { 1.37, -0.63, -1.5, 63, -40, -60 } },
+	{ at = 0.78, pose = { 1.03, -0.7, -1.4, 70, 31, 5 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local HIGH_LEFT: Path = { -- the same, starting higher up
+	{ at = 0.09, pose = { 1.23, -0.41, -1.36, 110, 59, 66 } },
+	{ at = 0.13, pose = { 1.12, -0.38, -1.61, 141, 100, 73 } },
+	{ at = 0.17, pose = { 0.35, -0.46, -1.81, 147, 130, 89 } },
+	{ at = 0.21, pose = { -0.48, -0.58, -1.62, 153, 165, 110 } },
+	{ at = 0.255, pose = { -0.94, -0.68, -1.38, 154, 190, 117 } },
+	{ at = 0.36, pose = { -0.98, -0.61, -1.4, 137, 209, 158 } },
+	{ at = 0.54, pose = { -0.82, -0.6, -1.42, 126, 240, 157 } },
+	{ at = 0.78, pose = { -0.17, -0.78, -1.34, 119, 227, 150 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local LOW_RIGHT: Path = { -- and lower down
+	{ at = 0.09, pose = { -0.86, -0.66, -1.28, 49, 105, 80 } },
+	{ at = 0.13, pose = { -0.66, -0.62, -1.5, 26, 82, 86 } },
+	{ at = 0.17, pose = { 0.2, -0.52, -1.82, 30, 53, 87 } },
+	{ at = 0.21, pose = { 1.02, -0.42, -1.81, 36, 32, 98 } },
+	{ at = 0.255, pose = { 1.5, -0.37, -1.66, 44, 19, 100 } },
+	{ at = 0.36, pose = { 1.41, -0.58, -1.56, 62, 14, 1 } },
+	{ at = 0.54, pose = { 1.37, -0.63, -1.5, 63, -40, -60 } },
+	{ at = 0.78, pose = { 1.03, -0.7, -1.4, 70, 31, 5 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local SWEEP: Path = {
+	{ at = 0.1, pose = { 1.06, -0.54, -1.32, 106, 73, 69 } },
+	{ at = 0.18, pose = { 1.14, -0.5, -1.33, 112, 53, 56 } },
+	{ at = 0.25, pose = { 1.18, -0.5, -1.3, 113, 50, 53 } },
+	{ at = 0.29, pose = { 1.32, -0.5, -1.53, 141, 90, 70 } },
+	{ at = 0.325, pose = { 0.58, -0.51, -1.85, 145, 121, 87 } },
+	{ at = 0.36, pose = { -0.4, -0.5, -1.72, 147, 157, 100 } },
+	{ at = 0.4, pose = { -0.96, -0.55, -1.39, 147, 189, 109 } },
+	{ at = 0.46, pose = { -1.09, -0.61, -1.26, 147, 208, 110 } },
+	{ at = 0.6, pose = { -1.06, -0.63, -1.28, 138, 213, 163 } },
+	{ at = 0.8, pose = { -0.82, -0.6, -1.42, 126, 240, 157 } },
+	{ at = 1, pose = { -0.17, -0.78, -1.34, 119, 227, 150 } },
+	{ at = 1.2, pose = SIDE_REST },
+}
+-- The left hand gets out of the way when the knife comes over to its side.
+local LOOSE_SIDE_L: Path = {
+	{ at = 0.09, pose = { -0.6, -0.44, -1.12, 21, -76, -16, 0.1 } },
+	{ at = 0.2, pose = { -1.2, -1.15, -0.85, 10, -34, 6, 0.6 } },
+	{ at = 0.7, pose = { -1.22, -1.2, -0.84, 10, -32, 6, 0.6 } },
+	{ at = 1.12, pose = LOOSE_REST },
+}
+local LOOSE_SIDE_R: Path = {
+	{ at = 0.09, pose = { -1.15, -1.1, -0.86, 12, -40, 6, 0.5 } },
+	{ at = 0.24, pose = { -0.62, -0.56, -1.14, 16, -74, -9, 0.2 } },
+	{ at = 0.54, pose = { -0.6, -0.5, -1.2, 17, -66, -7, 0.1 } },
+	{ at = 0.98, pose = LOOSE_REST },
+}
+local LOOSE_SWEEP: Path = {
+	{ at = 0.18, pose = { -0.5, -0.42, -1.2, 21, -80, -18, 0.05 } },
+	{ at = 0.25, pose = { -0.52, -0.43, -1.18, 21, -80, -17, 0.1 } },
+	{ at = 0.36, pose = { -1.2, -1.15, -0.85, 10, -34, 6, 0.7 } },
+	{ at = 0.94, pose = { -1.22, -1.2, -0.84, 10, -32, 6, 0.6 } },
+	{ at = 1.38, pose = LOOSE_REST },
+}
+-- And how other people see it.
+local SWEEP_SEEN: Path = {
+	{ at = 0.12, pose = { 0.95, -0.56, -1.6, 6, -90, -104 } },
+	{ at = 0.25, pose = { 1.04, -0.55, -1.52, 6, -96, -104 } },
+	{ at = 0.29, pose = { 0.72, -0.5, -1.9, 4, -78, -112 } },
+	{ at = 0.33, pose = { 0.1, -0.5, -2.18, 4, -54, -114 } },
+	{ at = 0.39, pose = { -0.54, -0.55, -1.93, 6, -32, -110 } },
+	{ at = 0.48, pose = { -0.68, -0.61, -1.7, 10, -25, -103 } },
+	{ at = 0.72, pose = { -0.6, -0.68, -1.65, 14, -24, -94 } },
+	{ at = 1.2, pose = REST },
+}
+
 KnifeSwing.Styles = {
+	Side = {
+		Rest = SIDE_REST,
+		Swings = { SIDE_LEFT, SIDE_RIGHT, HIGH_LEFT, LOW_RIGHT },
+		Low = 0.54,
+		Lean = Vector3.new(-0.2, 0.7, 1),
+		Marks = { "Slash" },
+		Strikes = { 0.18, 0.18, 0.18, 0.18 },
+		Loose = { Rest = LOOSE_REST, Swings = { LOOSE_SIDE_L, LOOSE_SIDE_R, LOOSE_SIDE_L, LOOSE_SIDE_R } },
+		Rigid = true,
+		Cut = {
+			ways = {
+				{ Vector3.new(1.95, -0.12, -1.8), Vector3.new(0.4, -0.19, -2.8), Vector3.new(-1.6, -0.25, -2.1) },
+				{ Vector3.new(-1.6, -0.15, -1.7), Vector3.new(0.1, -0.18, -2.85), Vector3.new(1.8, -0.1, -2.3) },
+				{ Vector3.new(1.95, 0.1, -1.85), Vector3.new(0.4, -0.18, -2.85), Vector3.new(-1.6, -0.55, -2.1) },
+				{ Vector3.new(-1.6, -0.36, -1.7), Vector3.new(0.1, -0.17, -2.85), Vector3.new(1.85, 0.12, -2.3) },
+			},
+			from = 0.1,
+			to = 0.26,
+			tip = 0.68,
+			times = { { 0.11, 0.255 } },
+		},
+	},
+	Sweep = {
+		Rest = SIDE_REST,
+		Swings = { SWEEP },
+		Low = 0.8,
+		Lean = Vector3.new(-0.3, 1.2, 1.7),
+		Marks = { "Slash" },
+		Loose = { Rest = LOOSE_REST, Swings = { LOOSE_SWEEP } },
+		Rigid = true,
+		Cut = {
+			ways = { { Vector3.new(2.2, -0.05, -1.8), Vector3.new(0.5, -0.15, -3), Vector3.new(-1.9, -0.3, -2.1) } },
+			from = 0.26,
+			to = 0.42,
+			tip = 0.68,
+			times = { { 0.265, 0.415 } },
+		},
+		Lands = 0.33,
+	},
 	Heavy = {
 		Rest = FIST_REST,
 		Swings = { HEAVY },
@@ -418,6 +550,10 @@ end
 local onBody = table.clone(KnifeSwing.Styles.Heavy)
 onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
 KnifeSwing.Styles.HeavySeen = onBody
+-- And the Skeleton's.
+onBody = table.clone(KnifeSwing.Styles.Sweep)
+onBody.Rest, onBody.Swings, onBody.Rigid = REST, { SWEEP_SEEN }, nil
+KnifeSwing.Styles.SweepSeen = onBody
 
 -- The name of the style a body swings in, for one that is swung in `style` in first person.
 function KnifeSwing.seen(style: string?): string?
@@ -615,24 +751,29 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	return result
 end
 
+-- Where a hand is `elapsed` seconds along places of its own, having begun at `start`.
+function KnifeSwing.along(path: Path, start: Pose, elapsed: number): Pose
+	if elapsed >= path[#path].at then
+		return path[#path].pose
+	end
+	local index = 1
+	while elapsed > path[index].at do
+		index += 1
+	end
+	return carried(function(key: number): (number, Pose)
+		if key < 1 then
+			return 0, start
+		end
+		return path[key].at, path[key].pose
+	end, index, #path, elapsed)
+end
+
 -- Where the empty left hand is now, for a style that has one (Loose): along its own places in the same way.
 function KnifeSwing.loose(swinger: Swinger): Pose
 	local loose = swinger.style.Loose :: { Rest: Pose, Swings: { Path } }
 	local path = loose.Swings[swinger.which]
 	local elapsed = os.clock() - swinger.swungAt - (swinger.held or 0)
-	local result = loose.Rest
-	if path and elapsed < path[#path].at then
-		local index = 1
-		while elapsed > path[index].at do
-			index += 1
-		end
-		result = carried(function(key: number): (number, Pose)
-			if key < 1 then
-				return 0, swinger.looseFrom or loose.Rest
-			end
-			return path[key].at, path[key].pose
-		end, index, #path, elapsed)
-	end
+	local result = if path and elapsed < path[#path].at then KnifeSwing.along(path, swinger.looseFrom or loose.Rest, elapsed) else loose.Rest
 	swinger.loose = result
 	return result
 end

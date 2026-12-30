@@ -55,6 +55,8 @@ local FIST_GRIP: Grip = {
 	wrist = Vector3.new(0.6237, 0.76, -0.1828),
 }
 GRIPS[KnifeSwing.Styles.Wide], GRIPS[KnifeSwing.Styles.Heavy] = FIST_GRIP, FIST_GRIP
+local SIDE_GRIP: Grip = { handle = HANDLE, thumb = -Vector3.xAxis, wrist = Vector3.new(0.7521, 0.6566, 0.0568) }
+GRIPS[KnifeSwing.Styles.Side], GRIPS[KnifeSwing.Styles.Sweep] = SIDE_GRIP, SIDE_GRIP
 
 -- Which way the forearm leaves the hand at rest, as the knife sees it.
 local function restWrist(style: KnifeSwing.Style): Vector3
@@ -69,12 +71,33 @@ local LOOSE_CURLED: HandPose.Pose = { 26, 40, 26, 2, 50, 62, 38, 0, 58, 68, 42, 
 local LOOSE_DOWN, LOOSE_UP = Vector3.new(-0.75, -0.95, 0.15), 0.42
 local LOOSE_WAITS = 0.42 -- and seconds after the knife is taken out before it comes up
 
+-- That hand at such a place (KnifeSwing: Loose), in camera space.
+local function leftAt(at: KnifeSwing.Pose): CFrame
+	local turned = CFrame.new(at[1], at[2], at[3]) * CFrame.fromEulerAnglesYXZ(math.rad(at[4]), math.rad(at[5]), math.rad(at[6]))
+	return CFrame.fromMatrix(turned.Position, -turned.YVector, turned.ZVector, -turned.XVector)
+end
+
 -- Where that hand is, in camera space, and how far its fingers are bent in. `down`: 0 there, 1 out of sight.
 local function looseHand(swinging: KnifeSwing.Swinger, down: number): (CFrame, number)
 	local at = KnifeSwing.loose(swinging)
 	down = down * down * (3 - 2 * down)
-	local turned = CFrame.new(at[1], at[2], at[3]) * CFrame.fromEulerAnglesYXZ(math.rad(at[4]), math.rad(at[5]), math.rad(at[6]))
-	return CFrame.fromMatrix(turned.Position + LOOSE_DOWN * down, -turned.YVector, turned.ZVector, -turned.XVector), at[7]
+	return leftAt(at) + LOOSE_DOWN * down, at[7]
+end
+
+-- What the right hand does with a knife, for the left one: how it holds it, the other way round through the flat of the
+-- blade, and how its fingers are (where they have the hand is the other way round).
+local function mirrored(hand: CFrame): CFrame
+	local function flat(axis: Vector3): Vector3
+		return axis * Vector3.new(1, 1, -1)
+	end
+	return CFrame.fromMatrix(flat(hand.Position), -flat(hand.XVector), flat(hand.YVector), flat(hand.ZVector))
+end
+local function mirroredFingers(pose: HandPose.Pose): HandPose.Pose
+	local result = table.clone(pose)
+	for _, i in { 21, 24, 28, 29 } do
+		result[i] = if result[i] then -result[i] else nil
+	end
+	return result
 end
 
 -- The arm of a hand that is there (camera space), as a body has it: the shoulder stays where it is and the elbow hangs
@@ -112,8 +135,9 @@ local tipAt: Vector3? = nil -- where the tip of our blade is now, as seen from t
 local LUNGES = 1 -- and how far out (studs) the hands go before the body goes along with them
 
 -- The arms of such a style, once the right hand is on the knife: both go the way the hands do. `away`: the empty hand is
--- to go out of sight, as it is while the knife is being taken out.
-local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.Pose, knife: CFrame, away: boolean?)
+-- to go out of sight, as it is while the knife is being taken out. `busy`: or what it is doing instead, and how much of that.
+type Busy = { hold: CFrame, fingers: HandPose.Pose, much: number }
+local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.Pose, knife: CFrame, away: boolean?, busy: Busy?)
 	local grip = shown.body:FindFirstChild("RightGrip")
 	if not swinging.style.Loose or not grip then
 		return
@@ -127,10 +151,14 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.
 			local now = os.clock()
 			local to = if away or (swinging.drawnAt and now - swinging.drawnAt < LOOSE_WAITS) then 1 else 0
 			local step = (now - (shown.looseAt or now)) / LOOSE_UP
-			local down = shown.looseDown or to
+			local style = swinging.style
+			local down = shown.looseDown or (if style.Draw or style.Lands then to else 1) -- (a knife that spins out has no Draw)
 			shown.looseDown, shown.looseAt = down + math.clamp(to - down, -step, step), now
 			local hold, curl = looseHand(swinging, shown.looseDown)
 			local fingers = HandPose.lerp(LOOSE_FINGERS, LOOSE_CURLED, curl)
+			if busy then
+				hold, fingers = hold:Lerp(busy.hold, busy.much), HandPose.lerp(fingers, busy.fingers, busy.much)
+			end
 			if on > 0 then
 				hold = hold:Lerp(knife * grip.CFrame * BOTH_AT * CFrame.new(-BOTH_LIFT * (1 - on), 0, 0), math.min(on * 2.5, 1))
 				fingers = HandPose.lerp(fingers, BOTH_FINGERS, math.min(on * 2.5, 1))
@@ -150,6 +178,7 @@ local function leftOf(tool: Instance): CFrame?
 	return if style.Loose then CFrame.identity else nil
 end
 
+local WRIST_GIVES = 0.38 -- how much of the way a spinning knife whips the hand round a wrist like that really goes (KnifeSwing.spin)
 local OVER_AT, OVER_CLEAR = Vector3.new(0.0145, 0.0302, 0), 0.15 -- where on it a knife is turned over in the hand, and how far off the palm
 local OVER_SEAT = Vector3.new(0, 0, -0.05) -- and how it is then laid in it
 -- Where a pose has the knife in camera space, and the hand on it. The hand keeps its hold on the handle; only the wrist
@@ -211,13 +240,17 @@ local function gripsOf(knife: any): { [string]: HandPose.Pose }?
 	for i = 17, 20 do
 		pinch[i] = grip[i]
 	end
-	return {
+	local poses = {
 		grip = grip,
 		Loose = toward("Open", 0.38),
 		Hook = HandPose.hooked(grip, if knife.Hook then HOOK_INDEX else nil),
 		Tight = toward("Fist", 0.22),
 		Pinch = pinch,
 	}
+	for name, pose in grips do
+		poses[name] = pose
+	end
+	return poses
 end
 
 local LANDS = { Slash = 0.17, Stab = 0.12, Hook = 0.17 } -- seconds into a swing the blade reaches what it cuts
@@ -531,6 +564,10 @@ local function update(dt: number)
 		end
 	end
 	local knife, hand = place(pose, swinger.style)
+	local both, left, much = InspectPose.hands(inspector, swinger.style) -- looked over in both hands
+	if both then
+		knife = knife:Lerp(KnifeSwing.blade(both, swinger.style), much)
+	end
 	local grip = viewmodel.body:FindFirstChild("RightGrip")
 	local spinning: number? = nil
 	local hooked = InspectPose.hooked(inspector)
@@ -547,6 +584,9 @@ local function update(dt: number)
 		if offset and whipAt and inspected > whipAt and not inspector.stoppedAt then
 			local _, again, turnAgain = KnifeSwing.spin(inspected - whipAt, skin.Spin) -- and once more, looking it over
 			angle, turn = again, turnAgain
+		end
+		if swinger.style.Rigid then
+			angle, turn = angle - turn * (1 - WRIST_GIVES), turn * WRIST_GIVES
 		end
 		local pivot = skin.Pivot * HELD_SCALE
 		local function about(by: number): CFrame
@@ -576,11 +616,27 @@ local function update(dt: number)
 		knife, hand = moved, moved:Inverse() * knife * hand
 	end
 	viewmodel.fingers.Right = fingersNow(spinning)
+	local busy: Busy? = nil
+	if both then
+		local _, inHand = place(swinger.style.Rest, swinger.style)
+		local inLeft = mirrored(inHand):Inverse()
+		local passed = InspectPose.passed(inspector, HELD_SCALE, function(byLeft, at)
+			local right, other = InspectPose.hands(inspector, swinger.style, at)
+			return if byLeft then leftAt(other) * inLeft else KnifeSwing.blade(right :: any, swinger.style)
+		end)
+		if passed then
+			local moved = knife:Lerp(passed, much)
+			knife, hand = moved, moved:Inverse() * knife * hand
+		end
+		local bent = mirroredFingers(own and InspectPose.others(inspector, own) or LOOSE_FINGERS)
+		busy = { hold = leftAt(left), fingers = bent, much = much }
+	end
 	if grip then
 		grip.CFrame = hand
 	end
 	-- (looking it over, the empty hand goes as the knife is raised, and is back by the end)
-	arms(viewmodel, swinger, swung, knife, offset ~= nil and inspected > 0.2 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.6)
+	local away = offset ~= nil and not both and inspected > 0.2 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.6
+	arms(viewmodel, swinger, swung, knife, away, busy)
 	-- the sway is about the way the blade points, as it is for guns
 	local shown = knife * FORWARD:Inverse() * lowered * moved * FORWARD
 	tipAt = if swinger.style.Cut then shown * Vector3.new(-swinger.style.Cut.tip, 0, 0) else nil
