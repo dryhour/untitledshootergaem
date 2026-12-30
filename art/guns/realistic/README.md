@@ -3,8 +3,9 @@
 Upgrading the low-poly guns to 5,000-6,000 triangles each (6,000 is the limit), every part still its own mesh with the old name, box and place.
 
 - `INVENTORY.md`: what every gun is made of, what moves, what comes off.
-- The old meshes belong to another account, so Studio does not hand out their data. They are measured with raycasts (`unpack.py`, `outline.py`, `depth.py`, `oldview.py`) and modelled again (`kit.py`, `m4.py`).
-- `run.py` builds and counts, `check.py` compares outlines and boxes with the old gun, `motion.py` moves bolt, handle and magazine, `shot.py` takes pictures, `export.py` writes the FBX. `card.py` draws the wrap test card.
+- The old meshes belong to another account, so Studio does not hand out their data. They are measured with raycasts (`measure.luau` in Studio, no camera needed, then `unpack.py`, `outline.py`, `depth.py`, `oldview.py`) and modelled again (`kit.py`, `m4.py`).
+- `run.py` builds and counts, `check.py` compares outlines and boxes with the old gun, `motion.py` moves bolt, handle and magazine, `shot.py` takes pictures, `export.py` writes the FBX. `card.py` draws the wrap test card. `old.py` draws an old gun from its measurements.
+- `ar.py` holds the parts of the other AR rifles that the M4 lacks; `guns.py` puts those guns together from `m4.blend` and `ar.blend`, one new mesh for every gun that shared the old one. `sightline.py` looks along the irons as the game does.
 
 ## How Roblox lays pictures on a gun (tested in Studio, 2026-12-30)
 
@@ -31,9 +32,27 @@ The first draft was wrong in places (muzzle, rear sight, trigger guard, rails); 
 | In Studio (2026-12-30) | uploaded as model 79012418308831 (group, approved); 5,930 triangles by Roblox's count; every part where the old one is |
 | GunBuilder in Edit | with irons, the standard sight and each of the 9 attachments: same sight line, hand points, bolt and handle travel as the old gun (0.0000) |
 | Wraps in Studio | Ion Circuit, Pearl Iris and Retro Rose as SurfaceAppearances (previews/m4_studio_wraps.jpg): the face is whole on the receiver on both sides; magazine release, bolt catch and port still cross it, the stock cuts its copy |
-| Faults found there | a thin gap between trigger guard and grip; the handguard's holes don't go through as the old gun's do |
+| Faults found there, mended in Blender but not in the uploaded copy | a thin gap between trigger guard and grip, a slightly squeezed receiver, handguard holes that did not go through, and the rear sight's hole .021 stud too low, so its plate stood in the aiming line. Now 5,904 triangles (`out/m4.blend`, `out/m4.fbx`); the previews show the uploaded one |
 | Not tested | hands and reload in play, the change to SkinLook, optics by eye |
 
 A new mesh has a new id, so these have to change with it: `WeaponModels` (skins know parts by mesh id), and `GunModels` and `ReloadHolds` for the guns where they name a mesh by number.
 
 The importer turned this upload's meshes half way round, so `ZZGUN_ready` has each part turned back by 180 degrees; `export.py` now turns them beforehand (not yet tried with an upload).
+
+## C8-Tactical and Klobb POLICE M4-A1 (Blender only, nothing of them in Studio yet)
+
+Both are the M4's new parts at their old places, plus a carry handle (500 triangles, both guns), a round handguard (1,554, Police; the XR177 will use it too) and a polymer magazine (390, C8). `out/ar.blend`, `out/ar.fbx`.
+
+| Check | C8-Tactical | Police M4-A1 |
+|---|---|---|
+| Triangles with irons, limit 6,000 | 5,996 | 5,988 |
+| Box and place of each part | the old ones, barrel .017 wider | the same |
+| Outline shared, side / top / end | 94.0 / 92.4 / 92.4% | 95.4 / 93.9 / 93.7% |
+| Bolt, charging handle, magazine | separate; magazine clear after .60 studs | separate; magazine clear after .48 studs |
+| Carry handle | its own mesh, comes off | its own mesh, comes off |
+| Aiming line through the irons | free up to the front post | free up to the front post |
+| UVs of the new parts | nothing stretched by over 15% | the same |
+| Test wrap in Blender | face whole on the receiver, both sides; controls and port cross it, the stock cuts its copy | the same |
+| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
+
+The handguard has six shallow grooves round it that the old one lacks (the real one is ribbed); the outline is unchanged.

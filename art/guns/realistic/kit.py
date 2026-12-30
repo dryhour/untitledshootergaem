@@ -89,6 +89,8 @@ class Part:
     def add(s,*objs,bevel=0,angle=32,keep=False):
         for o in objs: s.solids.append((bev(o,bevel,angle) if bevel else o,keep))
         return s
+    def sheet(s,*F):      # inside walls seen through holes: loose faces, not part of any solid
+        s.sheets=getattr(s,'sheets',[])+list(F); return s
     def finish(s):
         T=[]
         for o,_ in s.solids:
@@ -112,6 +114,8 @@ class Part:
                     if any(j!=i and all(inside(t,p) for p in P) for j,(t,_) in enumerate(T)): dead.append(f)
             s.each=getattr(s,'each',[])+[(sum(len(f.verts)-2 for f in bm.faces)-sum(len(f.verts)-2 for f in dead),tuple(round(q,2) for q in (min(v.co.x for v in bm.verts),max(v.co.x for v in bm.verts),min(v.co.y for v in bm.verts),max(v.co.y for v in bm.verts))))]; dropped+=len(dead); bmesh.ops.delete(bm,geom=dead,context='FACES'); me=bpy.data.meshes.new('t'); bm.to_mesh(me); bm.free(); B.from_mesh(me); bpy.data.meshes.remove(me)
         for _,b in T: b.free()
+        bmesh.ops.delete(B,geom=[f for f in B.faces if f.material_index==1],context='FACES')      # faces marked 1 are holes
+        for F in getattr(s,'sheets',[]): B.faces.new([B.verts.new(p) for p in F])
         for o,_ in s.solids: bpy.data.objects.remove(o)
         bmesh.ops.triangulate(B,faces=[f for f in B.faces if len(f.verts)>4],quad_method='BEAUTY',ngon_method='BEAUTY')
         bmesh.ops.dissolve_degenerate(B,edges=B.edges,dist=.0003); bmesh.ops.triangulate(B,faces=B.faces)

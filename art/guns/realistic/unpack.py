@@ -5,7 +5,7 @@ D=os.path.dirname(os.path.abspath(__file__))+'/data/'; got={}
 for f in sorted(os.listdir(sys.argv[1])):
     t=open(os.path.join(sys.argv[1],f),errors='ignore').read() if f.endswith('.txt') else ''
     m=re.match(r'\s*SLICE\|(.*?)\|(\d+)\|',t)
-    if m: got.setdefault(m[1],{})[int(m[2])]=t[m.end():].strip()
+    if m: got.setdefault(m[1],{})[int(m[2])]=t[m.end():][:90000].strip()      # slices are 90000 long
 for gun,s in got.items():
     try: parts=json.loads(''.join(s[k] for k in sorted(s)))
     except Exception as e: print(gun,'not whole',e); continue

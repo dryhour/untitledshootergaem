@@ -34,6 +34,17 @@ def build():
             for i in range(7):
                 x=-1.452+i*.1862; o=top([(x-.038,-.018),(x,-.037),(x+.038,-.018),(x+.038,.018),(x,.037),(x-.038,.018)],-.026,.05); o.data.transform(Matrix.Translation((0,hy+sy*.0985,sx*.1265))@Matrix.Rotation(sx*sy*q+(0 if sy>0 else math.pi),4,'X')); H.append(o)
             body=cut(body,*H)
+    dn=.026; body.data.materials.append(None); body.data.materials.append(None)
+    for sx in (1,-1):      # the holes go through: their floors come out, and an inside wall is seen past them
+        for sy in (1,-1):
+            nv=V((sy*math.cos(q),sx*math.sin(q))) ; c=V((hy+sy*.0985,sx*.1265))-nv*dn; t=V((-nv.y,nv.x)); pt=lambda x,k:(x,*(c+t*k))
+            for p in body.data.polygons:
+                if abs((V((p.center.y,p.center.z))-c).dot(nv))<.003 and V((p.normal.y,p.normal.z)).dot(nv)>.98: p.material_index=1
+            X=[x0]+[-1.452+i*.1862+a for i in range(7) for a in (-.038,.038)]+[x1]; W=[(X[i],X[i+1],-.027,.027) for i in range(0,16,2)]+[(x0,x1,.027,.043),(x0,x1,-.043,-.027)]
+            for a,b,k0,k1 in W:
+                Q4=[pt(a,k0),pt(b,k0),pt(b,k1),pt(a,k1)]; g=(V(Q4[1])-V(Q4[0])).cross(V(Q4[2])-V(Q4[0])); h.sheet(Q4 if g.y*nv.x+g.z*nv.y<0 else Q4[::-1])
+    for w0,v0,w1,v1 in ((-.070,.104,.070,.104),(.070,-.104,-.070,-.104),(.142,.056,.142,-.056),(-.142,-.056,-.142,.056)):
+        Q4=[(x0,hy+v0,w0),(x1,hy+v0,w0),(x1,hy+v1,w1),(x0,hy+v1,w1)]; g=(V(Q4[1])-V(Q4[0])).cross(V(Q4[2])-V(Q4[0])); h.sheet(Q4 if g.y*(v0+v1)+g.z*(w0+w1)<0 else Q4[::-1])
     h.add(body,keep=True)
     def quad(place,r,wide):      # rail body with its undercut, and sixteen teeth
         h.add(place(end([(-wide+.016,hy+.11),(-wide+.016,hy+r-.058),(-wide,hy+r-.042),(-wide,hy+r-.022),(wide,hy+r-.022),(wide,hy+r-.042),(wide-.016,hy+r-.058),(wide-.016,hy+.11)],x0,x1)))
@@ -49,10 +60,10 @@ def build():
     r.add(end([(-.056,.565),(-.056,.580),(-.0785,.590),(-.0785,.601),(.0785,.601),(.0785,.590),(.056,.580),(.056,.565)],-.036,1.075))
     r.add(lowtooth(.599,.0785,.0195,-.036,.066)); [r.add(lowtooth(.599,.0785,.0195,.096+i*.0658,.096+i*.0658+.043)) for i in range(11)]
     r.add(end([(-.066,.56),(-.066,.609),(-.055,.6195),(.055,.6195),(.066,.609),(.066,.56)],1.017,1.286))
-    r.add(lathe([(-.204,.150),(-.172,.176),(-.060,.1935),(-.040,.152)],.3865,n=10))
+    r.add(lathe([(-.204,.150),(-.172,.176),(-.060,.1935),(-.040,.152)],.3865,n=10,sq=1.0515))
     r.add(lathe([(1.40,.126),(1.4305,.126)],.398,n=10),lathe([(1.43,.1095),(1.488,.1095),(1.496,.100)],.393,n=10)); r.add(*[turnx(box(1.442,1.484,.49,.5085,-.014,.014),g,.393) for g in (0,60,-60)])
     r.add(lathe([(1.45,a-.006),(1.532,a-.006)],.3915,n=10)); r.add(lathe([(1.530,a),(2.559,a)],.3915,n=10))
-    r.add(side(M(.03,(1340,250),(1353,265),(1372,312),(1980,312),(1980,250)),-.036,.036))
+    r.add(side(M(.03,(1340,250),(1353,265),(1372,312),(1922,312),(1922,250)),-.036,.036))
     # ---- Right side: port cover folded down, its rod, deflector, forward assist
     r.add(side(R(-.13,(908,268),(1270,268),(1270,334),(908,334)),-.137,-.10),bevel=.006,angle=60); r.add(side(R(-.13,(1074,290),(1102,290),(1102,334),(1074,334)),-.146,-.13))
     y=R(-.13,(0,251))[0][1]; x9,x8=[p[0] for p in R(-.13,(888,0),(1290,0))]; r.add(lathe([(x8,.0145),(x9,.0145)],y,-.130,n=6)); [r.add(box(x,x+.030,y-.020,y+.018,-.149,-.11)) for x in (x8+.012,x9-.045)]
@@ -110,7 +121,7 @@ def build():
     for s in (1,-1):
         c.add(plate(S(.08,(552,487),(630,350),(645,350),(636,333),(636,261),(661,235),(890,235),(934,277),(934,383),(742,383),(742,487)),s*.050,s*.082))
         c.add(lathe([(s*.05,.032),(s*.0700,.032)],S(0,(847,439))[0][1],n=6,axis='w',at=S(0,(847,0))[0][0]))
-    ay=.846; ap=side([(1.095,.760),(1.120,.760),(1.120,ay+.030),(1.110,ay+.040),(1.095,ay+.040)],-.030,.030); ap=cut(ap,lathe([(1.0,.0135),(1.3,.0135)],ay,n=6)); c.add(ap,keep=True); c.add(lathe([(.770,.040),(.794,.040)],0,n=8,axis='y',at=1.135)); c.add(box(1.150,1.166,.808,.822,.045,.07))
+    ay=.867; ap=side([(1.095,.760),(1.120,.760),(1.120,ay+.021),(1.110,ay+.029),(1.095,ay+.029)],-.030,.030); ap=cut(ap,lathe([(1.0,.0135),(1.3,.0135)],ay,n=6)); c.add(ap,keep=True); c.add(lathe([(.770,.040),(.794,.040)],0,n=8,axis='y',at=1.135)); c.add(box(1.150,1.166,.808,.822,.045,.07))
     c.add(lathe([(-.07,.040),(-.118,.040),(-.1316,.028)],.800,n=6,axis='w',at=1.045))
     kx,ky=S(.13,(640,574))[0]; c.add(lathe([(.08,.026),(.112,.026),(.112,.046),(.150,.046),(.165,.034)],ky+.018,n=6,axis='w',at=kx)); c.add(side(S(-.09,(590,600),(590,560),(615,530),(690,530),(715,560),(715,600)),-.1020,-.08))
     # ---- Pistol grip: chamfered front and back, the finger ledge, a flared foot

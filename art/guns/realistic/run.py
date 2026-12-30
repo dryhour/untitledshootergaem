@@ -4,13 +4,14 @@ GUNS={'m4':'Klobb M4-A1 TACTICAL'}
 import bpy,importlib,time,numpy as np
 bpy.ops.wm.read_factory_settings(use_empty=True); t=time.time(); os.makedirs(a[1],exist_ok=True); objs,P=importlib.import_module(a[0]).build(); n=0; o={}
 import re,json; from mathutils import Vector as V
-H=os.path.dirname(os.path.abspath(__file__)); M=sys.modules[a[0]]; inv={p['n']:p for g in json.load(open(H+'/data/inventory.json')) if g['gun']==GUNS[a[0]] for p in g['parts']}
+H=os.path.dirname(os.path.abspath(__file__)); M=sys.modules[a[0]]; inv={n:{'cf':c,'s':s} for n,(c,s) in M.BOX.items()} if hasattr(M,'BOX') else {p['n']:p for g in json.load(open(H+'/data/inventory.json')) if g['gun']==GUNS[a[0]] for p in g['parts']}
 for q in P:      # each part to exactly the old one's box, so it can take its place
     p=inv[q.name]; vs=q.obj.data.vertices
     for i,(b,s,k) in enumerate(((0,1,'x'),(2,1,'y'),(1,-1,'z'))):
         l=min(v.co[b]*s for v in vs); h=max(v.co[b]*s for v in vs); c,z=p['cf'][i],p['s'][i]
         if k in getattr(M,'LOOSE',{}).get(q.name,''): z=h-l
-        f=z/(h-l); assert abs(f-1)<.08,(q.name,k,f)
+        f=z/(h-l); m=abs((l+h)/2-c); assert abs(f-1)<.08,(q.name,k,f)
+        if abs(f-1)*(h-l)>.006 or m>.006: print(f'   FIT {q.name} {k}: {f:.3f} times, moved {(l+h)/2-c:+.3f}')     # a big one shifts everything in the part: mend the outline instead
         for v in vs: v.co[b]=s*((v.co[b]*s-(l+h)/2)*f+c)
 for q in P:
     me=q.obj.data; c=np.array([(v.co.x,v.co.z,-v.co.y) for v in me.vertices]); lo,hi=c.min(0),c.max(0); n+=q.tris; print(f"{q.name:32s} {q.tris:5d} tris  size {np.round(hi-lo,3)}  middle {np.round((hi+lo)/2,3)}  UVs: {100*q.uvs[1]/q.uvs[0]:.1f}% of the area stretched, {100*q.uvs[2]:.0f}% of edges are seams")
