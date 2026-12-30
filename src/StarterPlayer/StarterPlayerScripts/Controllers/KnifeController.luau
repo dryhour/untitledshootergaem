@@ -70,6 +70,7 @@ local LOOSE_FINGERS: HandPose.Pose = { 12, 16, 10, 2, 18, 22, 14, 0, 23, 27, 16,
 local LOOSE_GIVE, LOOSE_BACK = Vector3.new(-0.16, -0.2, 0.18), Vector3.new(-0.25, -0.1, 0) -- it gives way to a swing by this
 local LOOSE_TIME = 0.55
 local LOOSE_DOWN, LOOSE_UP = 0.9, 0.45 -- studs it is down, out of sight, and seconds it takes to come up or go
+local LOOSE_DUCK, LOOSE_AWAY = 0.16, 0.62 -- a swing comes past it: seconds it takes to go then, and until it comes back
 
 -- Where that hand is. `down`: 0 there, 1 out of sight.
 local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
@@ -98,8 +99,9 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.P
 			arm.shoulder = arm.from + carried(pose, style)
 		else
 			local now = os.clock()
-			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / LOOSE_UP
-			shown.looseDown, shown.looseAt = math.clamp(if away then down + step else down - step, 0, 1), now
+			local swung = now - swinging.swungAt < LOOSE_AWAY
+			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / (if swung then LOOSE_DUCK else LOOSE_UP)
+			shown.looseDown, shown.looseAt = math.clamp(if away or swung then down + step else down - step, 0, 1), now
 			arm.shoulder = LOOSE_SHOULDER
 			shown.left = knife:Inverse() * looseHand(swinging, shown.looseDown)
 			if shown.grips and shown.grips.Left ~= LOOSE_FINGERS then
@@ -301,9 +303,10 @@ local function swing()
 	CharacterPose.swingKnife(player.Character, skin.Style)
 	-- what it leaves on a wall, where we are looking as it lands
 	local style, backhand, character = KnifeSwing.mark(swingOf(skin), swinger.which), swinger.backhand, player.Character
+	local way = if swinger.style.Cut then KnifeArc.way(swingOf(skin), swinger.which) else nil
 	task.delay(LANDS[style] or LANDS.Slash, function()
 		if held and character and character.Parent then
-			EffectsController:slash(camera.CFrame.Position, camera.CFrame.LookVector, style, backhand, character)
+			EffectsController:slash(camera.CFrame.Position, camera.CFrame.LookVector, style, backhand, character, way)
 		end
 	end)
 end
@@ -342,7 +345,7 @@ function KnifeController.struck(_self, id: number, style: any, ref: any, positio
 		if part and not EffectsController.muted and not ReplayLog.ignoring() then
 			EffectsController:knifeHit(part, position, normal, deep)
 			local along = CFrame.lookAlong(Vector3.zero, direction) * CFrame.Angles(0, 0, CUT_TILT) * KnifeArc.way(name, which)
-			KnifeArc.cut(position - direction * 0.6, along, if ComfortSettings.blood then BLOOD else HOT, if deep then 1.5 else 1)
+			KnifeArc.cut(position - direction * 0.6, along, if ComfortSettings.blood then BLOOD else HOT)
 		end
 		if mine and viewmodel and swinger.swungAt == swungAt then
 			hitAt, hitPower = os.clock(), if deep then DEEP_KICK else 1

@@ -72,6 +72,8 @@ local CUT_STEPS = 16 -- places along a cut where the wall is looked for
 local CUT_LIFETIME = 20 -- seconds a cut stays; in sand and cloth, which close up again, SOFT_LIFETIME
 local SOFT_LIFETIME = 6
 local CUT_THICK = 1.35 -- how much wider a cut is than it is painted
+local CUT_LONG = 2.6 -- studs a cut is, whatever knife it is from and however far off the wall is
+local CUT_BEYOND = 0.6 -- and how far off its line it still goes on, round a corner
 -- The cuts are all in one picture (art/vfx/cuts.py), on the Decal Assets.Effects.KnifeCut: long ones in rows CUT_ROW of its
 -- height each, and the stabs along its bottom in squares a quarter of its size. Which of them each surface has:
 local CUT_ROW = 96 / 1024
@@ -1400,8 +1402,8 @@ end
 -- What a knife leaves on the walls it is swung across: a cut along the blade's way, deep where it goes in and running out
 -- to a scratch, chipped, splintered or bright as the surface is, with sparks or dust off it and the sound of it. Round a
 -- corner it goes on on the other side. A stab leaves a slit. `style` and `backhand` are KnifeSwing's; `ignore` is whoever
--- swung it.
-function EffectsController.slash(_self, origin: Vector3, direction: Vector3, style: string, backhand: boolean, ignore: Instance?)
+-- swung it. `way`: the blade's way as seen from the eyes, if not the usual one.
+function EffectsController.slash(_self, origin: Vector3, direction: Vector3, style: string, backhand: boolean, ignore: Instance?, way: Vector3?)
 	if EffectsController.muted or ReplayLog.ignoring() then
 		return
 	end
@@ -1442,8 +1444,12 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 			table.insert(pieces, mark(middle.Position, along, middle.Normal, Vector2.one * STAB_LONG, offset, Vector2.one / 4, tint(middle, kind)))
 		end
 	else
-		-- the blade's way over the wall, as seen from the eyes: falling to the left, or to the right going back
-		local across, fall = 19, if style == "Hook" then 13 else 6
+		-- the blade's way over the wall, as seen from the eyes: falling to one side, or to the other going back
+		local over = aim:VectorToWorldSpace(way or Vector3.new(side, if style == "Hook" then -0.68 else -0.32, 0))
+		local facing = aim.LookVector:Dot(middle.Normal)
+		over -= (if math.abs(facing) > 0.15 then aim.LookVector / facing else middle.Normal) * over:Dot(middle.Normal)
+		over = if over.Magnitude > 0.05 then over.Unit else (aim.LookVector - middle.Normal * facing).Unit
+		local wide = CUT_LONG * CUT_ROW * CUT_THICK
 		local rows = CUT_ROWS[kind] or CUT_ROWS.hard
 		local row = rows[rng:NextInteger(1, #rows)]
 		local first: RaycastResult? = nil -- where the piece being followed began, and how far along the cut that is
@@ -1451,23 +1457,20 @@ function EffectsController.slash(_self, origin: Vector3, direction: Vector3, sty
 		local from, to = 0, 0
 		local function finish()
 			if first and last and to > from then
-				local way = last.Position - first.Position
-				local long = way.Magnitude
+				local along = last.Position - first.Position
+				local long = along.Magnitude
 				if long > 0.05 then
-					-- as wide as the whole cut would be, however little of it is on this wall
-					local wide = math.max(long / (to - from) * CUT_ROW * CUT_THICK, 0.05)
 					local size, offset = Vector2.new(long, wide), Vector2.new(from, row * CUT_ROW)
-					table.insert(pieces, mark(first.Position + way / 2, way, first.Normal, size, offset, Vector2.new(to - from, CUT_ROW), tint(first, kind)))
+					table.insert(pieces, mark(first.Position + along / 2, along, first.Normal, size, offset, Vector2.new(to - from, CUT_ROW), tint(first, kind)))
 				end
 			end
 			first, last = nil, nil
 		end
 		for step = 0, CUT_STEPS do
 			local done = step / CUT_STEPS
-			local along = done * 2 - 1 -- -1 to 1
-			local yaw, pitch = math.rad(-along * across * side), math.rad(-along * fall)
-			local hit = Ballistics.cast(origin, (aim * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)).LookVector, KnifeConfig.Range, ignored)
-			if hit and not holds(hit.Instance :: BasePart) then
+			local spot = middle.Position + over * (done - 0.5) * CUT_LONG
+			local hit = Ballistics.cast(origin, (spot - origin).Unit, (spot - origin).Magnitude + CUT_BEYOND, ignored)
+			if hit and (not holds(hit.Instance :: BasePart) or (hit.Position - spot).Magnitude > CUT_BEYOND) then
 				hit = nil
 			end
 			-- another wall, or the same one further back: this piece ends here

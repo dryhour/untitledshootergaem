@@ -34,7 +34,8 @@ export type Style = {
 	OneWay: boolean?, -- all its swings go the same way across, right to left
 	Flows: boolean?, -- a swing right after another goes on from Rest without stopping there
 	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
-	Cut: { places: { number }, from: number, to: number }?, -- its cut in the air (KnifeArc): past which places, and when
+	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
+	-- middle and its end for each swing, as seen from the eyes, and when
 }
 
 local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
@@ -222,46 +223,50 @@ local BUTTERFLY_DRAW: Draw = {
 	},
 }
 
--- The plain knife in first person (KnifeConfig: Swing), a wide cut the whole arm makes: lifted high on the right, down
--- through where you aim, folded low on the left, and back up along the bottom to where it is held. The second one is
--- flatter. The hand turns over with the arm: the wrist hardly bends.
-local WIDE_CUT: Path = {
-	{ at = 0.045, pose = { 0.92, -0.23, -1.66, 67, -4, -45 } }, -- gathered
-	{ at = 0.095, pose = { 1.42, 0.23, -1.66, 73, 30, 10 } }, -- lifted
-	{ at = 0.137, pose = { 1.27, 0.23, -1.8, 39, 68, 80 } },
-	{ at = 0.17, pose = { 0.7, -0.11, -2, 8, 68, 105 } }, -- its tip on the crosshair
-	{ at = 0.215, pose = { -0.05, -0.51, -2, -3, 80, 115 } },
-	{ at = 0.275, pose = { -0.5, -0.76, -1.8, -6, 86, 115 } }, -- folded
-	{ at = 0.375, pose = { -0.09, -0.95, -1.76, 5, 65, 110 } }, -- and back, low
-	{ at = 0.47, pose = { 0.36, -0.81, -1.78, 44, 48, 15 } },
-	{ at = 0.55, pose = REST }, -- as the next swing can begin (Config.Interval)
-	{ at = 0.75, pose = REST },
+-- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes, curving over and down from one side of
+-- the view to the other: from the right to low on the left, then from the left to low on the right. The hand and the arm
+-- stay in the lower half of the screen, and the wrist hardly bends.
+local WIDE_LEFT: Path = {
+	{ at = 0.075, pose = { 1.12, -0.5, -1.6, 65, -22, -82 } },
+	{ at = 0.12, pose = { 1.42, -0.38, -1.62, 57, -40, -114 } },
+	{ at = 0.155, pose = { 1, -0.33, -1.95, 42, -41, -120 } },
+	{ at = 0.185, pose = { 0.28, -0.37, -2.15, 33, -44, -114 } },
+	{ at = 0.215, pose = { -0.42, -0.53, -2.05, 31, -35, -95 } },
+	{ at = 0.255, pose = { -0.95, -0.78, -1.8, 34, -14, -75 } },
+	{ at = 0.33, pose = { -1.12, -0.94, -1.62, 39, 8, -55 } },
+	{ at = 0.54, pose = { -1.02, -0.92, -1.62, 37, 27, -40 } },
+	{ at = 0.9, pose = REST },
 }
-local WIDE_FLAT: Path = {
-	{ at = 0.045, pose = { 0.99, -0.35, -1.64, 59, -12, -65 } },
-	{ at = 0.095, pose = { 1.53, 0.02, -1.64, 68, 4, -25 } },
-	{ at = 0.137, pose = { 1.31, 0.03, -1.8, 35, 50, 55 } },
-	{ at = 0.17, pose = { 0.7, -0.11, -2, 8, 68, 95 } },
-	{ at = 0.215, pose = { -0.15, -0.37, -2, 3, 80, 110 } },
-	{ at = 0.275, pose = { -0.63, -0.61, -1.8, 2, 86, 110 } },
-	{ at = 0.375, pose = { -0.18, -0.92, -1.76, 10, 67, 100 } },
-	{ at = 0.47, pose = { 0.31, -0.81, -1.78, 44, 49, 15 } },
-	{ at = 0.55, pose = REST },
-	{ at = 0.75, pose = REST },
+local WIDE_RIGHT: Path = {
+	{ at = 0.06, pose = { -1.12, -0.62, -1.58, 27, 65, 105 } },
+	{ at = 0.11, pose = { -1.12, -0.4, -1.66, 20, 78, 122 } },
+	{ at = 0.145, pose = { -0.7, -0.33, -1.95, 14, 69, 116 } },
+	{ at = 0.18, pose = { 0.02, -0.35, -2.15, 10, 53, 106 } },
+	{ at = 0.21, pose = { 0.72, -0.5, -2.05, 8, 54, 111 } },
+	{ at = 0.25, pose = { 1.25, -0.75, -1.8, 5, 58, 116 } },
+	{ at = 0.33, pose = { 1.5, -0.94, -1.62, 5, 61, 115 } },
+	{ at = 0.42, pose = { 1.45, -0.92, -1.6, 33, 67, 70 } },
+	{ at = 0.54, pose = { 1.25, -0.84, -1.64, 51, 55, 27 } },
+	{ at = 0.9, pose = REST },
 }
 
 KnifeSwing.Styles = {
 	Wide = {
 		Rest = REST,
-		Swings = { WIDE_CUT, WIDE_FLAT },
+		Swings = { WIDE_LEFT, WIDE_RIGHT },
 		Draw = DRAW,
 		Low = 0.54,
 		Lean = Vector3.zero,
-		Marks = { "Hook", "Slash" },
-		OneWay = true,
-		Flows = true,
-		Carry = 0.3,
-		Cut = { places = { 2, 4, 6 }, from = 0.11, to = 0.23 },
+		Marks = { "Slash", "Slash" },
+		Carry = 0.42,
+		Cut = {
+			ways = {
+				{ Vector3.new(1.55, 0.25, -2.3), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-1.5, -0.9, -2.3) },
+				{ Vector3.new(-1.55, 0.25, -2.3), Vector3.new(-0.1, 0.1, -2.75), Vector3.new(1.5, -0.9, -2.3) },
+			},
+			from = 0.12,
+			to = 0.25,
+		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
 	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },

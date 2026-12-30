@@ -7,11 +7,10 @@ local KnifeSwing = require(script.Parent:WaitForChild("KnifeSwing"))
 
 local TIP = 0.72 -- studs from the hand to the tip of a blade, about
 local PAST = 0.75 -- and how far past it the crescent goes
-local CLOSE = 0.25 -- for a style that says where its cut is (Cut)
 local TAIL = 0.09 -- seconds its end is behind its head
 local FADE = 0.13 -- seconds it takes to go, once it is all there
 local KEYS = 10 -- places along each ribbon with their own see-throughness, besides its start
-local CUT_LONG, CUT_TIME = 3.2, 0.05 -- the line across someone: studs, and seconds to get to its end
+local CUT_LONG, CUT_TIME = 2.6, 0.05 -- the line across someone: studs (as long as the cut on a wall: EffectsController), and seconds to get to its end
 
 -- It is ribbons on top of one another: how wide (studs, in the middle), how see-through, what colour, and how much
 -- it adds to what is behind it. The last is the bright edge, in two halves that run out to a point.
@@ -187,7 +186,7 @@ local function shape(name: string, which: number): ({ Vector3 }, number, number,
 	end
 	local cut = style.Cut
 	if cut then
-		return { tip(cut.places[1], CLOSE), tip(cut.places[2], CLOSE), tip(cut.places[3], CLOSE) }, cut.from, cut.to, false
+		return cut.ways[which] or cut.ways[1], cut.from, cut.to, false
 	end
 	return { tip(1, PAST), tip(3, PAST), tip(5, PAST) }, path[1].at, path[4].at, false
 end
@@ -209,10 +208,10 @@ function KnifeArc.way(name: string, which: number): Vector3
 	return along.Unit
 end
 
--- The line across someone who was hit, `along` the way of the blade. `size`: how long and wide, 1 for a plain hit.
-function KnifeArc.cut(position: Vector3, along: Vector3, color: Color3, size: number)
-	local half = along.Unit * CUT_LONG * size / 2
-	add({ position - half, position, position + half }, 0, CUT_TIME, 1.2 * size, color, function()
+-- The line across someone who was hit, `along` the way of the blade: the same size every time.
+function KnifeArc.cut(position: Vector3, along: Vector3, color: Color3)
+	local half = along.Unit * CUT_LONG / 2
+	add({ position - half, position, position + half }, 0, CUT_TIME, 1.2, color, function()
 		return CFrame.identity
 	end)
 end
