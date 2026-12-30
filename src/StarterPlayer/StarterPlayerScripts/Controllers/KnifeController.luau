@@ -55,7 +55,8 @@ local FIST_GRIP: Grip = {
 	wrist = Vector3.new(0.6237, 0.76, -0.1828),
 }
 GRIPS[KnifeSwing.Styles.Wide], GRIPS[KnifeSwing.Styles.Heavy] = FIST_GRIP, FIST_GRIP
-local SIDE_GRIP: Grip = { handle = HANDLE, thumb = -Vector3.xAxis, wrist = Vector3.new(0.7521, 0.6566, 0.0568) }
+-- the Skeleton's: nearly the same, for its flat handle: the thumb on one side of it, all four fingers round to the other
+local SIDE_GRIP: Grip = { handle = Vector3.new(0.1608, -0.0066, -0.151), thumb = Vector3.new(-0.7907, 0.2883, -0.5401), wrist = Vector3.new(0.4611, 0.8608, -0.2155) }
 GRIPS[KnifeSwing.Styles.Side], GRIPS[KnifeSwing.Styles.Sweep] = SIDE_GRIP, SIDE_GRIP
 
 -- Which way the forearm leaves the hand at rest, as the knife sees it.
@@ -213,10 +214,11 @@ local _, RIGHT_HAND = place(KnifeSwing.Rest)
 -- the index finger in its ring ("Hook"), or one handle between the thumb and the first fingers while the other swings
 -- round ("Pinch").
 local HOOK_INDEX = { 66, 62, 38 } -- how that one bends round the ring of a knife held in the fist (KnifeConfig: Hook)
-local HOOK_AT = Vector3.new(-0.122, -0.253, -0.149) -- and where its ring is then, from where the hand holds it, on a hand of the usual size
+local HOOK_AT = Vector3.new(-0.123, -0.254, -0.147) -- and where its ring is then, from where the hand holds it, on a hand of the usual size
+local THREAD = 0.18 -- how far (studs) it lifts off the hand as the finger goes into the ring, and out
 local HAND_SCALE = 1.15 -- how big the arms are drawn (ViewmodelController's ITEM_ARMS)
 local GRIP_IN = 0.42 -- of the time taking a knife out takes: the fingers are round it
-local OPENS, OPEN_BY = 0.56, 0.77 -- (one that hangs on the finger by a hole: they open for its handle to come into, and close on it)
+local OPENS, OPEN_BY, SEATED = 0.56, 0.68, 0.8 -- (one that hangs on the finger by a hole: they open for its handle to come into, and close on it)
 local LET_GO, CATCH = 0.62, 0.9 -- of the time one takes to spin out: they start closing again, and have it
 local SQUEEZE = 0.16 -- seconds into a swing the fist is tightest
 local own: { [string]: HandPose.Pose }? = nil
@@ -506,7 +508,8 @@ local function fingersNow(spinning: number?): HandPose.Pose?
 		if hand.Caught and spinning < OPEN_BY then
 			return HandPose.lerp(hand.Hook, hand.Caught, (spinning - OPENS) / (OPEN_BY - OPENS))
 		elseif hand.Caught then
-			return HandPose.roll(hand.Caught, hand.grip, (spinning - OPEN_BY) / (1 - OPEN_BY))
+			local open = HandPose.lerp(hand.Caught, hand.Open, (spinning - OPEN_BY) / (SEATED - OPEN_BY))
+			return HandPose.roll(open, hand.grip, (spinning - SEATED) / (1 - SEATED))
 		end
 		return HandPose.roll(hand.Hook, hand.grip, (spinning - LET_GO) / (CATCH - LET_GO))
 	end
@@ -583,7 +586,7 @@ local function update(dt: number)
 		local since = (os.clock() - drawnAt) / KnifeSwing.DrawTime
 		if since < 1 then
 			spinning = since
-			hooked = 1 - math.clamp((since - OPEN_BY) / (CATCH - OPEN_BY), 0, 1)
+			hooked = 1 - math.clamp((since - OPEN_BY) / (SEATED - OPEN_BY), 0, 1)
 			hooked *= hooked * (3 - 2 * hooked)
 		end
 		local whipAt = inspector.look.WhipAt
@@ -618,7 +621,7 @@ local function update(dt: number)
 		-- out of the fist, to hang by its hole on the index finger: it moves, the hand doesn't
 		local ring = knife * (skin.Pivot * HELD_SCALE)
 		local finger = knife * hand * (HOOK_AT * HAND_SCALE)
-		local moved = knife + (finger - ring) * hooked
+		local moved = knife + (finger - ring) * hooked + knife.ZVector * THREAD * math.sin(math.pi * hooked) -- (over the end of it)
 		knife, hand = moved, moved:Inverse() * knife * hand
 	end
 	viewmodel.fingers.Right = fingersNow(spinning)

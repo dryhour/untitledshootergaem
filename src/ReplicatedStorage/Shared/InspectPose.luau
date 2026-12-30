@@ -147,102 +147,112 @@ InspectPose.Looks = {
 			{ at = 3.07, name = "KnifeGrip", volume = 0.6, speed = 1.05 },
 		},
 	},
-	-- three times round the finger, by the big hole; thrown over to the left hand, which looks at both its sides; and back again
+	-- three times round the finger, by the big hole; thrown up and over to the left hand, which looks at both its sides; and back again
 	Skeleton = {
-		Path = { { at = 0, pose = STILL }, { at = 6.6, pose = STILL } },
+		Path = { { at = 0, pose = STILL }, { at = 7.35, pose = STILL } },
 		Tricks = {
 			{ at = 0.5, time = 1.5, turns = 3, axis = FLAT, pivot = BIG_HOLE },
 		},
 		Fingers = {
 			{ 0, "grip" },
 			{ 0.18, "grip" },
-			{ 0.34, "Open" },
+			{ 0.32, "Open" },
 			{ 0.48, "Clear" },
 			{ 0.61, "Clear" },
 			{ 0.73, "Hook" },
-			{ 1.5, "Hook" },
-			{ 1.64, "Clear" },
+			{ 1.56, "Hook" },
+			{ 1.7, "Clear" },
 			{ 1.8, "Clear" },
 			{ 1.92, "Caught" },
-			{ 2.16, "grip", true },
-			{ 2.46, "grip" },
-			{ 2.58, "Open" },
-			{ 2.76, "Open" },
-			{ 3.2, "Idle" },
-			{ 4.7, "Idle" },
-			{ 5.2, "Open" },
-			{ 5.42, "Open" },
-			{ 5.54, "grip" },
+			{ 2.06, "Open" },
+			{ 2.24, "grip", true },
+			{ 2.71, "grip" },
+			{ 2.78, "Open" },
+			{ 3.06, "Open" },
+			{ 3.56, "Idle" },
+			{ 5.32, "Idle" },
+			{ 5.65, "Open" },
+			{ 5.88, "Open" },
+			{ 5.96, "grip" },
 		},
 		Hands = {
 			Right = {
-				{ at = 0.42, pose = { 0.3, -0.39, -1.22, 113, 175, 103 } },
-				{ at = 1.2, pose = { 0.31, -0.36, -1.2, 113, 175, 103 } },
-				{ at = 1.98, pose = { 0.3, -0.42, -1.22, 113, 175, 103 } },
-				{ at = 2.4, pose = { 0.44, -0.61, -1.36, 79, 61, 37 } },
-				{ at = 2.58, pose = { 0.42, -0.39, -1.4, 80, 67, 42 } }, -- thrown over
-				{ at = 2.7, pose = { 0.46, -0.59, -1.35, 80, 59, 33 } },
-				{ at = 3.1, pose = { 0.82, -0.78, -1.27, 67, 63, 34 } },
-				{ at = 4.6, pose = { 0.82, -0.78, -1.27, 67, 63, 34 } },
-				{ at = 5.1, pose = { 0.46, -0.59, -1.35, 80, 59, 33 } },
-				{ at = 5.36, pose = { 0.42, -0.39, -1.4, 80, 67, 42 } },
-				{ at = 5.46, pose = { 0.42, -0.39, -1.4, 80, 67, 42 } }, -- and back in it
-				{ at = 5.58, pose = { 0.46, -0.59, -1.35, 80, 59, 33 } },
-				{ at = 5.86, pose = { 0.3, -0.44, -1.15, 65, 59, -23 } },
-				{ at = 6.12, pose = { 0.29, -0.42, -1.14, 63, 61, -28 } },
-				{ at = 6.6, pose = { 0.66, -0.68, -1.3, 62, 80, 50 } },
+				{ at = 0.42, pose = { 0.2, -0.34, -1.05, 59, -66, -132 } },
+				{ at = 1.2, pose = { 0.21, -0.31, -1.03, 59, -66, -132 } },
+				{ at = 1.98, pose = { 0.2, -0.37, -1.05, 59, -66, -132 } },
+				{ at = 2.32, pose = { 0.34, -0.48, -1.2, 73, -50, -116 } },
+				{ at = 2.63, pose = { 0.5, -0.74, -1.22, 59, -69, -135 } }, -- down with it,
+				{ at = 2.7, pose = { 0.48, -0.64, -1.24, 63, -64, -130 } },
+				{ at = 2.76, pose = { 0.4, -0.4, -1.3, 75, -1, -71 } }, -- up, and it leaves the hand,
+				{ at = 2.795, pose = { 0.35, -0.25, -1.31, 74, 15, -52 } },
+				{ at = 2.86, pose = { 0.33, -0.2, -1.31, 74, 20, -45 } }, -- which goes on after it
+				{ at = 3, pose = { 0.41, -0.31, -1.29, 72, 16, -52 } },
+				{ at = 3.51, pose = { 0.85, -0.88, -1.22, 76, 56, 20 } },
+				{ at = 5.32, pose = { 0.85, -0.88, -1.22, 76, 56, 20 } },
+				{ at = 5.68, pose = { 0.53, -0.64, -1.25, 130, -78, -13 } },
+				{ at = 5.85, pose = { 0.42, -0.25, -1.29, 129, -71, -7 } }, -- meets it,
+				{ at = 5.9, pose = { 0.38, -0.28, -1.36, 127, -67, -8 } },
+				{ at = 5.98, pose = { 0.45, -0.53, -1.36, 122, -61, -10 } }, -- and gives as it takes it
+				{ at = 6.1, pose = { 0.43, -0.6, -1.31, 125, -69, -12 } },
+				{ at = 6.4, pose = { 0.31, -0.45, -1.22, 144, -90, -7 } },
+				{ at = 6.75, pose = { 0.31, -0.45, -1.21, 145, -89, -8 } },
+				{ at = 7.35, pose = { 0.65, -0.7, -1.27, 138, -65, -17 } },
 			},
 			Left = {
-				{ at = 1.9, pose = { -0.62, -0.6, -1.25, 36, -49, 67 } },
-				{ at = 2.5, pose = { -0.49, -0.73, -1.36, 40, -28, 81 } },
-				{ at = 2.86, pose = { -0.43, -0.57, -1.4, 41, -29, 80 } },
-				{ at = 2.96, pose = { -0.43, -0.57, -1.4, 41, -29, 80 } }, -- in the left one
-				{ at = 3.08, pose = { -0.49, -0.73, -1.36, 40, -28, 81 } },
-				{ at = 3.4, pose = { -0.3, -0.57, -1.11, 25, -92, 107 } },
-				{ at = 3.8, pose = { -0.31, -0.53, -1.08, 19, -89, 106 } },
-				{ at = 4.1, pose = { -0.36, -0.62, -1.32, 39, -52, 60 } }, -- turning it over
-				{ at = 4.4, pose = { -0.41, -0.57, -1.24, 67, 21, 40 } },
-				{ at = 4.66, pose = { -0.39, -0.55, -1.25, 68, 21, 39 } },
-				{ at = 4.92, pose = { -0.49, -0.73, -1.36, 40, -28, 81 } },
-				{ at = 5.08, pose = { -0.43, -0.54, -1.4, 42, -28, 80 } }, -- thrown back
-				{ at = 5.2, pose = { -0.49, -0.73, -1.36, 40, -28, 81 } },
-				{ at = 5.6, pose = { -0.49, -0.73, -1.36, 40, -28, 81 } },
-				{ at = 6.35, pose = { -0.62, -0.6, -1.25, 36, -49, 67 } },
+				{ at = 2, pose = { -0.62, -0.6, -1.25, 36, -49, 67 } },
+				{ at = 3, pose = { -0.69, -0.74, -1.13, 59, 25, 82 } },
+				{ at = 3.19, pose = { -0.58, -0.36, -1.19, 62, 30, 89 } }, -- meets it,
+				{ at = 3.24, pose = { -0.55, -0.4, -1.27, 60, 26, 90 } },
+				{ at = 3.32, pose = { -0.62, -0.65, -1.29, 55, 22, 95 } }, -- and gives as it takes it
+				{ at = 3.44, pose = { -0.6, -0.71, -1.21, 57, 23, 89 } },
+				{ at = 3.72, pose = { -0.42, -0.53, -1.01, 64, 30, 69 } },
+				{ at = 4.1, pose = { -0.41, -0.51, -0.98, 65, 32, 68 } },
+				{ at = 4.32, pose = { -0.55, -0.64, -1.33, 28, -45, 90 } }, -- turned over
+				{ at = 4.54, pose = { -0.27, -0.64, -1.18, 22, -95, 140 } },
+				{ at = 5.04, pose = { -0.28, -0.63, -1.16, 19, -93, 140 } },
+				{ at = 5.29, pose = { -0.46, -0.94, -1.33, 52, -62, 143 } }, -- down,
+				{ at = 5.36, pose = { -0.46, -0.83, -1.34, 48, -65, 141 } },
+				{ at = 5.42, pose = { -0.45, -0.59, -1.4, 25, -76, 134 } }, -- and back
+				{ at = 5.455, pose = { -0.42, -0.44, -1.41, 20, -75, 133 } },
+				{ at = 5.52, pose = { -0.4, -0.39, -1.4, 19, -73, 131 } },
+				{ at = 5.66, pose = { -0.48, -0.5, -1.38, 19, -75, 134 } },
+				{ at = 6.52, pose = { -0.62, -0.6, -1.25, 36, -49, 67 } },
 			},
 			Passes = {
-				{ at = 2.58, time = 0.38, turns = 1, pivot = BIG_HOLE, height = 0.5 },
-				{ at = 5.08, time = 0.38, turns = 1, pivot = BIG_HOLE, height = 0.5 },
+				{ at = 2.76, time = 0.48, turns = 1, pivot = BIG_HOLE, height = 0.75 },
+				{ at = 5.42, time = 0.48, turns = 1, pivot = BIG_HOLE, height = 0.75 },
 			},
 			Fingers = {
 				{ 0, "Idle" },
-				{ 2.2, "Idle" },
-				{ 2.6, "Open" },
-				{ 2.92, "Open" },
-				{ 3.04, "grip" },
-				{ 4.96, "grip" },
-				{ 5.08, "Open" },
-				{ 5.26, "Open" },
-				{ 5.8, "Idle" },
+				{ 2.66, "Idle" },
+				{ 2.99, "Open" },
+				{ 3.22, "Open" },
+				{ 3.3, "grip" },
+				{ 5.37, "grip" },
+				{ 5.44, "Open" },
+				{ 5.72, "Open" },
+				{ 6.42, "Idle" },
 			},
 		},
 		Sounds = { -- (those of the turns round the finger come with the trick)
 			{ at = 0, name = "KnifeSleeve", volume = 0.75 },
 			{ at = 1.92, name = "KnifePalm", volume = 0.6 }, -- the handle back in the hand
 			{ at = 2.1, name = "KnifeGrip", volume = 0.7 },
-			{ at = 2.51, name = "KnifeToss" }, -- over to the left hand
-			{ at = 2.6, name = "KnifeWhirl", volume = 0.9, speed = 1.05 },
-			{ at = 2.95, name = "KnifePalm", volume = 0.9 },
-			{ at = 3.03, name = "KnifeGrip", volume = 0.75 },
-			{ at = 3.2, name = "KnifeSleeve", volume = 0.6 },
-			{ at = 4.05, name = "KnifeSleeve", volume = 0.6, speed = 0.95 }, -- its other side
-			{ at = 4.75, name = "KnifeSleeve", volume = 0.6, speed = 1.05 },
-			{ at = 5.01, name = "KnifeToss", speed = 1.06 }, -- and back
-			{ at = 5.1, name = "KnifeWhirl", volume = 0.9, speed = 1.12 },
-			{ at = 5.45, name = "KnifePalm" },
-			{ at = 5.53, name = "KnifeGrip", volume = 0.8 },
-			{ at = 5.7, name = "KnifeSleeve", volume = 0.6, speed = 1.05 },
-			{ at = 6.2, name = "KnifeSleeve", volume = 0.6 }, -- back down
-			{ at = 6.5, name = "KnifeGrip", volume = 0.55, speed = 1.05 },
+			{ at = 2.46, name = "KnifeSleeve", volume = 0.5 },
+			{ at = 2.69, name = "KnifeToss" }, -- up, and over to the left hand
+			{ at = 2.79, name = "KnifeWhirl", volume = 0.9, speed = 1 },
+			{ at = 3.23, name = "KnifePalm" },
+			{ at = 3.29, name = "KnifeGrip", volume = 0.8 },
+			{ at = 3.54, name = "KnifeSleeve", volume = 0.55 },
+			{ at = 4.19, name = "KnifeSleeve", volume = 0.6, speed = 0.95 }, -- its other side
+			{ at = 5.12, name = "KnifeSleeve", volume = 0.5 },
+			{ at = 5.35, name = "KnifeToss", speed = 1.06 }, -- and back
+			{ at = 5.45, name = "KnifeWhirl", volume = 0.9, speed = 1.07 },
+			{ at = 5.89, name = "KnifePalm", volume = 1.05 },
+			{ at = 5.95, name = "KnifeGrip", volume = 0.85 },
+			{ at = 6.2, name = "KnifeSleeve", volume = 0.55, speed = 1.05 },
+			{ at = 6.9, name = "KnifeSleeve", volume = 0.6 }, -- back down
+			{ at = 7.22, name = "KnifeGrip", volume = 0.55, speed = 1.05 },
 		},
 	},
 	-- in the open palm; thrown up, rolling, and caught; the back of the fist; and a jab
@@ -766,10 +776,10 @@ function InspectPose.passed(inspector: Inspector, scale: number, held: (boolean,
 		elseif x < 1 then
 			local from, to = held(left, pass.at), held(not left, pass.at + pass.time)
 			local pivot = pass.pivot * scale
-			local y = math.min(x / 0.75, 1) -- (it has done turning when it gets there)
-			local angle = pass.turns * (y - 0.12 * math.sin(2 * math.pi * y)) * 2 * math.pi
+			local round = math.min(x / 0.88, 1) -- (straight again just before it is caught)
+			local angle = pass.turns * (round - 0.04 * math.sin(2 * math.pi * round)) * 2 * math.pi -- (nearly evenly, as it does in the air)
 			return CFrame.new((from * pivot):Lerp(to * pivot, x) + Vector3.new(0, 4 * pass.height * x * (1 - x), 0))
-				* from.Rotation:Lerp(to.Rotation, eased(y))
+				* from.Rotation:Lerp(to.Rotation, eased(x))
 				* CFrame.fromAxisAngle(FLAT, angle)
 				* CFrame.new(-pivot)
 		end
