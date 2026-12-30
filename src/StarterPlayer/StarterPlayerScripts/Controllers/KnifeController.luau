@@ -579,8 +579,8 @@ local function update(dt: number)
 	if grip then
 		grip.CFrame = hand
 	end
-	-- (looking it over, the empty hand goes as the knife is turned to the front, and is back by the end)
-	arms(viewmodel, swinger, swung, knife, offset ~= nil and inspected > 0.5 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.4)
+	-- (looking it over, the empty hand goes as the knife is raised, and is back by the end)
+	arms(viewmodel, swinger, swung, knife, offset ~= nil and inspected > 0.2 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.6)
 	-- the sway is about the way the blade points, as it is for guns
 	local shown = knife * FORWARD:Inverse() * lowered * moved * FORWARD
 	tipAt = if swinger.style.Cut then shown * Vector3.new(-swinger.style.Cut.tip, 0, 0) else nil

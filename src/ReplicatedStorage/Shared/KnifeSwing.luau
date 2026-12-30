@@ -242,12 +242,14 @@ local BUTTERFLY_DRAW: Draw = {
 local FIST_REST: Pose = { 0.63, -0.68, -0.98, 27, 97, -225 }
 local LOOSE_REST: Pose = { -0.64, -0.47, -1.35, 17, -51, -3, 0 }
 local FIST_DRAW: Draw = {
-	From = { 0.02, -1.5, -1.2, -16, 100, -233 },
+	From = { -0.11, -1.56, -1.28, -39, 109, -238 },
 	Path = {
-		{ at = 0.12, pose = { 0.28, -0.62, -1.39, -18, 99, -231 } },
-		{ at = 0.27, pose = { 1.06, -0.5, -0.97, 11, 86, -227 } },
-		{ at = 0.41, pose = { 0.99, -0.47, -0.98, 13, 87, -229 } },
-		{ at = DRAW_TIME, pose = FIST_REST },
+		{ at = 0.1, pose = { 0.28, -0.62, -1.39, -18, 99, -231 } }, -- out from the left, the point still down
+		{ at = 0.17, pose = { 0.7, -0.62, -1.28, -11, 87, -233 } }, -- the blade comes after the hand
+		{ at = 0.24, pose = { 1.03, -0.54, -1, 12, 86, -227 } },
+		{ at = 0.32, pose = { 0.97, -0.44, -1.02, 16, 86, -229 } }, -- and flicks up
+		{ at = 0.56, pose = { 0.6, -0.74, -1.02, 25, 94, -226 } }, -- a little past where it is held
+		{ at = 0.74, pose = FIST_REST },
 	},
 }
 -- The plain knife in first person (KnifeConfig: Swing), three in turn: drawn back low on the right and jabbed far out in

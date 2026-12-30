@@ -13,7 +13,9 @@ type Key = { at: number, pose: Offset }
 -- (whole ones; below 0 the other way) about `axis` through `pivot`, both in the knife's space. With a `height` it is
 -- thrown up that many studs and caught; without, it goes round a finger. Half turns are kept: it stays the other way round
 -- in the hand until another half turns it back.
-type Trick = { at: number, time: number, turns: number, axis: Vector3, pivot: Vector3, height: number? }
+-- `behind`: the hand takes it from above. It keeps this far away (studs, as we see it) while it comes down, goes up to it,
+-- and comes onto it from there as they fall together.
+type Trick = { at: number, time: number, turns: number, axis: Vector3, pivot: Vector3, height: number?, behind: Vector3? }
 -- Settles: it comes to rest at each place where it turns back, rather than swinging a little past.
 -- WhipAt: when it spins as it does being drawn (KnifeSwing.spin).
 -- Sounds: what is heard of the hand moving on it. The tricks and the whip bring their own (soundsOf).
@@ -73,40 +75,49 @@ InspectPose.Looks = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.3, pose = { 0.16, 0.32, -0.02, -1, -3, 0 } }, -- its side
-			{ at = 0.72, pose = { 0.16, 0.33, -0.03, 1, -3, -2 } },
-			{ at = 1, pose = { 0.16, 0.29, -0.1, 15, 1, -15 } }, -- its back
-			{ at = 1.17, pose = { 0.25, 0.18, -0.29, 46, 26, -35 } },
-			{ at = 1.36, pose = { 0.33, 0.07, -0.47, 79, 37, -64 } }, -- lying in the open hand
-			{ at = 1.66, pose = { 0.35, 0.12, -0.48, 83, 26, -75 } },
-			{ at = 1.79, pose = { 0.35, 0, -0.46, 83, 26, -75 } }, -- dips, to throw it
-			{ at = 1.9, pose = { 0.35, 0.17, -0.48, 83, 26, -75 } },
-			{ at = 2.04, pose = { 0.28, 0.26, -0.34, 44, 52, -20 } }, -- the hand turns over under it
-			{ at = 2.18, pose = { 0.21, 0.32, -0.2, 10, 22, -19 } },
-			{ at = 2.32, pose = { 0.14, 0.35, -0.06, -20, -3, -1 } }, -- and takes it from above
-			{ at = 2.42, pose = { 0.15, 0.28, -0.04, -20, -3, -1 } },
-			{ at = 2.56, pose = { 0.13, 0.34, -0.06, -15, 0, -8 } },
-			{ at = 2.71, pose = { 0.1, 0.27, -0.05, 11, 3, -38 } },
-			{ at = 2.88, pose = { 0.07, 0.21, -0.05, 33, -17, -86 } }, -- the blade up, the other side
-			{ at = 3.2, pose = { 0.06, 0.22, -0.05, 31, -20, -97 } },
-			{ at = 3.4, pose = { 0.03, 0.1, -0.03, 18, 3, -35 } },
-			{ at = 3.58, pose = { 0, -0.04, 0, -1, -1, 3 } },
-			{ at = 3.8, pose = STILL },
+			{ at = 0.08, pose = { 0, -0.04, 0.01, 0, 0, 0 } },
+			{ at = 0.29, pose = { 0.16, 0.35, -0.02, -1, -3, 0 } }, -- its side
+			{ at = 0.42, pose = { 0.16, 0.32, -0.03, 1, -2, -2 } },
+			{ at = 0.62, pose = { 0.16, 0.29, -0.1, 15, 1, -15 } }, -- its back
+			{ at = 0.75, pose = { 0.1, 0.27, -0.16, 47, 35, -25 } },
+			{ at = 0.9, pose = { 0.05, 0.26, -0.22, 83, 26, -75 } }, -- lying in the open hand
+			{ at = 1.17, pose = { 0.07, 0.29, -0.23, 84, 16, -75 } },
+			{ at = 1.31, pose = { 0.09, 0.04, -0.24, 86, 6, -83 } }, -- dips, to throw it
+			{ at = 1.42, pose = { 0.05, 0.17, -0.44, 82, 28, -62 } },
+			{ at = 1.556, pose = { -0.01, 0.14, -0.4, 49, 48, -19 } }, -- the hand turns over under it
+			{ at = 1.692, pose = { 0.01, 0.21, -0.3, 10, 18, -17 } },
+			{ at = 1.82, pose = { 0.01, 0.35, -0.16, -20, -2, -2 } }, -- and takes it from above
+			{ at = 1.91, pose = { 0.03, 0.2, -0.14, -26, -3, -5 } },
+			{ at = 2.05, pose = { 0.03, 0.38, -0.15, -19, -4, -2 } },
+			{ at = 2.2, pose = { 0.05, 0.3, -0.13, 11, 2, -39 } },
+			{ at = 2.37, pose = { 0.07, 0.23, -0.12, 33, -18, -87 } }, -- the blade up, the other side
+			{ at = 2.8, pose = { 0.04, 0.26, -0.14, 37, -11, -97 } },
+			{ at = 2.97, pose = { 0.06, 0.13, -0.06, 19, 2, -34 } },
+			{ at = 3.14, pose = { -0.01, -0.05, 0, 0, 0, 0 } },
+			{ at = 3.34, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.9, time = 0.42, turns = -1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.74 },
+			{
+				at = 1.42,
+				time = 0.4,
+				turns = -1,
+				axis = FLAT,
+				pivot = Vector3.new(-0.14, 0, 0),
+				height = 0.7,
+				behind = Vector3.new(0.22, -0.17, 0.22),
+			},
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 1.12, "grip" },
-			{ 1.36, "Palm", true },
-			{ 1.9, "Palm" },
-			{ 2, "Splayed" },
-			{ 2.16, "Splayed" },
-			{ 2.24, "Catch" },
-			{ 2.31, "Catch" },
-			{ 2.37, "Cup" },
-			{ 2.44, "grip" },
+			{ 0.68, "grip" },
+			{ 0.88, "Palm", true },
+			{ 1.42, "Palm" },
+			{ 1.5, "Splayed" },
+			{ 1.65, "Splayed" },
+			{ 1.74, "Catch" },
+			{ 1.81, "Catch" },
+			{ 1.87, "Cup" },
+			{ 1.94, "grip" },
 		},
 	},
 	-- twice round the finger, by the big hole; one side, then the other; and once round the other way
@@ -561,6 +572,11 @@ function InspectPose.foldedParts(pins: { [string]: Vector3 }, blade: number, bit
 	return { Blade = moved, Bite = moved * about(pins.Bite, bite) }
 end
 
+local function eased(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
 -- The knife (in camera space) and the hand on it (in the knife's), with whatever trick it is doing by now. `scale`: how
 -- big it is drawn.
 function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, scale: number): (CFrame, CFrame)
@@ -588,12 +604,18 @@ function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, sc
 		local turned = if height then x else x * x * (3 - 2 * x) -- in the air it goes round evenly
 		local angle = ((kept + trick.turns * turned) * 2 * math.pi + math.pi) % (2 * math.pi) - math.pi -- the short way back if it is stopped
 		local pivot = CFrame.new(trick.pivot * scale)
-		local moved = CFrame.new(0, 4 * (height or 0) * x * (1 - x) * share, 0)
+		local lift = 4 * (height or 0) * x * (1 - x) * share
+		local moved = CFrame.new(0, lift, 0)
 			* knife
 			* pivot
 			* CFrame.fromAxisAngle(trick.axis, angle * share)
 			* pivot:Inverse()
-		return moved, moved:Inverse() * knife * hand
+		local hold = knife * hand
+		if trick.behind then
+			local with, back = eased((x - 0.35) / 0.4), eased((x - 0.2) / 0.35) * (1 - eased((x - 0.76) / 0.24))
+			hold += Vector3.new(0, lift * with, 0) + trick.behind * back * share
+		end
+		return moved, moved:Inverse() * hold
 	end
 	return knife, hand
 end
