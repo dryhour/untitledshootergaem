@@ -1,0 +1,45 @@
+"""Shapes that many guns share, on top of kit.py: grips swept down a leaning line, trigger guards, slanted serrations, slotted screws, checkering, sights."""
+from kit import *
+both=lambda pts,w:side(pts,-w,w)
+def grip(rows,w,wf,wb,wf2=None):
+    """a chamfered grip as one loft from below upward: rows of (y, front, front of the flat side, back of the flat side, back); w = half width, wf/wb = half width of the front and back strap. A row may carry its own half width as a sixth number"""
+    R=[]
+    for r in rows:
+        y,a,b,c,d=r[:5]; h=r[5] if len(r)>5 else w; f,g=min(wf,h),min(wb,h); R.append([(a,y,-f),(b,y,-h),(c,y,-h),(d,y,-g),(d,y,g),(c,y,h),(b,y,h),(a,y,f)])
+    return loft(R)
+def at(rows,k,y):      # the k-th number of a grip's rows at a height
+    for p,q in zip(rows,rows[1:]):
+        if p[0]<=y<=q[0]: t=(y-p[0])/(q[0]-p[0]); return p[k]+(q[k]-p[k])*t
+    return rows[0][k] if y<rows[0][0] else rows[-1][k]
+def ring(P,H,w,b=.006,angle=30): return bev(cut(both(P,w),both(H,w*3)),b,angle)      # a plate with a hole through it, edges broken
+def bow(pairs,w,wi,round_=1):      # a trigger guard from (outer point, inner point) pairs, swept with a rounded section
+    return loft([[(*o,-wi),(*o,wi),((o[0]+i[0])/2,(o[1]+i[1])/2,w),(*i,wi),(*i,-wi),((o[0]+i[0])/2,(o[1]+i[1])/2,-w)] for o,i in pairs])
+def serr(xs,y0,y1,w,d,hw,lean=0,ref=None,sides=(1,-1),flat=0):
+    """tools that cut serrations into both sides: xs at height ref, leaning back by `lean` studs per stud downward"""
+    ref=y1 if ref is None else ref; T=[]
+    for x in xs:
+        for q in sides:
+            f=lambda y:[(x+(ref-y)*lean-hw,y,q*(w+.002)),(x+(ref-y)*lean+hw,y,q*(w+.002))]+([(x+(ref-y)*lean+flat,y,q*(w-d)),(x+(ref-y)*lean-flat,y,q*(w-d))] if flat else [(x+(ref-y)*lean,y,q*(w-d))])
+            T.append(loft([f(y0),f(y1)]))
+    return T
+def screw(c,x,y,q,w0,w1,r,deg=35,slot=.0032,n=12,hexed=False):      # a screw head from w0 out to w1, slotted or with a hexagon socket
+    k=lathe([(q*w0,r),(q*(w1-.004),r),(q*w1,r-.004)],y,n=n,axis='w',at=x); h=min(q*(w1-.005),q*(w1+.2)),max(q*(w1-.005),q*(w1+.2))
+    k=cut(k,lathe([(h[0],r*.5),(h[1],r*.5)],y,n=6,axis='w',at=x) if hexed else turnw(box(x-r*2,x+r*2,y-slot,y+slot,*h),deg,x,y)); c.add(k,keep=True)
+def disc(c,x,y,q,w0,w1,r,n=12,ch=.004): c.add(lathe([(q*w0,r),(q*(w1-ch),r),(q*w1,r-ch)],y,n=n,axis='w',at=x))      # a pin's or button's end
+def inset(W,m):      # how far inside an outline a point is, for checkering
+    A=sum(W[i][0]*W[(i+1)%len(W)][1]-W[(i+1)%len(W)][0]*W[i][1] for i in range(len(W))); s=1 if A>0 else -1
+    return lambda p:all(s*((t[0]-q[0])*(p.y-q[1])-(t[1]-q[1])*(p.x-q[0]))/math.hypot(t[0]-q[0],t[1]-q[1])>m for q,t in ((W[i],W[(i+1)%len(W)]) for i in range(len(W))))
+def checker(part,W,q,w,h,a=.030,b=.0185,u=(-.3405,.9402),border=.0215,holes=(),n=20):
+    """checkering as loose diamonds lying on a grip plate at w, h high; W convex"""
+    u=V(u).normalized(); v=V((u.y,-u.x)); ins=inset(W,border); O=V((sum(p[0] for p in W)/len(W),sum(p[1] for p in W)/len(W)))
+    for i in range(-n,n+1):
+        for j in range(-n,n+1):
+            if (i+j)%2: continue
+            p=O+u*a*i+v*b*j; Q=[p+u*a,p+v*b,p-u*a,p-v*b]
+            if not all(ins(d) for d in Q) or any((p-V(s[:2])).length<s[2] for s in holes): continue
+            for k in range(4): t=[(*Q[k],q*(w-.0001)),(*Q[(k+1)%4],q*(w-.0001)),(*p,q*(w+h))]; part.sheet(t[::-1] if q>0 else t)
+def straps(x_of,ys,w,d=.005,h=.006,back=False):      # grooves across a front or back strap
+    s=-1 if back else 1; return [both([(x_of(y)-s*.02,y-h*(1+.02/d)),(x_of(y)-s*.02,y+h*(1+.02/d)),(x_of(y)+s*d,y)],w) for y in ys]
+def rear(pts,w,notch,y): r=bev(both(pts,w),.004,50); return cut(r,end([(-notch,y),(notch,y),(notch,y+.2),(-notch,y+.2)],min(p[0] for p in pts)-.1,max(p[0] for p in pts)+.1))      # a rear sight and its notch
+def bored(x0,x1,r,bore,y,n=14,deep=.14,crown=.005): return cut(lathe([(x0,r-crown),(x0+crown,r),(x1,r)],y,n=n),lathe([(x0-.1,bore),(x0+deep,bore)],y,n=10))
+def union(a,*b): return cut(a,*b,op='UNION')
