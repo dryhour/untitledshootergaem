@@ -73,3 +73,16 @@ Both have the M4's receiver with a carry handle that is part of it (`m4.receiver
 | Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
 
 Studio's picture area was in use by another session, so these two were drawn from measurements alone, which fill in hollows. The ejection port, the trigger guard's opening, the carry handle's window and the front sight's window are therefore my reading (after the M4's photos), to be compared with the old guns by eye.
+
+## The five rifles in Studio (uploaded 2026-12-30 with the user's OK)
+
+Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model 100002275089147, both approved. `assemble.luau` puts them together in `ServerStorage.ZZGUN_ready`; the game does not use them yet and the old guns are untouched.
+
+| Check in Studio (Edit mode) | Result |
+|---|---|
+| Direction (the half turn in `export.py`) | right way round, no turning needed |
+| Sizes before fitting | as the old parts; only the round barrel is .017 wider |
+| Triangles counted by Roblox | M4 5,904, C8 5,996, Police 5,988, XR177 5,512, M-16-A1 4,652 |
+| Different meshes for the five guns | 22 |
+| The game's GunBuilder, old against new, irons, default and each attachment | 11 of 11 fittings each: same number of parts, sliding parts and magazine, same attachment points (difference 0.0000) |
+| Not tested | hands and reloads in play |
