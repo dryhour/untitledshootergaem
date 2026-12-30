@@ -13,7 +13,7 @@ def mat(var,col):
     def im(s,cs): n=N('ShaderNodeTexImage'); n.image=bpy.data.images.load(T+f'{k}_{s}.png',check_existing=True); n.image.colorspace_settings.name=cs; L(mp.outputs[0],n.inputs[0]); return n.outputs[0]
     x=N('ShaderNodeMix'); x.data_type='RGBA'; x.blend_type='MULTIPLY'; x.inputs[0].default_value=1; L(im('Color','sRGB'),x.inputs[6]); x.inputs[7].default_value=(*srgb(col),1); L(x.outputs[2],b.inputs['Base Color']); L(im('Rough','Non-Color'),b.inputs['Roughness']); L(im('Metal','Non-Color'),b.inputs['Metallic'])
     nm=N('ShaderNodeNormalMap'); L(im('Normal','Non-Color'),nm.inputs[1]); L(nm.outputs[0],b.inputs['Normal']); return m
-wrap=[q[5:] for q in a[4:] if q.startswith('wrap=')]; tile=[float(q[5:]) for q in a[4:] if q.startswith('tile=')]; WR={'m4':{'M4 STD Grip','30rd 5.56x45 NATO STD Magazine','Stock','Part','M4 Railed Handguard'}}; WR['c8']=WR['m4']|{'Magazine'}; WR['police']=WR['m4']|{'Handguard'}
+wrap=[q[5:] for q in a[4:] if q.startswith('wrap=')]; tile=[float(q[5:]) for q in a[4:] if q.startswith('tile=')]; WR={'m4':{'M4 STD Grip','30rd 5.56x45 NATO STD Magazine','Stock','Part','M4 Railed Handguard'}}; WR['c8']=WR['m4']|{'Magazine'}; WR['police']=WR['m4']|{'Handguard'}; WR['xr177']=WR['police']|{'20rd 5.56x45 NATO STD Magazine'}; WR['m16']=WR['xr177']|{'Unfinished'}
 if wrap:
     wm=bpy.data.materials.new('wrap'); wm.use_nodes=True; t=wm.node_tree; b=t.nodes['Principled BSDF']; b.inputs['Roughness'].default_value=.45; u=t.nodes.new('ShaderNodeUVMap'); mp=t.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(1/tile[0],)*3; off=[float(z) for q in a[4:] if q.startswith('offset=') for z in q[7:].split(',')] or [0,0]; mp.inputs['Location'].default_value=(*off,0); n=t.nodes.new('ShaderNodeTexImage'); n.image=bpy.data.images.load(wrap[0]); t.links.new(u.outputs[0],mp.inputs[0]); t.links.new(mp.outputs[0],n.inputs[0]); t.links.new(n.outputs[0],b.inputs['Base Color'])
 for o in bpy.data.objects:
@@ -35,9 +35,9 @@ def look_from(p,t,fov=None,ortho=None):   # game studs in, Blender out
     if fov: cam.data.angle=math.radians(fov)
 for v in views:
     h=.36; Z=.054
-    if v=='left': look_from((0,0,20),(0,0,0),ortho=6.5)
-    elif v=='right': look_from((0,0,-20),(0,0,0),ortho=6.5)
-    elif v=='top': look_from((0,20,0),(0,0,0),ortho=6.5)
+    if v=='left': look_from((0,0,20),(0,0,0),ortho=7.6 if key=="m16" else 6.5)
+    elif v=='right': look_from((0,0,-20),(0,0,0),ortho=7.6 if key=="m16" else 6.5)
+    elif v=='top': look_from((0,20,0),(0,0,0),ortho=7.6 if key=="m16" else 6.5)
     elif v=='front34': look_from((-4.6,1.5,3.6),(-.25,-.05,0),fov=48); h=.5
     elif v=='rear34': look_from((4.4,1.7,-3.8),(.2,-.05,0),fov=48); h=.5
     elif v=='under': look_from((-2.5,-3.2,3),(.4,-.1,0),fov=48); h=.5

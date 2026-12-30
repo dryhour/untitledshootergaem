@@ -56,3 +56,20 @@ Both are the M4's new parts at their old places, plus a carry handle (500 triang
 | Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
 
 The handguard has six shallow grooves round it that the old one lacks (the real one is ribbed); the outline is unchanged.
+
+## Klobb XR177 and Klobb M-16-A1 (Blender only, nothing of them in Studio yet)
+
+Both have the M4's receiver with a carry handle that is part of it (`m4.receiver(r, fixed=True)` and `ar.handle`), and share a trigger, the receiver's pins and a 20-round magazine. The M-16-A1's barrel and front sight are part of its receiver's mesh, and handguard, stock and grip are one mesh, as in the old gun.
+
+| Check | XR177 | M-16-A1 |
+|---|---|---|
+| Triangles with irons, limit 6,000 | 5,512 | 4,652 |
+| Box and place of each part | the old ones, barrel .017 wider | the old ones |
+| Outline shared, side / top / end | 93.9 / 94.3 / 95.2% | 92.7 / 94.9 / 94.4% |
+| Bolt, charging handle, magazine | separate; magazine clear after .24 studs | the same |
+| Aiming line through the irons | free up to the front post | free up to the front post |
+| UVs of the new parts | nothing stretched by over 15% | the same |
+| Test wrap in Blender | face whole on the receiver, both sides | the same, and a second whole face on the stock |
+| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same |
+
+Studio's picture area was in use by another session, so these two were drawn from measurements alone, which fill in hollows. The ejection port, the trigger guard's opening, the carry handle's window and the front sight's window are therefore my reading (after the M4's photos), to be compared with the old guns by eye.

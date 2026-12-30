@@ -160,5 +160,105 @@
    "Gun Steel",
    "1b2a35"
   ]
+ },
+ "m16": {
+  "Trigger": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Screws": [
+   "Gun Steel",
+   "5b5d69"
+  ],
+  "Charging Handle": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Unfinished": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Bolt": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Part": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Catch": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "Release": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "Switch": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "20rd 5.56x45 NATO STD Magazine": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ]
+ },
+ "xr177": {
+  "Front Sight": [
+   "Gun Steel",
+   "2d2b2c"
+  ],
+  "Charging Handle": [
+   "Gun Steel",
+   "5b5d69"
+  ],
+  "Barrel": [
+   "Gun Steel",
+   "2d2b2c"
+  ],
+  "Handguard": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Bolt": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Part": [
+   "Gun Steel",
+   "2d2b2c"
+  ],
+  "Catch": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "Release": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "Stock": [
+   "Gun Polymer",
+   "1b2a35"
+  ],
+  "Screws": [
+   "Gun Steel",
+   "303138"
+  ],
+  "Switch": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "Trigger": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "20rd 5.56x45 NATO STD Magazine": [
+   "Gun Bright Steel",
+   "cdcdcd"
+  ],
+  "M4 STD Grip": [
+   "Gun Grip",
+   "1b2a35"
+  ]
  }
 }

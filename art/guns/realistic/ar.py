@@ -70,7 +70,73 @@ def pmag(part):      # C8-Tactical: the polymer magazine
     fl=side([q(*p) for p in ((-.125,-.793),(-.110,-.752),(.345,-.862),(.319,-.9219),(.290,-.9219))],c-.0876,c+.0876); m.add(fl,bevel=.008,angle=75)
     for s in (1,-1): m.add(side([q(*p) for p in ((.132,.300),(.455,.290),(.437,.360),(.427,.379),(.240,.379),(.132,.329))],c+s*.044,c+s*.0790))
     m.add(lathe([(.105,.008),(.215,.026),(.252,.043),(.480,.045)],.322,w=c,n=5))
-ALL={'Carry Handle':carry,'Handguard':guard,'Magazine':pmag}
+import m4
+def shifted(name,f,*a,dx=0,dy=0):      # solids of one of m4.py's parts, moved
+    p=Part(name,Z); f(p,*a)
+    for o,_ in p.solids: o.data.transform(Matrix.Translation((dx,dy,0)))
+    return p.solids
+def handle(r):      # the older receivers' own carry handle with the sight in it (numbers as in the XR177, moved by q)
+    q=lambda *P:[(x-.0955,y+.1249) for x,y in P]; h=lambda y:y+.1249; X=lambda x:x-.0955; both=m4.both
+    b=both(q((.068,.440),(.068,.626),(.098,.676),(.158,.706),(1.106,.7953),(1.156,.775),(1.215,.656),(1.255,.616),(1.265,.576),(1.300,.520),(1.395,.496),(1.525,.386),(1.525,.360),(.300,.360)),.0645); b=bev(b,.009,40)
+    b=cut(b,both(q((.245,.480),(.222,.505),(.222,.655),(.243,.676),(.930,.676),(1.062,.545),(1.050,.505),(1.010,.480)),.3))
+    G=[]
+    for x,f in ((.02,.655),(.60,.722),(1.4,.722)): y=h(.706+(x-.158)*.0942); G.append([(X(x),y+.06,-.046),(X(x),y-.002,-.043),(X(x),h(f),-.032),(X(x),h(f),.032),(X(x),y-.002,.043),(X(x),y+.06,.046)])
+    b=cut(b,loft(G)); r.add(b)
+    p=side(q((1.128,.700),(1.150,.700),(1.150,.772),(1.143,.780),(1.128,.780)),-.026,.026); p=cut(p,lathe([(.9,.0125),(1.3,.0125)],h(.748),n=6)); r.add(p,keep=True)
+    r.add(lathe([(-.060,.074),(-.082,.074),(-.0885,.062)],h(.665),n=12,axis='w',at=X(1.105))); r.add(lathe([(-.08,.022),(-.0935,.018)],h(.665),n=6,axis='w',at=X(1.105)))
+    r.add(lathe([(.060,.030),(.071,.024)],h(.665),n=6,axis='w',at=X(1.105)))
+def part177(part):
+    BOX['Part XR177']=((1.1748,.3614,.0536),(2.76313,1.11764,.34939)); r=part('Part XR177'); m4.receiver(r,True); handle(r)
+def trigger(part):      # XR177, M-16-A1
+    BOX['Trigger']=((.8230,-.0451,.0536),(.11134,.20573,.05444)); t=part('Trigger'); q=lambda *P:[(x-.0955,y+.1249) for x,y in P]
+    t.add(m4.both(q((.863,-.067),(.868,-.082),(.905,-.112),(.926,-.150),(.930,-.200),(.918,-.248),(.926,-.2729),(.950,-.262),(.970,-.215),(.974,-.165),(.966,-.110),(.956,-.067)),.0272),bevel=.008,angle=70)
+def screws(part):      # XR177, M-16-A1: the pins through the receiver
+    BOX['Screws']=((.6146,.0487,.0536),(1.24464,.46326,.22752)); s=part('Screws')
+    for x,y,w,r,n in ((.118,.1205,.1138,.0350,8),(1.2972,.1060,.094,.0350,8)): s.add(lathe([(-w,r*.6),(-w+.006,r),(w-.006,r),(w,r*.6)],y+.1249,n=n,axis='w',at=x-.0955))
+    for x,y,w,r in ((.790,.032,.094,.015),(.949,-.022,.094,.015),(.680,-.2928,.074,.015),(1.019,-.2928,.074,.015)): s.add(lathe([(-w,r),(w,r)],y+.1249,n=6,axis='w',at=x-.0955))
+def mag20(part):      # XR177, M-16-A1: the straight steel magazine
+    BOX['20rd 5.56x45 NATO STD Magazine']=((.3019,-.1233,.0536),(.43973,.87469,.16594)); m=part('20rd 5.56x45 NATO STD Magazine'); X=lambda x:x-.0955; h=lambda y:y+.1249
+    def ring(y,yb,k=.0755,e=.020): a,b=X(.187),X(.608); return [(a+e,h(y),-k),(b-e,h(yb),-k),(b,h(yb),-k+e),(b,h(yb),k-e),(b-e,h(yb),k),(a+e,h(y),k),(a,h(y),k-e),(a,h(y),-k+e)]
+    m.add(loft([ring(.130,.130),ring(-.640,-.660)]))
+    for s in (1,-1):
+        for x0,x1 in ((.262,.322),(.388,.448),(.512,.572)): m.add(loft([[(X(x0-g),h(-.630+g*.5),s*w),(X(x1+g),h(-.630+g*.5),s*w),(X(x1+g),h(.02),s*w),(X(x0-g),h(.02),s*w)] for g,w in ((.006,.07),(.006,.0755),(-.006,.0815))]))
+        m.add(side([(X(x),h(y)) for x,y in ((.300,.12),(.607,.12),(.607,.180),(.595,.189),(.397,.189),(.317,.165))],s*.040,s*.0755))
+    m.add(side([(X(x),h(y)) for x,y in ((.177,-.632),(.617,-.654),(.617,-.6855),(.600,-.6855),(.177,-.660))],-.0829,.0829),bevel=.007,angle=60)
+    m.add(lathe([(X(.225),.008),(X(.335),.026),(X(.362),.043),(X(.590),.045)],h(.150),n=5))
+# ---- M-16-A1, numbers as in the gun itself, moved by q
+def u16(x): return x-.3236
+def v16(y): return y+.1245
+def q16(*P): return [(u16(x),v16(y)) for x,y in P]
+def part16(part):
+    BOX['Part M16']=((-.3236,.2676,.0536),(7.27501,1.30669,.34939)); r=part('Part M16'); m4.receiver(r,True); handle(r)
+    y=v16(.268)      # birdcage, two rings, the long thin barrel growing towards the handguard
+    fh=lathe([(u16(-3.638),.062),(u16(-3.625),.070),(u16(-3.600),.070),(u16(-3.560),.066),(u16(-3.420),.066),(u16(-3.408),.078),(u16(-3.330),.078),(u16(-3.318),.070)],y,n=12); fh=cut(fh,lathe([(u16(-3.7),.040),(u16(-3.43),.040)],y,n=6))
+    sl=[(u16(-3.590),y),(u16(-3.575),y+.018),(u16(-3.455),y+.018),(u16(-3.440),y),(u16(-3.455),y-.018),(u16(-3.575),y-.018)]; fh=cut(fh,*[turnx(side(sl,.02,.2),a,y) for a in (0,-72,-144,72,144)]); r.add(fh,keep=True)
+    r.add(lathe([(u16(-3.305),.062),(u16(-3.290),.068),(u16(-3.250),.068),(u16(-3.240),.050),(u16(-.70),.050)],y,n=14)); r.add(lathe([(u16(-2.02),.058),(u16(-1.94),.058)],y,n=10))
+    r.solids+=shifted('f',m4.frontsight,dx=-.7975,dy=-.0265)
+    # butt plate with its trap door and two screws
+    bp=[(3.478,-.440),(3.488,-.510),(3.538,-.510),(3.558,-.490),(3.638,.190),(3.638,.345),(3.618,.368),(3.558,.368)]; r.add(m4.both(q16(*bp),.075)); r.add(loft([[(x,y,w*s) for x,y in q16(*[p for p in bp])] for w,s in ((-.075,1),(.075,1))]) if 0 else m4.both(q16((3.50,-.36),(3.560,-.36),(3.630,.190),(3.630,.335),(3.612,.355),(3.568,.355)),.105),bevel=.030,angle=60)
+    r.add(side(q16((3.585,-.20),(3.608,-.20),(3.6385,.06),(3.6150,.06)),-.055,.055))
+def furniture16(part):      # handguard, stock, grip: one mesh in the old gun too
+    BOX['Unfinished']=((.4321,-.0191,.0536),(5.63653,1.30577,.44383)); f=part('Unfinished')
+    # the three-cornered handguard: section at the back, tapering to the front, a seam down each side, grooves, holes along the ridge
+    Sx=[(.0,.2415),(.030,.2415),(.100,.196),(.165,.075),(.200,-.030),(.2219,-.105),(.2219,-.135),(.195,-.180),(.105,-.225)]
+    def ring(x,kw,kt,kb,d=0):
+        P=[(max(0,w*kw-(d if w>.12 else 0)),v*(kt if v>0 else kb)+(0 if w<.15 else 0)) for w,v in Sx[1:]]; P=P+[(-w,v) for w,v in P[::-1]]; return [(u16(x),v16(.268)+v,w) for w,v in P]
+    fw=lambda x:.655+(x+2.02)*(1-.655)/2.12; ft=lambda x:.79+(x+2.02)*(1-.79)/2.12; fb=lambda x:.50+(x+2.02)*(1-.50)/2.12; full=lambda x,k=1,d=0:ring(x,fw(x)*k,ft(x)*k,fb(x)*k,d)
+    L=[full(-2.063,.90),full(-2.035)]
+    for i in range(6): x=-1.72+i*.29; L+=[full(x-.012),full(x-.004,1,.008),full(x+.004,1,.008),full(x+.012)]
+    L+=[full(.085),full(.135,.90),full(.1562,.80)]; b=loft(L); H=[]
+    for i in range(8):
+        x=-1.80+i*.235; y=v16(.268)+.2415*ft(x)-.028; H.append(top([(u16(x+a),w) for a,w in ((-.048,0),(-.030,-.019),(.030,-.019),(.048,0),(.030,.019),(-.030,.019))],y,y+.3))
+    f.add(cut(b,*H),keep=True)
+    # stock: rounded top, straight belly, down to the toe
+    def ringS(x,t,bm,k=1): m=t-.170*k; return [(u16(x),v16(y),w*k) for w,y in ((.045,t),(.092,t-.040),(.113,m),(.096,bm+.045),(.055,bm),(-.055,bm),(-.096,bm+.045),(-.113,m),(-.092,t-.040),(-.045,t))]
+    st=lambda x:.011-(x-1.875)*(.508/1.469)
+    S=[ringS(1.757,.340,.100,.90),ringS(1.795,.390,.060),ringS(1.900,.390,.002),ringS(3.344,.390,st(3.344))]; S+=[[(u16(x),v16(y),w) for (x,y,w) in ((3.574 if j in(0,1,2,7,8,9) else 3.490,yy-v16(0),ww) for j,(xx,yy,ww) in enumerate(ringS(3.484,.390,-.517)))]]
+    f.add(loft(S))
+    f.solids+=shifted('g',m4.grip,False,dx=.0050,dy=.0010)
+ALL={'Carry Handle':carry,'Handguard':guard,'Magazine':pmag,'Part XR177':part177,'Trigger':trigger,'Screws':screws,'mag20':mag20,'Part M16':part16,'Unfinished':furniture16}
 def build():
     P=[]; part=lambda n:(P.append(Part(n,Z)),P[-1])[1]
     for f in ALL.values(): f(part)
