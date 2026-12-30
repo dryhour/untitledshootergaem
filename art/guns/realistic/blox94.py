@@ -44,4 +44,5 @@ def lever(l):
 def bolt(b):
     k=both([(.2381,.6000),(.2700,.5643),(1.1993,.5643),(1.1993,.7040),(1.1880,.7256),(.2381,.7256)],.0633); k=bev(k,.007,45); k=cut(k,box(.3400,.8600,.7180,.8,-.0200,.0200),box(.9000,.9200,.7120,.8,-.4,.4),box(1.1000,1.1200,.7120,.8,-.4,.4)); b.add(k,keep=True)
 reg(globals(),'Bloxchester 1894',['Constant','Part','Wood','Rig1','Hammer','Insert','Lever','Rig2'],{'Lever':((0,-1,0),.6),'Rig2':((1,0,0),.60),'Hammer':((1,.6,0),.30),'Rig1':((0,-1,0),.30)},{'Wood'},0)
+LOCAL={'Hammer'}
 build=maker(('Constant',0,small),('Part',0,metal),('Wood',0,wood),('Rig1',0,rig1),('Hammer',0,hammer),('Insert',-.0858,lambda p:gate(Whole(p))),('Lever',0,lever),('Rig2',0,bolt))

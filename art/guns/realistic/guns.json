@@ -27,5 +27,6 @@
 "m60":{"gun":"M-60","parts":{"4541330393":"Belt","4541332105":"Bolt Mechanism","4541322663":"Part2","4541327567":"Lid","4541322244":"Part","4541329104":"Box","4541332617":"Bolt"},"names":["Belt","Bolt Mechanism","Part2","Lid","Part","Box","Bolt"],"wrap":["Lid","Part","Part2"],"z":-0.4845,"wide":8.456,"tall":0.23},
 "w1887":{"gun":"1887","parts":{"4727022989":"Wood","4727022102":"Part","4727028450":"Lever","4727028900":"Hammer"},"names":["Wood","Part","Lever","Hammer"],"wrap":["Wood"],"z":0,"wide":8.063,"tall":0.182},
 "blox94":{"gun":"Bloxchester 1894","parts":{"4913484597":"Constant","4913479854":"Part","4913481849":"Wood","4913489566":"Rig1","4913487953":"Hammer","4913495235":"Insert","4913483533":"Lever","4913488778":"Rig2"},"names":["Constant","Part","Wood","Rig1","Hammer","Insert","Lever","Rig2"],"wrap":["Wood"],"z":0,"wide":9.793,"tall":0.199},
-"m1014":{"gun":"M1014","parts":{"4726805276":"Bolt","4726803439":"Metal","4726806559":"Insert","4726803177":"Furniture"},"names":["Bolt","Metal","Insert","Furniture"],"wrap":["Furniture"],"z":0.088,"wide":7.107,"tall":0.193}
+"m1014":{"gun":"M1014","parts":{"4726805276":"Bolt","4726803439":"Metal","4726806559":"Insert","4726803177":"Furniture"},"names":["Bolt","Metal","Insert","Furniture"],"wrap":["Furniture"],"z":0.088,"wide":7.107,"tall":0.193},
+"rcscope":{"gun":"RC Scope","parts":{"4727044334":"Lens","4727041572":"Body"},"names":["Lens","Body"],"wrap":["Body"],"z":0,"wide":2.336,"tall":0.202}
 }

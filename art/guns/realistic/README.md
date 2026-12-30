@@ -172,3 +172,58 @@ In Studio: `previews/four_studio.jpg`, `four_studio_right.jpg` (old above, new b
 The bolts run inside the receiver and overlap it there, out of sight, as in the old guns. The AWPer without its scope has a toothed rail where the old one was smooth under the scope.
 
 Photos of the next old guns are in `data/photos` (camera 2.6 studs away, AWPer 3.4, FOV 70, aimed at the gun's middle).
+
+## All 43 guns and the RC Scope in Studio (2026-12-30, evening)
+
+The user's words: "go ahead and finish all, turn on auto, do not ask anymore for the rest of the weapons". The last 30 models were uploaded one file each to the group (all approved) and put together in `ServerStorage.ZZGUN_ready` (44 models now). The game does not use them yet.
+
+| Gun | Made by | Triangles (Roblox's count) | Parts | UV area stretched, worst part | Model |
+|---|---|---|---|---|---|
+| Charlie and Satina USP .45 | `usp.py` | 4,686 | 5 | 0.0% | 104280618827312 |
+| Bloxxing Hi-Power | `hipower.py` | 5,834 | 9 | 0.0% | 72982889748835 |
+| Hawk & Little P226 | `p226.py` | 5,800 | 5 | 0.0% | 97665146586423 |
+| Bernadetta M92FS | `m92fs.py` | 5,743 | 7 | 0.0% | 106214257774285 |
+| AM D151 | `d151.py` | 5,491 | 9 | 0.0% | 74569408050261 |
+| Wolfram PP7 | `pp7.py` | 4,808 | 7 | 0.0% | 98739025853028 |
+| Makarova | `makarova.py` | 4,639 | 5 | 0.0% | 122504537683874 |
+| L35 | `l35.py` | 5,428 | 6 | 0.0% | 134981749667781 |
+| XRK Blox-Kite | `kite.py` | 5,212 | 5 | 0.0% | 93185828249160 |
+| Kastet (One Hand) | `kastet.py` | 5,176 | 3 | 0.2% | 135354676538830 |
+| Singuard Arms PBX-45 | `pbx45.py` | 5,885 | 6 | 0.0% | 72157640646299 |
+| Geist 17 | `geist.py` | 3,594 | 4 | 0.0% | 82353146001670 |
+| CGS Takedown .30 | `cgs.py` | 5,777 | 6 | 0.0% | 117861180676479 |
+| KPFD-408 | `kpfd.py` | 5,960 | 7 | 0.0% | 104393875192835 |
+| FAL | `fal.py` | 5,794 | 6 | 0.0% | 100997257492254 |
+| Bernadetta LK-160 | `lk160.py` | 5,920 | 7 | 0.0% | 90214336067756 |
+| M-82 | `m82.py` | 5,969 | 8 | 0.3% | 121698761872022 |
+| Forge Tac Inception | `inception.py` | 5,994 | 10 | 2.6% | 127875504165646 |
+| RC BALLISTA | `ballista.py` | 5,876 | 8 | 0.1% | 71046016319444 |
+| Charlie & Satina MP-7 | `mp7.py` | 5,815 | 12 | 0.0% | 80185013784542 |
+| Bernadetta KPX | `kpx.py` | 5,915 | 7 | 0.0% | 76130371815632 |
+| Charlie and Satina UMP-45 LW | `ump.py` | 5,374 | 5 | 0.0% | 109466377884211 |
+| Tecci | `tecci.py` | 4,904 | 4 | 0.2% | 83941880663117 |
+| Uzi | `uzi.py` | 4,478 | 5 | 0.0% | 83060232122703 |
+| U-100 MK II | `u100.py` | 5,977 | 6 | 12.7% | 96431850363906 |
+| M-60 | `m60.py` | 5,841 | 7 | 0.9% | 72935671072647 |
+| 1887 | `w1887.py` | 3,366 | 4 | 0.0% | 75958215853483 |
+| Bloxchester 1894 | `blox94.py` | 3,750 | 8 | 0.0% | 106883073930468 |
+| M1014 | `m1014.py` | 4,908 | 4 | 0.0% | 130112278246468 |
+| RC Scope | `rcscope.py` | 2,062 | 2 | 0.2% | 123877973285580 |
+
+How: `run.py` builds, `export.py` writes `out/<key>.fbx`, upload, insert as `ServerStorage.ZZGUN_new_<key>`, run `assemble2.luau` once, then the line `assemble2.py <keys>` prints. It copies the old gun whole and swaps only the meshes, so joints (USP), nested parts (M92FS) and groups stay. The `.blend` files of these 30 are not in the repo: `run.py` makes them again in a second.
+
+| Checked in Studio | Result |
+|---|---|
+| Size and place of every part against the old gun | the same (0.0000), but the barrels of the M4 family, SCAR H and Kalash-200: round now, .01-.02 stud wider, on purpose |
+| Triangles by Roblox's count | all under 6,000: 3,366 (1887) to 5,994 (Inception) |
+| `test.luau`: the game's own GunBuilder, old against new, irons + default sight + each of the 9 attachments | 473 of 473 the same on 43 guns: same parts, magazine, sliding parts, attachment points, slide way and travel. Inception and Ballista only with their new part numbers (below) |
+| The game's own SkinLook, every wrap in every condition on the 15 skin guns | 2,655 of 2,655: the same parts get the same material and colour on old and new, with the new part numbers |
+
+| Checked in Blender | Result |
+|---|---|
+| Slides, bolts, levers, magazines | separate meshes; magazines come out straight and clear on most. Slight touch on the way on L35, PP7, P226, Hi-Power, D151, CGS and Ballista (they slide through a wall of the grip or well by a few hundredths) |
+| Aiming over the irons | clear or only the front sight on the guns with irons; Ballista has none of its own |
+
+**Not tested:** hands, reload moves and shooting in a match; the 30 new ones have not been looked at in Studio itself (the Mac was locked, so Studio drew no picture); picture wraps through SkinLook (wraps are MaterialVariants now, which do not follow a model's UVs).
+
+**Scripts that know parts by mesh number** and have to get the new numbers when the guns are switched (`data/new_ids.txt`: gun, part, old, new): `GunModels` (4 numbers: Ballista and Inception, Rack and Mag), `ReloadHolds` (LidMesh and BeltMesh of the M-60), `WeaponModels` (111 lines, also in the lobby place). Until then the old guns stay as they are.

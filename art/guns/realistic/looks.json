@@ -39,5 +39,8 @@
 "m60":{"Belt":["Gun Bright Steel","efb838"],"Bolt Mechanism":["Gun Bright Steel","f8f8f8"],"Part2":["Gun Polymer","1b2a35"],"Lid":["Gun Steel","1b2a35"],"Part":["Gun Steel","5b5d69"],"Box":["Gun Polymer","27462d"],"Bolt":["Gun Bright Steel","f8f8f8"]},
 "w1887":{"Wood":["Gun Wood","564236"],"Part":["Gun Steel","1b2a35"],"Lever":["Gun Steel","1b2a35"],"Hammer":["Gun Steel","1b2a35"]},
 "blox94":{"Constant":["Gun Bright Steel","a3a2a5"],"Part":["Gun Bright Steel","a3a2a5"],"Wood":["Gun Wood","562424"],"Rig1":["Gun Bright Steel","a3a2a5"],"Hammer":["Gun Bright Steel","a3a2a5"],"Insert":["Gun Bright Steel","a3a2a5"],"Lever":["Gun Bright Steel","a3a2a5"],"Rig2":["Gun Bright Steel","a3a2a5"]},
-"m1014":{"Bolt":["Gun Bright Steel","9fa1ac"],"Metal":["Gun Steel","353535"],"Insert":["Gun Bright Steel","9fa1ac"],"Furniture":["Gun Polymer","1b2a35"]}
+"m1014":{"Bolt":["Gun Bright Steel","9fa1ac"],"Metal":["Gun Steel","353535"],"Insert":["Gun Bright Steel","9fa1ac"],"Furniture":["Gun Polymer","1b2a35"]},
+"d151":{"Hammer":["Gun Steel","5b5d69"],"Barrel":["Gun Steel","1b2a35"],"Slide Release":["Gun Steel","343434"],"Wood":["Gun Wood","694028"],"MeshPart":["Gun Steel","343434"],"Magazine":["Gun Steel","5d5e69"],"Part":["Gun Steel","5d5e69"],"Slide":["Gun Steel","5d5e69"],"Trigger":["Gun Steel","111111"]},
+"m92fs":{"Magazine":["Gun Steel","635f62"],"Grip":["Gun Steel","635f62"],"Constant":["Gun Scope","111111"],"Barrel":["Gun Steel","5b5d69"],"Slide":["Gun Steel","1b2a35"],"Part":["Gun Steel","1b2a35"],"Hammer":["Gun Steel","5b5d69"]},
+"rcscope":{"Lens":["Gun Bright Steel","f8f8f8"],"Body":["Gun Steel","1b2a35"]}
 }
