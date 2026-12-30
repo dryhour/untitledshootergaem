@@ -41,10 +41,15 @@ return {
 	KnifeFlesh = { Asset = "rbxassetid://9125619646", Near = 8, Far = 60, Pitch = { 0.95, 1.1 }, Volume = 1.7, Skip = 0.04 }, -- it cuts someone
 	KnifeDeep = { Asset = "rbxassetid://9125619609", Near = 8, Far = 60, Pitch = { 0.85, 0.92 }, Volume = 1.9, Skip = 0.06 }, -- a kill, or from behind
 	KnifeDraw = { Sound = "GunSounds/Equip", Near = 6, Far = 30, Pitch = { 1.25, 1.35 }, Volume = 0.6 },
-	-- looking it over (Shared/InspectPose), only for whoever is; the last two: Pro Sound Effects
+	-- looking it over (Shared/InspectPose), only for whoever is; all but the first: Pro Sound Effects
 	KnifeSpin = { Sound = "GrenadeThrow", Pitch = { 1.45, 1.6 }, Volume = 0.45 }, -- each time it goes round
 	KnifeFlick = { Asset = "rbxassetid://9113451892", Pitch = { 1.1, 1.2 }, Volume = 1.6, Skip = 0.04 }, -- sent off: a thin ring
 	KnifeCatch = { Asset = "rbxassetid://9116672300", Pitch = { 1.35, 1.45 }, Volume = 0.5, Skip = 0.03 }, -- into the hand
+	KnifeToss = { Asset = "rbxassetid://9119696828", Pitch = { 1, 1.1 }, Volume = 0.4, Skip = 0.35 }, -- the hand flicks it up
+	KnifeWhirl = { Asset = "rbxassetid://9120704709", Pitch = { 1.25, 1.35 }, Volume = 2, Skip = 0.05 }, -- the blade going round in the air
+	KnifePalm = { Asset = "rbxassetid://9125586589", Pitch = { 0.95, 1.05 }, Volume = 2.3 }, -- the handle hits the palm
+	KnifeGrip = { Asset = "rbxassetid://9125586200", Pitch = { 0.9, 1.05 }, Volume = 2.6 }, -- fingers closing on it, or it is laid in the hand
+	KnifeSleeve = { Asset = "rbxassetid://9113823418", Pitch = { 0.95, 1.1 }, Volume = 1.8, Skip = 0.27 }, -- the arm moves; loudest 0.13 s in
 	KnifeWall = { Near = 8, Far = 60, Pitch = { 1.15, 1.35 }, Volume = 0.8 }, -- it cuts into a wall; the recording goes by the wall
 
 	-- People

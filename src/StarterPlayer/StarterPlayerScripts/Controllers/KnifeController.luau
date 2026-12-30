@@ -612,6 +612,7 @@ function KnifeController.start(_self)
 		end
 	end)
 	Audio.keep({ "KnifeFlick", "KnifeCatch", "KnifeSwing", "KnifeEdge", "KnifeFlesh", "KnifeDeep" }) -- they go with the hand: not a moment late
+	Audio.keep({ "KnifeToss", "KnifeWhirl", "KnifePalm", "KnifeGrip", "KnifeSleeve" })
 	MouseController:onChanged(refreshInput)
 	RunService:BindToRenderStep("KnifeController", Enum.RenderPriority.Camera.Value + 3, update)
 	player.CharacterAdded:Connect(watch)

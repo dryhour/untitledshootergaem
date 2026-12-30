@@ -121,6 +121,23 @@ InspectPose.Looks = {
 			{ 2.04, "Palm" },
 			{ 2.21, "grip", true },
 		},
+		Sounds = { -- (the ring as it leaves the hand, a swish and the catch come with the trick)
+			{ at = 0, name = "KnifeSleeve", volume = 0.75 },
+			{ at = 0.105, name = "KnifeToss" },
+			{ at = 0.18, name = "KnifeWhirl" },
+			{ at = 0.36, name = "KnifeWhirl", volume = 0.85, speed = 1.1 },
+			{ at = 0.59, name = "KnifePalm" },
+			{ at = 0.68, name = "KnifeGrip", volume = 0.75 },
+			{ at = 0.8, name = "KnifeSleeve", volume = 0.65, speed = 1.05 }, -- up to its side
+			{ at = 1.27, name = "KnifeSleeve", volume = 0.55, speed = 0.95 }, -- its back
+			{ at = 1.5, name = "KnifeSleeve", volume = 0.65 },
+			{ at = 1.69, name = "KnifeGrip", speed = 0.92 }, -- it lies down in the open hand
+			{ at = 2.05, name = "KnifeSleeve", volume = 0.65, speed = 1.08 },
+			{ at = 2.19, name = "KnifeGrip" }, -- the fingers close again
+			{ at = 2.24, name = "KnifeFlick", volume = 0.4, speed = 0.92 },
+			{ at = 2.8, name = "KnifeSleeve", volume = 0.65 }, -- and back down
+			{ at = 3.07, name = "KnifeGrip", volume = 0.6, speed = 1.05 },
+		},
 	},
 	-- twice round the finger, by the big hole; one side, then the other; and once round the other way
 	Skeleton = {
