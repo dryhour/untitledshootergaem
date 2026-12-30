@@ -317,6 +317,7 @@ local HandGrips: { [string]: { [string]: { number } } } = {
 	Default = { -- a closed fist, all four fingers round the handle and the thumb along it; the knife is never moved in it
 		Right = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
 		Tight = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
+		Reverse = pose({ 39, 64, 38, 5 }, { 80, 57, 27, -3 }, { 64, 68, 50, -2 }, { 95, 59, 28, -2 }, { 1, -1, 6, -9 }), -- turned over, for the jab with both hands
 		Loose = pose({ 7, 19, 24, 5 }, { 23, 43, 25, 0 }, { 37, 33, 20, -3 }, { 49, 34, 21, -5 }, { -3, -7, -12, 0 }),
 		Left = pose({ 4, 14, 10, 4 }, { 14, 20, 14, 0 }, { 22, 26, 16, -2 }, { 28, 30, 18, -6 }, { -4, 4, 10, 4 }), -- the empty one
 		Splayed = pose({ 0, 5, 3, 9 }, { -2, 6, 4, 2 }, { -2, 8, 5, -5 }, { -3, 9, 6, -12 }, { -26, -16, -6, 8 }),
