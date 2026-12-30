@@ -1,7 +1,7 @@
 """Draws a whole old gun from its measurements, from the left and the right: python3 old.py <gun file name> <out.png>. Small hollows are filled in (see measure.luau)."""
 import sys,json,re,os,numpy as np; from PIL import Image; from oldview import shade
 H=os.path.dirname(os.path.abspath(__file__)); key=sys.argv[1]; d=np.load(f'{H}/data/{key}.npz'); g=[g for g in json.load(open(H+'/data/inventory.json')) if re.sub(r'[^A-Za-z0-9]+','_',g['gun'])==key][0]; ps=[p for p in g['parts'] if p['c']=='MeshPart']
-S=1500/(7.6 if "16_A1" in key else 6.5); W,HH=1500,540; out=[]
+S=1500/(7.6 if "16_A1" in key else 6.5) if g["cat"]!="Pistols" else 560; W,HH=1500,(540 if g["cat"]!="Pistols" else 640); out=[]
 for k,s in (('+z',1),('-z',-1)):
     im=np.full((HH,W,3),(175,180,184),float); z=np.full((HH,W),-9.)
     for i,p in enumerate(ps):

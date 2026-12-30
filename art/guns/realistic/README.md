@@ -89,3 +89,21 @@ Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model
 | Pictures, left side: old and new, one wrap (Ion Circuit), usual sight, bolt back and magazine out | `previews/five_rifles_studio.jpg`, `previews/five_rifles_wrap_sight_moved.jpg` |
 
 **Mended after those pictures, in Blender and `out/` only (the uploaded copies still have the faults; a new upload needs the user's OK):** both carry handles have the old guns' long round-ended window; the older receiver has the lug round its front pin; the magazine well's lip has no bevel any more, since it was thinner than a pixel and is the likely cause of a dashed line there. Now: M4 5,856, C8 5,948, Police 5,940, XR177 5,538, M-16-A1 4,678 triangles; aiming lines free up to the front post, magazines slide out clear. Not looked at yet in Studio: the right side, close-ups, other wraps.
+
+## Klobb M1911, Hawk & Little PX9109L and AceShot .45 (Blender only, nothing of them in Studio yet)
+
+`colt.py` builds eleven parts for the three (`out/colt.blend`, `out/colt.fbx`); the PX9109L differs from the M1911 by its trigger, the AceShot by slide, barrel with levers, and trigger. Drawn from measurements (`measure.luau`, a ray every .006 studs), no photos.
+
+| Check | M1911 | PX9109L | AceShot .45 |
+|---|---|---|---|
+| Triangles, limit 6,000 | 4,489 | 4,597 | 4,581 |
+| Box and place of each part | the old ones | the old ones | the old ones |
+| Outline shared, side / top / end | 96.1 / 94.0 / 95.3% | 96.0 / 94.0 / 95.3% | 96.8 / 93.4 / 94.9% |
+| Slide | its own mesh, goes back .179 studs over the barrel | the same | .256 studs |
+| Magazine | its own mesh, touches nothing after .18 studs | the same | the same |
+| Aiming line through the irons | free up to the front sight | the same | the same |
+| UVs | nothing stretched by over 15% | the same | the same |
+| Test wrap in Blender | whole face on the grip, both sides; no face fits on the slide | not pictured (same parts) | as the M1911, a lever crosses the hair |
+| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same | the same |
+
+A pistol's wrap picture covers .95 studs (rifles 2.19), so that a face fits the grip. The slide is solid but for the port and the muzzle, so the overlap check always names the parts inside it. Left out on purpose: two odd shards on the old gun's left grip and by its safety; the grip screws and the plunger tube are there instead.

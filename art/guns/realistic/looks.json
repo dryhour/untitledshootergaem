@@ -260,5 +260,95 @@
    "Gun Grip",
    "1b2a35"
   ]
+ },
+ "m1911": {
+  "Hammer": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Trigger": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Part": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Slide": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Constant": [
+   "Gun Bright Steel",
+   "e7e7ec"
+  ],
+  "Wood": [
+   "Gun Wood",
+   "694028"
+  ],
+  "Magazine": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ]
+ },
+ "px9109": {
+  "Slide": [
+   "Gun Steel",
+   "1e1e1e"
+  ],
+  "Constant": [
+   "Gun Steel",
+   "353535"
+  ],
+  "Wood": [
+   "Gun Wood",
+   "564236"
+  ],
+  "Hammer": [
+   "Gun Steel",
+   "1e1e1e"
+  ],
+  "Trigger": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Part": [
+   "Gun Steel",
+   "1e1e1e"
+  ],
+  "Magazine": [
+   "Gun Steel",
+   "1b2a35"
+  ]
+ },
+ "aceshot": {
+  "Slide": [
+   "Gun Steel",
+   "5b5d69"
+  ],
+  "Constant": [
+   "Gun Steel",
+   "1b2a35"
+  ],
+  "Hammer": [
+   "Gun Steel",
+   "635f62"
+  ],
+  "Part": [
+   "Gun Steel",
+   "5b5d69"
+  ],
+  "Wood": [
+   "Gun Wood",
+   "6c584b"
+  ],
+  "Magazine": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ],
+  "Trigger": [
+   "Gun Bright Steel",
+   "a3a2a5"
+  ]
  }
 }
