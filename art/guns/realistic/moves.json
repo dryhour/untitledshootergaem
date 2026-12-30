@@ -20,5 +20,10 @@
 "d151":{"Slide":{"dir":[1,0,0],"far":0.17},"Magazine":{"dir":[0.303,-1,0],"far":0.95}},
 "makarova":{"Slide":{"dir":[1,0,0],"far":0.17},"Magazine":{"dir":[0.141,-1,0],"far":0.95}},
 "pp7":{"Slide":{"dir":[1,0,0],"far":0.15},"Magazine":{"dir":[0.274,-1,0],"far":0.85}},
-"l35":{"Slide":{"dir":[1,0,0],"far":0.2},"Magazine":{"dir":[0.589,-1,0],"far":0.95}}
+"l35":{"Slide":{"dir":[1,0,0],"far":0.2},"Magazine":{"dir":[0.589,-1,0],"far":0.95}},
+"kite":{"Slide":{"dir":[1,0,0],"far":0.2},"Magazine":{"dir":[0.1748,-1,0],"far":0.95}},
+"kastet":{},
+"pbx45":{"Slide":{"dir":[1,0,0],"far":0.22},"Magazine":{"dir":[0.295,-1,0],"far":1.25}},
+"geist":{"Slide":{"dir":[1,0,0],"far":0.2},"Magazine":{"dir":[0.352,-1,0],"far":1.05}},
+"cgs":{"Magazine":{"dir":[0.35,-1,0],"far":1.1}}
 }

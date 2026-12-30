@@ -18,5 +18,10 @@
 "p226":{"Constant":["Gun Steel","5b5d69"],"Slide":["Gun Steel","1b2a35"],"Plates":["Gun Grip","1b2a35"],"Magazine":["Gun Steel","1b2a35"],"Part":["Gun Steel","3e3b3d"]},
 "pp7":{"Barrel":["Gun Bright Steel","f8f8f8"],"Hammer":["Gun Bright Steel","a3a2a5"],"Wood":["Gun Wood","694028"],"Constant":["Gun Bright Steel","a3a2a5"],"Slide":["Gun Steel","635f62"],"Magazine":["Gun Bright Steel","a3a2a5"],"Part":["Gun Steel","635f62"]},
 "makarova":{"Part":["Gun Steel","1b2a35"],"Slide":["Gun Steel","1b2a35"],"Wood":["Gun Wood","694028"],"Constant":["Gun Steel","5b5d69"],"Magazine":["Gun Steel","1b2a35"]},
-"l35":{"Wood":["Gun Wood","694028"],"Trigger and Switch":["Gun Bright Steel","a3a2a5"],"Magazine":["Gun Bright Steel","a3a2a5"],"Constant":["Gun Bright Steel","9fa1ac"],"Part":["Gun Steel","635f62"],"Slide":["Gun Bright Steel","a3a2a5"]}
+"l35":{"Wood":["Gun Wood","694028"],"Trigger and Switch":["Gun Bright Steel","a3a2a5"],"Magazine":["Gun Bright Steel","a3a2a5"],"Constant":["Gun Bright Steel","9fa1ac"],"Part":["Gun Steel","635f62"],"Slide":["Gun Bright Steel","a3a2a5"]},
+"kite":{"Part":["Gun Bright Steel","cacbd1"],"Slide":["Gun Bright Steel","cacbd1"],"Magazine":["Gun Bright Steel","cacbd1"],"Grip":["Gun Grip","1b2a35"],"Constant":["Gun Bright Steel","e7e7ec"]},
+"kastet":{"Things":["Gun Bright Steel","9fa1ac"],"Body":["Gun Steel","1b2a35"],"Grip":["Gun Wood","694028"]},
+"pbx45":{"Magazine":["Gun Steel","1b2a35"],"Slide":["Gun Steel","1b2a35"],"Trigger":["Gun Steel","1b2a35"],"Constant":["Gun Steel","1b2a35"],"Hammer":["Gun Steel","1b2a35"],"Part":["Gun Polymer","bc9b5d"]},
+"geist":{"Constant":["Gun Steel","111111"],"Part":["Gun Polymer","5b5d69"],"Slide":["Gun Steel","1b2a35"],"Magazine":["Gun Steel","1b2a35"]},
+"cgs":{"Constant":["Gun Bright Steel","f8f8f8"],"Barrel":["Gun Bright Steel","f8f8f8"],"Covers":["Gun Grip","1b2a35"],"Part":["Gun Bright Steel","f8f8f8"],"Slide":["Gun Bright Steel","cacbd1"],"Magazine":["Gun Steel","635f62"]}
 }
