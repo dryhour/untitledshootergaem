@@ -179,7 +179,7 @@ The user's words: "go ahead and finish all, turn on auto, do not ask anymore for
 
 | Gun | Made by | Triangles (Roblox's count) | Parts | UV area stretched, worst part | Model |
 |---|---|---|---|---|---|
-| Charlie and Satina USP .45 | `usp.py` | 4,686 | 5 | 0.0% | 104280618827312 |
+| Charlie and Satina USP .45 | `usp.py` | 5,626 (its magazine is in it twice, as in the old gun) | 6 | 0.0% | 104280618827312 |
 | Bloxxing Hi-Power | `hipower.py` | 5,834 | 9 | 0.0% | 72982889748835 |
 | Hawk & Little P226 | `p226.py` | 5,800 | 5 | 0.0% | 97665146586423 |
 | Bernadetta M92FS | `m92fs.py` | 5,743 | 7 | 0.0% | 106214257774285 |
@@ -210,6 +210,8 @@ The user's words: "go ahead and finish all, turn on auto, do not ask anymore for
 | M1014 | `m1014.py` | 4,908 | 4 | 0.0% | 130112278246468 |
 | RC Scope | `rcscope.py` | 2,062 | 2 | 0.2% | 123877973285580 |
 
+The U-100's 12.7% is its drum, on purpose: its sloping sides are mapped flat from the side so that a picture stays in one piece, which stretches it by up to 1.25 times there.
+
 How: `run.py` builds, `export.py` writes `out/<key>.fbx`, upload, insert as `ServerStorage.ZZGUN_new_<key>`, run `assemble2.luau` once, then the line `assemble2.py <keys>` prints. It copies the old gun whole and swaps only the meshes, so joints (USP), nested parts (M92FS) and groups stay. The `.blend` files of these 30 are not in the repo: `run.py` makes them again in a second.
 
 | Checked in Studio | Result |
@@ -226,4 +228,4 @@ How: `run.py` builds, `export.py` writes `out/<key>.fbx`, upload, insert as `Ser
 
 **Not tested:** hands, reload moves and shooting in a match; the 30 new ones have not been looked at in Studio itself (the Mac was locked, so Studio drew no picture); picture wraps through SkinLook (wraps are MaterialVariants now, which do not follow a model's UVs).
 
-**Scripts that know parts by mesh number** and have to get the new numbers when the guns are switched (`data/new_ids.txt`: gun, part, old, new): `GunModels` (4 numbers: Ballista and Inception, Rack and Mag), `ReloadHolds` (LidMesh and BeltMesh of the M-60), `WeaponModels` (111 lines, also in the lobby place). Until then the old guns stay as they are.
+**Scripts that know parts by mesh number** and have to get the new numbers when the guns are switched (`data/new_ids.txt`: gun, part, old, new): `GunModels` (4 numbers: Ballista and Inception, Rack and Mag), `ReloadHolds` (LidMesh and BeltMesh of the M-60), `WeaponModels` (111 lines, also in the lobby place). Until then the old guns stay as they are. The RC Scope is in the game twice (`Guns.Attachments` and `Models.Attachments`): swap both.
