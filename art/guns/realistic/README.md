@@ -229,3 +229,25 @@ How: `run.py` builds, `export.py` writes `out/<key>.fbx`, upload, insert as `Ser
 **Not tested:** hands, reload moves and shooting in a match; the 30 new ones have not been looked at in Studio itself (the Mac was locked, so Studio drew no picture); picture wraps through SkinLook (wraps are MaterialVariants now, which do not follow a model's UVs).
 
 **Scripts that know parts by mesh number** and have to get the new numbers when the guns are switched (`data/new_ids.txt`: gun, part, old, new): `GunModels` (4 numbers: Ballista and Inception, Rack and Mag), `ReloadHolds` (LidMesh and BeltMesh of the M-60), `WeaponModels` (111 lines, also in the lobby place). Until then the old guns stay as they are. The RC Scope is in the game twice (`Guns.Attachments` and `Models.Attachments`): swap both.
+
+## Switched over (2026-12-30, "Switch them")
+
+The game and the lobby place use the new guns now. The old ones (43 guns, the RC Scope twice) are whole in `ServerStorage.OldGuns` in both places. To go back: put them back in `Assets.Models.Guns` / `Models.Attachments` and undo the numbers below.
+
+| Place | Changed |
+|---|---|
+| Game | 43 guns and both RC Scopes; `WeaponModels` 111 numbers, `GunModels` 4, `ReloadHolds` 2 (scripts mirrored in `src`, same text but for `GunModels`, whose live copy already had newer lines than the repo) |
+| Lobby | the same models by `ApplyMesh` with the numbers of `data/new_ids.txt`; `WeaponModels` 111 numbers, `GunModels` 2 (its older copy has no Mag numbers); it has no `ReloadHolds` |
+
+One old mesh can stand for two new ones: 4357277365 (trigger of the Hi-Power and of the AceShot) and 4921293396 (MP-7, front and rear sight).
+
+| Checked after the switch, live scripts, no playtest | Result |
+|---|---|
+| Game: GunBuilder, new against `OldGuns` | 473 of 473 the same |
+| Game: SkinLook, every wrap and condition | 2,655 of 2,655 the same |
+| Game: first-person view with real arms, a whole reload and a slide pull | 43 of 43 without an error; magazine leaves and comes back to its place, slides move (Kastet has none; 1887, Bloxchester and M1014 load shells) |
+| Game: looked at, both sides | the 30 newer models, `previews/studio_newer_30.jpg` |
+| Game: hands, sights and reload poses looked at | M-60, P226, Ballista, LK-160, 1887, Inception, Uzi, Hi-Power; 1887, Hi-Power, Inception and LK-160 beside the old gun: hands the same |
+| Lobby: GunBuilder, a wrap on each skin gun, the menu's weapons | 43 of 43, 15 of 15, all 21 made with no part missing |
+
+Not tested: a real match (shooting, other players' view, the published game). The gun drawings in `StarterGui` still show old guns; the game never shows them.

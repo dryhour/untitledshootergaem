@@ -74,8 +74,8 @@ local GunModels = {
 		["Bernadetta LK-160"] = { Rack = { Part = "Bolt", Side = "Left", At = { 0.06, 0.9 } }, Irons = { { 0.720, 0.987 }, { 0.229, 0.977 } }, Grip = { 0.67, 0.28 }, Fore = { 0.32, 0.53 }, Mount = { 0.600, 0.866 }, Sight = "Aimpoint T2", Remove = { "Iron" } },
 
 		["AWPer"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.92, 0.1 } }, Mount = { 0.6, 0.7 }, Remove = { "XRK 14x Scope" }, Irons = { { 0.75, 0.846 }, { 0.5, 0.846 } }, Grip = { 0.72, 0.3 }, Fore = { 0.46, 0.42 }, Muzzle = 0.616 },
-		["RC BALLISTA"] = { Rack = { Part = "4727036816", Side = "Right", At = { 0.92, 0.5 } }, Mount = { 0.55, 1 }, Sight = "RC Scope", Grip = { 0.74, 0.22 }, Fore = { 0.45, 0.58 }, Muzzle = 0.837, Mag = "4727034780" },
-		["Forge Tac Inception"] = { Rack = { Part = "4695114799", Side = "Right", At = { 0.75, 0.1 } }, Mount = { 0.62, 0.74 }, Remove = { "FORGE TAC 10x20 SCOPE" }, Irons = { { 0.75, 0.855 }, { 0.5, 0.855 } }, Grip = { 0.8, 0.18 }, Fore = { 0.5, 0.38 }, Mag = "4695111550" },
+		["RC BALLISTA"] = { Rack = { Part = "113025557847131", Side = "Right", At = { 0.92, 0.5 } }, Mount = { 0.55, 1 }, Sight = "RC Scope", Grip = { 0.74, 0.22 }, Fore = { 0.45, 0.58 }, Muzzle = 0.837, Mag = "120634416094068" },
+		["Forge Tac Inception"] = { Rack = { Part = "73008067575098", Side = "Right", At = { 0.75, 0.1 } }, Mount = { 0.62, 0.74 }, Remove = { "FORGE TAC 10x20 SCOPE" }, Irons = { { 0.75, 0.855 }, { 0.5, 0.855 } }, Grip = { 0.8, 0.18 }, Fore = { 0.5, 0.38 }, Mag = "119233569180120" },
 		["M-82"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.04, 0.5 } }, Mount = { 0.64, 0.61 }, Remove = { "Tobastian and Sylla 8x15mm Scope" }, Irons = { { 0.8, 0.735 }, { 0.5, 0.735 } }, Grip = { 0.78, 0.18 }, Fore = { 0.5, 0.35 }, Muzzle = 0.5 },
 
 		["Charlie and Satina MP-5"] = { Rack = { Part = "Handle", Side = "Left", At = { 0.3, 0.5 } }, Irons = { { 0.720, 0.982 }, { 0.097, 0.962 } }, Grip = { 0.76, 0.33 }, Fore = { 0.2, 0.72 }, Muzzle = 0.759, Mount = { 0.589, 0.908 }, Sight = "Aimpoint T2" },
