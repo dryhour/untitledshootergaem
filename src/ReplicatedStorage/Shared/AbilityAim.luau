@@ -476,9 +476,10 @@ function AbilityAim.shockPath(origin: Vector3, direction: Vector3, lob: boolean?
 	local velocity = if lob
 		then direction * info.LobThrow + Vector3.yAxis * info.LobLift
 		else direction * info.Throw + Vector3.yAxis * info.Lift
+	local gravity = if lob then info.LobGravity else info.Gravity
 	local points = { position }
 	for _ = 1, math.floor(info.Flight / SHOCK_STEP) do
-		velocity += Vector3.yAxis * -info.Gravity * SHOCK_STEP
+		velocity += Vector3.yAxis * -gravity * SHOCK_STEP
 		local move = velocity * SHOCK_STEP
 		local hit = CoverBreak.spherecast(position, 0.3, move, params)
 		if hit then

@@ -49,6 +49,7 @@ function KillFeedService.report(self, character: Model, kill: Kill?)
 		victimId = if victim and not Roster.isBot(victim) then victim.UserId else nil,
 		killer = killer and killer.DisplayName,
 		killerId = if killer and not Roster.isBot(killer) then killer.UserId else nil,
+		by = killer and killer.UserId, -- a bot's too
 		team = if killer and killer.Team then killer.Team.Name else nil,
 		weapon = kill and kill.weapon,
 		head = kill ~= nil and kill.head == true,

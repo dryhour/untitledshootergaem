@@ -29,14 +29,16 @@ local GREY = Color3.fromRGB(190, 190, 190)
 local YOU = Color3.fromRGB(255, 220, 90)
 local RED = Color3.fromRGB(255, 80, 80)
 
-type Kill = { victim: string, victimId: number?, killer: string?, killerId: number?, team: string?, weapon: string?, head: boolean, streak: number? }
+type Kill = { victim: string, victimId: number?, killer: string?, killerId: number?, by: number?, team: string?, weapon: string?, head: boolean, streak: number? }
 
 local player = Players.LocalPlayer
 local list: Frame
 local rows: { Frame } = {}
 local count = 0
 
-local KillFeed = {}
+local KillFeed = {
+	watching = nil :: (() -> number?)?, -- the UserId of whoever we look out of, a bot's too (SpectateController)
+}
 
 local function remove(row: Frame)
 	local i = table.find(rows, row)
@@ -149,7 +151,8 @@ function KillFeed.killed(_self, kill: Kill)
 	row.Parent = list
 	table.insert(rows, row)
 	task.delay(LIFETIME, fade, row)
-	if kill.streak and kill.killerId == player.UserId then
+	local watched = KillFeed.watching and KillFeed.watching()
+	if kill.streak and (kill.killerId == player.UserId or (watched ~= nil and kill.by == watched)) then
 		MultiKill.show(kill.streak, kill.weapon == "KNIFE", kill.head)
 	end
 	if kill.streak == ACE and kill.killer then

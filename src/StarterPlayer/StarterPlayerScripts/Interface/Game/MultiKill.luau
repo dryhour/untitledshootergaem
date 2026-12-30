@@ -1,4 +1,4 @@
--- Our kills in one round (KillFeedService counts them): an emblem over the abilities,
+-- Our kills in one round, or those of whoever we are watching (KillFeedService counts them): an emblem over the abilities,
 -- without words. A soldier on a diamond of armour plate, with more round it for each kill: two stripes, a second
 -- frame with three diamonds, night vision with four tubes, wings and five stars. Shot in the head, the helmet has a hole; by the knife, one is driven
 -- down through the plate. The parts are pictures from art/kills (sheets.js), moved here.
@@ -364,10 +364,12 @@ function MultiKill.show(count: number, byKnife: boolean?, inHead: boolean?)
 	local gui = holder.Parent :: ScreenGui
 	local screen = gui.AbsoluteSize.Y
 	scale.Scale = math.clamp(screen / SCREEN, SMALLEST, 3)
-	local bar = Hud.parts().abilityBar.frame
+	local bar, watched = Hud.parts().abilityBar.frame, Hud.parts().spectateName
 	local bottom = screen * BOTTOM
 	if bar.Visible then
 		bottom = bar.AbsolutePosition.Y - gui.AbsolutePosition.Y + bar.AbsoluteSize.Y * BAR_TOP - GAP * scale.Scale
+	elseif watched.Visible then -- over the name of whoever we are watching, whose kill it is
+		bottom = watched.AbsolutePosition.Y - gui.AbsolutePosition.Y - GAP * 0.4 * scale.Scale
 	end
 	local up = if byKnife then KNIFE_UP else PLATE_UP
 	local down = if byKnife then math.max(tier.Down, KNIFE_DOWN) else tier.Down

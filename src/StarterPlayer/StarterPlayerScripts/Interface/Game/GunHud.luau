@@ -251,9 +251,11 @@ function GunHud.reticle(_self, aimAlpha: number, watching: boolean?, code: any):
 	return not CrosshairSettings.overSight(look) and aimAlpha >= CrosshairSettings.SightAt
 end
 
--- Called every frame while watching someone with a gun: their crosshair, or ours if we would rather. `pellets` is how
--- wide a shotgun's fan out (nil for other guns), `sight` whether theirs has a holosight. hide() puts it away.
-function GunHud.watch(_self, code: any, spread: Spread, aimAlpha: number, pellets: number?, scoped: boolean, sight: boolean)
+local EXACT: Spread = { still = 0, moving = 0, all = 0, fire = 0, heat = 0 }
+
+-- Called every frame while watching someone: their crosshair, or ours if we would rather. `pellets` is how
+-- wide a shotgun's fan out (nil for other guns), `sight` whether theirs has a holosight. `spread`: nil without a gun in hand. hide() puts it away.
+function GunHud.watch(_self, code: any, spread: Spread?, aimAlpha: number, pellets: number?, scoped: boolean, sight: boolean)
 	if not gui then
 		return
 	end
@@ -265,11 +267,10 @@ function GunHud.watch(_self, code: any, spread: Spread, aimAlpha: number, pellet
 	end
 	local look = watched(code)
 	showScope(scoped, look)
-	crosshair:update(look, CrosshairView.aim(spread, aimAlpha, pellets or 0), pellets ~= nil, scoped, sight)
+	crosshair:update(look, CrosshairView.aim(spread or EXACT, aimAlpha, pellets or 0), pellets ~= nil, scoped, sight)
 end
 
 -- Called every frame while the knife is out: our crosshair, at rest, without the ammo. hidePlain() puts it away.
-local EXACT: Spread = { still = 0, moving = 0, all = 0, fire = 0, heat = 0 }
 function GunHud.plain(_self)
 	if not gui then
 		return

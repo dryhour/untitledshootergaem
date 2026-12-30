@@ -28,12 +28,12 @@ return {
 	-- Travel grows from TravelMin to TravelMax with the distance; the entrance stays Open that long.
 	Rift = { Signature = true, Range = 80, Rise = 16, Cooldown = 30, TravelMin = 0.2, TravelMax = 0.8, Open = 5, Recover = 0.1, Fov = 120, NoFire = 0.5 },
 	-- Shock is thrown like a grenade (Throw studs a second where you look, Lift up, falling at Gravity, for at
-	-- most Flight seconds; right click lobs it, LobThrow and LobLift, higher and nearer) and sticks to the first
+	-- most Flight seconds; right click lobs it, LobThrow, LobLift and LobGravity, higher and nearer) and sticks to the first
 	-- thing it touches: wall, floor or ceiling. There it charges, then for Time seconds a spark runs from it to
 	-- anyone who comes within Radius in its sight (the thrower too; again after Again seconds): they are stunned,
 	-- slowed to Slow of their speed for SlowTime, their view swaying and blurred for Daze. Then it shorts out for
 	-- Fuse seconds and blows up: Damage to enemies right at it, falling to 0.3 of that at Blast studs.
-	Shock = { Throw = 110, Lift = 14, LobThrow = 17, LobLift = 34, Gravity = 60, Flight = 4, Radius = 12, Charge = 0.5, Time = 4, Again = 2, Slow = 0.25, SlowTime = 1.25, Daze = 2, Fuse = 0.8, Blast = 9, Damage = 30, Cooldown = 18,
+	Shock = { Throw = 110, Lift = 10, LobThrow = 17, LobLift = 34, Gravity = 115, LobGravity = 60, Flight = 4, Radius = 12, Charge = 0.5, Time = 4, Again = 2, Slow = 0.25, SlowTime = 1.25, Daze = 2, Fuse = 0.8, Blast = 9, Damage = 30, Cooldown = 18,
 		-- the same, for a machine (Agents, Metal)
 		OnMetal = { Slow = 0.15, SlowTime = 2.25, Daze = 3.2, Damage = 1.75 }, -- Damage: times as much
 	},

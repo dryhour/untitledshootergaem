@@ -34,6 +34,7 @@ local SmokeController = require(script.Parent.SmokeController)
 local RoundController = require(script.Parent.RoundController)
 
 local GunHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("GunHud"))
+local KillFeed = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("KillFeed"))
 local SpectateHud = require(script.Parent.Parent:WaitForChild("Interface"):WaitForChild("Game"):WaitForChild("SpectateHud"))
 
 local BODY_TIME = 3 -- seconds spent on our own body first
@@ -254,11 +255,9 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 		view = newView(tool, character)
 	end
 	local now = view
-	if not now then
-		if crosshairShown then -- nothing in hand to aim with
-			crosshairShown = false
-			GunHud:hide()
-		end
+	if not now then -- a knife, a gadget or nothing: the crosshair stays, at rest, as it does for them
+		crosshairShown = true
+		GunHud:watch(target and target:GetAttribute(CrosshairSettings.Attribute), nil, 0, nil, false, false)
 		return
 	end
 	local cfg = now.cfg
@@ -455,6 +454,10 @@ function SpectateController.init(_self)
 	end
 	SmokeController.eyes = function()
 		return SpectateController:watching() or player
+	end
+	KillFeed.watching = function() -- their kills are shown to us as they are to them
+		local who = SpectateController:watching()
+		return if who then idOf(who) else nil
 	end
 	-- the round is over (or the half, or the game): the bomb is not watched any more
 	RoundController.onEnded = function()
