@@ -146,7 +146,8 @@ local function listen(now: Item, character: Model, clock: number)
 	elseif now.swinger then
 		if move and move.kind == "swing" and move.at ~= now.swungAt then
 			now.swungAt = move.at
-			KnifeSwing.swing(now.swinger)
+			local skin = KnifeConfig.skin(now.look:GetAttribute(KnifeConfig.SkinAttribute))
+			KnifeSwing.swing(now.swinger, if move.style and move.style == skin.Heavy then skin.Heavy else KnifeController.Held.SwingOf(skin))
 		end
 	elseif GADGETS[now.kind] then
 		local using = now.look:GetAttribute("Using") == true
@@ -182,11 +183,11 @@ local function draw(now: Item, character: Model, root: BasePart, dt: number, clo
 		local held = KnifeController.Held
 		local pose = KnifeSwing.step(now.swinger, false)
 		local knife, hand = held.Place(pose, now.swinger.style)
-		held.Arms(now.vm, now.swinger, pose, knife)
 		local grip = now.vm.body:FindFirstChild("RightGrip")
 		if grip then
 			grip.CFrame = hand
 		end
+		held.Arms(now.vm, now.swinger, pose, knife)
 		ViewmodelController:pivotTo(now.vm, camera.CFrame * knife * held.Forward:Inverse() * lowered * moved * held.Forward)
 	elseif now.kind == "Bomb" then
 		local since = character:GetAttribute(CharacterPose.PlantAttribute)

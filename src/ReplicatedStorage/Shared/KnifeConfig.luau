@@ -5,6 +5,7 @@ local KnifeConfig = {
 	--   Turn = degrees it is turned about the blade to stand on its edge, as the first does (edge down, flat to the side)
 	--   Style = how it is swung (Shared/KnifeSwing)
 	--   Swing = and how in first person, if not like that
+	--   Heavy = how its heavy attack is swung (the right button), for one that has that
 	--   Spin = turns it makes in the hand as it is taken out (below 0: the other way round)
 	--   Size = how much bigger or smaller than the others it is made
 	--   Pivot = where it spins about: the middle of the hole its finger goes through, studs from the middle of the handle
@@ -13,7 +14,7 @@ local KnifeConfig = {
 	--   Folds = the pins it folds about, studs from the middle of the handle part, as Pivot: Blade, the blade's on the handle
 	--     that stays in the hand, and Bite, the other handle's on the blade. Parts = which mesh each of those two is
 	Skins = {
-		{ Name = "Default", Model = "Default", Style = "Slash", Swing = "Wide" },
+		{ Name = "Default", Model = "Default", Style = "Slash", Swing = "Wide", Heavy = "Heavy" },
 		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
 		{ Name = "T-Dagger", Model = "TDagger", Turn = 90, Style = "Stab", Size = 1.3 },
 		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.214, -0.169, 0) },
@@ -37,6 +38,8 @@ local KnifeConfig = {
 	Range = 7, -- from the eyes
 	Width = 14, -- a swing also catches what is this many degrees to either side, or above and below
 	Interval = 0.55, -- between swings
+	HeavyDamage = 80, -- of the heavy attack from the front; from behind it is BackDamage too
+	HeavyInterval = 1.1, -- and until the next swing. When it lands is in KnifeSwing (Lands)
 	Knock = 18, -- how hard a killed body is thrown
 	HitStop = 0.045, -- the blade hangs in whoever it hits for this long, on the screen of who swung it
 	DeepStop = 0.08, -- and if that killed them, or was from behind

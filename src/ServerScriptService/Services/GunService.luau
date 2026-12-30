@@ -36,7 +36,7 @@ local GunService = {
 	networker = nil :: any, -- KnifeService sends its hitmarkers and blood through it too
 	onHit = nil :: ((any, boolean, boolean) -> ())?, -- set by ReplayService: a shot hit someone, with a hitmarker
 	onShot = nil :: ((any, Vector3) -> ())?, -- set by BotService: someone fired from there, for bots to hear
-	onFire = nil :: ((any, Instance) -> ())?, -- set by ReplayService: someone fired this gun, for the kill cam
+	onFire = nil :: ((any, Instance, boolean?) -> ())?, -- set by ReplayService: someone fired this gun, for the kill cam
 	onAimed = nil :: ((Player, Vector3, Vector3, number, number) -> ())?, -- set by CheatWatchService: a player's shot: where from, where
 	-- they aimed, which shot of the pull it was and when that was pulled
 }

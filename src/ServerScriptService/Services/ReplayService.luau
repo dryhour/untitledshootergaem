@@ -213,7 +213,7 @@ local function recentShots(player: any, now: number): { { number } }
 	local list: { { number } } = shots[player] or {}
 	for _, shot in list do
 		if now - shot[1] <= REPLAY then
-			table.insert(out, { shot[1] - now, shot[2] })
+			table.insert(out, { shot[1] - now, shot[2], shot[3] })
 		end
 	end
 	return out
@@ -370,13 +370,13 @@ function ReplayService.init(self)
 		for _, player in Players:GetPlayers() do
 			watchDeaths(player)
 		end
-		GunService.onFire = function(player: any, tool: Instance)
+		GunService.onFire = function(player: any, tool: Instance, heavy: boolean?)
 			local list = shots[player]
 			if not list then
 				list = {}
 				shots[player] = list
 			end
-			table.insert(list, { os.clock(), idOf(player, tool) })
+			table.insert(list, { os.clock(), idOf(player, tool), if heavy then 1 else 0 }) -- (a knife's heavy attack)
 			while #list > 0 and os.clock() - list[1][1] > KEEP do
 				table.remove(list, 1)
 			end

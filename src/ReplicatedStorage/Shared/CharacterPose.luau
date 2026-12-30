@@ -990,9 +990,10 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local skin = tool and tool:GetAttribute(KnifeConfig.SkinAttribute)
 	local armed = skin ~= nil
 	if armed then
-		local style = KnifeConfig.skin(skin).Style
-		if not rig.knife or rig.knife.style ~= KnifeSwing.style(style) then
-			rig.knife = KnifeSwing.new(style)
+		local look = KnifeConfig.skin(skin)
+		local last = rig.knife and rig.knife.style
+		if not last or last ~= KnifeSwing.style(look.Style) and last ~= KnifeSwing.Styles[look.Heavy or ""] then
+			rig.knife = KnifeSwing.new(look.Style)
 		end
 	end
 	local knife = rig.knife
@@ -1219,22 +1220,22 @@ end
 
 -- The last thing each body was told to do by swingKnife, throw and setDown, for whoever looks out of its eyes
 -- (SpectateItemController). `at`: os.clock().
-export type Move = { kind: "swing" | "throw" | "setDown", at: number, lob: boolean? }
+export type Move = { kind: "swing" | "throw" | "setDown", at: number, lob: boolean?, style: string? }
 local moves: { [Model]: Move } = byInstance()
 
 function CharacterPose.lastMove(character: Model): Move?
 	return moves[character]
 end
 
-local function note(character: Model?, kind: "swing" | "throw" | "setDown", lob: boolean?)
+local function note(character: Model?, kind: "swing" | "throw" | "setDown", lob: boolean?, style: string?)
 	if character then
-		moves[character] = { kind = kind, at = os.clock(), lob = lob }
+		moves[character] = { kind = kind, at = os.clock(), lob = lob, style = style }
 	end
 end
 
 -- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).
 function CharacterPose.swingKnife(character: Model?, style: string?)
-	note(character, "swing")
+	note(character, "swing", nil, style)
 	local rig = character and rigs[character]
 	if rig then
 		local knife = rig.knife

@@ -27,7 +27,10 @@ local SkinLook = require(script.Parent.Parent.Modules.SkinLook)
 
 local MAX_ORIGIN_DISTANCE = 6 -- how far from the head a swing may say it started
 
+local LAND_EARLY, LAND_LATE = 0.12, 0.6 -- how far off its time a heavy attack may land, for the network
+
 local nextSwing: { [Player]: number } = byInstance()
+local heavies: { [Player]: { at: number, tool: Tool, style: string }? } = byInstance() -- a heavy attack that has yet to land
 local forced: { [any]: string } = byInstance() -- skins given by the setknife command, until they leave
 
 local KnifeService = {
@@ -118,7 +121,7 @@ local function skinOf(who: any): (any, number?)
 end
 
 -- Whoever a swing hits, or something of theirs that can be broken: straight ahead first, then to the sides.
-local function strike(player: Player, character: Model, origin: Vector3, direction: Vector3): (RaycastResult?, Humanoid?)
+local function strike(player: Player, character: Model, origin: Vector3, direction: Vector3, damage: number): (RaycastResult?, Humanoid?)
 	local aim = CFrame.lookAlong(origin, direction)
 	local width = math.rad(Config.Width)
 	for _, turn in { { 0, 0 }, { 0, 0.5 }, { 0, -0.5 }, { 0.5, 0 }, { -0.5, 0 }, { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 } } do
@@ -129,44 +132,37 @@ local function strike(player: Player, character: Model, origin: Vector3, directi
 			if humanoid and humanoid.Health > 0 and not TeamService:areTeammates(player, Roster.fromCharacter(humanoid.Parent :: Model)) then
 				return result, humanoid
 			elseif not humanoid and turn[1] == 0 and turn[2] == 0 then
-				AbilityService:shot(result.Instance, Config.Damage, player) -- drones and cameras
+				AbilityService:shot(result.Instance, damage, player) -- drones and cameras
 			end
 		end
 	end
 	return nil, nil
 end
 
--- Called by KnifeController.
-function KnifeService.swing(self, player: Player, origin: any, direction: any)
+-- Who swings and with what, if they can from there.
+local function swinging(player: Player, origin: any, direction: any): (Model?, BasePart?, Tool?)
 	if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" or origin ~= origin then
-		return
+		return nil
 	end
 	if not (math.abs(direction.Magnitude - 1) < 0.01) then -- (NaN fails this too)
-		return
+		return nil
 	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local head = character and character:FindFirstChild("Head") :: BasePart?
 	local tool = Held.get(player)
 	if not character or not humanoid or humanoid.Health <= 0 or not head or not tool or not tool:HasTag("Knife") then
-		return
+		return nil
 	end
 	if (origin - head.Position).Magnitude > MAX_ORIGIN_DISTANCE then
-		return
+		return nil
 	end
-	local now = os.clock()
-	if now < (nextSwing[player] or 0) - 0.1 then -- a little early is the network's doing
-		return
-	end
-	nextSwing[player] = math.max(now, nextSwing[player] or 0) + Config.Interval
-	BombService:stopUse(player) -- no defusing meanwhile
-	DamageService.attack(character)
-	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style, direction)
-	if GunService.onFire then
-		GunService.onFire(player, tool) -- for the kill cam
-	end
+	return character, head, tool
+end
 
-	local result, victim = strike(player, character, origin, direction)
+-- The blade is there: hurts whoever it hits. `style`: how it is swung (KnifeSwing.Styles).
+local function land(self, player: Player, character: Model, origin: Vector3, direction: Vector3, style: string, damage: number)
+	local result, victim = strike(player, character, origin, direction, damage)
 	if not result or not victim or not victim.Parent then
 		return
 	end
@@ -176,7 +172,7 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	local behind = root ~= nil
 		and flat.Magnitude > 0.05
 		and flat.Unit:Dot((root.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit) > math.cos(math.rad(Config.BackAngle))
-	DamageService:damage(victim, if behind then Config.BackDamage else Config.Damage, player, {
+	DamageService:damage(victim, if behind then Config.BackDamage else damage, player, {
 		weapon = "KNIFE",
 		source = if behind then "BACKSTAB" else "MELEE",
 	})
@@ -189,15 +185,55 @@ function KnifeService.swing(self, player: Player, origin: any, direction: any)
 	GunService.networker:fireAll("wound", Bodies.partRef(result.Instance), result.Position, result.Normal)
 	GunService.networker:fire(player, "hitConfirm", false, killed, result.Position)
 	-- and what a blade does besides (KnifeController)
-	local style = Config.skin(tool:GetAttribute(Config.SkinAttribute)).Style
 	self.networker:fireAll("struck", player.UserId, style, Bodies.partRef(result.Instance), result.Position, result.Normal, direction, killed or behind)
 	if GunService.onHit then
 		GunService.onHit(player, false, killed)
 	end
 end
 
+-- Called by KnifeController. `heavy`: it is the heavy attack, for a knife that has one: it lands later (land).
+function KnifeService.swing(self, player: Player, origin: any, direction: any, heavy: any)
+	local character, head, tool = swinging(player, origin, direction)
+	if not character or not head or not tool then
+		return
+	end
+	local now = os.clock()
+	if now < (nextSwing[player] or 0) - 0.1 then -- a little early is the network's doing
+		return
+	end
+	local skin = Config.skin(tool:GetAttribute(Config.SkinAttribute))
+	local hard = heavy == true and skin.Heavy ~= nil
+	local style = if hard then skin.Heavy else skin.Style
+	nextSwing[player] = math.max(now, nextSwing[player] or 0) + (if hard then Config.HeavyInterval else Config.Interval)
+	BombService:stopUse(player) -- no defusing meanwhile
+	DamageService.attack(character)
+	self.networker:fireAllExcept(player, "swung", head.Position, player.UserId, style, direction)
+	if GunService.onFire then
+		GunService.onFire(player, tool, hard) -- for the kill cam
+	end
+	heavies[player] = if hard then { at = now, tool = tool, style = style } else nil
+	if not hard then
+		land(self, player, character, origin, direction, style, Config.Damage)
+	end
+end
+
+-- Called by KnifeController: the heavy attack they began gets there now, and this is where they look.
+function KnifeService.land(self, player: Player, origin: any, direction: any)
+	local heavy = heavies[player]
+	heavies[player] = nil
+	if not heavy then
+		return
+	end
+	local off = os.clock() - heavy.at - (KnifeSwing.style(heavy.style).Lands or 0)
+	local character, _, tool = swinging(player, origin, direction)
+	if off < -LAND_EARLY or off > LAND_LATE or not character or tool ~= heavy.tool then
+		return
+	end
+	land(self, player, character, origin, direction, heavy.style, Config.HeavyDamage)
+end
+
 function KnifeService.init(self)
-	self.networker = Networker.server.new("KnifeService", self, { self.swing })
+	self.networker = Networker.server.new("KnifeService", self, { self.swing, self.land })
 	local made: { [string]: Tool } = {} -- one of each, to be copied
 	local function give(who: any)
 		local backpack = who:FindFirstChildOfClass("Backpack")

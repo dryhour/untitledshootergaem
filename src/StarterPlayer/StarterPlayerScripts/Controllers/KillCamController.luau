@@ -449,6 +449,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 				vm = vm,
 				item = held,
 				swinger = if knife then KnifeSwing.new(held.SwingOf(KnifeConfig.skin(tool:GetAttribute(KnifeConfig.SkinAttribute)))) else nil,
+				skin = if knife then KnifeConfig.skin(tool:GetAttribute(KnifeConfig.SkinAttribute)) else nil,
 				motion = ViewmodelMotion.new(GunConfig.Base.Springs),
 			}
 	end
@@ -532,7 +533,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			shotIndex += 1
 			local now = view
 			if now and now.swinger and shot[2] == viewId then
-				KnifeSwing.swing(now.swinger)
+				KnifeSwing.swing(now.swinger, if shot[3] == 1 then now.skin.Heavy else now.item.SwingOf(now.skin))
 			elseif now and not now.item and shot[2] == viewId then
 				if now.fx then
 					pcall(EffectsController.muzzleFlash, EffectsController, now.fx, now.cfg, now.vm.shell and ViewmodelController:toWorld(now.vm.shell.CFrame).Position)
@@ -558,11 +559,11 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			if now.swinger then
 				local pose = KnifeSwing.step(now.swinger, false)
 				local knife, hand = now.item.Place(pose, now.swinger.style)
-				now.item.Arms(now.vm, now.swinger, pose, knife)
 				local grip = now.vm.body:FindFirstChild("RightGrip")
 				if grip then
 					grip.CFrame = hand
 				end
+				now.item.Arms(now.vm, now.swinger, pose, knife)
 				local forward = now.item.Forward
 				ViewmodelController:pivotTo(now.vm, camera.CFrame * knife * forward:Inverse() * lowered * moved * forward)
 			else

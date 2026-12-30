@@ -36,6 +36,9 @@ export type Style = {
 	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
 	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when
+	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
+	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
+	-- until `off`, and back in its own place at `back`
 }
 
 local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
@@ -252,7 +255,36 @@ local WIDE_RIGHT: Path = {
 	{ at = 0.9, pose = REST },
 }
 
+-- Its heavy attack: drawn back to the left, where the other hand joins in, then driven by both of them across and down
+-- past the middle, where they hang for a moment.
+local HEAVY: Path = {
+	{ at = 0.1, pose = { -0.35, -0.55, -1.35, 65, 78, 51 } },
+	{ at = 0.19, pose = { -0.8, -0.36, -1.22, 43, 87, 87 } },
+	{ at = 0.24, pose = { -0.55, -0.27, -1.4, 27, 79, 99 } },
+	{ at = 0.28, pose = { -0.08, -0.28, -1.55, 38, 74, 68 } },
+	{ at = 0.32, pose = { 0.27, -0.4, -1.5, 51, 61, 28 } },
+	{ at = 0.37, pose = { 0.47, -0.55, -1.38, 59, 50, 2 } },
+	{ at = 0.58, pose = { 0.5, -0.6, -1.33, 64, 49, -1 } },
+	{ at = 0.8, pose = { 0.55, -0.7, -1.5, 60, 42, -7 } },
+	{ at = 1.25, pose = REST },
+}
+
 KnifeSwing.Styles = {
+	Heavy = {
+		Rest = REST,
+		Swings = { HEAVY },
+		Low = 0.9,
+		Lean = Vector3.zero,
+		Marks = { "Slash" },
+		Carry = 0.42,
+		Cut = {
+			ways = { { Vector3.new(-1.5, 0.35, -2.3), Vector3.new(0, 0.15, -2.75), Vector3.new(1.4, -1, -2.3) } },
+			from = 0.23,
+			to = 0.35,
+		},
+		Lands = 0.3,
+		Both = { from = 0.03, on = 0.19, off = 0.62, back = 0.95 },
+	},
 	Wide = {
 		Rest = REST,
 		Swings = { WIDE_LEFT, WIDE_RIGHT },
@@ -355,9 +387,14 @@ function KnifeSwing.draw(swinger: Swinger)
 	end
 end
 
--- Starts a swing, from wherever the knife is.
-function KnifeSwing.swing(swinger: Swinger)
+-- Starts a swing, from wherever the knife is. `name`: the style it is, if it may be another than the last was.
+function KnifeSwing.swing(swinger: Swinger, name: string?)
 	local now = os.clock()
+	local chosen = name and KnifeSwing.Styles[name]
+	if chosen and chosen ~= swinger.style then
+		swinger.style = chosen
+		swinger.swungAt = -math.huge -- it begins with the first of these
+	end
 	if swinger.style.Flows then
 		KnifeSwing.step(swinger, true) -- where it has got to since the last frame, not to stand still for this one
 	end

@@ -1,5 +1,5 @@
 -- The player's side of the knife: holding it in first person and swinging it with the left button, over and over
--- while it is held down. The server (KnifeService) decides what a swing hits.
+-- while it is held down, or with the right one for its heavy attack. The server (KnifeService) decides what a swing hits.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -86,6 +86,23 @@ local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
 	return CFrame.fromMatrix(LOOSE_AT + LOOSE_GIVE * give + LOOSE_DOWN * down, way:Cross(thumb), -way, -thumb)
 end
 
+-- That hand closed round the front of the right one, for a swing with both of them (KnifeSwing: Both): where it is as the
+-- right hand sees it, its fingers, and how far its shoulder comes along.
+local BOTH_AT = CFrame.fromMatrix(Vector3.new(-0.2, -0.08, 0.05), Vector3.new(0.899, 0.296, -0.322), Vector3.new(-0.293, 0.954, 0.059))
+local BOTH_FINGERS: HandPose.Pose = { 52, 62, 34, 2, 54, 64, 36, 0, 55, 64, 36, -1, 56, 64, 36, -3, 8, 20, 22, -14, 0, 0, 0 }
+local BOTH_REACH = Vector3.new(1.25, 0.54, 0.03)
+
+-- How far it is there by now, 0 to 1.
+local function joined(swinging: KnifeSwing.Swinger): number
+	local both = swinging.style.Both
+	local since = os.clock() - swinging.swungAt - (swinging.held or 0)
+	if not both or since <= both.from or since >= both.back then
+		return 0
+	end
+	local x = math.clamp(math.min((since - both.from) / (both.on - both.from), (both.back - since) / (both.back - both.off)), 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
 -- The arms of such a style, before the knife is put where it goes: the right shoulder with it, and the empty hand.
 -- `pose`: the swing's. `away`: the empty hand is to go out of sight.
 local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.Pose, knife: CFrame, away: boolean?)
@@ -99,11 +116,17 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.P
 			arm.shoulder = arm.from + carried(pose, style)
 		else
 			local now = os.clock()
-			local to = if away then 1 elseif now - swinging.swungAt < LOOSE_AWAY then LOOSE_ASIDE else 0
+			local to = if away then 1 elseif not style.Both and now - swinging.swungAt < LOOSE_AWAY then LOOSE_ASIDE else 0
 			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / LOOSE_UP
 			shown.looseDown, shown.looseAt = down + math.clamp(to - down, -step, step * 2), now
-			arm.shoulder = LOOSE_SHOULDER
+			local on, right = joined(swinging), shown.body:FindFirstChild("RightGrip")
+			arm.shoulder = LOOSE_SHOULDER + BOTH_REACH * on
 			shown.left = knife:Inverse() * looseHand(swinging, shown.looseDown)
+			shown.fingers.Left = nil
+			if on > 0 and right then
+				shown.left = shown.left:Lerp(right.CFrame * BOTH_AT, on)
+				shown.fingers.Left = HandPose.lerp(LOOSE_FINGERS, BOTH_FINGERS, on)
+			end
 			if shown.grips and shown.grips.Left ~= LOOSE_FINGERS then
 				shown.grips = table.clone(shown.grips)
 				shown.grips.Left = LOOSE_FINGERS
@@ -180,6 +203,7 @@ local function gripsOf(knife: any): { [string]: HandPose.Pose }?
 end
 
 local LANDS = { Slash = 0.17, Stab = 0.12, Hook = 0.17 } -- seconds into a swing the blade reaches what it cuts
+local HEAVY_SOUND = { Speed = 0.82, Volume = 1.25 } -- the heavy attack through the air, next to the others
 local DRAW_DROP = 0.5 -- how far below where it is held a spinning knife comes up from
 local LEAN_PEAK = 0.2 -- when it is furthest
 local LEAN_TIME = 0.5
@@ -203,6 +227,13 @@ end
 local swingAction = action("Swing", "Fire", Enum.KeyCode.ButtonR2)
 local inspectAction = action("Inspect", "Inspect", Enum.KeyCode.DPadLeft)
 context.Parent = script
+-- the heavy attack's button: apart, for the knives that have one
+local heavyContext = Instance.new("InputContext")
+heavyContext.Name = "KnifeHeavyContext"
+heavyContext.Enabled = false
+local heavyAction = action("Heavy", "Aim", Enum.KeyCode.ButtonL2)
+heavyAction.Parent = heavyContext
+heavyContext.Parent = script
 
 local held: Tool? = nil
 local viewmodel: any = nil
@@ -214,6 +245,8 @@ local skin: any = Config.Skins[1] -- of the one in hand
 local drawnAt = -math.huge -- os.clock() it was taken out
 local leaned = Vector3.zero -- how far the view is leaning by now
 local wanted = false -- the button is down
+local wantedHeavy = false -- and the heavy attack's
+local pause = Config.Interval -- seconds from the last swing to the next
 local hitAt, hitPower = -math.huge, 0 -- when the blade last hit someone, and how hard the view jerks with it
 local stopUntil = -math.huge -- the blade hangs in them until then
 
@@ -225,8 +258,12 @@ KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, 
 
 local function refreshInput()
 	context.Enabled = held ~= nil and not MouseController.free
+	heavyContext.Enabled = context.Enabled and skin.Heavy ~= nil
 	if not context.Enabled then
 		wanted = false
+	end
+	if not heavyContext.Enabled then
+		wantedHeavy = false
 	end
 end
 
@@ -292,19 +329,47 @@ local function onScreen(at: Vector3): Vector3
 	return ViewmodelController:toWorld(CFrame.new(at)).Position
 end
 
-local function swing()
-	KnifeSwing.swing(swinger)
-	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector)
-	Audio.play("KnifeSwing", camera.CFrame.Position)
-	Audio.play("KnifeEdge", camera.CFrame.Position)
-	KnifeArc.play(swingOf(skin), swinger.which, function()
+-- Seconds into a swing of that style that the blade is there.
+local function landsAt(name: string, which: number): number
+	return KnifeSwing.style(name).Lands or LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
+end
+
+-- The sound of one through the air, as the blade gets going.
+local function swish(name: string, position: Vector3)
+	local lands = KnifeSwing.style(name).Lands
+	local function play()
+		Audio.play("KnifeSwing", position, if lands then HEAVY_SOUND else nil)
+		Audio.play("KnifeEdge", position, if lands then HEAVY_SOUND else nil)
+	end
+	if lands then
+		task.delay(math.max(lands - LANDS.Slash, 0), play)
+	else
+		play()
+	end
+end
+
+local function swing(heavy: boolean)
+	local name = if heavy then skin.Heavy else swingOf(skin)
+	KnifeSwing.swing(swinger, name)
+	InspectPose.stop(inspector)
+	pause = if heavy then Config.HeavyInterval else Config.Interval
+	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector, heavy)
+	swish(name, camera.CFrame.Position)
+	KnifeArc.play(name, swinger.which, function()
 		return if viewmodel and not ReplayLog.active then camera.CFrame else nil
 	end, onScreen)
-	CharacterPose.swingKnife(player.Character, skin.Style)
+	CharacterPose.swingKnife(player.Character, if heavy then name else skin.Style)
 	-- what it leaves on a wall, where we are looking as it lands
-	local style, backhand, character = KnifeSwing.mark(swingOf(skin), swinger.which), swinger.backhand, player.Character
-	local way = if swinger.style.Cut then KnifeArc.way(swingOf(skin), swinger.which) else nil
-	task.delay(LANDS[style] or LANDS.Slash, function()
+	local style, backhand, character = KnifeSwing.mark(name, swinger.which), swinger.backhand, player.Character
+	local way = if swinger.style.Cut then KnifeArc.way(name, swinger.which) else nil
+	local tool, swungAt = held, swinger.swungAt
+	task.delay(landsAt(name, swinger.which), function()
+		if heavy then -- it hits only now, where we look now
+			if held ~= tool or swinger.swungAt ~= swungAt then
+				return
+			end
+			KnifeController.networker:fire("land", camera.CFrame.Position, camera.CFrame.LookVector)
+		end
 		if held and character and character.Parent then
 			EffectsController:slash(camera.CFrame.Position, camera.CFrame.LookVector, style, backhand, character, way)
 		end
@@ -316,17 +381,15 @@ function KnifeController.swung(_self, position: Vector3, id: number, style: any,
 	local body = Bodies.of(id)
 	local name = if type(style) == "string" then style else "Slash"
 	CharacterPose.swingKnife(body, name)
-	Audio.play("KnifeSwing", position)
-	Audio.play("KnifeEdge", position)
+	swish(name, position)
 	local head = body and body:FindFirstChild("Head") :: BasePart?
 	if head and direction and not EffectsController.muted and not ReplayLog.ignoring() then
 		KnifeArc.play(name, 1, function()
 			return if head.Parent then CFrame.lookAlong(head.Position, direction) else nil
 		end)
 	end
-	name = KnifeSwing.mark(name, 1)
 	if direction then
-		task.delay(LANDS[name] or LANDS.Slash, EffectsController.slash, EffectsController, position, direction, name, math.random() < 0.5, body)
+		task.delay(landsAt(name, 1), EffectsController.slash, EffectsController, position, direction, KnifeSwing.mark(name, 1), math.random() < 0.5, body)
 	end
 end
 
@@ -338,8 +401,8 @@ function KnifeController.struck(_self, id: number, style: any, ref: any, positio
 		name = swingOf(skin)
 	end
 	local which, swungAt = if mine then swinger.which else 1, swinger.swungAt
-	-- as the blade gets there: the server can be quicker than the arm
-	local lands = LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
+	-- as the blade gets there: the server can be quicker than the arm (but it waits for a heavy attack to land)
+	local lands = if KnifeSwing.style(name).Lands then 0 else landsAt(name, which)
 	task.delay(if mine then math.max(lands - (os.clock() - swungAt), 0) else lands, function()
 		local part = Bodies.partFrom(ref)
 		if part and not EffectsController.muted and not ReplayLog.ignoring() then
@@ -412,18 +475,19 @@ local function update(dt: number)
 		UserInputService.MouseIconEnabled = MouseController.free
 	end
 	-- not until it has been drawn, as guns can't fire until then (KnifeService checks it too)
-	if wanted and os.clock() - drawnAt >= KnifeSwing.DrawTime and os.clock() - swinger.swungAt >= Config.Interval then
-		swing()
+	if (wanted or wantedHeavy) and os.clock() - drawnAt >= KnifeSwing.DrawTime and os.clock() - swinger.swungAt >= pause then
+		swing(wantedHeavy)
 	end
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local lowered, moved = motion:step(dt, root, 0)
 	if os.clock() < stopUntil then
 		swinger.held = (swinger.held or 0) + dt
 	end
-	local swung = KnifeSwing.step(swinger, wanted)
+	local again = if swinger.style.Lands then wantedHeavy else wanted and not wantedHeavy
+	local swung = KnifeSwing.step(swinger, again)
 	local pose = swung
 	lean(os.clock() - swinger.swungAt)
-	if wanted then
+	if again then
 		InspectPose.stop(inspector)
 	end
 	for _, busy in { inspector, drawer :: any } do
@@ -503,10 +567,16 @@ function KnifeController.start(_self)
 	swingAction.Released:Connect(function()
 		wanted = false
 	end)
+	heavyAction.Pressed:Connect(function()
+		wantedHeavy = held ~= nil and skin.Heavy ~= nil and not MouseController.free
+	end)
+	heavyAction.Released:Connect(function()
+		wantedHeavy = false
+	end)
 	inspectAction.Pressed:Connect(function()
 		-- not while it is being drawn or swung
 		local now = os.clock()
-		if viewmodel and now - drawnAt >= KnifeSwing.DrawTime and now - swinger.swungAt >= Config.Interval then
+		if viewmodel and now - drawnAt >= KnifeSwing.DrawTime and now - swinger.swungAt >= pause then
 			InspectPose.start(inspector)
 		end
 	end)
