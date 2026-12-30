@@ -66,7 +66,7 @@ local Base: { [string]: any } = {
 	-- Accuracy (cone half-angle)
 	HipSpread = 0.3, -- standing still it is nearly exact
 	AimSpread = 0.05,
-	MoveSpread = 3.4, -- added at full run speed, or half of it at full aimed walking speed (all of it in a scope)
+	MoveSpread = 6.8, -- added at full run speed, or half of it at full aimed walking speed (all of it in a scope)
 	JumpSpread = 14, -- added while in the air, aiming or not
 	LandRecoverTime = 0.4, -- after landing, how long the jump spread takes to fade out
 	HipBloomPerShot = 0.12, -- hip fire gets looser during a spray
@@ -216,7 +216,7 @@ local Categories: { [string]: any } = {
 		AimSensitivity = 0.3,
 		AimWalkSpeed = 7,
 		Scope = true, -- aiming looks through a scope instead of over the gun
-		MoveSpread = 4,
+		MoveSpread = 8,
 		Recoil = { Vertical = 3, VerticalMin = 3 },
 	},
 	["SMGs"] = {
