@@ -180,13 +180,13 @@ local function shape(name: string, which: number): ({ Vector3 }, number, number,
 		end
 		return KnifeSwing.blade(path[index].pose, style) * Vector3.new(-TIP - past, 0, 0)
 	end
-	if KnifeSwing.mark(name, which) == "Stab" then -- in over the fist, to the middle of the view
+	local cut, stab = style.Cut, KnifeSwing.mark(name, which) == "Stab"
+	if cut then
+		return cut.ways[which] or cut.ways[1], cut.from, cut.to, stab
+	end
+	if stab then -- in over the fist, to the middle of the view
 		local from, to = tip(1, 0) + Vector3.new(0.1, 0.5, 0), Vector3.new(0, -0.08, -5)
 		return { from, (from + to) / 2 + Vector3.new(0.05, 0.1, 0), to }, path[1].at, path[2].at + 0.03, true
-	end
-	local cut = style.Cut
-	if cut then
-		return cut.ways[which] or cut.ways[1], cut.from, cut.to, false
 	end
 	return { tip(1, PAST), tip(3, PAST), tip(5, PAST) }, path[1].at, path[4].at, false
 end

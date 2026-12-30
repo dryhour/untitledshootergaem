@@ -61,6 +61,9 @@ local function carried(pose: KnifeSwing.Pose, style: KnifeSwing.Style): Vector3
 	return Vector3.new(pose[1] - rest[1], pose[2] - rest[2], pose[3] - rest[3]) * (style.Carry or 0)
 end
 
+-- Which way that elbow goes when the knife is out to the right (KnifeSwing: Tucks), and how far out it is there by.
+local TUCKED, TUCK_BY = Vector3.new(-0.2, -1, 0.1), 0.6
+
 -- The empty left hand of such a style: hanging loose at the lower left, out of the blade's way (camera space).
 local LOOSE_AT = Vector3.new(-1.548, -0.893, -1.62)
 local LOOSE_WAY = Vector3.new(0.42, 0.34, -0.84) -- the way its fingers point
@@ -70,7 +73,7 @@ local LOOSE_FINGERS: HandPose.Pose = { 12, 16, 10, 2, 18, 22, 14, 0, 23, 27, 16,
 local LOOSE_GIVE, LOOSE_BACK = Vector3.new(-0.16, -0.2, 0.18), Vector3.new(-0.25, -0.1, 0) -- it gives way to a swing by this
 local LOOSE_TIME = 0.55
 local LOOSE_DOWN, LOOSE_UP = Vector3.new(-1.1, -0.9, 0), 0.45 -- where it goes to be out of sight, and seconds it takes to come up or go
-local LOOSE_ASIDE, LOOSE_AWAY = 0.2, 0.62 -- a swing comes past it: how much of that way it goes then, and seconds until it comes back
+local LOOSE_ASIDE, LOOSE_AWAY = 0.5, 0.62 -- a swing comes past it: how much of that way it goes then, and seconds until it comes back
 
 -- Where that hand is. `down`: 0 there, 1 out of sight.
 local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
@@ -86,11 +89,11 @@ local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
 	return CFrame.fromMatrix(LOOSE_AT + LOOSE_GIVE * give + LOOSE_DOWN * down, way:Cross(thumb), -way, -thumb)
 end
 
--- That hand closed round the front of the right one, for a swing with both of them (KnifeSwing: Both): where it is as the
+-- That hand in a fist right behind the right one, at the end of the handle, for a swing with both of them (KnifeSwing: Both): where it is as the
 -- right hand sees it, its fingers, and how far its shoulder comes along.
-local BOTH_AT = CFrame.fromMatrix(Vector3.new(-0.2, -0.08, 0.05), Vector3.new(0.899, 0.296, -0.322), Vector3.new(-0.293, 0.954, 0.059))
-local BOTH_FINGERS: HandPose.Pose = { 52, 62, 34, 2, 54, 64, 36, 0, 55, 64, 36, -1, 56, 64, 36, -3, 8, 20, 22, -14, 0, 0, 0 }
-local BOTH_REACH = Vector3.new(1.25, 0.54, 0.03)
+local BOTH_AT = CFrame.fromMatrix(Vector3.new(0.028, 0.193, 0.36), Vector3.new(0.407, 0.072, -0.91), Vector3.new(0.769, 0.51, 0.385))
+local BOTH_FINGERS: HandPose.Pose = { 68, 81, 44, 2, 63, 75, 42, 0, 65, 76, 43, -1, 63, 72, 40, -3, 2, 5, 5, -14, 0, 0, 0 }
+local BOTH_REACH = Vector3.new(0.92, 0.898, -0.878)
 
 -- How far it is there by now, 0 to 1.
 local function joined(swinging: KnifeSwing.Swinger): number
@@ -114,6 +117,9 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.P
 		if arm.side == "Right" then
 			arm.from = arm.from or arm.shoulder
 			arm.shoulder = arm.from + carried(pose, style)
+			arm.outward = arm.outward or arm.pole
+			local over = if style.Tucks then math.clamp((pose[1] - style.Rest[1]) / TUCK_BY, 0, 1) else 0
+			arm.pole = arm.outward:Lerp(TUCKED, over * over * (3 - 2 * over))
 		else
 			local now = os.clock()
 			local to = if away then 1 elseif not style.Both and now - swinging.swungAt < LOOSE_AWAY then LOOSE_ASIDE else 0

@@ -34,6 +34,7 @@ export type Style = {
 	OneWay: boolean?, -- all its swings go the same way across, right to left
 	Flows: boolean?, -- a swing right after another goes on from Rest without stopping there
 	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
+	Tucks: boolean?, -- out to the right the elbow drops in under the hand, so that the blade can point out that way
 	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
@@ -226,47 +227,46 @@ local BUTTERFLY_DRAW: Draw = {
 	},
 }
 
--- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes close to the eyes, curving over and down from
--- one side of the view to the other: from the right to low on the left, then from the left to low on the right. Each is
--- quick, then hangs where it ended. The hand and the arm stay in the lower half of the screen, the blade shows its side,
--- and the wrist hardly bends.
+-- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes close to the eyes, from one edge of
+-- the view to the other: from far right to low on the far left, then all the way back. The blade turns over with the
+-- arm, pointing out to the side it has got to. Each is quick, then hangs where it ended. The hand and the arm stay in
+-- the lower half of the screen, and the wrist hardly bends.
 local WIDE_LEFT: Path = {
-	{ at = 0.06, pose = { 1.05, -0.52, -1.3, 70, -1, -69 } },
-	{ at = 0.1, pose = { 1.4, -0.32, -1.28, 60, -24, -110 } },
-	{ at = 0.135, pose = { 0.95, -0.27, -1.38, 58, -34, -128 } },
-	{ at = 0.165, pose = { 0.25, -0.31, -1.45, 56, -43, -136 } },
-	{ at = 0.195, pose = { -0.35, -0.43, -1.38, 56, -41, -128 } },
-	{ at = 0.23, pose = { -0.7, -0.56, -1.28, 58, -31, -108 } },
-	{ at = 0.32, pose = { -0.78, -0.64, -1.25, 62, -24, -95 } },
-	{ at = 0.41, pose = { -0.73, -0.68, -1.27, 69, 26, -29 } },
-	{ at = 0.5, pose = { -0.55, -0.68, -1.36, 66, 39, -11 } },
+	{ at = 0.05, pose = { 1.1, -0.5, -1.35, 43, -46, -175 } },
+	{ at = 0.095, pose = { 1.62, -0.4, -1.42, 23, -68, -171 } },
+	{ at = 0.13, pose = { 1.08, -0.3, -1.5, 30, -54, -172 } },
+	{ at = 0.165, pose = { 0.3, -0.3, -1.58, 40, -12, -135 } },
+	{ at = 0.2, pose = { -0.5, -0.38, -1.5, 30, 35, -92 } },
+	{ at = 0.24, pose = { -1.3, -0.5, -1.38, 15, 66, -65 } },
+	{ at = 0.33, pose = { -1.55, -0.57, -1.35, 9, 68, -66 } },
+	{ at = 0.42, pose = { -1.45, -0.61, -1.35, 21, 63, -65 } },
+	{ at = 0.5, pose = { -1.08, -0.63, -1.4, 41, 44, -65 } },
 	{ at = 0.9, pose = REST },
 }
 local WIDE_RIGHT: Path = {
-	{ at = 0.05, pose = { -0.66, -0.52, -1.28, 39, 86, 105 } },
-	{ at = 0.095, pose = { -0.72, -0.31, -1.28, 12, 84, 132 } },
-	{ at = 0.13, pose = { -0.3, -0.28, -1.36, 5, 83, 138 } },
-	{ at = 0.16, pose = { 0.3, -0.32, -1.44, 5, 78, 136 } },
-	{ at = 0.19, pose = { 0.85, -0.46, -1.38, 9, 68, 136 } },
-	{ at = 0.225, pose = { 1.25, -0.66, -1.28, 15, 70, 133 } },
-	{ at = 0.32, pose = { 1.34, -0.76, -1.25, 16, 72, 127 } },
-	{ at = 0.41, pose = { 1.3, -0.78, -1.26, 49, 70, 38 } },
-	{ at = 0.5, pose = { 1.12, -0.72, -1.38, 56, 58, 16 } },
+	{ at = 0.05, pose = { -1.35, -0.48, -1.36, 24, 70, -130 } },
+	{ at = 0.095, pose = { -1.56, -0.36, -1.38, 21, 73, -130 } },
+	{ at = 0.13, pose = { -1.02, -0.29, -1.47, 34, 54, -130 } },
+	{ at = 0.165, pose = { -0.1, -0.3, -1.58, 44, 8, -130 } },
+	{ at = 0.2, pose = { 0.75, -0.4, -1.5, 46, -28, -142 } },
+	{ at = 0.24, pose = { 1.43, -0.52, -1.42, 18, -65, -158 } },
+	{ at = 0.33, pose = { 1.66, -0.6, -1.4, 12, -66, -169 } },
+	{ at = 0.42, pose = { 1.54, -0.64, -1.4, 24, -60, -169 } },
+	{ at = 0.5, pose = { 1.15, -0.64, -1.45, 46, -42, -159 } },
 	{ at = 0.9, pose = REST },
 }
 
--- Its heavy attack: drawn back to the left, where the other hand joins in, then driven by both of them across and down
--- past the middle, where they hang for a moment.
+-- Its heavy attack, a jab with both hands: drawn back to the chest, where the other hand closes round this one, then
+-- driven straight in at the middle of the view, where it stays for a moment.
 local HEAVY: Path = {
-	{ at = 0.1, pose = { -0.35, -0.55, -1.35, 65, 78, 51 } },
-	{ at = 0.19, pose = { -0.8, -0.36, -1.22, 43, 87, 87 } },
-	{ at = 0.24, pose = { -0.55, -0.27, -1.4, 27, 79, 99 } },
-	{ at = 0.28, pose = { -0.08, -0.28, -1.55, 38, 74, 68 } },
-	{ at = 0.32, pose = { 0.27, -0.4, -1.5, 51, 61, 28 } },
-	{ at = 0.37, pose = { 0.47, -0.55, -1.38, 59, 50, 2 } },
-	{ at = 0.58, pose = { 0.5, -0.6, -1.33, 64, 49, -1 } },
-	{ at = 0.8, pose = { 0.55, -0.7, -1.5, 60, 42, -7 } },
-	{ at = 1.25, pose = REST },
+	{ at = 0.09, pose = { 0.36, -0.58, -1.6, 38, 8, -85 } },
+	{ at = 0.19, pose = { 0.22, -0.42, -1.45, 22, 8, -118 } },
+	{ at = 0.25, pose = { 0.12, -0.46, -1.95, 17, 3, -118 } },
+	{ at = 0.295, pose = { 0.05, -0.5, -2.35, 14, 2, -118 } },
+	{ at = 0.38, pose = { 0.05, -0.5, -2.4, 14, 2, -118 } },
+	{ at = 0.56, pose = { 0.09, -0.5, -2.2, 17, 2, -114 } },
+	{ at = 0.8, pose = { 0.36, -0.58, -1.8, 42, 10, -60 } },
+	{ at = 1.2, pose = REST },
 }
 
 KnifeSwing.Styles = {
@@ -275,12 +275,12 @@ KnifeSwing.Styles = {
 		Swings = { HEAVY },
 		Low = 0.9,
 		Lean = Vector3.zero,
-		Marks = { "Slash" },
+		Marks = { "Stab" },
 		Carry = 0.42,
 		Cut = {
-			ways = { { Vector3.new(-1.5, 0.35, -2.3), Vector3.new(0, 0.15, -2.75), Vector3.new(1.4, -1, -2.3) } },
-			from = 0.23,
-			to = 0.35,
+			ways = { { Vector3.new(0.12, -0.5, -2.4), Vector3.new(0.05, -0.24, -3.7), Vector3.new(0, -0.08, -5) } },
+			from = 0.24,
+			to = 0.32,
 		},
 		Lands = 0.3,
 		Both = { from = 0.03, on = 0.19, off = 0.62, back = 0.95 },
@@ -292,14 +292,15 @@ KnifeSwing.Styles = {
 		Low = 0.54,
 		Lean = Vector3.zero,
 		Marks = { "Slash", "Slash" },
-		Carry = 0.42,
+		Carry = 0.5,
+		Tucks = true,
 		Cut = {
 			ways = {
-				{ Vector3.new(1.55, 0.25, -2.3), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-1.5, -0.9, -2.3) },
-				{ Vector3.new(-1.55, 0.25, -2.3), Vector3.new(-0.1, 0.1, -2.75), Vector3.new(1.5, -0.9, -2.3) },
+				{ Vector3.new(2, 0.2, -2.2), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-2, -0.9, -2.2) },
+				{ Vector3.new(-2, 0.2, -2.2), Vector3.new(-0.1, 0.1, -2.75), Vector3.new(2, -0.9, -2.2) },
 			},
 			from = 0.1,
-			to = 0.22,
+			to = 0.24,
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
