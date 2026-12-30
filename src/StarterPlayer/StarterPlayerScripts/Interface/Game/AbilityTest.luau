@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local AbilityAim = require(script.Parent:WaitForChild("AbilityAim"))
+local KillSoundTest = require(script.Parent:WaitForChild("KillSoundTest"))
 
 local ROW = 26
 local TOP = 34
@@ -110,6 +111,8 @@ function AbilityTest.start(_self)
 		panel.Size = if folded then UDim2.fromOffset(open.X, TOP) else full
 		title.Text = if folded then "ABILITY TEST  (show)" else "ABILITY TEST  (hide)"
 	end)
+
+	KillSoundTest.start(gui, 16 + open.X + 8, 300)
 
 	-- the abilities on our keys now are green
 	local function refresh()

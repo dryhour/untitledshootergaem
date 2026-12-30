@@ -148,16 +148,7 @@ return {
 	RoundLost = { Asset = "rbxassetid://115055593775910", Group = "Music" }, -- Downfall
 	MatchWon = { Asset = "rbxassetid://9042702890", Group = "Music", Volume = 1.2 }, -- Victory Slam
 	MatchLost = { Asset = "rbxassetid://1837950427", Group = "Music", Volume = 1.2 }, -- Imminent Turmoil
-	-- our kills of the round (MultiKill), each with a gun of its own; the rest is metal: Pro Sound Effects
-	KillGun1 = { Asset = "rbxassetid://117572847641467", Volume = 1.3 },
-	KillGun2 = { Asset = "rbxassetid://6716389141", Volume = 1.4 },
-	KillGun3 = { Asset = "rbxassetid://132711300701696", Volume = 1.5 },
-	KillGun4 = { Asset = "rbxassetid://80013099941453", Volume = 1.6 },
-	KillGun5 = { Asset = "rbxassetid://6755643387", Volume = 1.8 },
-	KillRing = { Asset = "rbxassetid://9116768228", Volume = 5, Skip = 0.1 }, -- a clear note, at a higher speed for each kill
-	KillClank = { Asset = "rbxassetid://9119915230", Volume = 1.2 },
-	KillThump = { Asset = "rbxassetid://9118269934", Volume = 2 },
-	KillBell = { Asset = "rbxassetid://9113804171", Volume = 6 }, -- under the fifth
+	-- (what our kills of the round sound like is in KillSounds)
 	MenuMusic = { Group = "Music" },
 	-- the dogfight over the menu (Interface/Lobby/Dogfight): far off, under the music
 	MenuJet = { Sound = "JetFlyby", Group = "Ambient", Near = 120, Far = 900, Pitch = { 0.85, 1 }, Volume = 0.5, Acoustics = false },

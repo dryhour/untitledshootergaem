@@ -2,7 +2,7 @@
 -- without words. A soldier on a diamond of armour plate, with more round it for each kill: two stripes, a second
 -- frame with three diamonds, night vision with four tubes, wings and five stars. Shot in the head, the helmet has a hole; by the knife, one is driven
 -- down through the plate. The parts are pictures from art/kills (sheets.js), moved here.
--- Each kill has a sound of its own, a gun and a note that climbs, over everything else (Volume.duck); past five it is the fifth's.
+-- Each kill has a sound of its own (KillSounds), over everything else (Volume.duck); past five it is the fifth's.
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Audio = require(Shared:WaitForChild("Audio"))
 local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
+local KillSounds = require(Shared:WaitForChild("KillSounds"))
 local Pictures = require(Shared:WaitForChild("KillPictures"))
 local Volume = require(Shared:WaitForChild("Volume"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
@@ -33,7 +34,7 @@ local LEAST = 0.75
 local MOST = 5 -- kills
 local LAND = 0.18 -- seconds until the soldier lands on the plate
 local STAB = 0.1 -- and from then until the knife is through
-local OUT = 0.28 -- to go out
+local OUT = 0.22 -- to go out
 local OPEN = 0.36 -- that what is behind the plate takes to come out
 local SHINE, SHINE_EVERY = 0.45, 1.05 -- that a light takes across the plate, and how often
 local WARM = 1.5 -- that every picture is drawn unseen at the start
@@ -53,17 +54,17 @@ local KNIFE_UP, KNIFE_DOWN = 236 * KNIFE_SIZE, 214 * KNIFE_SIZE -- how far from 
 
 -- Scale: of the emblem. Down: how far it reaches below its middle. From: where what is behind the plate comes out from,
 -- inwards and down. Embers: how many rise round it each second. Hole: where the helmet is hit. Edge: how bright the sides of the screen are lit (0 to 1).
--- Level, Hold: how loud everything else is meanwhile, and for how many seconds. Note: the pitch of its ring.
+-- Level, Hold: how loud everything else is meanwhile, and for how many seconds.
 type Tier = {
 	Color: Color3, Time: number, Scale: number, Down: number, From: Vector2, Embers: number, Hole: Vector2,
-	Rings: number, Sparks: number, Edge: number, Level: number, Hold: number, Note: number,
+	Rings: number, Sparks: number, Edge: number, Level: number, Hold: number,
 }
 local TIERS: { Tier } = {
-	{ Color = Color3.fromRGB(226, 234, 242), Time = 1.5, Scale = 0.37, Down = 148, From = Vector2.zero, Embers = 0, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 6, Edge = 0, Level = 0.5, Hold = 0.22, Note = 0.5 },
-	{ Color = Color3.fromRGB(98, 176, 255), Time = 1.9, Scale = 0.375, Down = 220, From = Vector2.new(0, -95), Embers = 0, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 10, Edge = 0, Level = 0.45, Hold = 0.26, Note = 0.5625 },
-	{ Color = Color3.fromRGB(61, 255, 220), Time = 2.1, Scale = 0.385, Down = 212, From = Vector2.zero, Embers = 9, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 16, Edge = 0.25, Level = 0.4, Hold = 0.32, Note = 0.667 },
-	{ Color = Color3.fromRGB(203, 116, 255), Time = 2.4, Scale = 0.41, Down = 148, From = Vector2.new(80, 0), Embers = 14, Hole = Vector2.new(39, -75), Rings = 2, Sparks = 24, Edge = 0.5, Level = 0.35, Hold = 0.42, Note = 0.75 },
-	{ Color = Color3.fromRGB(255, 184, 31), Time = 3.4, Scale = 0.43, Down = 209, From = Vector2.new(30, 20), Embers = 22, Hole = Vector2.new(8, -75), Rings = 3, Sparks = 42, Edge = 0.9, Level = 0.28, Hold = 0.7, Note = 1 },
+	{ Color = Color3.fromRGB(226, 234, 242), Time = 1.2, Scale = 0.37, Down = 148, From = Vector2.zero, Embers = 0, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 6, Edge = 0, Level = 0.5, Hold = 0.22 },
+	{ Color = Color3.fromRGB(98, 176, 255), Time = 1.4, Scale = 0.375, Down = 220, From = Vector2.new(0, -95), Embers = 0, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 10, Edge = 0, Level = 0.45, Hold = 0.26 },
+	{ Color = Color3.fromRGB(61, 255, 220), Time = 1.55, Scale = 0.385, Down = 212, From = Vector2.zero, Embers = 9, Hole = Vector2.new(8, -75), Rings = 1, Sparks = 16, Edge = 0.25, Level = 0.4, Hold = 0.32 },
+	{ Color = Color3.fromRGB(203, 116, 255), Time = 1.75, Scale = 0.41, Down = 148, From = Vector2.new(80, 0), Embers = 14, Hole = Vector2.new(39, -75), Rings = 2, Sparks = 24, Edge = 0.5, Level = 0.35, Hold = 0.42 },
+	{ Color = Color3.fromRGB(255, 184, 31), Time = 2.4, Scale = 0.43, Down = 209, From = Vector2.new(30, 20), Embers = 22, Hole = Vector2.new(8, -75), Rings = 3, Sparks = 42, Edge = 0.9, Level = 0.28, Hold = 0.7 },
 }
 
 local MultiKill = {}
@@ -339,26 +340,14 @@ local function hide()
 	end)
 end
 
--- The gun of this kill, the notes that lead up to its own, and more weight under them with each. In the head, so that
--- they are heard over everything else, which is turned down meanwhile.
+-- This kill's sound, over everything else, which is turned down meanwhile.
 local function sound(kills: number, byKnife: boolean)
 	local tier = TIERS[kills]
 	local function hear(name: string, delay: number, volume: number, speed: number?)
 		task.delay(delay, Audio.play, name, nil, { InHead = true, Volume = volume, Speed = speed })
 	end
 	Volume.duck(tier.Level, tier.Hold, 0.4)
-	hear(`KillGun{kills}`, 0, if byKnife then 0.5 else 1)
-	hear("KillClank", 0.02, 0.5 + 0.12 * kills, 1.1 - 0.1 * kills)
-	local first = math.max(kills - 2, 1)
-	for step = first, kills do
-		hear("KillRing", 0.05 + (step - first) * 0.065, if step == kills then 1 else 0.5, TIERS[step].Note)
-	end
-	if kills >= 3 then
-		hear("KillThump", 0.03, 0.4 + 0.2 * (kills - 2), 0.5)
-	end
-	if kills == MOST then
-		hear("KillBell", 0.18, 1, 1)
-	end
+	KillSounds.play(kills, if byKnife then 0.6 else 1)
 	if byKnife then
 		hear("KnifeDeep", LAND + STAB - 0.04, 1)
 		hear("KnifeFlick", LAND + STAB, 1.3, 0.9)
@@ -533,7 +522,6 @@ end
 
 function MultiKill.init(_self)
 	build()
-	Audio.keep({ "KillGun1", "KillGun2", "KillGun3", "KillGun4", "KillGun5", "KillRing", "KillClank", "KillThump", "KillBell" }) -- with the kill, not a moment late
 	task.spawn(warm)
 end
 
