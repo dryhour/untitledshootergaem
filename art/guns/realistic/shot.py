@@ -9,7 +9,7 @@ KIND={'Gun Steel':('Steel',1.6),'Gun Bright Steel':('Bright',1.6),'Gun Polymer':
 import json; H=os.path.dirname(os.path.abspath(__file__)); key=os.path.basename(a[0])[:-6]; look=json.load(open(H+'/looks.json'))[key]
 def srgb(h): return [((c/12.92) if c<=.04045 else ((c+.055)/1.055)**2.4) for c in (int(h[i:i+2],16)/255 for i in (0,2,4))]
 def mat(var,col):
-    k,tile=KIND[var]; m=bpy.data.materials.new(var+col); m.use_nodes=True; t=m.node_tree; b=t.nodes['Principled BSDF']; N,L=t.nodes.new,t.links.new; u=N('ShaderNodeUVMap'); mp=N('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(1/tile,)*3; L(u.outputs[0],mp.inputs[0])
+    k,tile=KIND[var]; m=bpy.data.materials.new(var+col); m.use_nodes=True; t=m.node_tree; b=t.nodes['Principled BSDF']; N,L=t.nodes.new,t.links.new; u=N('ShaderNodeUVMap'); mp=N('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(2.19/tile,)*3; L(u.outputs[0],mp.inputs[0])
     def im(s,cs): n=N('ShaderNodeTexImage'); n.image=bpy.data.images.load(T+f'{k}_{s}.png',check_existing=True); n.image.colorspace_settings.name=cs; L(mp.outputs[0],n.inputs[0]); return n.outputs[0]
     x=N('ShaderNodeMix'); x.data_type='RGBA'; x.blend_type='MULTIPLY'; x.inputs[0].default_value=1; L(im('Color','sRGB'),x.inputs[6]); x.inputs[7].default_value=(*srgb(col),1); L(x.outputs[2],b.inputs['Base Color']); L(im('Rough','Non-Color'),b.inputs['Roughness']); L(im('Metal','Non-Color'),b.inputs['Metallic'])
     nm=N('ShaderNodeNormalMap'); L(im('Normal','Non-Color'),nm.inputs[1]); L(nm.outputs[0],b.inputs['Normal']); return m

@@ -12,6 +12,13 @@ def loft(rings,cap=True):   # rings of the same number of points (x,y,w)
         for i in range(n): bm.faces.new((a[i],a[(i+1)%n],b[(i+1)%n],b[i]))
     if cap: bm.faces.new(R[0]); bm.faces.new(R[-1][::-1])
     return new(bm)
+def quads(*F):      # loose faces, each counter-clockwise from outside; for what closes against another solid
+    bm=bmesh.new(); [bm.faces.new([bm.verts.new(p) for p in f]) for f in F]; me=bpy.data.meshes.new('q'); bm.to_mesh(me); bm.free(); o=bpy.data.objects.new('q',me); bpy.context.scene.collection.objects.link(o); return o
+def plate(pts,w0,w1,c=.007):   # side(), with only the outer rim chamfered (w1 is the outer face)
+    s=1 if w1>w0 else -1; n=len(pts); cx=sum(p[0] for p in pts)/n; A=sum(pts[i][0]*pts[(i+1)%n][1]-pts[(i+1)%n][0]*pts[i][1] for i in range(n)); I=[]
+    for i in range(n):
+        a,b,d=V(pts[i-1]),V(pts[i]),V(pts[(i+1)%n]); u=(b-a).normalized(); v=(d-b).normalized(); g=1 if A>0 else -1; m=V((-u.y-v.y,u.x+v.x))*g; m=m/max(.35,m.length_squared/2); I.append(tuple(b+m*c))
+    return loft([[(x,y,w0) for x,y in pts],[(x,y,w1-s*c) for x,y in pts],[(x,y,w1) for x,y in I]])
 def side(pts,w0,w1): return loft([[(x,y,w0) for x,y in pts],[(x,y,w1) for x,y in pts]])            # an outline seen from the side, w0 to w1 thick
 def top(pts,y0,y1): return loft([[(x,y0,w) for x,w in pts],[(x,y1,w) for x,w in pts]])              # seen from above
 def end(pts,x0,x1): return loft([[(x0,y,w) for w,y in pts],[(x1,y,w) for w,y in pts]])              # seen from the end, (w,y)
@@ -35,6 +42,7 @@ def cut(o,*tools,op='DIFFERENCE'):
     bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=.0004); bmesh.ops.dissolve_limit(bm,angle_limit=math.radians(.6),verts=bm.verts,edges=bm.edges); bm.to_mesh(o.data); bm.free(); return o
 def bev(o,width,angle=32,seg=1):
     m=o.modifiers.new('b','BEVEL'); m.width=width; m.segments=seg; m.limit_method='ANGLE'; m.angle_limit=math.radians(angle); m.use_clamp_overlap=True; bpy.context.view_layer.update(); return apply(o)
+TILE=2.19; SPOT=(.58,.58); FACE=(.42,.19)      # studs one wrap picture covers; where a wrap's face is in its picture (from the left, from below); where on the gun it goes (x, y)
 def unwrap(B):
     """UVs in studs of the whole gun, so that a picture runs on from one part to the next. A face that looks sideways is mapped straight from the side (left: u = x, right: u = -x, so pictures read
     the right way round on both; v = up). Every other face is folded out from its neighbour round the edge they share, nearest side first, which neither stretches nor squeezes it: seams end up along the
@@ -43,9 +51,9 @@ def unwrap(B):
     uv=B.loops.layers.uv.new('UVMap'); B.faces.ensure_lookup_table(); at={}; H=[]; c=[f.calc_center_median() for f in B.faces]
     def flat(f):
         n=f.normal
-        if abs(n.y)>.93: return {v:V((v.co.x if n.y<0 else -v.co.x,v.co.z)) for v in f.verts}
+        if abs(n.y)>.93: return {v:V((v.co.x if n.y<0 else 2*FACE[0]-v.co.x,v.co.z)) for v in f.verts}
         a=max(range(3),key=lambda i:abs(n[i]))
-        return {v:V((v.co.x,v.co.y if n.z>0 else -v.co.y)) if a==2 else V((v.co.y if n.x>0 else -v.co.y,v.co.z)) if a==0 else V((v.co.x if n.y<0 else -v.co.x,v.co.z)) for v in f.verts}
+        return {v:V((v.co.x,v.co.y if n.z>0 else -v.co.y)) if a==2 else V((v.co.y if n.x>0 else -v.co.y,v.co.z)) if a==0 else V((v.co.x if n.y<0 else 2*FACE[0]-v.co.x,v.co.z)) for v in f.verts}
     def push(f,d):
         for e in f.edges:
             for g in e.link_faces:
@@ -67,11 +75,11 @@ def unwrap(B):
     for f in sorted(B.faces,key=lambda f:-f.calc_area()):
         if f.index not in at: at[f.index]=flat(f); push(f,0); grow()
     for f in B.faces:
-        for l in f.loops: l[uv].uv=at[f.index][l.vert]
+        for l in f.loops: q=at[f.index][l.vert]; l[uv].uv=((q.x-FACE[0])/TILE+SPOT[0],(q.y-FACE[1])/TILE+SPOT[1])
     # how much it is stretched, and how much of the length of the edges is a seam
     big=0; area=0; seam=0; tot=0
     for f in B.faces:
-        A=f.calc_area(); x,y,z=[l[uv].uv for l in f.loops]; Q=abs((y-x).cross(z-x))/2; area+=A; big+=A if A>1e-7 and not .85<Q/A<1.15 else 0
+        A=f.calc_area(); x,y,z=[l[uv].uv for l in f.loops]; Q=abs((y-x).cross(z-x))/2*TILE**2; area+=A; big+=A if A>1e-7 and not .85<Q/A<1.15 else 0
     for e in B.edges:
         if len(e.link_faces)==2:
             f,g=e.link_faces; tot+=e.calc_length(); seam+=e.calc_length() if any((at[f.index][v]-at[g.index][v]).length>.004 for v in e.verts) else 0
@@ -114,6 +122,14 @@ class Part:
         for e in B.edges: e.smooth=not(len(e.link_faces)==2 and e.link_faces[0].normal.angle(e.link_faces[1].normal,0)>SMOOTH)
         me=bpy.data.meshes.new(s.name); B.to_mesh(me); B.free(); o=bpy.data.objects.new(s.name,me); bpy.context.scene.collection.objects.link(o)
         m=o.modifiers.new('w','WEIGHTED_NORMAL'); m.keep_sharp=True; m.weight=60; bpy.context.view_layer.update(); apply(o); s.obj=o; s.tris=len(o.data.polygons); s.dropped=dropped; return o
+def view(cx,cy,d,z0,mirror=False):
+    """A photo of the old gun, taken in Studio at 1642 x 924 with a 10 degree lens from `d` studs, looking at (cx,cy). Returns at(w,*pixels): those pixels as points of the gun, for a surface w from its middle."""
+    def at(w,*P):
+        k=2*math.tan(math.radians(5))*(d-(z0+w)*(-1 if mirror else 1))/924; s=-1 if mirror else 1
+        return [(cx+s*(x-821)*k,cy+(462-y)*k) for x,y in P]
+    return at
+def lowtooth(y,wide,h,x0,x1,slope=.0035,in_=.012):   # a rail tooth as five faces: sloped all round
+    return loft([[(x0,y,-wide),(x1,y,-wide),(x1,y,wide),(x0,y,wide)],[(x0+slope,y+h,-wide+in_),(x1-slope,y+h,-wide+in_),(x1-slope,y+h,wide-in_),(x0+slope,y+h,wide-in_)]])
 def tooth(y,wide,neck,h,x0,x1,flip=1):   # one rail tooth: its cross-section is the picatinny one, on `y`, pointing up (or down)
     P=[(-neck,0),(-wide,h*.52),(-neck*1.05,h),(neck*1.05,h),(wide,h*.52),(neck,0)]; return end([(w,y+flip*v) for w,v in P],x0,x1)
 def rail(part,x0,x1,y,wide,neck,h,pitch=.1155,gap=.42,base=.018,place=lambda o:o,rec=None):

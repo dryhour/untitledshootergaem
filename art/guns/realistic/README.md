@@ -6,18 +6,28 @@ Upgrading the low-poly guns to 5,000-6,000 triangles each (6,000 is the limit), 
 - The old meshes belong to another account, so Studio does not hand out their data. They are measured with raycasts (`unpack.py`, `outline.py`, `depth.py`, `oldview.py`) and modelled again (`kit.py`, `m4.py`).
 - `run.py` builds and counts, `check.py` compares outlines and boxes with the old gun, `motion.py` moves bolt, handle and magazine, `shot.py` takes pictures, `export.py` writes the FBX. `card.py` draws the wrap test card.
 
-## Klobb M4-A1 TACTICAL (draft, not in Studio, nothing uploaded)
+## How Roblox lays pictures on a gun (tested in Studio, 2026-12-30)
+
+| Way | Follows the mesh's UVs | Can slide |
+|---|---|---|
+| MaterialVariant (every wrap now) | no: stamped on each part from that part's own middle, 2.19 studs a tile, so a big picture breaks at every part | no |
+| SurfaceAppearance | yes | no setting for it |
+| Texture | no: projected straight on each of the six faces | yes, OffsetStudsU / OffsetStudsV from a script |
+| Decal | no: stretched over the face | yes, UVOffset from a script |
+
+So illustrated wraps need a SurfaceAppearance on the parts of new guns (SkinLook would put a stored one on instead of the material); patterns, camo and colours can stay as they are. Sliding skins: six Textures a part, their offsets set from the part's place so the pattern runs on (previews/moving_skin_test.jpg). That works on the old guns too. Not looked at: what many of them cost on a phone, or how they look on bevels up close.
+
+## Klobb M4-A1 TACTICAL (second draft, not in Studio, nothing uploaded)
+
+The first draft was wrong in places (muzzle, rear sight, trigger guard, rails); this one takes its outlines from photos of the old gun (`kit.view`).
 
 | Check | Result |
 |---|---|
-| Triangles | 5,981 with its iron sights, limit 6,000 |
+| Triangles | 5,930 with its iron sights, limit 6,000 |
 | Box and place of each part | set equal to the old part's; the barrel is a little wider, being round instead of six-sided |
-| Outline | 91-92% of the area shared with the old one's measurements, which fill in hollows and so are rough |
+| Outline | 92-94% of the area shared with the old one's measurements, which fill in hollows |
 | Bolt, charging handle, magazine | separate meshes, moved in Blender by GunBuilder's distances; the magazine is clear after .48 studs. Not tried in the game |
-| Sights | rear sight and optics are separate. Optics not tried on it yet |
-| UVs | 0.1% or less of any part's area stretched. One picture runs on across parts and reads the right way round on both sides (Blender) |
-| Illustrated wraps | NOT right yet: on the test card the drawn face falls mostly above and below the gun, only its edge shows. The picture needs placing on the receiver and stock (offset and scale), once we know how Roblox maps wraps |
-| Wraps in Roblox | NOT tested |
-| Scrolling skins | NOT tested. Decal has UVOffset, UVScale and its own colour, normal, roughness, metalness and glow maps; MaterialVariant and SurfaceAppearance, which wraps use now, have no offset |
+| UVs | nothing stretched by over 15%. A wrap's face (58% across, 42% down its picture, as in the ten anime wraps) lands on the receiver on both sides (`kit.FACE`, `kit.SPOT`); on the stock its next copy is cut by the stock's shape. Blender only |
+| Not tested | the new mesh in Roblox, its wraps there, optics on it, hands, reload |
 
 A new mesh has a new id, so these have to change with it: `WeaponModels` (skins know parts by mesh id), and `GunModels` and `ReloadHolds` for the guns where they name a mesh by number.
