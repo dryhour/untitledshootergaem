@@ -26,6 +26,7 @@ local ReplayLog = require(Shared:WaitForChild("ReplayLog"))
 local SoundConfig = require(Shared:WaitForChild("SoundConfig"))
 local Sensitivity = require(Shared:WaitForChild("Sensitivity"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
+local GunKick = require(Shared:WaitForChild("GunKick"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
@@ -248,6 +249,7 @@ function equip(tool, swapping, since)
 		viewmodel = viewmodel,
 		muzzleFx = EffectsController:muzzle(viewmodel.muzzleFx),
 		springs = newSprings(cfg),
+		kick = GunKick.new(tool:GetAttribute("GunType") :: string?, cfg.Recoil.Kick, viewmodel.wrist), -- how it bucks in the hands
 		slide = Slide.new(tool:GetAttribute("SlideDelay") :: number?),
 		motion = ViewmodelMotion.new(cfg.Springs),
 		sounds = sounds,
@@ -469,14 +471,8 @@ local function fireShot(now)
 	-- the gun bucks in the hands and the view jolts a little; both settle by themselves
 	-- on the sights it mostly comes straight back, so they stay on where the bullets go
 	local loose = 1 - 0.5 * aimAlpha
-	local off = 1 - 0.9 * aimAlpha
-	local springs = gun.springs
-	local hard = r.Kick -- heavier guns more
-	springs.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3) * off, rng:NextNumber(0.2, 0.6) * off, rng:NextNumber(4, 5.2) * loose) * hard)
-	-- the muzzle tips up, a little even on the sights (where the rest of it stays still)
-	local tipUp = rng:NextNumber(105, 130) * (1 - 0.6 * aimAlpha)
-	springs.rot:kick(Vector3.new(tipUp, rng:NextNumber(-20, 20) * off, rng:NextNumber(-45, 45) * off) * hard)
-	springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
+	gun.kick:fire(aimAlpha)
+	gun.springs.shake:kick(Vector2.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)) * loose)
 end
 
 -- What counts of `by`, turned by the player on one axis, against a `kick` there: only what goes against it, and hardly
@@ -627,7 +623,7 @@ local function onRenderStep(dt)
 	gun.viewmodel.aim = up
 	local lowered, moved = gun.motion:step(dt, rootPart, aimAlpha)
 	local gunPos, gunRot = springs.pos:step(dt), springs.rot:step(dt)
-	moved *= CFrame.new(gunPos) * CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z))
+	moved *= CFrame.new(gunPos) * CFrame.Angles(math.rad(gunRot.X), math.rad(gunRot.Y), math.rad(gunRot.Z)) * gun.kick:step(dt, up)
 
 	-- reload: the left hand swaps the magazine while the gun turns toward it
 	local tilt, reloadStep = 0, nil
@@ -642,7 +638,7 @@ local function onRenderStep(dt)
 			gun.reloadAnim = nil
 			ViewmodelController:reload(gun.viewmodel, nil)
 		else
-			tilt, reloadStep = ViewmodelController:reload(gun.viewmodel, progress)
+			tilt, reloadStep = ViewmodelController:reload(gun.viewmodel, progress, gun.ammo <= 0)
 		end
 	end
 	local pulling = ViewmodelController:pullBack(gun.viewmodel, drawing)
@@ -664,7 +660,7 @@ local function onRenderStep(dt)
 	end
 	ViewmodelController:letGo(gun.viewmodel, if inspected then inspected[7] else 0)
 	ViewmodelController:setIdle(gun.viewmodel, inspected ~= nil)
-	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.ammo <= 0 and not gun.reloading))
+	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.viewmodel.staysOpen or (gun.ammo <= 0 and not gun.reloading)))
 	ViewmodelController:showReticle(gun.viewmodel, GunHud:reticle(aimAlpha))
 	ViewmodelController:pivotTo(gun.viewmodel, camera.CFrame * offset * dip * moved)
 	if reloadStep == "out" then
@@ -675,10 +671,6 @@ local function onRenderStep(dt)
 		end
 		local mag = gun.viewmodel.mag
 		EffectsController:dropMagazine(mag, ViewmodelController:toWorld(mag.CFrame), velocity)
-	elseif reloadStep == "in" then
-		-- seating the new one jolts the gun
-		springs.pos:kick(Vector3.new(0, 1, 0))
-		springs.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
 	end
 
 	-- snipers: once the gun is up, swap it for the view through the scope

@@ -4,7 +4,8 @@
 --   Grip = the right hand, Fore = the left hand, Muzzle = the barrel's height
 --   ForeRoll = degrees the left hand is turned palm up: 0 for an upright foregrip, more for a handguard
 --   ForeSide = studs the left hand sits off the middle (negative is left)
---   Mag = name of the magazine part, when it isn't called "Mag" or "...Magazine..."
+--   Mag = name of the magazine part, or the number of its mesh, when it isn't called "Mag" or "...Magazine..."
+--   Magazine = one to put in the grip of a model that has none of its own: its Size, and At = where, in the space of the gun's body
 --   Mount = where a sight goes on the gun (the middle of its underside); aiming lines up its window
 --   MountRiser = studs a red dot sits higher on a block, to clear what's on top of the gun; ScopeRiser = the same for a scope
 --   Sight = the one it comes with (see Attachments); without it the gun has its own irons or scope
@@ -50,7 +51,12 @@ local GunModels = {
 		["Klobb M1911"] = { Irons = { { 0.800, 0.999 }, { 0.056, 0.988 } } },
 		["Geist 17"] = { Rack = { Part = "Meshes/Slide (7)", Side = "Slide", At = { 0.86, 1 } }, Irons = { { 0.867, 0.999 }, { 0.071, 0.999 } } },
 		["AceShot .45"] = { Grip = { 0.88, 0.38 }, Fore = { 0.82, 0.26 }, Irons = { { 0.864, 0.999 }, { 0.042, 0.988 } } },
-		["Kastet (One Hand)"] = { Mount = { 0.7, 0.885 }, Grip = { 0.88, 0.38 }, Fore = { 0.82, 0.26 } },
+		["Kastet (One Hand)"] = {
+			Mount = { 0.7, 0.885 },
+			Grip = { 0.88, 0.38 },
+			Fore = { 0.82, 0.26 },
+			Magazine = { Size = Vector3.new(0.045, 0.36, 0.1), At = CFrame.new(-0.015, -0.085, 0.47) * CFrame.Angles(math.atan(-0.28), 0, 0) },
+		},
 		["Charlie and Satina USP .45"] = { Muzzle = 0.83, Irons = { { 0.862, 1.001 }, { 0.064, 0.999 } } },
 		["CGS Takedown .30"] = { Muzzle = 0.83, MuzzleBack = 0.048, Irons = { { 0.905, 1.001 }, { 0.070, 0.980 } }, IronsSide = 0.005 },
 		["AM D151"] = { Muzzle = 0.82, Irons = { { 0.815, 0.981 }, { 0.121, 0.977 } }, IronsSide = 0.004, Mount = { 0.680, 0.940 } },
@@ -68,8 +74,8 @@ local GunModels = {
 		["Bernadetta LK-160"] = { Rack = { Part = "Bolt", Side = "Left", At = { 0.06, 0.9 } }, Irons = { { 0.720, 0.987 }, { 0.229, 0.977 } }, Grip = { 0.67, 0.28 }, Fore = { 0.32, 0.53 }, Mount = { 0.600, 0.866 }, Sight = "Aimpoint T2", Remove = { "Iron" } },
 
 		["AWPer"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.92, 0.1 } }, Mount = { 0.6, 0.7 }, Remove = { "XRK 14x Scope" }, Irons = { { 0.75, 0.846 }, { 0.5, 0.846 } }, Grip = { 0.72, 0.3 }, Fore = { 0.46, 0.42 }, Muzzle = 0.616 },
-		["RC BALLISTA"] = { Rack = { Part = "4727036816", Side = "Right", At = { 0.92, 0.5 } }, Mount = { 0.55, 1 }, Sight = "RC Scope", Grip = { 0.74, 0.22 }, Fore = { 0.45, 0.58 }, Muzzle = 0.837 },
-		["Forge Tac Inception"] = { Rack = { Part = "4695114799", Side = "Right", At = { 0.75, 0.1 } }, Mount = { 0.62, 0.74 }, Remove = { "FORGE TAC 10x20 SCOPE" }, Irons = { { 0.75, 0.855 }, { 0.5, 0.855 } }, Grip = { 0.8, 0.18 }, Fore = { 0.5, 0.38 } },
+		["RC BALLISTA"] = { Rack = { Part = "4727036816", Side = "Right", At = { 0.92, 0.5 } }, Mount = { 0.55, 1 }, Sight = "RC Scope", Grip = { 0.74, 0.22 }, Fore = { 0.45, 0.58 }, Muzzle = 0.837, Mag = "4727034780" },
+		["Forge Tac Inception"] = { Rack = { Part = "4695114799", Side = "Right", At = { 0.75, 0.1 } }, Mount = { 0.62, 0.74 }, Remove = { "FORGE TAC 10x20 SCOPE" }, Irons = { { 0.75, 0.855 }, { 0.5, 0.855 } }, Grip = { 0.8, 0.18 }, Fore = { 0.5, 0.38 }, Mag = "4695111550" },
 		["M-82"] = { Rack = { Part = "Bolt", Side = "Right", At = { 0.04, 0.5 } }, Mount = { 0.64, 0.61 }, Remove = { "Tobastian and Sylla 8x15mm Scope" }, Irons = { { 0.8, 0.735 }, { 0.5, 0.735 } }, Grip = { 0.78, 0.18 }, Fore = { 0.5, 0.35 }, Muzzle = 0.5 },
 
 		["Charlie and Satina MP-5"] = { Rack = { Part = "Handle", Side = "Left", At = { 0.3, 0.5 } }, Irons = { { 0.720, 0.982 }, { 0.097, 0.962 } }, Grip = { 0.76, 0.33 }, Fore = { 0.2, 0.72 }, Muzzle = 0.759, Mount = { 0.589, 0.908 }, Sight = "Aimpoint T2" },

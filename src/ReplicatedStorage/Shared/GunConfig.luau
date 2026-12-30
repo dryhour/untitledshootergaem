@@ -162,6 +162,7 @@ local Categories: { [string]: any } = {
 		AimWalkSpeed = 13,
 		HipOffset = hold(0.55, -0.36, -1.15), -- further off than the long guns, or it would be in the corner
 		AimOffset = CFrame.new(0, 0, -1.3), -- held out at arm's length
+		ReloadTilt = CFrame.new(-0.16, 0.22, 0) * CFrame.Angles(math.rad(14), math.rad(10), math.rad(-26)), -- up in front of us, to see into the grip
 		Arms = {
 			RightShoulder = Vector3.new(1.2, -1.5, 1.2),
 			LeftShoulder = Vector3.new(-0.4, -1.5, 1.2),

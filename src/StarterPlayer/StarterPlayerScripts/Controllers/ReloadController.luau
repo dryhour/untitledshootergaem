@@ -74,7 +74,7 @@ local function swapMagazine(tool: Instance, cfg: any, hand: BasePart, going: () 
 	local function at(progress: number): boolean
 		return waitUntil(start + progress * cfg.ReloadTime, going)
 	end
-	local poses = ReloadPose.magazine(left.CFrame, body.CFrame:ToObjectSpace(mag.CFrame))
+	local poses = ReloadPose.magazine(left.CFrame, body.CFrame:ToObjectSpace(mag.CFrame), { Gun = tool:GetAttribute("GunType") :: string?, Size = mag.Size })
 	local copy = mag:Clone()
 	for _, d in copy:GetDescendants() do
 		if d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") then
@@ -87,7 +87,17 @@ local function swapMagazine(tool: Instance, cfg: any, hand: BasePart, going: () 
 	copy.CanTouch = false
 	copy.Massless = true
 
-	if at(ReloadPose.Grab) then
+	if poses.falls then
+		-- out of the grip it falls by itself, and the hand only brings the next one
+		if at(0.2) then
+			mag.LocalTransparencyModifier = 1
+			EffectsController:dropMagazine(mag, mag.CFrame, hand.AssemblyLinearVelocity + Vector3.new(0, -3, 0))
+			if at(ReloadPose.NewMag) then
+				putInHand(copy, hand, poses.held)
+				at(ReloadPose.Seated)
+			end
+		end
+	elseif at(ReloadPose.Grab) then
 		mag.LocalTransparencyModifier = 1
 		putInHand(copy, hand, poses.held)
 		if at(ReloadPose.LetGo) then
@@ -109,7 +119,7 @@ local function loadShells(tool: Instance, cfg: any, hand: BasePart, going: () ->
 	if not left or not right or not left:IsA("Attachment") or not right:IsA("Attachment") then
 		return
 	end
-	local push = ReloadPose.shells(left.CFrame, right.CFrame).push
+	local push = ReloadPose.shells(left.CFrame, right.CFrame, tool:GetAttribute("GunType") :: string?).push
 	local start = os.clock() + cfg.ShellStart
 	local shell = ReloadPose.newShell(cfg.CasingColor)
 	putInHand(shell, hand, push:Inverse() * ReloadPose.shellAt(push))

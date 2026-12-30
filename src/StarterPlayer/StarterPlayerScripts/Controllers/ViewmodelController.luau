@@ -21,6 +21,7 @@ local KnifeConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local LimbIK = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Utils"):WaitForChild("LimbIK"))
 local PlayerBody = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlayerBody"))
 local RackPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RackPose"))
+local ReloadHolds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadHolds"))
 local ReloadPose = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReloadPose"))
 local ViewmodelSettings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ViewmodelSettings"))
 local CameraController = require(script.Parent.CameraController)
@@ -43,6 +44,7 @@ local PULLING = { 2, 6, 5 }
 local OFF_TRIGGER = { 1, 9, 7, 8 }
 local PULL_TIME, PULL_BACK = 0.045, 0.13 -- seconds for one shot: down, and up again
 local OFF_SPEED = 14 -- how quickly it goes off the trigger and back
+local BRASS = Color3.fromRGB(205, 165, 80)
 local CATCH = { 6, 26, 16, 0 } -- how much further the right thumb bends onto a pistol's magazine catch
 
 -- Our arms holding something that isn't a gun, in camera space, like Arms in GunConfig
@@ -196,16 +198,14 @@ local function buildEffectsAnchor(): (BasePart, Attachment)
 end
 
 -- For guns loaded shell by shell: the left hand's poses, and the shell it carries.
--- `leftGrip` and `rightGrip` are the gun's own; `held`: where the left hand really is on it.
-local function buildShellAnim(leftGrip: CFrame, rightGrip: CFrame, held: CFrame, gunModel: Model, color: Color3)
+-- `rightGrip` is the gun's own; `held`: where the left hand really is on it.
+local function buildShellAnim(rightGrip: CFrame, held: CFrame, gunModel: Model, color: Color3, gunType: string?)
 	local shell = ReloadPose.newShell(color)
 	prepare(shell)
 	shell.Transparency = 1
 	shell.Parent = gunModel
 
-	local poses = ReloadPose.shells(leftGrip, rightGrip)
-	poses.grip = held
-	return { shell = shell, poses = poses, cycle = 0 }
+	return { shell = shell, poses = ReloadPose.shells(held, rightGrip, gunType), cycle = 0 }
 end
 
 -- Where a hand goes on something held that isn't a gun: `wrist` and `thumb` are the ways those point.
@@ -319,6 +319,11 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		mag = mag,
 		magRest = mag and body.CFrame:ToObjectSpace(mag.CFrame), -- where it sits, in the body's space
 		magPose = nil, -- while reloading: where it is instead
+		wrist = nil :: Vector3?, -- the right hand, as the rear sight sees it (GunKick)
+		rock = nil :: CFrame?, -- while reloading: how the left hand's work moves the gun (ReloadPose.jolt)
+		staysOpen = false, -- and whether the slide or bolt of one that had run dry is still back
+		lid = nil :: any, -- a belt's: { part, rest, pose }
+		belt = nil :: any, -- { part, rest }
 		left = nil, -- while reloading: the left hand's pose in the body's space
 		letGo = 0, -- how far the left hand has let go of the gun, 0 to 1
 		right = nil, -- while working a lever: the right hand's
@@ -397,10 +402,15 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 				leftGrip.CFrame = left * HandPose.place(grips.LeftAt)
 			end
 		end
+		if rightGrip then
+			viewmodel.wrist = body.PivotOffset:PointToObjectSpace(rightGrip.CFrame.Position)
+		end
 		local last = viewmodel.arms[#viewmodel.arms]
 		if last and last.side == "Left" then
-			if shellColor and right then
-				viewmodel.shellAnim = buildShellAnim(left, right, leftGrip.CFrame, gunModel, shellColor)
+			local hold = ReloadHolds.of(gunType)
+			local color = shellColor or (if hold and hold.Kind == "Shell" and cfg then cfg.CasingColor or BRASS else nil)
+			if color and right then
+				viewmodel.shellAnim = buildShellAnim(right, leftGrip.CFrame, gunModel, color, gunType)
 			end
 			if right then
 				local rack = body:FindFirstChild("Rack")
@@ -408,7 +418,23 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 				viewmodel.rackTurn = RackPose.turned(rack)
 			end
 			if mag then
-				viewmodel.reloadAnim = { poses = ReloadPose.magazine(leftGrip.CFrame, viewmodel.magRest), last = 0 }
+				for _, part in if hold and hold.Lid then gunModel:GetChildren() else {} do
+					local mesh = if part:IsA("MeshPart") then part.MeshId else ""
+					local key = if mesh:find(hold.LidMesh, 1, true) then "lid" elseif mesh:find(hold.BeltMesh, 1, true) then "belt" else nil
+					if key then
+						viewmodel[key] = { part = part, rest = body.CFrame:ToObjectSpace(part.CFrame) }
+					end
+				end
+				viewmodel.reloadAnim = {
+					poses = ReloadPose.magazine(leftGrip.CFrame, viewmodel.magRest, {
+						Gun = tool:GetAttribute("Grips") or gunType,
+						Size = mag.Size,
+						Rack = body:FindFirstChild("Rack"),
+						Lid = viewmodel.lid ~= nil,
+					}),
+					last = 0,
+					dry = false,
+				}
 			end
 		end
 		armsModel.Parent = model
@@ -595,6 +621,9 @@ end
 -- Puts the gun's rear sight at `cframe`, then poses the magazine and the arms onto it. `viewmodel.aim`, if set, is how far
 -- it is up at the eye (0 to 1): the player's own place for it, to the left or right (ViewmodelSettings), is for the hip.
 function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
+	if viewmodel.rock then
+		cframe *= viewmodel.rock
+	end
 	if ViewmodelController.jolt ~= CFrame.identity and not viewmodel.loneLeft then
 		cframe = camera.CFrame * ViewmodelController.jolt * camera.CFrame:ToObjectSpace(cframe)
 	end
@@ -618,6 +647,14 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	local body = viewmodel.body.CFrame
 	if viewmodel.mag then
 		viewmodel.mag.CFrame = body * (viewmodel.magPose or viewmodel.magRest)
+	end
+	local lid, belt = viewmodel.lid, viewmodel.belt
+	if lid then
+		lid.part.CFrame = body * (lid.pose or lid.rest)
+	end
+	if belt then -- it goes with its box
+		belt.part.CFrame = viewmodel.mag.CFrame * viewmodel.magRest:Inverse() * belt.rest
+		belt.part.LocalTransparencyModifier = viewmodel.mag.LocalTransparencyModifier
 	end
 	for _, s in viewmodel.slides do
 		if s.hinge then
@@ -686,8 +723,8 @@ end
 -- Poses the left hand and the magazine `progress` (0 to 1) of the way through a reload;
 -- nil puts them back. Returns how far the gun should turn toward the hand (0 to 1) and the
 -- step passed since the last call, if any: "out" (the old magazine let go), "new" (a fresh
--- one in hand) or "in" (seated).
-function ViewmodelController.reload(_self, viewmodel, progress: number?): (number, string?)
+-- one in hand) or "in" (seated). `dry`: the gun has run out; its slide or bolt stays open (`staysOpen`) until the end.
+function ViewmodelController.reload(self, viewmodel, progress: number?, dry: boolean?): (number, string?)
 	local anim = viewmodel.reloadAnim
 	local mag = viewmodel.mag
 	if progress == nil then
@@ -695,29 +732,51 @@ function ViewmodelController.reload(_self, viewmodel, progress: number?): (numbe
 		viewmodel.fingers.Left = nil
 		viewmodel.thumb = 0
 		viewmodel.magPose = nil
+		viewmodel.rock, viewmodel.staysOpen, viewmodel.pulled = nil, false, 0
+		if viewmodel.lid then
+			viewmodel.lid.pose = nil
+		end
 		if mag then
 			mag.LocalTransparencyModifier = 0
 		end
 		if anim then
 			anim.last = 0
+		elseif viewmodel.shellAnim then
+			self:loadShells(viewmodel, 0)
 		end
 		return 0, nil
 	end
 
 	local tilt = ReloadPose.magazineTilt(progress)
 	if not anim then
+		if viewmodel.shellAnim then -- one cartridge after another
+			local alpha, cycle = ReloadPose.rounds(progress)
+			self:loadShells(viewmodel, alpha, cycle)
+			return alpha, nil
+		end
 		return tilt, nil
 	end
+	if anim.last == 0 then
+		anim.dry = dry == true
+	end
 
-	local hand = ReloadPose.magazineHand(anim.poses, progress)
+	local poses = anim.poses
+	local hand = ReloadPose.magazineHand(poses, progress, anim.dry)
 	viewmodel.left = hand
 	local grips = viewmodel.grips
 	if grips and grips.Left then
-		viewmodel.fingers.Left = ReloadPose.magazineFingers(grips.Left, progress)
-		viewmodel.thumb = if viewmodel.sidearm then ReloadPose.catch(progress) else 0
+		viewmodel.fingers.Left = ReloadPose.magazineFingers(grips.Left, progress, poses, anim.dry)
+		viewmodel.thumb = if viewmodel.sidearm then ReloadPose.catch(progress, anim.dry) else 0
 	end
-	viewmodel.magPose = if progress >= ReloadPose.Grab and progress < ReloadPose.Seated then hand * anim.poses.held else nil
-	mag.LocalTransparencyModifier = if progress >= ReloadPose.LetGo and progress < ReloadPose.NewMag then 1 else 0
+	local at, seen = ReloadPose.magazineAt(poses, viewmodel.magRest, progress, hand)
+	viewmodel.magPose = at
+	mag.LocalTransparencyModifier = if seen then 0 else 1
+	viewmodel.rock = ReloadPose.jolt(poses, progress, anim.dry)
+	viewmodel.staysOpen = anim.dry and ReloadPose.isOpen(poses, progress)
+	viewmodel.pulled = if anim.dry then ReloadPose.pulled(poses, progress) else 0
+	if viewmodel.lid then
+		viewmodel.lid.pose = ReloadPose.lidded(poses, progress, viewmodel.lid.rest)
+	end
 
 	local step = nil
 	for _, mark in RELOAD_STEPS do
@@ -750,7 +809,7 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 		viewmodel.fingers.Left = ReloadPose.shellFingers(viewmodel.grips.Left, alpha, at)
 	end
 	anim.shell.Transparency = if ReloadPose.hasShell(at) and alpha > 0.5 then 0 else 1
-	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left)
+	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left, anim.poses, at)
 end
 
 -- Poses the left hand and the slide or bolt `progress` (0 to 1) of the way through drawing the gun; nil when that is

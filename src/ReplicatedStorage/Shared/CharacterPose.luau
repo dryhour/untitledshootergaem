@@ -421,8 +421,10 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		left = grip,
 		arms = { Right = armR, Left = armL },
 		poles = { Right = aim:VectorToWorldSpace(hold.RightElbow), Left = aim:VectorToWorldSpace(hold.LeftElbow) },
-		magazine = if mag and not cfg.ShellTime then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame)) else nil,
-		shells = if cfg.ShellTime then ReloadPose.shells(grip, held) else nil,
+		magazine = if mag and not cfg.ShellTime
+			then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame), { Gun = tool:GetAttribute("GunType") :: string?, Size = mag.Size })
+			else nil,
+		shells = if cfg.ShellTime then ReloadPose.shells(grip, held, tool:GetAttribute("GunType") :: string?) else nil,
 		rack = RackPose.poses(grip, rack, held),
 		rackTurn = RackPose.turned(rack),
 		rackAt = rack,
@@ -485,7 +487,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 		if progress < 1 then
 			tilt = ReloadPose.magazineTilt(progress)
 			left = if hold.magazine then ReloadPose.magazineHand(hold.magazine, progress) else hold.left
-			fingers = grip and hold.magazine and ReloadPose.magazineFingers(grip, progress)
+			fingers = grip and hold.magazine and ReloadPose.magazineFingers(grip, progress, hold.magazine)
 		else
 			rig.reloadStart = nil
 		end

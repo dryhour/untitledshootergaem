@@ -18,6 +18,7 @@ local GunSpread = require(Shared:WaitForChild("GunSpread"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local CrosshairSettings = require(Shared:WaitForChild("CrosshairSettings"))
 local RackPose = require(Shared:WaitForChild("RackPose"))
+local GunKick = require(Shared:WaitForChild("GunKick"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local Springs = require(Shared:WaitForChild("Utils"):WaitForChild("Springs"))
@@ -170,8 +171,7 @@ local function newView(tool: any, character: Model)
 		motion = ViewmodelMotion.new(s),
 		aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping), -- 0 hip, 1 sights, as in GunController
 		aimAlpha = 0,
-		pos = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
-		rot = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
+		kick = GunKick.new(tool:GetAttribute("GunType") :: string?, cfg.Recoil.Kick, vm.wrist),
 		tilt = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
 		fx = EffectsController:muzzle(vm.muzzleFx),
 		reloading = false,
@@ -199,8 +199,7 @@ function SpectateController.shot(_self, tool: Instance?)
 	EffectsController:muzzleFlash(now.fx, cfg, shell and ViewmodelController:toWorld(shell.CFrame).Position)
 	now.slide:fire()
 	ViewmodelController:shot(now.vm)
-	now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))
-	now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
+	now.kick:fire(now.aimAlpha)
 	local template = now.vm.shell
 	if template and not cfg.CycleDelay then
 		local cf = camera.CFrame
@@ -303,9 +302,8 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	)
 	ViewmodelController:showReticle(now.vm, GunHud:reticle(now.aimAlpha, true, target and target:GetAttribute(CrosshairSettings.Attribute)))
 	local lowered, moved = now.motion:step(dt, root, now.aimAlpha)
-	local rot = now.rot:step(dt)
-	moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
-	local tilt, step = 0, nil
+	moved *= now.kick:step(dt, now.aimAlpha)
+	local tilt = 0
 	if cfg.ShellTime then
 		now.shellAlpha = approach(now.shellAlpha, if reloading then 1 else 0, dt, 0.25)
 		tilt = now.shellAlpha
@@ -314,7 +312,7 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	elseif reloading then
 		local progress = (os.clock() - now.reloadStart) / cfg.ReloadTime
 		if progress < 1 then
-			tilt, step = ViewmodelController:reload(now.vm, progress)
+			tilt = ViewmodelController:reload(now.vm, progress, tool:GetAttribute("Ammo") == 0)
 		end
 	end
 	local drawing = RackPose.progress(tool)
@@ -328,13 +326,9 @@ local function firstPerson(dt: number, character: Model, head: BasePart)
 	tilt = now.tilt:step(dt)
 	local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
 	local empty = tool:GetAttribute("Ammo") == 0 and not reloading
-	ViewmodelController:setSlide(now.vm, now.slide:step(dt, empty))
+	ViewmodelController:setSlide(now.vm, now.slide:step(dt, now.vm.staysOpen or empty))
 	now.vm.aim = now.aimAlpha
 	ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
-	if step == "in" then
-		now.pos:kick(Vector3.new(0, 1, 0))
-		now.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
-	end
 end
 
 -- Down on the bomb, going slowly round it.

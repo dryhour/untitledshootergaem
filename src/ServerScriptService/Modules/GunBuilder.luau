@@ -90,7 +90,7 @@ end
 
 local function isMagazine(part: BasePart, name: string?): boolean
 	if name then
-		return part.Name == name
+		return part.Name == name or (part:IsA("MeshPart") and part.MeshId:find(name, 1, true) ~= nil)
 	end
 	return part.Name == "Mag" or part.Name:find("Magazine") ~= nil
 end
@@ -448,6 +448,17 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 		if weld and handles[part] == 0 then -- a lever: its hinge, in the handle's space
 			weld:SetAttribute("Hinge", handle.CFrame:ToObjectSpace(body.CFrame * (body:FindFirstChild("Rack") :: Attachment).CFrame))
 		end
+	end
+
+	-- a model whose magazine can't come out has one of ours inside its grip, to be seen in a reload
+	local made = own.Magazine
+	if made and not hasMagazine then
+		local mag = newPart("Mag", made.Size)
+		mag.Transparency = 0
+		mag.Material = Enum.Material.Metal
+		mag.Color = Color3.fromRGB(38, 38, 40)
+		mag.CFrame = body.CFrame * made.At
+		attach(mag)
 	end
 
 	-- unseen too: only a template for the casings that fly out

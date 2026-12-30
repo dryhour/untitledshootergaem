@@ -19,6 +19,7 @@ local KnifeSwing = require(Shared:WaitForChild("KnifeSwing"))
 local KnifeConfig = require(Shared:WaitForChild("KnifeConfig"))
 local GunConfig = require(Shared:WaitForChild("GunConfig"))
 local Locomotion = require(Shared:WaitForChild("Locomotion"))
+local GunKick = require(Shared:WaitForChild("GunKick"))
 local Slide = require(Shared:WaitForChild("Slide"))
 local ViewmodelMotion = require(Shared:WaitForChild("ViewmodelMotion"))
 local GunSounds = require(Shared:WaitForChild("GunSounds"))
@@ -48,7 +49,6 @@ local VALUES = 13 -- in each frame (ReplayService says which)
 local SPEED = 1 -- how fast the replay plays
 local SKIP_AFTER = 1 -- seconds before space skips it
 local ALIVE_GAP = 0.3 -- seconds without a frame that mean they were dead
-local rng = Random.new()
 
 type Frames = { { number } }
 
@@ -477,8 +477,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			vm = vm,
 			motion = ViewmodelMotion.new(s),
 			aim = Springs.new(0, 5 / cfg.AimTime, s.Aim.Damping),
-			pos = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
-			rot = Springs.new(Vector3.zero, s.Recoil.Speed, s.Recoil.Damping),
+			kick = GunKick.new(tool:GetAttribute("GunType") :: string?, cfg.Recoil.Kick, vm.wrist),
 			tilt = Springs.new(0, s.Reload.Speed, s.Reload.Damping),
 			fx = if fxOk then fx else nil,
 			shellAlpha = 0,
@@ -542,8 +541,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 				ViewmodelController:shot(now.vm)
 				gunSound(now.cfg, "Fire")
 				now.cycleAt = if now.cfg.CycleDelay then clock + now.cfg.CycleDelay else nil
-				now.pos:kick(Vector3.new(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0.2, 0.6), rng:NextNumber(4, 5.2)))
-				now.rot:kick(Vector3.new(rng:NextNumber(60, 85), rng:NextNumber(-20, 20), rng:NextNumber(-45, 45)))
+				now.kick:fire(aimAlpha)
 			end
 		end
 		local now = view
@@ -604,9 +602,8 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		ViewmodelController:setVisible(now.vm, not scoped)
 		GunHud:watchScope(scoped)
 		local lowered, moved = now.motion:step(dt, mover, aimAlpha)
-		local rot = now.rot:step(dt)
-		moved *= CFrame.new(now.pos:step(dt)) * CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
-		local tilt, step = 0, nil
+		moved *= now.kick:step(dt, aimAlpha)
+		local tilt = 0
 		if cfg.ShellTime then
 			now.shellAlpha = approach(now.shellAlpha, if reloading then 1 else 0, dt, 0.25)
 			tilt = now.shellAlpha
@@ -620,7 +617,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		elseif reloading then
 			local progress = (clock - reloadStart) / cfg.ReloadTime
 			if progress < 1 then
-				tilt, step = ViewmodelController:reload(now.vm, progress)
+				tilt = ViewmodelController:reload(now.vm, progress, frame[10] == 1)
 			end
 		end
 		local drawing = if (frame[13] or 1) < 1 then frame[13] else nil
@@ -637,13 +634,9 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		now.tilt.target = tilt
 		tilt = now.tilt:step(dt)
 		local dip = lowered * CFrame.identity:Lerp(now.turned, tilt)
-		ViewmodelController:setSlide(now.vm, now.slide:step(dt, frame[10] == 1 and not reloading))
+		ViewmodelController:setSlide(now.vm, now.slide:step(dt, now.vm.staysOpen or (frame[10] == 1 and not reloading)))
 		now.vm.aim = aimAlpha
 		ViewmodelController:pivotTo(now.vm, camera.CFrame * offset * dip * moved)
-		if step == "in" then
-			now.pos:kick(Vector3.new(0, 1, 0))
-			now.rot:kick(Vector3.new(28, 0, rng:NextNumber(-12, 12)))
-		end
 	end
 
 	-- space skips it, after a second
