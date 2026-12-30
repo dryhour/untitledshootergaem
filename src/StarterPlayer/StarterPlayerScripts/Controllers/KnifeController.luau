@@ -152,8 +152,8 @@ end
 
 -- Where a pose has the knife in camera space, and the hand on it. The hand keeps its hold on the handle; only the wrist
 -- gives a little, half the way to where the forearm is. `style` is the knife's (the plain slashes' without it).
--- `swung`: the pose of the swing alone, if there is more on top of it.
-local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, swung: KnifeSwing.Pose?): (CFrame, CFrame)
+-- `swung`: the pose of the swing alone, if there is more on top of it. `firm`: how much of that the wrist doesn't give, 0 to 1.
+local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, swung: KnifeSwing.Pose?, firm: number?): (CFrame, CFrame)
 	local chosen = style or KnifeSwing.Styles.Slash
 	local knife = KnifeSwing.blade(pose, chosen)
 	if chosen.Hold then -- the fist's pose: the hand fixed on it, drawn HELD_SCALE times the size
@@ -164,7 +164,26 @@ local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, swung: Kni
 		grip.wrist = restWrist(chosen)
 	end
 	local forearm = knife:VectorToObjectSpace((ELBOW + carried(swung or pose, chosen) - knife.Position).Unit)
-	return knife, ViewmodelController.gripPose(grip.handle, (grip.wrist :: Vector3) + forearm, grip.thumb)
+	local wrist = grip.wrist :: Vector3
+	return knife, ViewmodelController.gripPose(grip.handle, wrist + forearm:Lerp(wrist, firm or 0), grip.thumb)
+end
+
+-- How firm the hand is on the handle by now (`place`): all the way through a swing of a style that is (KnifeSwing: Rigid),
+-- so that hand and knife turn as one. `inspected`: it was being looked over, which the swing comes out of smoothly.
+local FIRM_ON, FIRM_OFF = 0.08, 0.15 -- seconds
+local function firmness(shown: any, swinging: KnifeSwing.Swinger, inspected: boolean): number
+	local now = os.clock()
+	local path = swinging.style.Swings[swinging.which]
+	local since = now - swinging.swungAt - (swinging.held or 0)
+	local on = swinging.style.Rigid and not swinging.drawnAt and since < path[#path].at - FIRM_OFF
+	local firm, passed = shown.firm or 0, now - (shown.firmAt or now)
+	if not on then
+		firm = math.max(firm - passed / FIRM_OFF, 0)
+	else
+		firm = if inspected then math.min(firm + passed / FIRM_ON, 1) else 1
+	end
+	shown.firm, shown.firmAt = firm, now
+	return firm
 end
 local _, RIGHT_HAND = place(KnifeSwing.Rest)
 
@@ -508,7 +527,7 @@ local function update(dt: number)
 			pose[i] += offset[i]
 		end
 	end
-	local knife, hand = place(pose, swinger.style, swung)
+	local knife, hand = place(pose, swinger.style, swung, firmness(viewmodel, swinger, offset ~= nil))
 	local grip = viewmodel.body:FindFirstChild("RightGrip")
 	local spinning: number? = nil
 	local hooked = InspectPose.hooked(inspector)

@@ -35,6 +35,7 @@ export type Style = {
 	Flows: boolean?, -- a swing right after another goes on from Rest without stopping there
 	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
 	Tucks: boolean?, -- out to the right the elbow drops in under the hand, so that the blade can point out that way
+	Rigid: boolean?, -- the hand doesn't turn about the handle at all during a swing: it goes round with the knife
 	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
@@ -228,31 +229,32 @@ local BUTTERFLY_DRAW: Draw = {
 }
 
 -- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes close to the eyes, from one edge of
--- the view to the other: from far right to low on the far left, then all the way back. The blade turns over with the
--- arm, pointing out to the side it has got to. Each is quick, then hangs where it ended. The hand and the arm stay in
--- the lower half of the screen, and the wrist hardly bends.
+-- the view to the other: from far right to low on the far left, then all the way back. The hand and the blade turn
+-- over together (Rigid): the tip lies back as it begins, whips across fastest where it hits, and goes on past the hand,
+-- round a much wider arc than the knuckles. Each is quick, then hangs where it ended. The hand and the arm stay in the
+-- lower half of the screen, and the wrist hardly bends.
 local WIDE_LEFT: Path = {
-	{ at = 0.05, pose = { 1.1, -0.5, -1.35, 43, -46, -175 } },
-	{ at = 0.095, pose = { 1.62, -0.4, -1.42, 23, -68, -171 } },
-	{ at = 0.13, pose = { 1.08, -0.3, -1.5, 30, -54, -172 } },
-	{ at = 0.165, pose = { 0.3, -0.3, -1.58, 40, -12, -135 } },
-	{ at = 0.2, pose = { -0.5, -0.38, -1.5, 30, 35, -92 } },
-	{ at = 0.24, pose = { -1.3, -0.5, -1.38, 15, 66, -65 } },
-	{ at = 0.33, pose = { -1.55, -0.57, -1.35, 9, 68, -66 } },
-	{ at = 0.42, pose = { -1.45, -0.61, -1.35, 21, 63, -65 } },
-	{ at = 0.5, pose = { -1.08, -0.63, -1.4, 41, 44, -65 } },
+	{ at = 0.05, pose = { 1.09, -0.49, -1.33, 63, -48, -106 } },
+	{ at = 0.095, pose = { 1.59, -0.39, -1.41, 64, -94, -158 } },
+	{ at = 0.13, pose = { 1.06, -0.29, -1.48, 62, -61, -134 } },
+	{ at = 0.165, pose = { 0.29, -0.3, -1.55, 65, 26, -50 } },
+	{ at = 0.2, pose = { -0.49, -0.41, -1.47, 45, 102, 45 } },
+	{ at = 0.24, pose = { -1.27, -0.53, -1.38, 24, 108, 80 } },
+	{ at = 0.33, pose = { -1.52, -0.62, -1.36, 8, 107, 92 } },
+	{ at = 0.42, pose = { -1.43, -0.63, -1.34, 34, 109, 73 } },
+	{ at = 0.5, pose = { -1.09, -0.65, -1.38, 49, 88, 58 } },
 	{ at = 0.9, pose = REST },
 }
 local WIDE_RIGHT: Path = {
-	{ at = 0.05, pose = { -1.35, -0.48, -1.36, 24, 70, -130 } },
-	{ at = 0.095, pose = { -1.56, -0.36, -1.38, 21, 73, -130 } },
-	{ at = 0.13, pose = { -1.02, -0.29, -1.47, 34, 54, -130 } },
-	{ at = 0.165, pose = { -0.1, -0.3, -1.58, 44, 8, -130 } },
-	{ at = 0.2, pose = { 0.75, -0.4, -1.5, 46, -28, -142 } },
-	{ at = 0.24, pose = { 1.43, -0.52, -1.42, 18, -65, -158 } },
-	{ at = 0.33, pose = { 1.66, -0.6, -1.4, 12, -66, -169 } },
-	{ at = 0.42, pose = { 1.54, -0.64, -1.4, 24, -60, -169 } },
-	{ at = 0.5, pose = { 1.15, -0.64, -1.45, 46, -42, -159 } },
+	{ at = 0.05, pose = { -1.37, -0.58, -1.34, 17, 93, 107 } },
+	{ at = 0.095, pose = { -1.58, -0.45, -1.35, 16, 107, 123 } },
+	{ at = 0.13, pose = { -1.03, -0.36, -1.46, 38, 114, 97 } },
+	{ at = 0.165, pose = { -0.11, -0.32, -1.55, 61, 83, 27 } },
+	{ at = 0.2, pose = { 0.75, -0.4, -1.48, 65, -44, -119 } },
+	{ at = 0.24, pose = { 1.41, -0.51, -1.41, 45, -92, -165 } },
+	{ at = 0.33, pose = { 1.63, -0.59, -1.39, 34, -100, -157 } },
+	{ at = 0.42, pose = { 1.52, -0.64, -1.38, 43, -94, -154 } },
+	{ at = 0.5, pose = { 1.14, -0.64, -1.43, 61, -63, -123 } },
 	{ at = 0.9, pose = REST },
 }
 
@@ -294,6 +296,7 @@ KnifeSwing.Styles = {
 		Marks = { "Slash", "Slash" },
 		Carry = 0.5,
 		Tucks = true,
+		Rigid = true,
 		Cut = {
 			ways = {
 				{ Vector3.new(2, 0.2, -2.2), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-2, -0.9, -2.2) },
