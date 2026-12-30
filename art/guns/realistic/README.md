@@ -146,7 +146,7 @@ Pictures: `previews/pistols_scars_old_new_studio.jpg` (old left, new right), `pr
 
 **Pistols mended and uploaded again the same day.** In Studio: size and place of every part the old ones, GunBuilder 11 of 11 on each of the three. Pictured in Studio since: `previews/pistols_mended_studio.jpg` (old left, new right) and `previews/pistols_mended_wraps_studio.jpg` (Green Camo, Molten Lava, Jade Scales, put on by hand). Close pictures next to the old guns showed what the ray measurement had hidden: the AceShot had a long lever over the grip that the old gun does not have (it has the M1911's round button), the step along the front of the slide was missing, six grip lines instead of twelve, a wider rear sight on the AceShot, a made-up safety lever on the right (the old ones have three pin heads), front sight .03 too far forward, thicker trigger guard, a square port. Now `previews/pistols_old_new.jpg`. Triangles: M1911 4,877, PX9109L 4,985, AceShot 4,933; boxes exact; outline side/top/end 96.0/94.0/95.4, 95.9/94.0/95.4, 96.6/93.7/95.5%; magazine free after .18; the aiming line meets only the front sight's own tip on the M1911 and PX9109L, clear on the AceShot. The numbers in the pistol table above are from before. **Lesson: always lay a close photo of the old gun beside the new one, both sides.**
 
-## Kalash-200, MP-5, E22 and AWPer (Blender only, nothing of them in Studio yet)
+## Kalash-200, MP-5, E22 and AWPer (uploaded, in ServerStorage.ZZGUN_ready, not used by the game)
 
 `kalash.py`, `mp5.py`, `e22.py`, `awper.py`, one file each (`out/<gun>.blend`, `out/<gun>.fbx`), drawn from the measurements and close photos of both sides (`data/photos`). `previews/four_old_new.jpg`, `previews/four_wrap_test.jpg`.
 
@@ -161,7 +161,13 @@ Pictures: `previews/pistols_scars_old_new_studio.jpg` (old left, new right), `pr
 | Scope | none | none | none | two meshes of their own (body, glass), smooth base on the receiver's rail; comes off |
 | UVs | nothing stretched by over 15% | the same | the same | the same |
 | Test wrap in Blender | face on the magazine | face over the magazine well, the ejection port cuts one eyebrow on the right | small face on the hand guard (its picture covers 1.6 studs, not 2.19: nothing else is tall enough) | face over the magazine and again on the stock, bolts cross it |
-| Not tested | in Studio at all: GunBuilder, attachments, hands, reloads, wraps | the same | the same | the same |
+| Uploaded model (group, approved) | 83005493089456 | 112850228968038 | 121960841837323 | 71752933114747 |
+| Triangles counted in Studio | 5,899 | 5,494 | 5,146 | 5,928 |
+| GunBuilder, old against new, irons + default + nine attachments | 11 of 11 the same | 11 of 11 | 11 of 11 | 11 of 11 (its scope makes way for another sight) |
+| Wrap put on by hand in Studio | Crimson Circuit, clean | Jade Scales, clean | Green Camo, clean | Molten Lava, clean |
+| Not tested | hands, reloads and shooting in play; illustrated wraps through SkinLook | the same | the same | the same |
+
+In Studio: `previews/four_studio.jpg`, `four_studio_right.jpg` (old above, new below), `four_studio_wraps.jpg` (a wrap; bolt back and magazine out, moved by hand). The MP-5 is not in `WeaponModels` or `Skins`, so no wrap reaches it in the game today; the wrapped parts in the picture are my choice.
 
 The bolts run inside the receiver and overlap it there, out of sight, as in the old guns. The AWPer without its scope has a toothed rail where the old one was smooth under the scope.
 
