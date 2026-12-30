@@ -1,24 +1,25 @@
 """Klobb M1911, Hawk & Little PX9109L and AceShot .45: one family with shared parts, all in the M1911's own coordinates (the AceShot sits .3219 further back). guns.py puts the guns together. Outlines are read off the old parts' measurements (outline.py, depth.py)."""
 import kit; from kit import *
 kit.TILE=.95; kit.FACE=(.447,-.06)      # a pistol is small: only the grip has room for a whole face, so a wrap's picture is sized and placed for that
-Z=0; A=.3219; BOX={}
+Z=0; A=.3219; BOX={}; SCREWS=((.360,.141),(.541,-.354))
 both=lambda pts,w:side(pts,-w,w)
 back=lambda *P:[(x-A,y) for x,y in P]      # AceShot numbers to the M1911's
-def slide(s,x0,ace=False):
+def slide(s,x0):
     # upper body with a rounded top, and the lower front that holds the spring; one solid
     U=[(.0655,.252),(.071,.2595),(.071,.372),(.0655,.399),(.049,.420),(.022,.430),(-.022,.430),(-.049,.420),(-.0655,.399),(-.071,.372),(-.071,.2595),(-.0655,.252)]; mid=.34
     ring=lambda x,k=1:[(x,mid+(y-mid)*k,w*k) for w,y in U]
     rear=[(.571 if y<.33 else .571-(y-.324)*.36,y,w) for w,y in U]
     u=loft([ring(x0+.006,.94),ring(x0+.016),rear])
-    Lw=[(.071,.262),(.071,.254),(.0625,.226),(.044,.203),(.016,.189),(-.016,.189),(-.044,.203),(-.0625,.226),(-.071,.254),(-.071,.262)]; l=loft([[(x0+.006,.26+(y-.26)*.94,w*.94) for w,y in Lw],[(x0+.016,y,w) for w,y in Lw],[(-.406-(.254-y)*.18 if y<.254 else -.406,y,w) for w,y in Lw]])
+    Lw=[(.071,.262),(.071,.240),(.0505,.224),(.040,.208),(.022,.189),(-.022,.189),(-.040,.208),(-.0505,.224),(-.071,.240),(-.071,.262)]; l=loft([[(x0+.006,.26+(y-.26)*.94,w*.94) for w,y in Lw],[(x0+.016,y,w) for w,y in Lw],[(-.406-(.254-y)*.18 if y<.254 else -.406,y,w) for w,y in Lw]])
     u=cut(u,l,op='UNION')
-    # scalloped cut along the lower front, or the AceShot's long flat
-    if ace: u=cut(u,*[side([(-1.13,.268),(-.56,.268),(-.52,.292),(-.55,.318),(-1.13,.318)],q*.0665,q*.2) for q in (1,-1)])
-    # ejection port: open to the right and over the top; hollow below for the chamber
-    e=.118 if not ace else .132; u=cut(u,end([(-.2,.363),(.030,.363),(.038,.372),(.038,.6),(-.2,.6)],-.096,e)); u=cut(u,box(-.215,e-.001,.285,.45,-.0605,.0375))
+    # the step along both sides of the front: narrower below it, and it runs down in a curve to the frame
+    P=[(x0-.1,.15),(-.435,.15),(-.435,.262),(-.452,.276),(-.479,.294),(-.505,.306),(-.534,.315),(-.575,.320),(x0-.1,.320)]
+    for q in (1,-1): u=cut(u,cut(end([(q*w,y) for w,y in ((.0668,.34),(.0668,.318),(.0500,.226),(.0500,.1),(.2,.1),(.2,.34))][::q],x0-.12,-.40),side(P,-.3,.3),op='INTERSECT'))
+    # ejection port: open to the right and over the top; hollow below and in front of it for the chamber
+    u=cut(u,side([(-.100,.6),(-.100,.405),(-.066,.372),(.082,.372),(.113,.405),(.113,.6)],-.2,.038)); u=cut(u,end([(-.0605,.285),(.0375,.285),(.0375,.4205),(-.022,.4205),(-.036,.4145),(-.052,.398),(-.0605,.374)],-.215,.112))
     u=cut(u,lathe([(x0-.1,.0495),(x0+.16,.0495)],.350,n=14))
     # serrations, notches for the slide stop and for taking down, slot for the hammer
-    xs=[.322+i*.0185 for i in range(6)] if not ace else [.372+i*.0195 for i in range(6)]
+    xs=[.251+i*.0193 for i in range(12)]
     u=cut(u,*[top([(x-.0062,q*.0716),(x+.0062,q*.0716),(x,q*.0645)][::q],.268,.374) for x in xs for q in (1,-1)])
     u=cut(u,side([(-.092,.2),(-.092,.262),(-.082,.274),(-.070,.274),(-.060,.262),(-.060,.2)],.052,.2),side([(.470,.2),(.470,.262),(.480,.272),(.494,.272),(.504,.262),(.504,.2)],.052,.2),box(.545,.7,.2,.6,-.0265,.0265))
     s.add(u,keep=True)
@@ -26,17 +27,16 @@ def slide(s,x0,ace=False):
     b=lathe([(x0,.0555),(x0,.0595),(x0+.005,.0635),(x0+.02,.0635)],.350,n=14); s.add(cut(b,lathe([(x0-.1,.0495),(x0+.1,.0495)],.350,n=14)),keep=True)
     s.add(lathe([(x0+.002,.018),(x0+.002,.025),(x0+.020,.028)],.2285,n=10))
     # front sight; rear sight with its notch
-    s.add(loft([[(x,y,w) for x,y in ((x0+.012,.422),(x0+.026,.4535),(x0+.046,.4535),(x0+.150,.426),(x0+.150,.420),(x0+.012,.415))] for w in (-.0125,.0125)]))
-    if not ace: r=side([(.398,.424),(.412,.4300),(.436,.4648),(.462,.4648),(.478,.434),(.486,.424)],-.036,.036)
-    else: r=side(back((.690,.424),(.722,.452),(.748,.4648),(.790,.4648),(.846,.428),(.846,.422)),-.036,.036)
-    r=bev(r,.004,50); xx=.30 if not ace else .35; r=cut(r,end([(-.0095,.447),(.0095,.447),(.0095,.5),(-.0095,.5)],xx,.6)); s.add(r,keep=True)
+    s.add(loft([[(x,y,w) for x,y in ((x0+.010,.422),(x0+.030,.442),(x0+.051,.4535),(x0+.075,.4535),(x0+.160,.430),(x0+.160,.420),(x0+.010,.415))] for w in (-.0125,.0125)]))
+    r=side([(.398,.424),(.412,.4300),(.436,.4648),(.462,.4648),(.478,.434),(.486,.424)],-.036,.036)
+    r=bev(r,.004,50); xx=.30; r=cut(r,end([(-.0095,.447),(.0095,.447),(.0095,.5),(-.0095,.5)],xx,.6)); s.add(r,keep=True)
 def frame(f):      # the old 'Part'
     BOX['Frame']=((.15812,-.08208,0),(1.17224,.75161,.12235)); w=.0612
     m=both([(-.428,.258),(-.428,.174),(-.150,.170),(-.115,.158),(.021,.158),(.120,.146),(.160,.128),(.177,.097),(.170,.040),(.160,.012),(.164,-.020),(.198,-.048),(.240,-.075),(.262,-.095),(.292,-.160),(.326,-.265),(.352,-.355),(.373,-.415),(.381,-.4515),(.403,-.458),(.700,-.4195),(.655,-.280),(.612,-.105),(.572,.0),(.572,.090),(.600,.128),(.648,.163),(.655,.200),(.640,.222),(.577,.294),(.457,.294),(.433,.258),(.158,.258),(.152,.294),(-.123,.294),(-.135,.258)],w)
     m=bev(m,.012,28); xf=lambda y:.384-.339*(y+.364); xb=lambda y:.607-.336*(y+.358)
     m=cut(m,both([(xf(-.52),-.52),(xb(-.52),-.52),(xb(.2),.2),(xf(.2),.2)],.0525),box(.530,.8,.215,.5,-.0275,.0275)); f.add(m,keep=True)
     # trigger guard
-    O=[(-.098,.150),(-.081,.085),(-.063,.032),(-.036,-.001),(-.002,-.018),(.050,-.0225),(.115,-.0225),(.180,-.030)]; I=[(-.020,.158),(-.046,.098),(-.036,.047),(-.012,.018),(.016,.003),(.055,-.003),(.115,-.003),(.168,.012)]
+    O=[(-.100,.150),(-.087,.110),(-.079,.056),(-.060,.010),(-.018,-.0165),(.040,-.0225),(.115,-.0225),(.180,-.030)]; I=[(-.030,.158),(-.055,.110),(-.063,.060),(-.046,.024),(-.010,-.002),(.045,-.0065),(.115,-.0065),(.168,.012)]
     f.add(loft([[(*o,-.017),(*o,.017),((o[0]+i[0])/2,(o[1]+i[1])/2,.030),(*i,.019),(*i,-.019),((o[0]+i[0])/2,(o[1]+i[1])/2,-.030)] for o,i in zip(O,I)]))
     # the mainspring housing down the back, and the grip safety with its tail
     h=both([(.660,-.4246),(.726,-.416),(.744,-.398),(.722,-.334),(.696,-.261),(.684,-.247),(.678,-.215),(.655,-.168),(.643,-.128),(.622,-.080),(.585,-.080),(.620,-.260)],.050); f.add(bev(h,.009,28))
@@ -44,13 +44,13 @@ def frame(f):      # the old 'Part'
 def levers(c):      # what sits on the frame: slide stop, plunger tube, thumb safety, screws and pins
     c.add(side([(-.027,.232),(-.019,.206),(.004,.196),(.050,.198),(.145,.211),(.145,.2505),(-.012,.2505)],.056,.077),bevel=.004,angle=60)
     p=bev(side([(.135,.206),(.200,.202),(.278,.212),(.296,.226),(.290,.2505),(.135,.2505)],.056,.0937),.007,60); p=cut(p,*[top([(x-.006,.0945),(x+.006,.0945),(x,.088)],.1,.4) for x in (.185,.207,.229,.251,.273)]); c.add(p,keep=True)
-    c.add(lathe([(-.0665,.012),(-.0635,.0165),(-.05,.0165)],.226,n=10,axis='w'))
+    c.add(lathe([(-.0665,.012),(-.0635,.0165),(-.05,.0165)],.220,n=10,axis='w',at=.024))
     c.add(lathe([(.292,.007),(.297,.011),(.464,.011)],.237,w=.0655,n=8))
     c.add(side([(.468,.150),(.476,.122),(.500,.104),(.541,.103),(.574,.133),(.607,.166),(.625,.176),(.625,.192),(.612,.204),(.547,.235),(.480,.2505),(.463,.246)],.056,.079),bevel=.004,angle=60)
     p=bev(side([(.466,.206),(.466,.2505),(.530,.2440),(.590,.216),(.596,.204),(.566,.196)],.070,.0937),.006,60); p=cut(p,*[top([(x-.006,.0945),(x+.006,.0945),(x,.088)],.1,.4) for x in (.490,.511,.532,.553)]); c.add(p,keep=True)
     c.add(lathe([(.075,.016),(.083,.016),(.086,.012)],.150,n=8,axis='w',at=.512))
-    c.add(side([(.540,.166),(.560,.156),(.606,.186),(.598,.200),(.575,.196)],-.071,-.056),bevel=.003,angle=60)
-    for x,y in ((.360,.130),(.541,-.354)):
+    for x,y in ((.549,.218),(.616,.178),(.486,.173)): c.add(lathe([(-.0655,.010),(-.0635,.0145),(-.05,.0145)],y,n=8,axis='w',at=x))
+    for x,y in SCREWS:
         for q in (1,-1): k=lathe([(q*.075,.0225),(q*.0905,.0225),(q*.0937,.0190)],y,n=10,axis='w',at=x); k=cut(k,turnw(box(x-.05,x+.05,y-.0028,y+.0028,min(q*.0895,q*.2),max(q*.0895,q*.2)),35,x,y)); c.add(k,keep=True)
     c.add(lathe([(-.064,.010),(-.0615,.01468),(.0615,.01468),(.064,.010)],-.40187,n=10,axis='w',at=.6695))
 def barrel(c,x0,x1):
@@ -58,12 +58,13 @@ def barrel(c,x0,x1):
     H=[(.034,.4189),(.0365,.410),(.0365,.30),(-.0585,.30),(-.0585,.372),(-.050,.396),(-.034,.4125),(-.020,.4189)]; k=lambda x,f:[(x,.35+(y-.35)*f,w*f) for w,y in H]; c.add(loft([k(-.206,.70),k(-.150,1),k(x1,1)]))
 def constant(part):
     BOX['Constant']=((-.02987,.00116,0),(1.42874,.8355,.18743)); c=part('Constant'); barrel(c,-.744,.1165); levers(c)
+    button(c)
+def button(c):      # the magazine catch, with its tail on the right
+    c.add(side([(.250,.034),(.290,.034),(.305,.026),(.290,.012),(.250,.006)],-.0625,-.05))
     for q,r,e in ((1,.0275,.082),(-1,.021,.0655)): c.add(lathe([(q*.05,r),(q*(e-.006),r),(q*e,r-.006)],.022,n=12,axis='w',at=.250))
     c.add(lathe([(.05,.036),(.060,.036),(.0645,.031)],.022,n=12,axis='w',at=.250))
-def constantA(part):      # AceShot: the long barrel, and a lever on both sides for the magazine
-    BOX['Constant Ace']=((-.02981-A,.00119,0),(2.07327,.8356,.1874)); c=part('Constant Ace'); barrel(c,-1.0664-A,.131); levers(c)
-    for q in (1,-1):
-        c.add(bev(side(back((.546,.0),(.578,.0),(.606,.018),(.704,.128),(.709,.160),(.692,.186),(.662,.186),(.646,.165),(.646,.138),(.545,.052),(.533,.022)),q*.0690,q*.0937),.006,60)); c.add(lathe([(q*.05,.022),(q*.08,.022)],.022,n=8,axis='w',at=.250))
+def constantA(part):      # AceShot: the long barrel, the rest as on the M1911
+    BOX['Constant Ace']=((-.02981-A,.00119,0),(2.07327,.8356,.1874)); c=part('Constant Ace'); barrel(c,-1.0664-A,.131); levers(c); button(c)
 def wood(part):      # the two grips, checkered between a smooth border and round the screws
     BOX['Wood']=((.47184,-.11377,0),(.45153,.68105,.17504)); g=part('Wood')
     W=[(.448,-.4543),(.650,-.4240),(.676,-.398),(.6975,-.377),(.6200,-.182),(.4670,.213),(.445,.2235),(.406,.2267),(.305,.221),(.270,.203),(.246,.176)]
@@ -74,7 +75,7 @@ def wood(part):      # the two grips, checkered between a smooth border and roun
             for j in range(-14,15):
                 if (i+j)%2: continue
                 p=O+u*a*i+v*b*j
-                if not all(ins(p+d,.0215) for d in (u*a,-u*a,v*b,-v*b)) or min((p-V(s)).length for s in ((.360,.130),(.541,-.354)))<.050: continue
+                if not all(ins(p+d,.0215) for d in (u*a,-u*a,v*b,-v*b)) or min((p-V(s)).length for s in SCREWS)<.050: continue
                 Q=[p+u*a,p+v*b,p-u*a,p-v*b]
                 for k in range(4): t=[(*Q[k],q*.0831),(*Q[(k+1)%4],q*.0831),(*p,q*.0875)]; g.sheet(t[::-1] if q>0 else t)
 def magazine(part):
@@ -99,7 +100,7 @@ def triggerA(part):
     BOX['Trigger Ace']=((.48947-A,.09812,0),(.22377,.18981,.0534)); t=part('Trigger Ace')
     t.add(bev(both(back((.407,.0032),(.436,.018),(.460,.036),(.470,.080),(.489,.116),(.540,.134),(.6013,.146),(.6013,.169),(.500,.180),(.378,.193),(.378,.169),(.414,.156),(.436,.134),(.446,.100),(.442,.055),(.428,.034),(.407,.021)),.0267),.005,30))
 def slide45(part): BOX['Slide']=((-.07955,.32733,0),(1.30063,.27601,.14177)); slide(part('Slide'),-.7299)
-def slideA(part): BOX['Slide Ace']=((-.07583-A,.32737,0),(1.93768,.27589,.14179)); slide(part('Slide Ace'),-1.0447-A,True)
+def slideA(part): BOX['Slide Ace']=((-.07583-A,.32737,0),(1.93768,.27589,.14179)); slide(part('Slide Ace'),-1.0447-A)
 def build():
     P=[]; part=lambda n:(P.append(Part(n,Z)),P[-1])[1]
     slide45(part); frame(part('Frame')); constant(part); wood(part); magazine(part); hammer(part); trigger(part,'Trigger',.2094); trigger(part,'Trigger PX',.1989,True); slideA(part); constantA(part); triggerA(part)

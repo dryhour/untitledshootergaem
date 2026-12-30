@@ -76,7 +76,7 @@ Studio's picture area was in use by another session, so these two were drawn fro
 
 ## The five rifles in Studio (uploaded 2026-12-30 with the user's OK)
 
-Uploaded to the group: `out/m4.fbx` = model 83566500726901, `out/ar.fbx` = model 100002275089147, both approved. `assemble.luau` puts them together in `ServerStorage.ZZGUN_ready`; the game does not use them yet and the old guns are untouched.
+First uploads (faults, no longer used): models 83566500726901 (m4) and 100002275089147 (ar). See "Second upload" at the end for the ones in use.
 
 | Check in Studio (Edit mode) | Result |
 |---|---|
@@ -128,4 +128,22 @@ With the bolt back, the two front vents show the body's own colour instead of bl
 
 ## The rifles in Studio, second round of pictures (2026-12-30)
 
-`previews/rifles_right_studio.jpg` (old left, new right, from the right side) and `previews/five_rifles_five_wraps.jpg` (Green Camo, Jade Scales, Crimson Circuit, Molten Lava, White Arctic; both sides). The wraps were put on by hand as MaterialVariants, not by SkinLook. Faults found and mended in Blender and `out/`, so **not yet in the uploaded meshes**: the selector pin over the grip was buried on the M4, C8 and Police M4 (the receiver was fitted .0045 off to the side), and the back of the XR177's and M-16-A1's carry handle had a bump. Triangles now: XR177 5,506, M-16-A1 4,646, others as before.
+`previews/rifles_right_studio.jpg` (old left, new right, from the right side) and `previews/five_rifles_five_wraps.jpg` (Green Camo, Jade Scales, Crimson Circuit, Molten Lava, White Arctic; both sides). The wraps were put on by hand as MaterialVariants, not by SkinLook. Faults found and mended in Blender and `out/`, in the second upload since: the selector pin over the grip was buried on the M4, C8 and Police M4 (the receiver was fitted .0045 off to the side), and the back of the XR177's and M-16-A1's carry handle had a bump. Triangles now: XR177 5,506, M-16-A1 4,646, others as before.
+
+## Second upload, all ten guns in Studio (2026-12-30)
+
+Uploaded to the group, all approved: `out/m4.fbx` = 91761691629064, `out/ar.fbx` = 113282841880475, `out/colt.fbx` = 97799488324024 (**pistols with the faults below**), `out/scar.fbx` = 104502515405600. `assemble.luau` puts the ten guns together in `ServerStorage.ZZGUN_ready`, in the old guns' own grouping (the SCAR L's rear sight is a small model). The game does not use them; the old guns are untouched.
+
+| Check in Studio | Result |
+|---|---|
+| GunBuilder, old against new: irons, default sight and each of the 9 attachments | 11 of 11 on each of the ten guns: same parts, same attachment points, same slide and bolt travel (difference 0.0000) |
+| Slide, bolt, magazine | separate; moved by hand and pictured. Not tried in a match |
+| Wraps | one of five real wraps on each gun, both sides, put on by hand as MaterialVariants, not by SkinLook |
+| Mended rifle faults | selector pin shows, carry handle back is straight |
+| Not tested | hands, reloads, shooting in a match; illustrated wraps through SkinLook |
+
+Pictures: `previews/pistols_scars_old_new_studio.jpg` (old left, new right), `previews/pistols_scars_wraps_studio.jpg`.
+
+**Pistols mended after this upload, in Blender and `out/colt.*` only.** Close pictures next to the old guns showed what the ray measurement had hidden: the AceShot had a long lever over the grip that the old gun does not have (it has the M1911's round button), the step along the front of the slide was missing, six grip lines instead of twelve, a wider rear sight on the AceShot, a made-up safety lever on the right (the old ones have three pin heads), front sight .03 too far forward, thicker trigger guard, a square port. Now `previews/pistols_old_new.jpg`. Triangles: M1911 4,877, PX9109L 4,985, AceShot 4,933; boxes exact; outline side/top/end 96.0/94.0/95.4, 95.9/94.0/95.4, 96.6/93.7/95.5%; magazine free after .18; the aiming line meets only the front sight's own tip on the M1911 and PX9109L, clear on the AceShot. The numbers in the pistol table above are from before. **Lesson: always lay a close photo of the old gun beside the new one, both sides.**
+
+Photos of the next old guns are in `data/photos` (camera 2.6 studs away, AWPer 3.4, FOV 70, aimed at the gun's middle); Kalash-200's left side is missing.
