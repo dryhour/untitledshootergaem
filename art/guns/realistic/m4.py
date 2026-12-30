@@ -34,7 +34,7 @@ def receiver(r,fixed=False):      # fixed: the older one, for a carry handle tha
     y=R(-.13,(0,251))[0][1]; x9,x8=[p[0] for p in R(-.13,(888,0),(1290,0))]; r.add(lathe([(x8,.0145),(x9,.0145)],y,-.130,n=6)); [r.add(box(x,x+.030,y-.020,y+.018,-.149,-.11)) for x in (x8+.012,x9-.045)]
     if not fixed: r.add(loft([[(x,y,-.08) for x,y in R(-.10,(796,212),(800,150),(836,112),(900,150),(900,212))],[(x,y,-.176) for x,y in R(-.17,(808,205),(822,172),(834,150),(846,172),(890,205))]]))
     if not fixed:
-        fa=lathe([(-.03,.042),(.140,.055),(.190,.055),(.192,.038),(.226,.038),(.226,.060),(.268,.060),(.276,.050)],0,n=8); fa.data.transform(Matrix.Translation((1.185,.402,-.098))@Matrix.Rotation(math.radians(40),4,'Y')); r.add(fa)
+        fa=lathe([(-.03,.042),(.140,.055),(.190,.055),(.192,.038),(.226,.038),(.226,.060),(.280,.060),(.288,.050)],0,n=8); fa.data.transform(Matrix.Translation((1.185,.402,-.098))@Matrix.Rotation(math.radians(40),4,'Y')); r.add(fa)
     # ---- Lower: magazine well with its lip, body, guard, trigger
     mw=both(M(.1165,(301,285),(301,320),(344,352),(358,376),(358,520),(668,576),(668,436),(700,425),(700,270),(330,270)),.1125)
     slot=lambda:side(M(.12,(540,388),(554,369),(705,369),(718,388),(705,408),(554,408)),.094,.2)

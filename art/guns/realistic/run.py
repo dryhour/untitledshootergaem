@@ -11,7 +11,7 @@ for q in P:      # each part to exactly the old one's box, so it can take its pl
         l=min(v.co[b]*s for v in vs); h=max(v.co[b]*s for v in vs); c,z=p['cf'][i],p['s'][i]
         if k in getattr(M,'LOOSE',{}).get(q.name,''): z=h-l
         f=z/(h-l); m=abs((l+h)/2-c); assert abs(f-1)<.08,(q.name,k,f)
-        if abs(f-1)*(h-l)>.006 or m>.006: print(f'   FIT {q.name} {k}: {f:.3f} times, moved {(l+h)/2-c:+.3f}')     # a big one shifts everything in the part: mend the outline instead
+        if abs(f-1)*(h-l)>.003 or m>.003: print(f'   FIT {q.name} {k}: {f:.3f} times, moved {(l+h)/2-c:+.3f}')     # a big one shifts everything in the part: mend the outline instead
         for v in vs: v.co[b]=s*((v.co[b]*s-(l+h)/2)*f+c)
 for q in P:
     me=q.obj.data; c=np.array([(v.co.x,v.co.z,-v.co.y) for v in me.vertices]); lo,hi=c.min(0),c.max(0); n+=q.tris; print(f"{q.name:32s} {q.tris:5d} tris  size {np.round(hi-lo,3)}  middle {np.round((hi+lo)/2,3)}  UVs: {100*q.uvs[1]/q.uvs[0]:.1f}% of the area stretched, {100*q.uvs[2]:.0f}% of edges are seams")
