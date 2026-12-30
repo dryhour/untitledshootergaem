@@ -15,7 +15,7 @@ local KnifeConfig = {
 	--     that stays in the hand, and Bite, the other handle's on the blade. Parts = which mesh each of those two is
 	Skins = {
 		{ Name = "Default", Model = "Default", Style = "Slash", Swing = "Wide", Heavy = "Heavy" },
-		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
+		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Swing = "Side", Heavy = "Sweep", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
 		{ Name = "T-Dagger", Model = "TDagger", Turn = 90, Style = "Stab", Size = 1.3 },
 		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.214, -0.169, 0) },
 		{ Name = "Combat", Model = "Combat", Turn = 90, Style = "Combat" },
@@ -35,7 +35,7 @@ local KnifeConfig = {
 	Damage = 55,
 	BackDamage = 200, -- from behind: enough for anyone
 	BackAngle = 60, -- how far off straight behind them still counts, degrees
-	Range = 7, -- from the eyes
+	Range = 5, -- from the eyes
 	Width = 14, -- a swing also catches what is this many degrees to either side, or above and below
 	Interval = 0.55, -- between swings
 	HeavyDamage = 80, -- of the heavy attack from the front; from behind it is BackDamage too

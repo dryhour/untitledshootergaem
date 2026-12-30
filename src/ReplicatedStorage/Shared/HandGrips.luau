@@ -8,7 +8,7 @@ local pose = require(script.Parent:WaitForChild("HandPose")).pose
 
 -- RightAt and LeftAt: how far that hand is from the gun's RightGrip or LeftGrip (HandPose.place). IndexOff: how the right
 -- index finger lies off the trigger, clear of its guard.
-local HandGrips: { [string]: { Right: { number }, RightAt: { number }?, IndexOff: { number }?, Left: { number }?, LeftAt: { number }? } } = {
+local HandGrips: { [string]: { [string]: { number } } } = {
 	["Charlie and Satina USP .45"] = {
 		Right = { -12, 14, 9, -9, -8, 33, 14, 5, -8, 33, 14, 1, -8, 24, 10, 1, 34, 4, 19, 17, 0, 0, 0 },
 		RightAt = { 0.1, 0.266, 0.083, 25, 8.9, 24.7 },
@@ -313,8 +313,27 @@ local HandGrips: { [string]: { Right: { number }, RightAt: { number }?, IndexOff
 
 	-- the knives (KnifeConfig.Skins), by hand: in the fist with the thumb across; the T-dagger's bar across the palm and
 	-- its blade between the middle and the ring finger; the karambit's ring round the index finger
-	Default = { Right = pose({ 46, 62, 42, 2 }, { 53, 68, 44 }, { 52, 67, 43 }, { 53, 68, 44 }, { 10, 24, 26 }, V(0.1, -0.015, -0.03)) },
-	Skeleton = { Right = pose({ 44, 62, 42, 2 }, { 55, 71, 46 }, { 57, 74, 48 }, { 62, 84, 54 }, { 12, 27, 27 }, V(0.1, -0.015, -0.03)) },
+	--   Tight = in a swing; Loose = half let go; Turned = showing its other side; Splayed, Palm and Cup = thrown and caught
+	Default = { -- a closed fist, all four fingers round the handle and the thumb along it; the knife is never moved in it
+		Right = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
+		Tight = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
+		Reverse = pose({ 39, 64, 38, 5 }, { 80, 57, 27, -3 }, { 64, 68, 50, -2 }, { 95, 59, 28, -2 }, { 1, -1, 6, -9 }), -- turned over, for the jab with both hands
+		Loose = pose({ 7, 19, 24, 5 }, { 23, 43, 25, 0 }, { 37, 33, 20, -3 }, { 49, 34, 21, -5 }, { -3, -7, -12, 0 }),
+		Left = pose({ 4, 14, 10, 4 }, { 14, 20, 14, 0 }, { 22, 26, 16, -2 }, { 28, 30, 18, -6 }, { -4, 4, 10, 4 }), -- the empty one
+		Splayed = pose({ 0, 5, 3, 9 }, { -2, 6, 4, 2 }, { -2, 8, 5, -5 }, { -3, 9, 6, -12 }, { -26, -16, -6, 8 }),
+		Palm = pose({ 6, 10, 8, 5 }, { 8, 12, 8, 1 }, { 10, 14, 10, -3 }, { 12, 16, 10, -9 }, { -16, -4, 4, 10 }),
+		Catch = pose({ -26, 0, 0, 9 }, { -26, 0, 0, 2 }, { -26, 0, 0, -5 }, { -26, 0, 0, -12 }, { -26, -16, -6, 8 }),
+		Cup = pose({ 8, 21, 26, 4 }, { 26, 46, 27, 0 }, { 41, 36, 22, -3 }, { 53, 37, 22, -5 }, { -1, -6, -13, -1 }),
+	},
+	Skeleton = {
+		Clear = { 35, 5, 5, 0, -5, 4, 6, 0, -3, 6, 6, -2, 2, 8, 8, -5, 6, 24, 28, 0, 0.1, -0.015, -0.03, 0.051, -0.04, 0.013, 0, -3, -13 }, -- as Hook, the others held straight out of the way of the handle
+		Caught = { 35, 5, 5, 0, 8, 20, 16, 0, 10, 22, 16, -2, 14, 26, 20, -5, -6, 8, 12, 4, 0.1, -0.015, -0.03, 0.051, -0.04, 0.013, 0, -3, -13 }, -- as Hook, the others half open for the handle to come back into
+		Idle = pose({ 22, 35, 23, 2 }, { 43, 54, 33, 0 }, { 51, 60, 37, 0 }, { 55, 62, 37, -3 }, { 2, 17, 21, 1 }), -- the empty hand meanwhile: a loose fist
+		Hook = { 35, 5, 5, 0, 52, 76, 46, 0, 60, 82, 50, -1, 66, 88, 52, -3, 6, 24, 28, 0, 0.1, -0.015, -0.03, 0.051, -0.04, 0.013, 0, -3, -13 },
+		Open = { 4, 19, 26, 4, 7, 30, 15, 5, 16, 20, 21, -7, 14, 26, 23, -3, -14, -8, 1, 6, 0.1, -0.015, -0.03, 0.01, 0.003, -0.019, -13, -3, 1 }, -- letting go of it and about to catch it
+		Left = pose({ 4, 14, 10, 4 }, { 14, 20, 14, 0 }, { 22, 26, 16, -2 }, { 28, 30, 18, -6 }, { -4, 4, 10, 4 }),
+		Right = pose({ 44, 62, 42, 2 }, { 55, 71, 46 }, { 57, 74, 48 }, { 62, 84, 54 }, { 12, 27, 27 }, V(0.1, -0.015, -0.03)),
+	},
 	["T-Dagger"] = { Right = pose({ 64, 80, 56, 4 }, { 62, 78, 56, 7 }, { 62, 78, 56, -7 }, { 66, 82, 56, -5 }, { 12, 26, 28 }, V(0.05, -0.1, -0.03)) },
 	Combat = { Right = pose({ 66, 80, 50, 3 }, { 66, 88, 54 }, { 66, 88, 54 }, { 62, 86, 52, -2 }, { 10, 30, 40 }, V(0.1, -0.015, -0.03)) },
 	Butterfly = { Right = pose({ 44, 62, 42, 2 }, { 53, 70, 46 }, { 55, 72, 47 }, { 58, 78, 50 }, { 6, 18, 20 }, V(0.1, -0.015, -0.03)) },

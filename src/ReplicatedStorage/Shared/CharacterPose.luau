@@ -1014,7 +1014,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	if armed then
 		local look = KnifeConfig.skin(skin)
 		local last = rig.knife and rig.knife.style
-		if not last or last ~= KnifeSwing.style(look.Style) and last ~= KnifeSwing.Styles[look.Heavy or ""] then
+		if not last or last ~= KnifeSwing.style(look.Style) and last ~= KnifeSwing.Styles[KnifeSwing.seen(look.Heavy) or ""] then
 			rig.knife = KnifeSwing.new(look.Style)
 		end
 	end
@@ -1262,6 +1262,7 @@ end
 -- Client: someone swings their knife (KnifeController), one swung in that style (KnifeSwing.Styles).
 function CharacterPose.swingKnife(character: Model?, style: string?)
 	note(character, "swing", nil, style)
+	style = KnifeSwing.seen(style)
 	local rig = character and rigs[character]
 	if rig then
 		local knife = rig.knife

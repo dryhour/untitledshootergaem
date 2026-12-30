@@ -1,13 +1,13 @@
 -- How each kind of knife is swung (KnifeConfig.Skins says which), the same for your own arms (KnifeController) and for
 -- how other people see you (CharacterPose): where the knife is at every moment of a swing, as seen from the eyes. Each
--- style has two swings, the second coming right after the first, and back again.
-local KnifeSwing = {}
+-- style has two or three swings, one coming right after the other, and round again.local KnifeSwing = {}
 
 local FORWARD = CFrame.Angles(0, -math.pi / 2, 0) -- the models' blades point along -X
 
 -- A place for the knife: { right, up, back (studs, in camera space), pitch, yaw, roll (degrees) }. The blade points
 -- forward at no pitch or yaw; pitch raises it, yaw turns it left, and a roll of 90 lays it flat with the palm down
--- (a little more shows you its side, which would otherwise be edge-on).
+-- (a little more shows you its side, which would otherwise be edge-on). A seventh, if there is one, turns it over in the
+-- hand: 1 is all the way, pointing out past the little finger (first person only: KnifeController; none is 0).
 export type Pose = { number }
 export type Swinger = {
 	style: Style,
@@ -19,6 +19,8 @@ export type Swinger = {
 	drawnAt: number?, -- os.clock() it was taken out, until it has been drawn (Style's Draw)
 	turning: boolean?, -- this swing is over and the hand is turning for the next; nil until that is known
 	held: number?, -- seconds this swing has hung in what it hit (KnifeController)
+	loose: Pose?, -- where the empty hand is now (Style's Loose), and where it was as this swing began
+	looseFrom: Pose?,
 }
 type Path = { { at: number, pose: Pose } }
 type Draw = { From: Pose, Path: Path }
@@ -33,12 +35,16 @@ export type Style = {
 	Marks: { string }?, -- what each swing leaves on a wall (EffectsController.slash), if not what the style is called
 	OneWay: boolean?, -- all its swings go the same way across, right to left
 	Flows: boolean?, -- a swing right after another goes on from Rest without stopping there
-	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
-	Tucks: boolean?, -- out to the right the elbow drops in under the hand, so that the blade can point out that way
-	Rigid: boolean?, -- the hand doesn't turn about the handle at all during a swing: it goes round with the knife
-	Cut: { ways: { { Vector3 } }, from: number, to: number }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
-	-- middle and its end for each swing, as seen from the eyes, and when
+	-- the empty left hand beside it: where that is held ready and what it does in each swing, { right, up, back, pitch, yaw,
+	-- roll, curl }: at no turn the fingers point forward with the palm down, and curl 1 bends them in. The arms of such a
+	-- style go the way the hands do, so that the wrists hardly bend (KnifeController)
+	Loose: { Rest: Pose, Swings: { Path } }?,
+	Rigid: boolean?, -- the hand never moves on the handle: it goes round with the knife
+	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, times: { { number } } }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
+	-- middle and its end for each swing, as seen from the eyes, and when. Your own runs along behind the tip of the blade, `tip`
+	-- studs from where it is held, between those `times` of each swing
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
+	Strikes: { number }?, -- seconds into each swing that the blade gets there, for its mark on a wall, if not as usual (KnifeController)
 	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
 	-- until `off`, and back in its own place at `back`
 }
@@ -228,82 +234,290 @@ local BUTTERFLY_DRAW: Draw = {
 	},
 }
 
--- The plain knife in first person (KnifeConfig: Swing), wide cuts the whole arm makes close to the eyes, from one edge of
--- the view to the other: from far right to low on the far left, then all the way back. The hand and the blade turn
--- over together (Rigid): the tip lies back as it begins, whips across fastest where it hits, and goes on past the hand,
--- round a much wider arc than the knuckles. Each is quick, then hangs where it ended. The hand and the arm stay in the
--- lower half of the screen, and the wrist hardly bends.
-local WIDE_LEFT: Path = {
-	{ at = 0.05, pose = { 1.09, -0.49, -1.33, 63, -48, -106 } },
-	{ at = 0.095, pose = { 1.59, -0.39, -1.41, 64, -94, -158 } },
-	{ at = 0.13, pose = { 1.06, -0.29, -1.48, 62, -61, -134 } },
-	{ at = 0.165, pose = { 0.29, -0.3, -1.55, 65, 26, -50 } },
-	{ at = 0.2, pose = { -0.49, -0.41, -1.47, 45, 102, 45 } },
-	{ at = 0.24, pose = { -1.27, -0.53, -1.38, 24, 108, 80 } },
-	{ at = 0.33, pose = { -1.52, -0.62, -1.36, 8, 107, 92 } },
-	{ at = 0.42, pose = { -1.43, -0.63, -1.34, 34, 109, 73 } },
-	{ at = 0.5, pose = { -1.09, -0.65, -1.38, 49, 88, 58 } },
-	{ at = 0.9, pose = REST },
+-- A knife held in a closed fist, which never moves on its handle (Rigid): how it is held ready, low on the right with the
+-- blade across to the left and the back of the hand up, the empty hand beside it; and taken out, up from below with the
+-- blade to the left, over to the right and back. All these places are ones a real arm can take, with the shoulder where it
+-- is and the elbow hanging out to the side (KnifeController's follow): the forearm is never turned further than from palm
+-- up to back of the hand up, nor the wrist bent past about 45 degrees.
+local FIST_REST: Pose = { 0.63, -0.68, -0.98, 27, 97, -225 }
+local LOOSE_REST: Pose = { -0.64, -0.47, -1.35, 17, -51, -3, 0 }
+local FIST_DRAW: Draw = {
+	From = { -0.11, -1.56, -1.28, -39, 109, -238 },
+	Path = {
+		{ at = 0.1, pose = { 0.28, -0.62, -1.39, -18, 99, -231 } }, -- out from the left, the point still down
+		{ at = 0.17, pose = { 0.7, -0.62, -1.28, -11, 87, -233 } }, -- the blade comes after the hand
+		{ at = 0.24, pose = { 1.03, -0.54, -1, 12, 86, -227 } },
+		{ at = 0.32, pose = { 0.97, -0.44, -1.02, 16, 86, -229 } }, -- and flicks up
+		{ at = 0.56, pose = { 0.6, -0.74, -1.02, 25, 94, -226 } }, -- a little past where it is held
+		{ at = 0.74, pose = FIST_REST },
+	},
 }
-local WIDE_RIGHT: Path = {
-	{ at = 0.05, pose = { -1.37, -0.58, -1.34, 17, 93, 107 } },
-	{ at = 0.095, pose = { -1.58, -0.45, -1.35, 16, 107, 123 } },
-	{ at = 0.13, pose = { -1.03, -0.36, -1.46, 38, 114, 97 } },
-	{ at = 0.165, pose = { -0.11, -0.32, -1.55, 61, 83, 27 } },
-	{ at = 0.2, pose = { 0.75, -0.4, -1.48, 65, -44, -119 } },
-	{ at = 0.24, pose = { 1.41, -0.51, -1.41, 45, -92, -165 } },
-	{ at = 0.33, pose = { 1.63, -0.59, -1.39, 34, -100, -157 } },
-	{ at = 0.42, pose = { 1.52, -0.64, -1.38, 43, -94, -154 } },
-	{ at = 0.5, pose = { 1.14, -0.64, -1.43, 61, -63, -123 } },
-	{ at = 0.9, pose = REST },
+-- The plain knife in first person (KnifeConfig: Swing), three in turn: drawn back low on the right and jabbed far out in
+-- one straight line, the point going at the middle of the view; low on the left behind the other hand, then up into the
+-- middle with the thumb up; and a wide backhand cut from the left right across, the back of the hand up, the blade opening
+-- from toward us to outward. Each winds up, strikes in a frame or two, springs back a little, drifts there for a moment
+-- and comes back to rest.
+local WIDE_JAB: Path = {
+	{ at = 0.115, pose = { 1.52, -0.68, -1.09, 23, 56, -231 } }, -- drawn back to the right
+	{ at = 0.15, pose = { 0.9, -0.41, -1.97, 17, 41, -227 } },
+	{ at = 0.178, pose = { 0.34, -0.17, -2.67, 10, 26, -221 } }, -- in, straight to the middle, the arm nearly straight
+	{ at = 0.222, pose = { 0.86, -0.42, -2, 15, 38, -228 } }, -- springs back
+	{ at = 0.31, pose = { 0.73, -0.36, -2.18, 13, 35, -227 } },
+	{ at = 0.54, pose = { 0.86, -0.47, -2.03, 15, 39, -228 } },
+	{ at = 0.75, pose = { 0.87, -0.72, -1.41, 17, 71, -232 } },
+	{ at = 0.97, pose = FIST_REST },
+}
+local WIDE_THRUST: Path = {
+	{ at = 0.075, pose = { 0.47, -1.4, -1.28, 60, 48, -291 } },
+	{ at = 0.125, pose = { -0.38, -1.28, -1.14, 110, 145, -218 } }, -- down on the left
+	{ at = 0.158, pose = { -0.58, -1.04, -1.04, 115, 148, -246 } },
+	{ at = 0.203, pose = { -0.14, -0.45, -1.79, 132, 156, -238 } }, -- up and in
+	{ at = 0.245, pose = { -0.32, -0.71, -1.44, 126, 149, -247 } },
+	{ at = 0.33, pose = { -0.27, -0.63, -1.53, 128, 150, -246 } },
+	{ at = 0.54, pose = { -0.33, -0.71, -1.45, 130, 145, -253 } },
+	{ at = 0.69, pose = { 0, -0.87, -1.24, 75, 55, -310 } },
+	{ at = 0.84, pose = { 0.32, -0.88, -1.23, 50, 85, -232 } },
+	{ at = 1.02, pose = FIST_REST },
+}
+local WIDE_CUT: Path = {
+	{ at = 0.1, pose = { -0.84, -0.56, -1.05, -3, 120, -238 } }, -- over to the left, the blade back toward us
+	{ at = 0.143, pose = { -0.61, -0.51, -1.57, -3, 93, -236 } },
+	{ at = 0.183, pose = { 0.16, -0.45, -2.22, -2, 53, -238 } }, -- opening outward as it goes across
+	{ at = 0.218, pose = { 1.18, -0.47, -2.29, -1, 15, -242 } },
+	{ at = 0.258, pose = { 1.89, -0.46, -2.01, 5, 7, -240 } }, -- out in front of us, on the right
+	{ at = 0.54, pose = { 1.84, -0.57, -1.9, 6, 18, -236 } },
+	{ at = 0.75, pose = { 1.21, -0.76, -1.62, 18, 50, -231 } },
+	{ at = 0.97, pose = FIST_REST },
+}
+-- What the empty hand does meanwhile: up in front as the knife is drawn back, out of its way as it comes.
+local LOOSE_JAB: Path = {
+	{ at = 0.1, pose = { -0.58, -0.41, -1.04, 24, -91, -25, 0 } },
+	{ at = 0.2, pose = { -1.02, -0.66, -1.34, 18, -36, 4, 0.55 } },
+	{ at = 0.31, pose = { -1, -0.6, -1.34, 23, -38, 2, 0.5 } },
+	{ at = 0.54, pose = { -0.97, -0.62, -1.33, 21, -40, 1, 0.4 } },
+	{ at = 0.92, pose = LOOSE_REST },
+}
+local LOOSE_THRUST: Path = {
+	{ at = 0.08, pose = { -0.66, -0.5, -1.06, 14, -80, -12, 0.4 } },
+	{ at = 0.135, pose = { -0.72, -0.56, -1.06, 10, -78, -8, 0.65 } },
+	{ at = 0.205, pose = { -1.21, -0.66, -1.34, 26, -28, 5, 0.85 } },
+	{ at = 0.3, pose = { -1.16, -0.62, -1.33, 23, -31, 3, 1 } },
+	{ at = 0.54, pose = { -1.12, -0.64, -1.31, 22, -33, 3, 0.9 } },
+	{ at = 0.95, pose = LOOSE_REST },
+}
+local LOOSE_CUT: Path = {
+	{ at = 0.06, pose = { -0.66, -0.76, -1.02, 16, -63, 7, 0.3 } },
+	{ at = 0.14, pose = { -0.46, -0.54, -0.95, 15, -89, -17, 0.15 } },
+	{ at = 0.22, pose = { -0.47, -0.56, -0.96, 14, -88, -16, 0.2 } },
+	{ at = 0.34, pose = { -1.02, -0.66, -1.32, 18, -38, 3, 0.6 } },
+	{ at = 0.54, pose = { -0.98, -0.61, -1.34, 22, -39, 2, 0.45 } },
+	{ at = 0.95, pose = LOOSE_REST },
 }
 
--- Its heavy attack, a jab with both hands: drawn back to the chest, where the other hand closes round this one, then
--- driven straight in at the middle of the view, where it stays for a moment.
+-- Its heavy attack, an overhand jab with both hands: the knife is turned over in the fist, to point out past the little
+-- finger (a pose's seventh), and taken up to the left, where the other hand closes round this one; then both drive it down
+-- into the middle of the view, where it stays for a moment, and bring it back low on the left, where the other lets go.
 local HEAVY: Path = {
-	{ at = 0.09, pose = { 0.36, -0.58, -1.6, 38, 8, -85 } },
-	{ at = 0.19, pose = { 0.22, -0.42, -1.45, 22, 8, -118 } },
-	{ at = 0.25, pose = { 0.12, -0.46, -1.95, 17, 3, -118 } },
-	{ at = 0.295, pose = { 0.05, -0.5, -2.35, 14, 2, -118 } },
-	{ at = 0.38, pose = { 0.05, -0.5, -2.4, 14, 2, -118 } },
-	{ at = 0.56, pose = { 0.09, -0.5, -2.2, 17, 2, -114 } },
-	{ at = 0.8, pose = { 0.36, -0.58, -1.8, 42, 10, -60 } },
+	{ at = 0.08, pose = { -0.44, -0.34, -1.06, -2, 130, -217, 0.45 } },
+	{ at = 0.165, pose = { -1.24, -0.03, -1.47, -25, 115, -227, 1 } }, -- both hands up on the left
+	{ at = 0.235, pose = { -1.32, -0.02, -1.44, -27, 115, -229, 1 } },
+	{ at = 0.3, pose = { -0.66, -0.4, -2.02, -21, 127, -213, 1 } }, -- down into the middle
+	{ at = 0.345, pose = { -0.76, -0.45, -1.75, -21, 129, -215, 1 } },
+	{ at = 0.42, pose = { -0.74, -0.44, -1.79, -21, 129, -215, 1 } },
+	{ at = 0.58, pose = { -0.77, -0.47, -1.7, -22, 130, -216, 1 } },
+	{ at = 0.74, pose = { -0.86, -0.67, -1.3, -26, 136, -219, 1 } }, -- back, low on the left
+	{ at = 0.89, pose = { -0.3, -0.68, -1.1, 4, 120, -218, 0.45 } },
+	{ at = 1.02, pose = { 0.4, -0.68, -0.97, 18, 105, -221, 0 } },
+	{ at = 1.2, pose = FIST_REST },
+}
+-- And how other people see it: the same jab with the knife the usual way round.
+local HEAVY_SEEN: Path = {
+	{ at = 0.09, pose = { 0.29, -0.67, -1.5, 48, -1, -79 } },
+	{ at = 0.19, pose = { 0.24, -0.59, -1.3, 42, 2, -82 } },
+	{ at = 0.25, pose = { 0.11, -0.51, -1.77, 32, -1, -87 } },
+	{ at = 0.295, pose = { -0.04, -0.46, -2.2, 25, -9, -87 } },
+	{ at = 0.38, pose = { -0.09, -0.46, -2.26, 25, -12, -78 } },
+	{ at = 0.56, pose = { 0, -0.5, -2.12, 30, -7, -85 } },
+	{ at = 0.8, pose = { 0.34, -0.62, -1.73, 50, -5, -84 } },
+	{ at = 1.2, pose = REST },
+}
+
+-- The Skeleton: every swing goes from one side to the other, blade up, with the empty hand beside it, and after each the
+-- hand turns over, ready to go back the other way. The right button's goes all the way across.
+local SIDE_REST: Pose = { 0.66, -0.68, -1.3, 62, 80, 50 }
+local SIDE_LEFT: Path = { -- right to left
+	{ at = 0.1, pose = { 0.96, -0.08, -1.33, 127, 76, 49 } },
+	{ at = 0.143, pose = { 0.85, -0.05, -1.51, 121, 113, 88 } },
+	{ at = 0.183, pose = { 0.36, -0.35, -1.8, 141, 157, 108 } },
+	{ at = 0.218, pose = { -0.2, -0.69, -1.69, 161, 185, 107 } },
+	{ at = 0.258, pose = { -0.63, -0.89, -1.44, 174, 208, 107 } },
+	{ at = 0.315, pose = { -0.76, -0.93, -1.32, 176, 215, 104 } },
+	{ at = 0.44, pose = { -0.75, -0.87, -1.29, 160, 219, 117 } },
+	{ at = 0.62, pose = { -0.53, -0.85, -1.3, 133, 229, 159 } },
+	{ at = 0.82, pose = { 0.2, -0.82, -1.32, 119, 236, 190 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local SIDE_RIGHT: Path = { -- and left to right
+	{ at = 0.1, pose = { -0.54, -0.07, -1.21, 66, 100, 110 } },
+	{ at = 0.143, pose = { -0.4, -0.06, -1.55, 58, 63, 85 } },
+	{ at = 0.183, pose = { 0.16, -0.38, -1.91, 38, 39, 75 } },
+	{ at = 0.218, pose = { 0.71, -0.73, -1.88, 31, 34, 90 } },
+	{ at = 0.258, pose = { 1.16, -0.97, -1.64, 35, 27, 94 } },
+	{ at = 0.315, pose = { 1.27, -1.03, -1.6, 33, 23, 93 } },
+	{ at = 0.44, pose = { 1.19, -0.96, -1.55, 41, 32, 92 } },
+	{ at = 0.62, pose = { 1.06, -0.83, -1.42, 57, 39, 18 } },
+	{ at = 0.82, pose = { 0.88, -0.72, -1.37, 59, 56, 31 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local HIGH_LEFT: Path = { -- the same, starting higher up
+	{ at = 0.1, pose = { 0.71, -0.11, -1.35, 119, 75, 38 } },
+	{ at = 0.143, pose = { 0.64, -0.09, -1.57, 115, 122, 97 } },
+	{ at = 0.183, pose = { 0.34, -0.42, -1.81, 138, 162, 117 } },
+	{ at = 0.218, pose = { -0.04, -0.73, -1.71, 155, 184, 112 } },
+	{ at = 0.258, pose = { -0.32, -0.9, -1.46, 167, 203, 105 } },
+	{ at = 0.315, pose = { -0.45, -0.98, -1.35, 174, 206, 98 } },
+	{ at = 0.44, pose = { -0.4, -0.93, -1.31, 158, 212, 109 } },
+	{ at = 0.62, pose = { -0.19, -0.89, -1.32, 132, 223, 147 } },
+	{ at = 0.82, pose = { 0.36, -0.81, -1.33, 120, 236, 191 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local LOW_RIGHT: Path = { -- and lower down
+	{ at = 0.1, pose = { -0.68, -0.12, -1.2, 59, 108, 117 } },
+	{ at = 0.143, pose = { -0.49, -0.1, -1.55, 51, 70, 94 } },
+	{ at = 0.183, pose = { 0.18, -0.39, -1.9, 34, 39, 86 } },
+	{ at = 0.218, pose = { 0.88, -0.63, -1.9, 33, 30, 92 } },
+	{ at = 0.258, pose = { 1.26, -0.92, -1.66, 37, 23, 95 } },
+	{ at = 0.315, pose = { 1.43, -0.95, -1.59, 35, 19, 93 } },
+	{ at = 0.44, pose = { 1.39, -0.86, -1.51, 43, 29, 92 } },
+	{ at = 0.62, pose = { 1.13, -0.8, -1.45, 57, 42, 34 } },
+	{ at = 0.82, pose = { 0.9, -0.72, -1.39, 59, 55, 33 } },
+	{ at = 1, pose = SIDE_REST },
+}
+local SWEEP: Path = {
+	{ at = 0.12, pose = { 0.92, -0.32, -1.19, 96, 58, 43 } },
+	{ at = 0.2, pose = { 1.03, -0.09, -1.13, 124, 56, 24 } },
+	{ at = 0.25, pose = { 1.07, -0.05, -1.22, 136, 61, 33 } },
+	{ at = 0.292, pose = { 0.95, -0.03, -1.45, 124, 102, 78 } },
+	{ at = 0.328, pose = { 0.43, -0.35, -1.83, 143, 152, 105 } },
+	{ at = 0.364, pose = { -0.29, -0.67, -1.73, 163, 181, 108 } },
+	{ at = 0.405, pose = { -0.76, -0.89, -1.39, 175, 211, 109 } },
+	{ at = 0.465, pose = { -0.9, -0.97, -1.26, 177, 222, 105 } },
+	{ at = 0.6, pose = { -0.88, -0.91, -1.24, 162, 224, 119 } },
+	{ at = 0.8, pose = { -0.67, -0.87, -1.28, 136, 228, 156 } },
+	{ at = 1, pose = { 0.06, -0.84, -1.31, 121, 236, 184 } },
+	{ at = 1.2, pose = SIDE_REST },
+}
+-- The left hand gets out of the way when the knife comes over to its side.
+local SIDE_LOOSE: Pose = { -0.62, -0.6, -1.25, 36, -49, 67, 0.8 } -- a loose fist, thumb up
+local LOOSE_SIDE_L: Path = {
+	{ at = 0.08, pose = { -0.74, -0.74, -1.14, 39, -46, 64, 0.85 } },
+	{ at = 0.2, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
+	{ at = 0.66, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
+	{ at = 1.1, pose = SIDE_LOOSE },
+}
+local LOOSE_SIDE_R: Path = {
+	{ at = 0.1, pose = { -1.15, -1.15, -0.85, 34, -31, 70, 0.9 } },
+	{ at = 0.26, pose = { -0.82, -0.78, -1.08, 39, -46, 64, 0.9 } },
+	{ at = 0.54, pose = { -0.7, -0.68, -1.18, 37, -48, 67, 0.85 } },
+	{ at = 1, pose = SIDE_LOOSE },
+}
+local LOOSE_SWEEP: Path = {
+	{ at = 0.18, pose = { -0.58, -0.58, -1.24, 38, -49, 66, 0.9 } },
+	{ at = 0.26, pose = { -0.72, -0.72, -1.12, 39, -49, 64, 0.9 } },
+	{ at = 0.36, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
+	{ at = 0.95, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
+	{ at = 1.4, pose = SIDE_LOOSE },
+}
+-- And how other people see it.
+local SWEEP_SEEN: Path = {
+	{ at = 0.12, pose = { 0.95, -0.42, -1.6, 6, -90, -104 } },
+	{ at = 0.25, pose = { 1.04, -0.34, -1.5, 8, -96, -90 } },
+	{ at = 0.3, pose = { 0.74, -0.38, -1.9, 2, -78, -84 } },
+	{ at = 0.35, pose = { 0.1, -0.52, -2.16, -6, -54, -62 } },
+	{ at = 0.405, pose = { -0.5, -0.7, -1.92, -8, -32, -60 } },
+	{ at = 0.5, pose = { -0.64, -0.77, -1.7, -2, -25, -68 } },
+	{ at = 0.75, pose = { -0.58, -0.75, -1.65, 8, -24, -86 } },
 	{ at = 1.2, pose = REST },
 }
 
 KnifeSwing.Styles = {
+	Side = {
+		Rest = SIDE_REST,
+		Swings = { SIDE_LEFT, SIDE_RIGHT, HIGH_LEFT, LOW_RIGHT },
+		Low = 0.54,
+		Lean = Vector3.new(-0.4, 0.65, 1.1),
+		Marks = { "Slash" },
+		Strikes = { 0.2, 0.2, 0.2, 0.2 },
+		Loose = { Rest = SIDE_LOOSE, Swings = { LOOSE_SIDE_L, LOOSE_SIDE_R, LOOSE_SIDE_L, LOOSE_SIDE_R } },
+		Rigid = true,
+		Cut = {
+			ways = {
+				{ Vector3.new(1.37, 0.63, -2.15), Vector3.new(0.21, -0.24, -2.9), Vector3.new(-1.23, -1.03, -2.46) },
+				{ Vector3.new(-0.83, 0.59, -2.25), Vector3.new(0.12, -0.22, -2.9), Vector3.new(1.16, -0.73, -2.62) },
+				{ Vector3.new(1.04, 0.61, -2.24), Vector3.new(0.27, -0.26, -2.89), Vector3.new(-0.76, -0.96, -2.52) },
+				{ Vector3.new(-1.02, 0.48, -2.24), Vector3.new(0.28, -0.17, -2.92), Vector3.new(1.35, -0.64, -2.64) },
+			},
+			from = 0.13,
+			to = 0.27,
+			tip = 0.68,
+			times = { { 0.135, 0.262 } },
+		},
+	},
+	Sweep = {
+		Rest = SIDE_REST,
+		Swings = { SWEEP },
+		Low = 0.8,
+		Lean = Vector3.new(-0.6, 1.1, 1.8),
+		Marks = { "Slash" },
+		Loose = { Rest = SIDE_LOOSE, Swings = { LOOSE_SWEEP } },
+		Rigid = true,
+		Cut = {
+			ways = { { Vector3.new(1.53, 0.61, -2.09), Vector3.new(0.1, -0.35, -2.95), Vector3.new(-1.46, -1.07, -2.35) } },
+			from = 0.28,
+			to = 0.42,
+			tip = 0.68,
+			times = { { 0.285, 0.41 } },
+		},
+		Lands = 0.35,
+	},
 	Heavy = {
-		Rest = REST,
+		Rest = FIST_REST,
 		Swings = { HEAVY },
 		Low = 0.9,
 		Lean = Vector3.zero,
 		Marks = { "Stab" },
-		Carry = 0.42,
+		Loose = { Rest = LOOSE_REST, Swings = {} },
+		Rigid = true,
 		Cut = {
-			ways = { { Vector3.new(0.12, -0.5, -2.4), Vector3.new(0.05, -0.24, -3.7), Vector3.new(0, -0.08, -5) } },
-			from = 0.24,
-			to = 0.32,
+			ways = { { Vector3.new(-0.7, 0.4, -1.9), Vector3.new(-0.35, 0.18, -3.45), Vector3.new(0, -0.04, -5) } },
+			from = 0.22,
+			to = 0.31,
+			tip = 0.768,
+			times = { { 0.24, 0.305 } },
 		},
 		Lands = 0.3,
-		Both = { from = 0.03, on = 0.19, off = 0.62, back = 0.95 },
+		Both = { from = 0.03, on = 0.16, off = 0.68, back = 1.12 },
 	},
 	Wide = {
-		Rest = REST,
-		Swings = { WIDE_LEFT, WIDE_RIGHT },
-		Draw = DRAW,
+		Rest = FIST_REST,
+		Swings = { WIDE_JAB, WIDE_THRUST, WIDE_CUT },
+		Draw = FIST_DRAW,
 		Low = 0.54,
 		Lean = Vector3.zero,
-		Marks = { "Slash", "Slash" },
-		Carry = 0.5,
-		Tucks = true,
+		Marks = { "Stab", "Stab", "Slash" },
+		Strikes = { 0.17, 0.195, 0.18 },
+		Loose = { Rest = LOOSE_REST, Swings = { LOOSE_JAB, LOOSE_THRUST, LOOSE_CUT } },
 		Rigid = true,
 		Cut = {
 			ways = {
-				{ Vector3.new(2, 0.2, -2.2), Vector3.new(0.1, 0.1, -2.75), Vector3.new(-2, -0.9, -2.2) },
-				{ Vector3.new(-2, 0.2, -2.2), Vector3.new(-0.1, 0.1, -2.75), Vector3.new(2, -0.9, -2.2) },
+				{ Vector3.new(0.7, -0.7, -1.8), Vector3.new(0.35, -0.37, -3.4), Vector3.new(0, -0.04, -5) },
+				{ Vector3.new(-0.25, -0.6, -1.7), Vector3.new(-0.1, -0.28, -3.2), Vector3.new(0, -0.08, -5) },
+				{ Vector3.new(-2, -0.5, -1.2), Vector3.new(0, -0.35, -2.9), Vector3.new(2, -0.35, -2.4) },
 			},
 			from = 0.1,
-			to = 0.24,
+			to = 0.22,
+			tip = 0.768,
+			times = { { 0.125, 0.185 }, { 0.155, 0.21 }, { 0.115, 0.265 } },
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
@@ -335,6 +549,20 @@ KnifeSwing.Low = 0.54
 -- The style of that name, or the plain slashes.
 function KnifeSwing.style(name: any): Style
 	return KnifeSwing.Styles[name] or KnifeSwing.Styles.Slash
+end
+
+-- The two-handed jab on someone's body, which holds the knife the same way whichever swing it is: it ends as those do.
+local onBody = table.clone(KnifeSwing.Styles.Heavy)
+onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
+KnifeSwing.Styles.HeavySeen = onBody
+-- And the Skeleton's.
+onBody = table.clone(KnifeSwing.Styles.Sweep)
+onBody.Rest, onBody.Swings, onBody.Rigid = REST, { SWEEP_SEEN }, nil
+KnifeSwing.Styles.SweepSeen = onBody
+
+-- The name of the style a body swings in, for one that is swung in `style` in first person.
+function KnifeSwing.seen(style: string?): string?
+	return if style and KnifeSwing.Styles[style .. "Seen"] then style .. "Seen" else style
 end
 
 -- What the swing of a knife of that style is like, for what it does to a wall: "Slash", "Stab" or "Hook".
@@ -408,11 +636,92 @@ function KnifeSwing.swing(swinger: Swinger, name: string?)
 	swinger.swungAt = now
 	swinger.drawnAt = nil
 	swinger.startPose = swinger.pose
+	swinger.looseFrom = swinger.loose
 	swinger.turning = nil
 	swinger.held = nil
 end
 
--- Where the knife is now: a curve through the swing's places (Catmull-Rom), so it never stops on one. `again`: another
+-- A curve through places (Catmull-Rom): where it is `elapsed` seconds in, between the one before `index` and that one.
+-- `at` gives each place and when it is there. `flows`: it is already on its way as it begins.
+local function between(at: (number) -> (number, Pose), index: number, last: number, elapsed: number, flows: boolean?): Pose
+	local t1, from = at(index - 1)
+	local t2, to = at(index)
+	local span = t2 - t1
+	local x = (elapsed - t1) / span
+	local result = {}
+	for i = 1, math.max(#from, #to) do
+		local a, b = from[i] or 0, to[i] or 0
+		-- how fast it goes through each end; still at the very start and end
+		local v1, v2 = if index == 1 and flows then (b - a) / span else 0, 0
+		if index > 1 then
+			local t0, before = at(index - 2)
+			v1 = (b - (before[i] or 0)) / (t2 - t0)
+		end
+		if index < last then
+			local t3, after = at(index + 1)
+			v2 = ((after[i] or 0) - a) / (t3 - t1)
+		end
+		local x2, x3 = x * x, x * x * x
+		result[i] = (2 * x3 - 3 * x2 + 1) * a + (x3 - 2 * x2 + x) * span * v1 + (3 * x2 - 2 * x3) * b + (x3 - x2) * span * v2
+	end
+	return result
+end
+
+-- Which way a pose has it turned, the shortest turn from one to another (its axis, as long as the angle), and a turn by one.
+local function turned(pose: Pose): CFrame
+	return CFrame.fromEulerAnglesYXZ(math.rad(pose[4]), math.rad(pose[5]), math.rad(pose[6]))
+end
+local function toward(from: CFrame, to: CFrame): Vector3
+	local axis, angle = from:ToObjectSpace(to):ToAxisAngle()
+	return axis * angle
+end
+local function by(turn: Vector3): CFrame
+	local angle = turn.Magnitude
+	return if angle > 1e-4 then CFrame.fromAxisAngle(turn / angle, angle) else CFrame.identity
+end
+-- How fast it goes through a place, from how fast it comes and goes: not at all where it turns back.
+local function settled(coming: number, going: number): number
+	return if coming * going <= 0 then 0 else 2 * coming * going / (coming + going)
+end
+local function settledTurn(coming: Vector3, going: Vector3): Vector3
+	return Vector3.new(settled(coming.X, going.X), settled(coming.Y, going.Y), settled(coming.Z, going.Z))
+end
+
+-- The same as a hand does it, for a style whose hand turns with the knife (Rigid) and for the empty one: never past a
+-- place, at rest where it turns back, and turning as the arm and wrist do, straight from one to the next.
+local function carried(at: (number) -> (number, Pose), index: number, last: number, elapsed: number): Pose
+	local t1, from = at(index - 1)
+	local t2, to = at(index)
+	local t0, before, t3, after = 0, nil :: Pose?, 0, nil :: Pose?
+	if index > 1 then
+		t0, before = at(index - 2)
+	end
+	if index < last then
+		t3, after = at(index + 1)
+	end
+	local span = t2 - t1
+	local x = (elapsed - t1) / span
+	local x2, x3 = x * x, x * x * x
+	local a, b = turned(from), turned(to)
+	local speed = toward(a, b) / span
+	local first = if before then settledTurn(toward(turned(before), a) / (t1 - t0), speed) * span / 3 else Vector3.zero
+	local final = if after then settledTurn(speed, toward(b, turned(after)) / (t3 - t2)) * span / 3 else Vector3.zero
+	local middle = toward(a * by(first), b * by(-final))
+	local pitch, yaw, roll = (a * by(first * (1 - (1 - x) ^ 3)) * by(middle * (3 * x2 - 2 * x3)) * by(final * x3)):ToEulerAnglesYXZ()
+	local result = { 0, 0, 0, math.deg(pitch), math.deg(yaw), math.deg(roll) }
+	for i = 1, math.max(#from, #to) do
+		if i < 4 or i > 6 then
+			local p, q = from[i] or 0, to[i] or 0
+			local going = (q - p) / span
+			local v1 = if before then settled((p - (before[i] or 0)) / (t1 - t0), going) else 0
+			local v2 = if after then settled(going, ((after[i] or 0) - q) / (t3 - t2)) else 0
+			result[i] = (2 * x3 - 3 * x2 + 1) * p + (x3 - 2 * x2 + x) * span * v1 + (3 * x2 - 2 * x3) * q + (x3 - x2) * span * v2
+		end
+	end
+	return result
+end
+
+-- Where the knife is now: a curve through the swing's places, so it never stops on one. `again`: another
 -- swing is coming right after this one.
 function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	local drawing = swinger.drawnAt ~= nil and swinger.style.Draw or nil
@@ -442,26 +751,35 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	if index == last - 1 and swinger.turning == nil and not drawing then
 		swinger.turning = again -- the hand turns now, ready for the next swing
 	end
-	local t1, from = at(index - 1)
-	local t2, to = at(index)
-	local span = t2 - t1
-	local x = (elapsed - t1) / span
-	local result = {}
-	for i = 1, #rest do
-		-- how fast it goes through each end; still at the very start and end
-		local v1, v2 = if index == 1 and swinger.style.Flows then (to[i] - from[i]) / span else 0, 0
-		if index > 1 then
-			local t0, before = at(index - 2)
-			v1 = (to[i] - before[i]) / (t2 - t0)
-		end
-		if index < last then
-			local t3, after = at(index + 1)
-			v2 = (after[i] - from[i]) / (t3 - t1)
-		end
-		local x2, x3 = x * x, x * x * x
-		result[i] = (2 * x3 - 3 * x2 + 1) * from[i] + (x3 - 2 * x2 + x) * span * v1 + (3 * x2 - 2 * x3) * to[i] + (x3 - x2) * span * v2
-	end
+	local result = if swinger.style.Rigid then carried(at, index, last, elapsed) else between(at, index, last, elapsed, swinger.style.Flows)
 	swinger.pose = result
+	return result
+end
+
+-- Where a hand is `elapsed` seconds along places of its own, having begun at `start`.
+function KnifeSwing.along(path: Path, start: Pose, elapsed: number): Pose
+	if elapsed >= path[#path].at then
+		return path[#path].pose
+	end
+	local index = 1
+	while elapsed > path[index].at do
+		index += 1
+	end
+	return carried(function(key: number): (number, Pose)
+		if key < 1 then
+			return 0, start
+		end
+		return path[key].at, path[key].pose
+	end, index, #path, elapsed)
+end
+
+-- Where the empty left hand is now, for a style that has one (Loose): along its own places in the same way.
+function KnifeSwing.loose(swinger: Swinger): Pose
+	local loose = swinger.style.Loose :: { Rest: Pose, Swings: { Path } }
+	local path = loose.Swings[swinger.which]
+	local elapsed = os.clock() - swinger.swungAt - (swinger.held or 0)
+	local result = if path and elapsed < path[#path].at then KnifeSwing.along(path, swinger.looseFrom or loose.Rest, elapsed) else loose.Rest
+	swinger.loose = result
 	return result
 end
 
