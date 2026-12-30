@@ -68,3 +68,26 @@ def witness(m,f,k,h,ys,at=.62,r=.0125):      # the round holes to count by
     for q in (1,-1):
         for y in ys: m.add(lathe([(q*(h-.001),r),(q*(h+.002),r),(q*(h+.002),r-.0045),(q*(h-.001),r-.0045)],y,n=8,axis='w',at=f(y)+k*at))
 def well(f,k,h,y0,y1,a=.014,b=.010,wf=.55,c=.04): return magbody(lambda y:f(y)-a,k+a+b,h,[(y0,1),(y1,1)],wf,c+a*.4)      # the hole a magazine goes in
+def sec(H,x0,x1): return end(mir(H),x0,x1)      # a bar with half its cross-section (w,y) given from the bottom up
+def secs(*R): return loft([[(x,y,w) for w,y in mir(H)] for x,H in R])      # the same with a cross-section of its own at every x
+def band(P,h,wf,wb,c=.05):      # a curved magazine: pairs of (front point, back point) from below upward, flat sides, narrower front and back
+    R=[]
+    for f,b in P:
+        f,b=V(f),V(b); d=(b-f).normalized(); p,q=f+d*c,b-d*c; R.append([(*f,-wf),(*p,-h),(*q,-h),(*b,-wb),(*b,wb),(*q,h),(*p,h),(*f,wf)])
+    return loft(R)
+def groove(pts,q,w,d,r=.008):      # a tool that sinks a line of points into the side at w, d deep
+    T=[]
+    for a,b in zip(pts,pts[1:]):
+        a,b=V(a),V(b); u=(b-a).normalized()*r; n=V((-u.y,u.x)); P=[a-u+n,a-u-n,b+u-n,b+u+n]; T.append(side(P,min(q*(w-d),q*(w+.1)),max(q*(w-d),q*(w+.1))))
+    return T
+def speck(x,y,w): return box(x-.0004,x+.0004,y-.0004,y+.0004,w-.0004,w+.0004)      # holds the size of an old mesh's box where nothing can be seen
+def borrow(gun,name):      # a part another gun already has: built there, the rest of that gun thrown away
+    import importlib; objs,P=importlib.import_module(gun).build(); keep=[p for p in P if p.name==name][0]
+    for p in P:
+        if p is not keep: bpy.data.objects.remove(p.obj)
+    return keep
+def knob(ax,lo,hi,r,cx,o,n=10,d=.007):      # a turret's knob with a notched rim; ax 'y' standing (o = its w), 'w' sideways (o = its height)
+    P=[(cx+(r-(d if j%2 else 0))*math.cos(j*math.pi/n),o+(r-(d if j%2 else 0))*math.sin(j*math.pi/n)) for j in range(2*n)]
+    return loft([[(a,u,b) if ax=='y' else (a,b,u) for a,b in P] for u in (lo,hi)])
+def glass(g,ay,*R): [g.add(lathe([(x-.003,r-.004),(x,r),(x+.006,r)] if q<0 else [(x-.006,r),(x,r),(x+.003,r-.004)],ay,n=14)) for x,r,q in R]      # a scope's lenses: (x, radius, -1 front or 1 back)
+def mir2(U): return U+[(y,-w) for y,w in U[::-1]]      # a half cross-section (y,w), bottom up, closed on the other side

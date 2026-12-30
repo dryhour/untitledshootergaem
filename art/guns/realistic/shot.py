@@ -42,8 +42,8 @@ for v in views:
     if v=='left': look_from((0,0,20),(0,0,0),ortho=WIDE)
     elif v=='right': look_from((0,0,-20),(0,0,0),ortho=WIDE)
     elif v=='top': look_from((0,20,0),(0,0,0),ortho=WIDE)
-    elif v=='front34': q=WIDE/6.5*(1.3 if WIDE<3.1 else 1); look_from((-4.6*q,1.5*q,3.6*q),(-.25*q,-.05,0),fov=48); h=max(h,.5)
-    elif v=='rear34': q=WIDE/6.5*(1.55 if WIDE<3.1 else 1); look_from((4.4*q,1.7*q,-3.8*q),(.2*q,-.05-.05*(WIDE<3.1),0),fov=48); h=max(h,.5+.08*(WIDE<3.1))
+    elif v=='front34': q=WIDE/6.5*(1.3 if WIDE<3.1 else 1.12); look_from((-4.6*q,1.5*q,3.6*q),(-.25*q,-.05,0),fov=48); h=max(h,.5)
+    elif v=='rear34': q=WIDE/6.5*(1.55 if WIDE<3.1 else 1.2); look_from((4.4*q,1.7*q,-3.8*q),(.2*q,-.05-.05*(WIDE<3.1),0),fov=48); h=max(h,.5+.08*(WIDE<3.1))
     elif v=='under': look_from((-2.5,-3.2,3),(.4,-.1,0),fov=48); h=.5
     elif v=='first': look_from((2.62,1.42,1.28),(-9,1.0,.2),fov=70); h=.5625
     elif v.startswith('near:'): x,y,s,d=[float(q) for q in v[5:].split(',')]; look_from((x-.35*d,y+.45*d,s*d),(x,y,0),fov=45); h=.6

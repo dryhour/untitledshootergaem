@@ -23,5 +23,11 @@
 "kastet":{"Things":["Gun Bright Steel","9fa1ac"],"Body":["Gun Steel","1b2a35"],"Grip":["Gun Wood","694028"]},
 "pbx45":{"Magazine":["Gun Steel","1b2a35"],"Slide":["Gun Steel","1b2a35"],"Trigger":["Gun Steel","1b2a35"],"Constant":["Gun Steel","1b2a35"],"Hammer":["Gun Steel","1b2a35"],"Part":["Gun Polymer","bc9b5d"]},
 "geist":{"Constant":["Gun Steel","111111"],"Part":["Gun Polymer","5b5d69"],"Slide":["Gun Steel","1b2a35"],"Magazine":["Gun Steel","1b2a35"]},
-"cgs":{"Constant":["Gun Bright Steel","f8f8f8"],"Barrel":["Gun Bright Steel","f8f8f8"],"Covers":["Gun Grip","1b2a35"],"Part":["Gun Bright Steel","f8f8f8"],"Slide":["Gun Bright Steel","cacbd1"],"Magazine":["Gun Steel","635f62"]}
+"cgs":{"Constant":["Gun Bright Steel","f8f8f8"],"Barrel":["Gun Bright Steel","f8f8f8"],"Covers":["Gun Grip","1b2a35"],"Part":["Gun Bright Steel","f8f8f8"],"Slide":["Gun Bright Steel","cacbd1"],"Magazine":["Gun Steel","635f62"]},
+"kpfd":{"Handle":["Gun Steel","636363"],"Bolt":["Gun Bright Steel","a3a2a5"],"Magazine":["Gun Steel","636363"],"Cover":["Gun Steel","5b5d69"],"Wood":["Gun Wood","6c584b"],"Part":["Gun Steel","636363"],"Trigger and Switch":["Gun Steel","5b5d69"]},
+"fal":{"Constant":["Gun Steel","1b2a35"],"Wood":["Gun Wood","694028"],"Part":["Gun Steel","1b2a35"],"Magazine":["Gun Steel","1b2a35"],"Bolt":["Gun Bright Steel","cdcdcd"],"Charging Handle":["Gun Bright Steel","cdcdcd"]},
+"lk160":{"Constant":["Gun Steel","1b2a35"],"Iron":["Gun Steel","1b2a35"],"Part":["Gun Bright Steel","a3a2a5"],"Release Rig":["Gun Steel","1b2a35"],"Barrel":["Gun Steel","1b2a35"],"Bolt":["Gun Steel","1b2a35"],"30rd 5.56x45 NATO STD Magazine":["Gun Steel","1b2a35"]},
+"m82":{"Lens":["","80bbdb"],"ScopePart":["Gun Scope","1b2a35"],"Bolt":["Gun Steel","1b2a35"],"Grip":["Gun Grip","1b2a35"],"Part":["Gun Steel","5b5d69"],"Magazine":["Gun Steel","1b2a35"],"Barrel":["Gun Steel","1b2a35"],"Constant":["Gun Steel","1b2a35"]},
+"inception":{"Lens":["","f8f8f8"],"Part":["Gun Scope","1b2a35"],"Bolt":["Gun Bright Steel","a3a2a5"],"Handguard":["Gun Steel","1b2a35"],"Barrel":["Gun Bright Steel","a3a2a5"],"Carry":["Gun Steel","1b2a35"],"Rails":["Gun Steel","1b2a35"],"Magazine":["Gun Bright Steel","a3a2a5"],"Stock":["Gun Steel","1b2a35"],"Body":["Gun Steel","1b2a35"]},
+"ballista":{"Shroud":["Gun Steel","1b2a35"],"Rails":["Gun Polymer","bc9b5d"],"Bolt":["Gun Steel","1b2a35"],"Barrel":["Gun Steel","1b2a35"],"Receiver":["Gun Polymer","a0844f"],"Stocl":["Gun Polymer","a0844f"],"Magazine":["Gun Steel","1b2a35"],"Grip":["Gun Steel","1b2a35"]}
 }

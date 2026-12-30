@@ -42,7 +42,7 @@ def cut(o,*tools,op='DIFFERENCE'):
     bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=.0004); bmesh.ops.dissolve_limit(bm,angle_limit=math.radians(.6),verts=bm.verts,edges=bm.edges); bm.to_mesh(o.data); bm.free(); return o
 def bev(o,width,angle=32,seg=1):
     m=o.modifiers.new('b','BEVEL'); m.width=width; m.segments=seg; m.limit_method='ANGLE'; m.angle_limit=math.radians(angle); m.use_clamp_overlap=True; bpy.context.view_layer.update(); return apply(o)
-TILE=2.19; SPOT=(.58,.58); FACE=(.42,.19)      # studs one wrap picture covers; where a wrap's face is in its picture (from the left, from below); where on the gun it goes (x, y)
+FLAT=.93; TILE=2.19; SPOT=(.58,.58); FACE=(.42,.19)      # studs one wrap picture covers; where a wrap's face is in its picture (from the left, from below); where on the gun it goes (x, y)
 def unwrap(B):
     """UVs in studs of the whole gun, so that a picture runs on from one part to the next. A face that looks sideways is mapped straight from the side (left: u = x, right: u = -x, so pictures read
     the right way round on both; v = up). Every other face is folded out from its neighbour round the edge they share, nearest side first, which neither stretches nor squeezes it: seams end up along the
@@ -51,7 +51,7 @@ def unwrap(B):
     uv=B.loops.layers.uv.new('UVMap'); B.faces.ensure_lookup_table(); at={}; H=[]; c=[f.calc_center_median() for f in B.faces]
     def flat(f):
         n=f.normal
-        if abs(n.y)>.93: return {v:V((v.co.x if n.y<0 else 2*FACE[0]-v.co.x,v.co.z)) for v in f.verts}
+        if abs(n.y)>FLAT: return {v:V((v.co.x if n.y<0 else 2*FACE[0]-v.co.x,v.co.z)) for v in f.verts}
         a=max(range(3),key=lambda i:abs(n[i]))
         return {v:V((v.co.x,v.co.y if n.z>0 else -v.co.y)) if a==2 else V((v.co.y if n.x>0 else -v.co.y,v.co.z)) if a==0 else V((v.co.x if n.y<0 else 2*FACE[0]-v.co.x,v.co.z)) for v in f.verts}
     def push(f,d):
@@ -68,7 +68,7 @@ def unwrap(B):
             E/=ln; t=(r.co-p.co).dot(E); h=((r.co-p.co)-E*t).length; U=(Q-P).normalized(); at[g.index]={p:P,q:Q,r:P+U*t+V((-U.y,U.x))*h}; push(g,d)
     B.edges.ensure_lookup_table(); B.faces.index_update(); B.edges.index_update()
     for f in B.faces:
-        if abs(f.normal.y)>.93: at[f.index]=flat(f)
+        if abs(f.normal.y)>FLAT: at[f.index]=flat(f)
     for f in B.faces:
         if f.index in at: push(f,0)
     grow()
