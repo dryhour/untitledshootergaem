@@ -314,14 +314,15 @@ local HandGrips: { [string]: { [string]: { number } } } = {
 	-- the knives (KnifeConfig.Skins), by hand: in the fist with the thumb across; the T-dagger's bar across the palm and
 	-- its blade between the middle and the ring finger; the karambit's ring round the index finger
 	--   Tight = in a swing; Loose = half let go; Turned = showing its other side; Splayed, Palm and Cup = thrown and caught
-	Default = { -- a closed fist, which the knife is never moved in
-		Right = pose({ 67, 56, 29 }, { 77, 53, 31 }, { 77, 49, 27, 1 }, { 81, 23, 10 }, { 14, 14, 40, 12 }),
-		Tight = pose({ 69, 58, 31 }, { 79, 55, 33 }, { 79, 51, 29, 1 }, { 83, 25, 12 }, { 14, 15, 42, 12 }),
-		Loose = pose({ 52, 44, 24, 2 }, { 62, 44, 26 }, { 64, 42, 24, -1 }, { 68, 24, 12, -3 }, { 6, 10, 30, 12 }),
-		Turned = pose({ 62, 52, 28 }, { 74, 51, 30 }, { 75, 48, 27, 1 }, { 80, 23, 10 }, { 12, 13, 38, 12 }),
+	Default = { -- a closed fist, all four fingers round the handle and the thumb along it; the knife is never moved in it
+		Right = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
+		Tight = pose({ 13, 31, 41, 1 }, { 44, 73, 42, -2 }, { 69, 54, 33, -1 }, { 91, 55, 33, 0 }, { 16, 1, -17, -7 }),
+		Loose = pose({ 7, 19, 24, 5 }, { 23, 43, 25, 0 }, { 37, 33, 20, -3 }, { 49, 34, 21, -5 }, { -3, -7, -12, 0 }),
+		Left = pose({ 4, 14, 10, 4 }, { 14, 20, 14, 0 }, { 22, 26, 16, -2 }, { 28, 30, 18, -6 }, { -4, 4, 10, 4 }), -- the empty one
 		Splayed = pose({ 0, 5, 3, 9 }, { -2, 6, 4, 2 }, { -2, 8, 5, -5 }, { -3, 9, 6, -12 }, { -26, -16, -6, 8 }),
 		Palm = pose({ 6, 10, 8, 5 }, { 8, 12, 8, 1 }, { 10, 14, 10, -3 }, { 12, 16, 10, -9 }, { -16, -4, 4, 10 }),
-		Cup = pose({ 26, 26, 16, 4 }, { 32, 30, 18, 1 }, { 36, 32, 18, -2 }, { 40, 28, 14, -5 }, { -18, -6, 6, 10 }),
+		Catch = pose({ -26, 0, 0, 9 }, { -26, 0, 0, 2 }, { -26, 0, 0, -5 }, { -26, 0, 0, -12 }, { -26, -16, -6, 8 }),
+		Cup = pose({ 8, 21, 26, 4 }, { 26, 46, 27, 0 }, { 41, 36, 22, -3 }, { 53, 37, 22, -5 }, { -1, -6, -13, -1 }),
 	},
 	Skeleton = { Right = pose({ 44, 62, 42, 2 }, { 55, 71, 46 }, { 57, 74, 48 }, { 62, 84, 54 }, { 12, 27, 27 }, V(0.1, -0.015, -0.03)) },
 	["T-Dagger"] = { Right = pose({ 64, 80, 56, 4 }, { 62, 78, 56, 7 }, { 62, 78, 56, -7 }, { 66, 82, 56, -5 }, { 12, 26, 28 }, V(0.05, -0.1, -0.03)) },

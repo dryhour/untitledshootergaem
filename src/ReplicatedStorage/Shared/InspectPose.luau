@@ -68,39 +68,39 @@ InspectPose.Looks = {
 		},
 	},
 	-- knives, by their name in KnifeConfig
-	-- one side; thrown up end over end and caught by the handle; the other side
+	-- raised, turned to its back, then flat on the open hand; thrown up end over end and caught from above
 	Default = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.4, pose = { -0.32, 0.09, 0.08, 49, -52, -51 } },
-			{ at = 1, pose = { -0.34, 0.11, 0.08, 52, -53, -50 } },
-			{ at = 1.22, pose = { -0.36, -0.11, 0.01, 36, -27, -19 } }, -- dips, to throw it
-			{ at = 1.36, pose = { -0.36, 0.13, 0, 10, 7, 7 } },
-			{ at = 1.7, pose = { -0.35, 0.07, 0, 8, 9, 9 } },
-			{ at = 2.02, pose = { -0.36, 0.08, 0, 10, 10, 11 } },
-			{ at = 2.14, pose = { -0.34, 0, 0.05, 6, 19, 16 } }, -- gives as it lands
-			{ at = 2.55, pose = { -0.35, 0.04, -0.17, 104, -50, 38 } }, -- the arm turned over
-			{ at = 3.2, pose = { -0.39, 0.06, -0.16, 99, -50, 36 } },
-			{ at = 3.7, pose = STILL },
+			{ at = 0.32, pose = { 0.12, 0.22, -0.05, 3, -1, 0 } }, -- its side
+			{ at = 0.68, pose = { 0.12, 0.23, -0.05, 3, 1, -4 } },
+			{ at = 0.98, pose = { 0.07, 0.11, -0.11, 24, 3, -47 } }, -- its back
+			{ at = 1.3, pose = { -0.09, 0.19, -0.04, 17, -130, 80 } }, -- lying in the open hand
+			{ at = 1.62, pose = { -0.09, 0.19, -0.04, 17, -130, 80 } },
+			{ at = 1.76, pose = { -0.1, 0.11, -0.03, 13, -131, 88 } }, -- dips, to throw it
+			{ at = 1.9, pose = { -0.08, 0.25, -0.09, 20, -131, 78 } },
+			{ at = 2.15, pose = { -0.08, 0.05, 0.01, 9, -105, 111 } }, -- the hand turns over under it
+			{ at = 2.4, pose = { 0.07, 0.24, -0.12, -14, 6, 18 } }, -- and takes it from above
+			{ at = 2.5, pose = { 0.06, 0.2, -0.12, -14, 5, 15 } },
+			{ at = 2.78, pose = { 0.05, 0.04, -0.07, 32, 8, -85 } }, -- the blade up, the other side
+			{ at = 3.12, pose = { 0.04, 0.05, -0.07, 32, 9, -88 } },
+			{ at = 3.55, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.36, time = 0.66, turns = 1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.75 },
+			{ at = 1.9, time = 0.5, turns = 1, axis = FLAT, pivot = Vector3.new(-0.14, 0, 0), height = 0.62 },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 0.5, "Loose", true },
-			{ 0.95, "Loose" },
-			{ 1.2, "grip", true },
-			{ 1.31, "grip" },
-			{ 1.43, "Splayed" }, -- off it goes
-			{ 1.75, "Palm" },
-			{ 1.93, "Cup" },
-			{ 2.06, "grip" }, -- caught
-			{ 2.5, "grip" },
-			{ 2.8, "Loose", true },
-			{ 3.2, "Loose" },
-			{ 3.55, "grip", true },
+			{ 1.1, "grip" },
+			{ 1.32, "Palm", true },
+			{ 1.9, "Palm" },
+			{ 2, "Splayed" },
+			{ 2.2, "Splayed" },
+			{ 2.3, "Catch" },
+			{ 2.39, "Catch" },
+			{ 2.45, "Cup" },
+			{ 2.52, "grip" },
 		},
 	},
 	-- twice round the finger, by the big hole; one side, then the other; and once round the other way
