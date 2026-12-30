@@ -213,9 +213,10 @@ local _, RIGHT_HAND = place(KnifeSwing.Rest)
 -- the index finger in its ring ("Hook"), or one handle between the thumb and the first fingers while the other swings
 -- round ("Pinch").
 local HOOK_INDEX = { 66, 62, 38 } -- how that one bends round the ring of a knife held in the fist (KnifeConfig: Hook)
-local HOOK_AT = Vector3.new(0.014, -0.158, -0.136) -- and where its ring is then, from where the hand holds it, on a hand of the usual size
+local HOOK_AT = Vector3.new(-0.122, -0.253, -0.149) -- and where its ring is then, from where the hand holds it, on a hand of the usual size
 local HAND_SCALE = 1.15 -- how big the arms are drawn (ViewmodelController's ITEM_ARMS)
 local GRIP_IN = 0.42 -- of the time taking a knife out takes: the fingers are round it
+local OPENS, OPEN_BY = 0.56, 0.77 -- (one that hangs on the finger by a hole: they open for its handle to come into, and close on it)
 local LET_GO, CATCH = 0.62, 0.9 -- of the time one takes to spin out: they start closing again, and have it
 local SQUEEZE = 0.16 -- seconds into a swing the fist is tightest
 local own: { [string]: HandPose.Pose }? = nil
@@ -502,6 +503,11 @@ local function fingersNow(spinning: number?): HandPose.Pose?
 		return nil
 	end
 	if spinning and spinning < 1 then -- it flies round the finger, and the others take it back
+		if hand.Caught and spinning < OPEN_BY then
+			return HandPose.lerp(hand.Hook, hand.Caught, (spinning - OPENS) / (OPEN_BY - OPENS))
+		elseif hand.Caught then
+			return HandPose.roll(hand.Caught, hand.grip, (spinning - OPEN_BY) / (1 - OPEN_BY))
+		end
 		return HandPose.roll(hand.Hook, hand.grip, (spinning - LET_GO) / (CATCH - LET_GO))
 	end
 	local now = os.clock()
@@ -577,7 +583,7 @@ local function update(dt: number)
 		local since = (os.clock() - drawnAt) / KnifeSwing.DrawTime
 		if since < 1 then
 			spinning = since
-			hooked = 1 - math.clamp((since - LET_GO) / (CATCH - LET_GO), 0, 1)
+			hooked = 1 - math.clamp((since - OPEN_BY) / (CATCH - OPEN_BY), 0, 1)
 			hooked *= hooked * (3 - 2 * hooked)
 		end
 		local whipAt = inspector.look.WhipAt
