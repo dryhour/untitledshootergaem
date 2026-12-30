@@ -96,9 +96,9 @@ local function build(look: Model, character: Model): Item?
 		vm = grenade and grenade.vm
 	elseif kind == "Knife" then
 		local held = KnifeController.Held
-		vm = ViewmodelController:buildItem(look :: any, handle, held.Scale, held.Right, nil, character)
+		vm = ViewmodelController:buildItem(look :: any, handle, held.Scale, held.Right, held.LeftOf(look), character)
 		local skin = KnifeConfig.skin(look:GetAttribute(KnifeConfig.SkinAttribute))
-		swinger = KnifeSwing.new(skin.Style)
+		swinger = KnifeSwing.new(held.SwingOf(skin))
 		if not skin.Spin then
 			KnifeSwing.draw(swinger)
 		end
@@ -180,7 +180,9 @@ local function draw(now: Item, character: Model, root: BasePart, dt: number, clo
 	local lowered, moved = now.motion:step(dt, root, 0)
 	if now.swinger then
 		local held = KnifeController.Held
-		local knife, hand = held.Place(KnifeSwing.step(now.swinger, false), now.swinger.style)
+		local pose = KnifeSwing.step(now.swinger, false)
+		local knife, hand = held.Place(pose, now.swinger.style)
+		held.Arms(now.vm, now.swinger, pose, knife)
 		local grip = now.vm.body:FindFirstChild("RightGrip")
 		if grip then
 			grip.CFrame = hand

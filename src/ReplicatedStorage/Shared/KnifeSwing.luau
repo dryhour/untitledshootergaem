@@ -31,6 +31,10 @@ export type Style = {
 	Turn: CFrame?, -- the knife, from where a pose puts the plain knife; none: just where the pose has it
 	Hold: CFrame?, -- the hand on the knife, in the knife's space, for a style whose poses are the fist's
 	Marks: { string }?, -- what each swing leaves on a wall (EffectsController.slash), if not what the style is called
+	OneWay: boolean?, -- all its swings go the same way across, right to left
+	Flows: boolean?, -- a swing right after another goes on from Rest without stopping there
+	Carry: number?, -- the arm goes with the knife: how much of the way the shoulder does. With an empty left hand beside it
+	Cut: { places: { number }, from: number, to: number }?, -- its cut in the air (KnifeArc): past which places, and when
 }
 
 local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
@@ -218,7 +222,47 @@ local BUTTERFLY_DRAW: Draw = {
 	},
 }
 
+-- The plain knife in first person (KnifeConfig: Swing), a wide cut the whole arm makes: lifted high on the right, down
+-- through where you aim, folded low on the left, and back up along the bottom to where it is held. The second one is
+-- flatter. The hand turns over with the arm: the wrist hardly bends.
+local WIDE_CUT: Path = {
+	{ at = 0.045, pose = { 0.92, -0.23, -1.66, 67, -4, -45 } }, -- gathered
+	{ at = 0.095, pose = { 1.42, 0.23, -1.66, 73, 30, 10 } }, -- lifted
+	{ at = 0.137, pose = { 1.27, 0.23, -1.8, 39, 68, 80 } },
+	{ at = 0.17, pose = { 0.7, -0.11, -2, 8, 68, 105 } }, -- its tip on the crosshair
+	{ at = 0.215, pose = { -0.05, -0.51, -2, -3, 80, 115 } },
+	{ at = 0.275, pose = { -0.5, -0.76, -1.8, -6, 86, 115 } }, -- folded
+	{ at = 0.375, pose = { -0.09, -0.95, -1.76, 5, 65, 110 } }, -- and back, low
+	{ at = 0.47, pose = { 0.36, -0.81, -1.78, 44, 48, 15 } },
+	{ at = 0.55, pose = REST }, -- as the next swing can begin (Config.Interval)
+	{ at = 0.75, pose = REST },
+}
+local WIDE_FLAT: Path = {
+	{ at = 0.045, pose = { 0.99, -0.35, -1.64, 59, -12, -65 } },
+	{ at = 0.095, pose = { 1.53, 0.02, -1.64, 68, 4, -25 } },
+	{ at = 0.137, pose = { 1.31, 0.03, -1.8, 35, 50, 55 } },
+	{ at = 0.17, pose = { 0.7, -0.11, -2, 8, 68, 95 } },
+	{ at = 0.215, pose = { -0.15, -0.37, -2, 3, 80, 110 } },
+	{ at = 0.275, pose = { -0.63, -0.61, -1.8, 2, 86, 110 } },
+	{ at = 0.375, pose = { -0.18, -0.92, -1.76, 10, 67, 100 } },
+	{ at = 0.47, pose = { 0.31, -0.81, -1.78, 44, 49, 15 } },
+	{ at = 0.55, pose = REST },
+	{ at = 0.75, pose = REST },
+}
+
 KnifeSwing.Styles = {
+	Wide = {
+		Rest = REST,
+		Swings = { WIDE_CUT, WIDE_FLAT },
+		Draw = DRAW,
+		Low = 0.54,
+		Lean = Vector3.zero,
+		Marks = { "Hook", "Slash" },
+		OneWay = true,
+		Flows = true,
+		Carry = 0.3,
+		Cut = { places = { 2, 4, 6 }, from = 0.11, to = 0.23 },
+	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
 	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
 	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
@@ -307,9 +351,12 @@ end
 -- Starts a swing, from wherever the knife is.
 function KnifeSwing.swing(swinger: Swinger)
 	local now = os.clock()
+	if swinger.style.Flows then
+		KnifeSwing.step(swinger, true) -- where it has got to since the last frame, not to stand still for this one
+	end
 	-- one soon after the last is the next of the style's swings, in turn; otherwise the first again
 	swinger.which = if now - swinger.swungAt < COMBO then swinger.which % #swinger.style.Swings + 1 else 1
-	swinger.backhand = swinger.which % 2 == 0
+	swinger.backhand = swinger.which % 2 == 0 and not swinger.style.OneWay
 	swinger.swungAt = now
 	swinger.drawnAt = nil
 	swinger.startPose = swinger.pose
@@ -335,7 +382,7 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 		if index < 1 then
 			return 0, swinger.startPose
 		end
-		if index == last - 1 and swinger.turning then
+		if index == last - 1 and swinger.turning and not swinger.style.Flows then
 			return path[index].at, swings[swinger.which % #swings + 1][1].pose
 		end
 		return path[index].at, path[index].pose
@@ -354,7 +401,7 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	local result = {}
 	for i = 1, #rest do
 		-- how fast it goes through each end; still at the very start and end
-		local v1, v2 = 0, 0
+		local v1, v2 = if index == 1 and swinger.style.Flows then (to[i] - from[i]) / span else 0, 0
 		if index > 1 then
 			local t0, before = at(index - 2)
 			v1 = (to[i] - before[i]) / (t2 - t0)

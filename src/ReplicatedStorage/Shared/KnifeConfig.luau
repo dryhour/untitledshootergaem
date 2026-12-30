@@ -4,6 +4,7 @@ local KnifeConfig = {
 	--   Model = which one in Assets.Models.Knives, with its blade along -X
 	--   Turn = degrees it is turned about the blade to stand on its edge, as the first does (edge down, flat to the side)
 	--   Style = how it is swung (Shared/KnifeSwing)
+	--   Swing = and how in first person, if not like that
 	--   Spin = turns it makes in the hand as it is taken out (below 0: the other way round)
 	--   Size = how much bigger or smaller than the others it is made
 	--   Pivot = where it spins about: the middle of the hole its finger goes through, studs from the middle of the handle
@@ -12,7 +13,7 @@ local KnifeConfig = {
 	--   Folds = the pins it folds about, studs from the middle of the handle part, as Pivot: Blade, the blade's on the handle
 	--     that stays in the hand, and Bite, the other handle's on the blade. Parts = which mesh each of those two is
 	Skins = {
-		{ Name = "Default", Model = "Default", Style = "Slash" },
+		{ Name = "Default", Model = "Default", Style = "Slash", Swing = "Wide" },
 		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
 		{ Name = "T-Dagger", Model = "TDagger", Turn = 90, Style = "Stab", Size = 1.3 },
 		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.214, -0.169, 0) },

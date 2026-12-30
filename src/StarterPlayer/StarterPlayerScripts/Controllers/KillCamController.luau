@@ -439,7 +439,8 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 	local function newItem(tool: Instance): any
 		local knife = tool:GetAttribute("Knife") == true
 		local held: any = if knife then KnifeController.Held else GrenadeController:heldAs(tool)
-		local vm = ViewmodelController:buildItem(tool :: Tool, tool:FindFirstChild("Handle") :: BasePart, held.Scale, held.Right, held.Left, body)
+		local left = if knife then held.LeftOf(tool) else held.Left
+		local vm = ViewmodelController:buildItem(tool :: Tool, tool:FindFirstChild("Handle") :: BasePart, held.Scale, held.Right, left, body)
 		if vm and held.Grips then
 			vm.grips = held.Grips
 		end
@@ -447,7 +448,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			and {
 				vm = vm,
 				item = held,
-				swinger = if knife then KnifeSwing.new(KnifeConfig.skin(tool:GetAttribute(KnifeConfig.SkinAttribute)).Style) else nil,
+				swinger = if knife then KnifeSwing.new(held.SwingOf(KnifeConfig.skin(tool:GetAttribute(KnifeConfig.SkinAttribute)))) else nil,
 				motion = ViewmodelMotion.new(GunConfig.Base.Springs),
 			}
 	end
@@ -557,7 +558,9 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 			local lowered, moved = now.motion:step(dt, mover, 0)
 			GunHud:watchScope(false)
 			if now.swinger then
-				local knife, hand = now.item.Place(KnifeSwing.step(now.swinger, false), now.swinger.style)
+				local pose = KnifeSwing.step(now.swinger, false)
+				local knife, hand = now.item.Place(pose, now.swinger.style)
+				now.item.Arms(now.vm, now.swinger, pose, knife)
 				local grip = now.vm.body:FindFirstChild("RightGrip")
 				if grip then
 					grip.CFrame = hand

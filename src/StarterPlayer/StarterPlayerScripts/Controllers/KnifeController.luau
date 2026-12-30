@@ -55,9 +55,74 @@ local function restWrist(style: KnifeSwing.Style): Vector3
 	return rest:VectorToObjectSpace((ELBOW - rest.Position).Unit)
 end
 
+-- How far the shoulder has gone along with the knife, for a style that is swung with the whole arm (Carry).
+local function carried(pose: KnifeSwing.Pose, style: KnifeSwing.Style): Vector3
+	local rest = style.Rest
+	return Vector3.new(pose[1] - rest[1], pose[2] - rest[2], pose[3] - rest[3]) * (style.Carry or 0)
+end
+
+-- The empty left hand of such a style: hanging loose at the lower left, out of the blade's way (camera space).
+local LOOSE_AT = Vector3.new(-1.548, -0.893, -1.62)
+local LOOSE_WAY = Vector3.new(0.42, 0.34, -0.84) -- the way its fingers point
+local LOOSE_THUMB = Vector3.new(1, -0.25, 0.2)
+local LOOSE_SHOULDER = Vector3.new(-1.25, -1.55, 0.75)
+local LOOSE_FINGERS: HandPose.Pose = { 12, 16, 10, 2, 18, 22, 14, 0, 23, 27, 16, 0, 27, 30, 18, -3, 0, 8, 10, 0, 0, 0, 0 }
+local LOOSE_GIVE, LOOSE_BACK = Vector3.new(-0.16, -0.2, 0.18), Vector3.new(-0.25, -0.1, 0) -- it gives way to a swing by this
+local LOOSE_TIME = 0.55
+local LOOSE_DOWN, LOOSE_UP = 0.9, 0.45 -- studs it is down, out of sight, and seconds it takes to come up or go
+
+-- Where that hand is. `down`: 0 there, 1 out of sight.
+local function looseHand(swinging: KnifeSwing.Swinger, down: number): CFrame
+	local now = os.clock()
+	local x = math.clamp((now - swinging.swungAt - 0.03) / LOOSE_TIME, 0, 1)
+	local give = math.sin(math.pi * x ^ 0.85) ^ 2
+	if swinging.drawnAt then
+		down = math.max(down, 1 - (now - swinging.drawnAt) / LOOSE_UP)
+	end
+	down = down * down * (3 - 2 * down)
+	local way = (LOOSE_WAY + LOOSE_BACK * give).Unit
+	local thumb = (LOOSE_THUMB - way * LOOSE_THUMB:Dot(way)).Unit
+	return CFrame.fromMatrix(LOOSE_AT + LOOSE_GIVE * give - Vector3.yAxis * LOOSE_DOWN * down, way:Cross(thumb), -way, -thumb)
+end
+
+-- The arms of such a style, before the knife is put where it goes: the right shoulder with it, and the empty hand.
+-- `pose`: the swing's. `away`: the empty hand is to go out of sight.
+local function arms(shown: any, swinging: KnifeSwing.Swinger, pose: KnifeSwing.Pose, knife: CFrame, away: boolean?)
+	local style = swinging.style
+	if not style.Carry then
+		return
+	end
+	for _, arm in shown.arms do
+		if arm.side == "Right" then
+			arm.from = arm.from or arm.shoulder
+			arm.shoulder = arm.from + carried(pose, style)
+		else
+			local now = os.clock()
+			local down, step = shown.looseDown or 0, (now - (shown.looseAt or now)) / LOOSE_UP
+			shown.looseDown, shown.looseAt = math.clamp(if away then down + step else down - step, 0, 1), now
+			arm.shoulder = LOOSE_SHOULDER
+			shown.left = knife:Inverse() * looseHand(swinging, shown.looseDown)
+			if shown.grips and shown.grips.Left ~= LOOSE_FINGERS then
+				shown.grips = table.clone(shown.grips)
+				shown.grips.Left = LOOSE_FINGERS
+			end
+		end
+	end
+end
+
+-- The style a knife is swung in in first person (KnifeConfig), and what buildItem needs for its left arm.
+local function swingOf(chosen: any): string
+	return chosen.Swing or chosen.Style
+end
+local function leftOf(tool: Instance): CFrame?
+	local style = KnifeSwing.style(swingOf(Config.skin(tool:GetAttribute(Config.SkinAttribute))))
+	return if style.Carry then CFrame.identity else nil
+end
+
 -- Where a pose has the knife in camera space, and the hand on it. The hand keeps its hold on the handle; only the wrist
 -- gives a little, half the way to where the forearm is. `style` is the knife's (the plain slashes' without it).
-local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, CFrame)
+-- `swung`: the pose of the swing alone, if there is more on top of it.
+local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?, swung: KnifeSwing.Pose?): (CFrame, CFrame)
 	local chosen = style or KnifeSwing.Styles.Slash
 	local knife = KnifeSwing.blade(pose, chosen)
 	if chosen.Hold then -- the fist's pose: the hand fixed on it, drawn HELD_SCALE times the size
@@ -67,7 +132,7 @@ local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, 
 	if not grip.wrist then
 		grip.wrist = restWrist(chosen)
 	end
-	local forearm = knife:VectorToObjectSpace((ELBOW - knife.Position).Unit)
+	local forearm = knife:VectorToObjectSpace((ELBOW + carried(swung or pose, chosen) - knife.Position).Unit)
 	return knife, ViewmodelController.gripPose(grip.handle, (grip.wrist :: Vector3) + forearm, grip.thumb)
 end
 local _, RIGHT_HAND = place(KnifeSwing.Rest)
@@ -153,7 +218,8 @@ local stopUntil = -math.huge -- the blade hangs in them until then
 local KnifeController = { networker = nil :: any }
 
 -- How it is held, for the kill cam: `Place` gives the knife and the hand on it for a KnifeSwing pose.
-KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, Forward = FORWARD }
+-- `Arms` then does the rest of the arms, `LeftOf` is the left hand to build it with, and `SwingOf` how it is swung.
+KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, Forward = FORWARD, Arms = arms, LeftOf = leftOf, SwingOf = swingOf }
 
 local function refreshInput()
 	context.Enabled = held ~= nil and not MouseController.free
@@ -181,9 +247,9 @@ local function takeOut(tool: Tool)
 	if not handle or not tool:WaitForChild("Blade", 5) or held ~= tool then
 		return
 	end
-	viewmodel = ViewmodelController:buildItem(tool, handle, HELD_SCALE, RIGHT_HAND)
+	viewmodel = ViewmodelController:buildItem(tool, handle, HELD_SCALE, RIGHT_HAND, leftOf(tool))
 	skin = Config.skin(tool:GetAttribute(Config.SkinAttribute))
-	swinger = KnifeSwing.new(skin.Style)
+	swinger = KnifeSwing.new(swingOf(skin))
 	inspector = InspectPose.new(skin.Name)
 	drawer = InspectPose.draw(skin.Name)
 	own = gripsOf(skin)
@@ -229,12 +295,12 @@ local function swing()
 	KnifeController.networker:fire("swing", camera.CFrame.Position, camera.CFrame.LookVector)
 	Audio.play("KnifeSwing", camera.CFrame.Position)
 	Audio.play("KnifeEdge", camera.CFrame.Position)
-	KnifeArc.play(skin.Style, swinger.which, function()
+	KnifeArc.play(swingOf(skin), swinger.which, function()
 		return if viewmodel and not ReplayLog.active then camera.CFrame else nil
 	end, onScreen)
 	CharacterPose.swingKnife(player.Character, skin.Style)
 	-- what it leaves on a wall, where we are looking as it lands
-	local style, backhand, character = KnifeSwing.mark(skin.Style, swinger.which), swinger.backhand, player.Character
+	local style, backhand, character = KnifeSwing.mark(swingOf(skin), swinger.which), swinger.backhand, player.Character
 	task.delay(LANDS[style] or LANDS.Slash, function()
 		if held and character and character.Parent then
 			EffectsController:slash(camera.CFrame.Position, camera.CFrame.LookVector, style, backhand, character)
@@ -265,6 +331,9 @@ end
 function KnifeController.struck(_self, id: number, style: any, ref: any, position: Vector3, normal: Vector3, direction: Vector3, deep: boolean)
 	local name = if type(style) == "string" then style else "Slash"
 	local mine = id == player.UserId
+	if mine and name == skin.Style then
+		name = swingOf(skin)
+	end
 	local which, swungAt = if mine then swinger.which else 1, swinger.swungAt
 	-- as the blade gets there: the server can be quicker than the arm
 	local lands = LANDS[KnifeSwing.mark(name, which)] or LANDS.Slash
@@ -348,7 +417,8 @@ local function update(dt: number)
 	if os.clock() < stopUntil then
 		swinger.held = (swinger.held or 0) + dt
 	end
-	local pose = KnifeSwing.step(swinger, wanted)
+	local swung = KnifeSwing.step(swinger, wanted)
+	local pose = swung
 	lean(os.clock() - swinger.swungAt)
 	if wanted then
 		InspectPose.stop(inspector)
@@ -365,7 +435,7 @@ local function update(dt: number)
 			pose[i] += offset[i]
 		end
 	end
-	local knife, hand = place(pose, swinger.style)
+	local knife, hand = place(pose, swinger.style, swung)
 	local grip = viewmodel.body:FindFirstChild("RightGrip")
 	local spinning: number? = nil
 	local hooked = InspectPose.hooked(inspector)
@@ -414,6 +484,7 @@ local function update(dt: number)
 	if grip then
 		grip.CFrame = hand
 	end
+	arms(viewmodel, swinger, swung, knife, offset ~= nil)
 	-- the sway is about the way the blade points, as it is for guns
 	ViewmodelController:pivotTo(viewmodel, camera.CFrame * knife * FORWARD:Inverse() * lowered * moved * FORWARD)
 end

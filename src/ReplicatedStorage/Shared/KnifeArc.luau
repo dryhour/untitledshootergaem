@@ -7,6 +7,7 @@ local KnifeSwing = require(script.Parent:WaitForChild("KnifeSwing"))
 
 local TIP = 0.72 -- studs from the hand to the tip of a blade, about
 local PAST = 0.75 -- and how far past it the crescent goes
+local CLOSE = 0.25 -- for a style that says where its cut is (Cut)
 local TAIL = 0.09 -- seconds its end is behind its head
 local FADE = 0.13 -- seconds it takes to go, once it is all there
 local KEYS = 10 -- places along each ribbon with their own see-throughness, besides its start
@@ -183,6 +184,10 @@ local function shape(name: string, which: number): ({ Vector3 }, number, number,
 	if KnifeSwing.mark(name, which) == "Stab" then -- in over the fist, to the middle of the view
 		local from, to = tip(1, 0) + Vector3.new(0.1, 0.5, 0), Vector3.new(0, -0.08, -5)
 		return { from, (from + to) / 2 + Vector3.new(0.05, 0.1, 0), to }, path[1].at, path[2].at + 0.03, true
+	end
+	local cut = style.Cut
+	if cut then
+		return { tip(cut.places[1], CLOSE), tip(cut.places[2], CLOSE), tip(cut.places[3], CLOSE) }, cut.from, cut.to, false
 	end
 	return { tip(1, PAST), tip(3, PAST), tip(5, PAST) }, path[1].at, path[4].at, false
 end
