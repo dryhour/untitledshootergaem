@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents")) :: any
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
 local Keybinds = require(Shared:WaitForChild("Keybinds")) :: any
+local CreditText = require(script.Parent.Parent:WaitForChild("CreditText"))
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local ItemIcon = require(script.Parent.Parent.ItemIcon)
@@ -75,7 +76,7 @@ local function gunCard(parent: Frame)
 		set = function(info: any, color: Color3)
 			gun.set(info.Gun)
 			kind.Text, name.Text = string.upper(info.Kind), string.upper(Weapons.short(info.Gun))
-			price.Text = if info.Price then Kit.comma(info.Price) else "FREE"
+			CreditText.put(price, if info.Price then `${Kit.comma(info.Price)}` else "FREE")
 			price.TextColor3 = if info.Price then Parts.White else Kit.Good
 			bar.BackgroundColor3, wash.BackgroundColor3 = color, color
 		end,
@@ -113,7 +114,7 @@ local function itemRow(parent: Frame)
 			wash.BackgroundColor3 = color
 			key.Text, slot.Text, name.Text = AgentPanel.key(kind), kind[2], string.upper(item.Name)
 			text.Text = if about then about.Text else ""
-			price.Text = Kit.comma(item.Price)
+			CreditText.put(price, `${Kit.comma(item.Price)}`)
 			uses.Text = if AgentWords.Recharges[item.Item] then "RECHARGES" else "ONE USE"
 		end,
 		fit = function(width: number, high: number, small: boolean)
