@@ -213,42 +213,71 @@ local RING_GRIP = Vector3.new(0, -0.073, -0.012) -- the middle of the handle in 
 -- The karambit in the fist (in the fist's space): toward the ring is toward the thumb, its spine toward the wrist.
 local HOOK_IN_FIST = CFrame.fromMatrix(RING_GRIP, -Vector3.zAxis, Vector3.yAxis)
 
--- The combat knife: heavy. Hacked down from over the shoulder to the left hip, ripped back up the same way, then run
--- straight in and twisted.
-local COMBAT_REST: Pose = { 0.6, -0.6, -1.75, 64, 28, -10 }
+-- The combat knife: heavy. Its slashes go from off one side of the view to off the other, round in front of us with the arm:
+-- hacked down from high on the right to the lower left with the palm up, ripped back up the same way with the back of the
+-- hand up, then level across.
+local COMBAT_REST: Pose = { 0.71, -0.72, -1.4, 146, -78, -14 }
 local HACK: Path = {
-	{ at = 0.11, pose = { 0.9, -0.2, -1.5, 78, -30, -40 } },
-	{ at = 0.165, pose = { 0.6, -0.3, -1.9, 52, -34, -46 } },
-	{ at = 0.21, pose = { 0.12, -0.45, -2.1, 26, -20, -52 } },
-	{ at = 0.27, pose = { -0.32, -0.62, -1.9, 4, 30, -50 } },
-	{ at = 0.37, pose = { -0.45, -0.7, -1.72, 2, 52, -42 } },
-	{ at = 0.54, pose = { -0.4, -0.72, -1.68, 10, 52, -34 } },
-	{ at = 0.88, pose = COMBAT_REST },
+	{ at = 0.11, pose = { 1.32, 0.45, -1.04, 149, 55, 31 } },
+	{ at = 0.15, pose = { 1.11, 0.23, -1.31, 150, 75, 43 } },
+	{ at = 0.183, pose = { 0.48, -0.22, -1.44, 151, 116, 58 } },
+	{ at = 0.217, pose = { -0.5, -0.66, -1.36, 153, 164, 90 } },
+	{ at = 0.262, pose = { -1.87, -1.06, -1.12, 171, 211, 116 } },
+	{ at = 0.315, pose = { -1.72, -1.05, -1.15, 169, 203, 118 } },
+	{ at = 0.41, pose = { -1.44, -0.98, -1.16, 161, 194, 123 } },
+	{ at = 0.55, pose = { -0.47, -0.93, -1.12, 95, 222, 181 } },
+	{ at = 0.72, pose = { 0.28, -0.86, -1.24, 47, 130, 144 } },
+	{ at = 0.95, pose = COMBAT_REST },
 }
 local RIP: Path = {
-	{ at = 0.1, pose = { -0.45, -0.7, -1.6, 4, 66, 110 } },
-	{ at = 0.155, pose = { -0.15, -0.58, -1.98, 10, 56, 122 } },
-	{ at = 0.2, pose = { 0.32, -0.42, -2.12, 26, 36, 130 } },
-	{ at = 0.26, pose = { 0.78, -0.26, -1.9, 50, 0, 122 } },
-	{ at = 0.36, pose = { 0.92, -0.2, -1.72, 58, -18, 104 } },
-	{ at = 0.54, pose = { 0.86, -0.3, -1.68, 54, -6, 70 } },
-	{ at = 0.9, pose = COMBAT_REST },
+	{ at = 0.12, pose = { -1.26, -1.2, -1.23, 184, -50, -48 } },
+	{ at = 0.155, pose = { -0.69, -1.05, -1.67, 187, -74, -47 } },
+	{ at = 0.19, pose = { 0.44, -0.65, -2.03, 177, -99, -32 } },
+	{ at = 0.222, pose = { 1.6, -0.26, -2, 166, -142, -28 } },
+	{ at = 0.258, pose = { 2.54, 0.04, -1.61, 164, -184, -36 } },
+	{ at = 0.31, pose = { 2.37, 0, -1.64, 166, -175, -35 } },
+	{ at = 0.4, pose = { 2.15, -0.12, -1.68, 158, -153, -27 } },
+	{ at = 0.56, pose = { 1.32, -0.52, -1.56, 151, -103, -18 } },
+	{ at = 0.95, pose = COMBAT_REST },
 }
-local THRUST: Path = {
-	{ at = 0.08, pose = { 0.72, -0.62, -1.35, 14, 18, -16 } },
-	{ at = 0.145, pose = { 0.18, -0.5, -2.55, 16, 18, -66 } },
-	{ at = 0.24, pose = { 0.18, -0.51, -2.5, 17, 19, -104 } }, -- twisted
-	{ at = 0.4, pose = { 0.42, -0.57, -1.9, 26, 24, -44 } },
-	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 42, 30, -20 } },
-	{ at = 0.82, pose = COMBAT_REST },
+local SWEEP: Path = {
+	{ at = 0.11, pose = { 1.63, -0.39, -0.93, 158, 62, 33 } },
+	{ at = 0.15, pose = { 1.3, -0.39, -1.25, 155, 87, 44 } },
+	{ at = 0.183, pose = { 0.51, -0.38, -1.42, 155, 124, 58 } },
+	{ at = 0.217, pose = { -0.54, -0.34, -1.37, 155, 164, 88 } },
+	{ at = 0.262, pose = { -1.88, -0.34, -1.11, 161, 209, 108 } },
+	{ at = 0.315, pose = { -1.75, -0.37, -1.14, 161, 202, 108 } },
+	{ at = 0.41, pose = { -1.46, -0.46, -1.15, 155, 191, 113 } },
+	{ at = 0.55, pose = { -0.47, -0.83, -1.12, 93, 214, 172 } },
+	{ at = 0.72, pose = { 0.28, -0.86, -1.24, 47, 130, 144 } },
+	{ at = 0.95, pose = COMBAT_REST },
 }
--- Taken out: from a sheath across the chest, pointing down; it is tossed over into the hand (InspectPose.Draws).
+-- Its heavy attack: drawn back to the hip, driven into the middle with the palm up, turned over in it, and torn out to the
+-- right.
+local GUT: Path = {
+	{ at = 0.085, pose = { 0.85, -0.76, -1.15, 120, -62, -46 } },
+	{ at = 0.165, pose = { 1.13, -0.66, -0.91, 71, 7, -38 } },
+	{ at = 0.225, pose = { 1.18, -0.67, -0.85, 70, 3, -46 } },
+	{ at = 0.262, pose = { 0.79, -0.54, -1.6, 54, 15, -35 } },
+	{ at = 0.3, pose = { 0.17, -0.57, -2.38, 39, 14, -28 } },
+	{ at = 0.33, pose = { 0.26, -0.65, -2.4, 45, 24, -1 } },
+	{ at = 0.385, pose = { 0.57, -0.45, -2.49, 30, 45, 123 } },
+	{ at = 0.43, pose = { 1.39, -0.34, -2.2, 16, 38, 143 } },
+	{ at = 0.475, pose = { 2.54, -0.18, -1.66, 24, -9, 138 } },
+	{ at = 0.53, pose = { 2.35, -0.21, -1.72, 27, 8, 143 } },
+	{ at = 0.64, pose = { 1.87, -0.34, -1.66, 29, 44, 154 } },
+	{ at = 0.84, pose = { 1.05, -0.62, -1.5, 29, 88, 162 } },
+	{ at = 1.1, pose = COMBAT_REST },
+}
+-- Taken out: up from the hip, tossed over off the open hand on the way (InspectPose.Draws).
 local COMBAT_DRAW: Draw = {
-	From = { 0.05, -1.45, -1.25, -60, 60, -20 },
+	From = { 0.83, -1.63, -0.89, 122, -77, -71 },
 	Path = {
-		{ at = 0.17, pose = { 0.3, -0.62, -1.62, -34, 62, -16 } },
-		{ at = 0.28, pose = { 0.46, -0.5, -1.75, 24, 50, -14 } },
-		{ at = 0.5, pose = { 0.56, -0.66, -1.75, 40, 38, -14 } }, -- gives as it lands
+		{ at = 0.12, pose = { 0.68, -0.87, -1.15, 81, -29, -67 } },
+		{ at = 0.2, pose = { 0.62, -0.52, -1.32, 60, -40, -89 } },
+		{ at = 0.32, pose = { 0.64, -0.57, -1.25, 66, -41, -88 } },
+		{ at = 0.47, pose = { 0.63, -0.63, -1.21, 81, -25, -65 } },
+		{ at = 0.53, pose = { 0.63, -0.73, -1.2, 100, -60, -85 } }, -- gives as it lands
 		{ at = DRAW_TIME, pose = COMBAT_REST },
 	},
 }
@@ -650,13 +679,45 @@ KnifeSwing.Styles = {
 		},
 		Lands = 0.3,
 	},
-	Combat = {
+	Hack = {
 		Rest = COMBAT_REST,
-		Swings = { HACK, RIP, THRUST },
+		Swings = { HACK, RIP, SWEEP },
 		Draw = COMBAT_DRAW,
 		Low = 0.54,
 		Lean = Vector3.new(-0.8, 0.7, 1.2),
-		Marks = { "Hook", "Hook", "Stab" },
+		Marks = { "Hook", "Hook", "Slash" },
+		Strikes = { 0.18, 0.19, 0.18 },
+		Rigid = true,
+		Follows = true,
+		Cut = {
+			ways = {
+				{ Vector3.new(1.98, 0.89, -0.69), Vector3.new(0.73, 0.07, -1.95), Vector3.new(-2.32, -0.92, -1.9) },
+				{ Vector3.new(-1.92, -1.28, -0.81), Vector3.new(-0.05, -0.42, -2.34), Vector3.new(2.57, 0.28, -2.49) },
+				{ Vector3.new(2.35, -0.04, -0.62), Vector3.new(0.69, 0.03, -2.02), Vector3.new(-2.29, -0.04, -1.87) },
+			},
+			from = 0.12,
+			to = 0.27,
+			tip = 0.914,
+			times = { { 0.12, 0.27 }, { 0.13, 0.27 }, { 0.12, 0.27 } },
+		},
+	},
+	Gut = {
+		Rest = COMBAT_REST,
+		Swings = { GUT },
+		Low = 0.8,
+		Lean = Vector3.new(-1.2, 0, 0),
+		Marks = { "Stab" },
+		Rigid = true,
+		Follows = true,
+		Cut = {
+			ways = { { Vector3.new(0.7, -0.5, -1.8), Vector3.new(0.3, -0.25, -3.4), Vector3.new(0, -0.04, -5) } },
+			from = 0.235,
+			to = 0.31,
+			tip = 0.914,
+			times = { { 0.235, 0.48 } },
+		},
+		Lands = 0.3,
+		Thrust = { from = 0.02, on = 0.16, off = 0.44, back = 0.82 },
 	},
 	Butterfly = {
 		Rest = BUTTERFLY_REST,
@@ -686,6 +747,25 @@ KnifeSwing.Styles.HeavySeen = onBody
 onBody = table.clone(KnifeSwing.Styles.Jab)
 onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
 KnifeSwing.Styles.JabSeen = onBody
+-- The combat knife's: the same swings, but from where a body holds it, and straight back there once they have been.
+local ON_BODY: Pose = { 0.6, -0.6, -1.75, 64, 28, -10 }
+local function fromBody(style: Style, been: { number }): Style
+	local seen = table.clone(style)
+	seen.Rest, seen.Swings = ON_BODY, {}
+	for which, path in style.Swings do
+		local own: Path = {}
+		for _, key in path do
+			if key.at < been[which] then
+				table.insert(own, key)
+			end
+		end
+		table.insert(own, { at = path[#path].at, pose = ON_BODY })
+		seen.Swings[which] = own
+	end
+	return seen
+end
+KnifeSwing.Styles.Combat = fromBody(KnifeSwing.Styles.Hack, { 0.6, 0.5, 0.6 })
+KnifeSwing.Styles.GutSeen = fromBody(KnifeSwing.Styles.Gut, { 0.6 })
 
 -- The name of the style a body swings in, for one that is swung in `style` in first person.
 function KnifeSwing.seen(style: string?): string?

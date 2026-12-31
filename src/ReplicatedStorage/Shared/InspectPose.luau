@@ -352,46 +352,41 @@ InspectPose.Looks = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.42, pose = { -0.34, 0.24, 0.08, -32, 44, 8 } },
-			{ at = 1.05, pose = { -0.36, 0.27, 0.08, -36, 52, 2 } },
-			{ at = 1.22, pose = { -0.34, 0.06, 0.04, -26, 34, 8 } }, -- dips, to throw it
-			{ at = 1.34, pose = { -0.34, 0.2, 0, -22, 32, 8 } },
-			{ at = 1.66, pose = { -0.34, 0.1, 0.02, -28, 34, 8 } }, -- gives as it lands
-			{ at = 1.98, pose = { -0.24, 0.34, 0, 52, 6, 8 } }, -- the fist turned up, so it points down and out
-			{ at = 2.27, pose = { -0.1, 0.4, 0.04, 60, -14, 12 } },
-			{ at = 2.44, pose = { -0.72, 0.2, -0.2, 44, 44, 18 } }, -- the cut
-			{ at = 2.68, pose = { -0.7, 0.16, -0.16, 40, 46, 16 } },
-			{ at = 2.98, pose = { -0.38, 0.06, 0.04, -28, 36, 8 } },
-			{ at = 3.1, pose = { -0.38, 0.2, 0, -22, 34, 8 } },
-			{ at = 3.54, pose = { -0.38, 0.04, 0.04, -30, 36, 8 } },
-			{ at = 3.95, pose = { -0.4, 0.25, 0.1, -34, -92, 8 } },
-			{ at = 4.55, pose = { -0.42, 0.27, 0.1, -39, -100, 14 } },
+			{ at = 0.2, pose = { -0.3, 0.18, 0.08, -42, 59, -7 } },
+			{ at = 0.42, pose = { -0.34, 0.42, -0.02, -87, 55, -59 } },
+			{ at = 1.05, pose = { -0.36, 0.5, -0.02, -98, 59, -63 } },
+			{ at = 1.22, pose = { -0.35, 0.2, -0.02, -81, 68, -54 } }, -- dips, to throw it
+			{ at = 1.34, pose = { -0.41, 0.42, -0.12, -91, 40, -71 } },
+			{ at = 1.66, pose = { -0.4, 0.24, -0.08, -88, 95, -23 } }, -- gives as it lands
+			{ at = 1.98, pose = { -0.37, 0.35, -0.12, -48, 27, -61 } }, -- the fist turned up, so it points down and out
+			{ at = 2.27, pose = { -0.02, 0.42, 0, -35, 70, -13 } },
+			{ at = 2.44, pose = { -1.26, 0.39, -0.22, -96, 79, -11 } }, -- the cut
+			{ at = 2.66, pose = { -1.23, 0.33, -0.2, -89, 80, -11 } },
+			{ at = 2.98, pose = { -0.42, 0.16, -0.04, -83, 97, -22 } },
+			{ at = 3.1, pose = { -0.43, 0.36, -0.12, -94, 62, -57 } },
+			{ at = 3.52, pose = { -0.41, 0.2, -0.1, -78, 79, -33 } },
+			{ at = 3.76, pose = { -0.48, 0.14, -0.12, -31, 17, -40 } },
+			{ at = 4.02, pose = { -0.38, 0.18, -0.23, 5, 0, -7 } }, -- its other side
+			{ at = 4.55, pose = { -0.39, 0.22, -0.24, 13, -1, 0 } },
 			{ at = 5.05, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.34, time = 0.3, turns = 0.5, axis = FLAT, pivot = Vector3.zero, height = 0.3 },
-			{ at = 3.1, time = 0.42, turns = 1.5, axis = FLAT, pivot = Vector3.zero, height = 0.5 },
+			{ at = 1.34, time = 0.3, turns = 0.5, axis = FLAT, pivot = Vector3.zero, height = 0.42 },
+			{ at = 3.1, time = 0.42, turns = -1.5, axis = FLAT, pivot = Vector3.zero, height = 0.6 },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 0.5, "Loose", true },
-			{ 1, "Loose" },
-			{ 1.2, "grip", true },
-			{ 1.3, "grip" },
-			{ 1.4, "Splayed" },
-			{ 1.54, "Cup" },
-			{ 1.68, "grip" }, -- caught
-			{ 2.25, "Tight" },
-			{ 2.7, "Tight" },
-			{ 2.95, "grip" },
-			{ 3.05, "grip" },
-			{ 3.17, "Splayed" },
-			{ 3.42, "Cup" },
-			{ 3.56, "grip" },
-			{ 3.95, "grip" },
-			{ 4.2, "Loose", true },
-			{ 4.55, "Loose" },
-			{ 4.9, "grip", true },
+			{ 1.23, "grip" },
+			{ 1.34, "Open", true }, -- it lies on the open hand
+			{ 1.4, "Open" },
+			{ 1.56, "ReverseOpen" },
+			{ 1.68, "Reverse" }, -- caught
+			{ 2.99, "Reverse" },
+			{ 3.1, "ReverseOpen", true },
+			{ 3.2, "ReverseOpen" },
+			{ 3.4, "Open" },
+			{ 3.46, "Open" },
+			{ 3.57, "grip" },
 		},
 		Sounds = {
 			{ at = 2.28, name = "KnifeSpin", volume = 1.5, speed = 0.8 }, -- the cut
@@ -481,18 +476,18 @@ InspectPose.Looks = {
 -- What some knives do in the hand while they are taken out, on top of the way the hand goes (KnifeSwing's Draw). Their
 -- Path only says how long that is: until it can be swung.
 InspectPose.Draws = {
-	-- tossed over, from pointing down
+	-- tossed over off the open hand on its way up
 	Combat = {
 		Path = { { at = 0, pose = STILL }, { at = 0.65, pose = STILL } },
 		Tricks = {
-			{ at = 0.22, time = 0.25, turns = 1, axis = FLAT, pivot = Vector3.zero, height = 0.3 },
+			{ at = 0.2, time = 0.26, turns = 1, axis = FLAT, pivot = Vector3.zero, height = 0.45 },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 0.19, "grip" },
-			{ 0.28, "Splayed" },
-			{ 0.39, "Cup" },
-			{ 0.48, "grip" },
+			{ 0.12, "grip" },
+			{ 0.21, "Open", true },
+			{ 0.4, "Open" },
+			{ 0.49, "grip" },
 		},
 	},
 	-- the blade whipped out, and the other handle after it
