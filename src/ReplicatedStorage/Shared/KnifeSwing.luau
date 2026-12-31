@@ -22,6 +22,8 @@ export type Swinger = {
 	held: number?, -- seconds this swing has hung in what it hit (KnifeController)
 	loose: Pose?, -- where the empty hand is now (Style's Loose), and where it was as this swing began
 	looseFrom: Pose?,
+	late: number?, -- seconds into it before the last one's flip is over (Style's Flips); nil if that was, and that flip itself
+	flip: any?, -- (InspectPose.flip)
 }
 type Path = { { at: number, pose: Pose } }
 type Draw = { From: Pose, Path: Path }
@@ -51,6 +53,9 @@ export type Style = {
 	Strikes: { number }?, -- seconds into each swing that the blade gets there, for its mark on a wall, if not as usual (KnifeController)
 	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
 	-- until `off`, and back in its own place at `back`
+	Flips: { string }?, -- what the knife does in the hand on the way back from each swing (InspectPose.Flips), in first person
+	Waits: number?, -- a swing that has a flip of its own in it from the start: if the last one's isn't over yet, the knife is
+	-- first brought back to Rest, and has made up for that by this many seconds in
 	Thrust: { from: number, on: number, off: number, back: number }?, -- and the right hand slides round on the handle, to
 	-- hold it as one does to stab, its thumb behind the blade (HandGrips: Thrust), at such moments
 }
@@ -281,45 +286,89 @@ local COMBAT_DRAW: Draw = {
 	},
 }
 
--- The butterfly knife: light and quick, all in the wrist. Flicked up across from the low right, back down the same way,
--- then a jab with the palm down.
-local BUTTERFLY_REST: Pose = { 0.6, -0.6, -1.75, 54, 30, -16 }
-local FLICK: Path = {
-	{ at = 0.09, pose = { 0.92, -0.72, -1.55, 0, -70, -112 } },
-	{ at = 0.145, pose = { 0.6, -0.58, -1.95, 8, -62, -122 } },
-	{ at = 0.19, pose = { 0.1, -0.44, -2.1, 20, -40, -128 } },
-	{ at = 0.25, pose = { -0.36, -0.34, -1.9, 34, -4, -122 } },
-	{ at = 0.35, pose = { -0.46, -0.32, -1.72, 40, 14, -108 } },
-	{ at = 0.54, pose = { -0.42, -0.4, -1.68, 40, 20, -90 } },
-	{ at = 0.88, pose = BUTTERFLY_REST },
+-- The butterfly knife: in a closed fist while it cuts, and flipped in the hand on the way back from every swing and as it is
+-- taken out (InspectPose: Flips and Draws, which these places were worked out with: where the knife is while the fingers
+-- have it, for the arm to go as an arm does). Three cuts from one side of the view to the other: level, right to left;
+-- back again with the back of the hand up; and down from high on the right to low on the left.
+local FLIP_REST: Pose = { 0.63, -0.52, -1.09, 65, 36, -30 }
+local FLIP_CUT: Path = {
+	{ at = 0.1, pose = { 1.32, -0.71, -0.84, 9, -57, -133 } },
+	{ at = 0.145, pose = { 1.1, -0.62, -1.1, 37, -41, -115 } },
+	{ at = 0.18, pose = { 0.46, -0.52, -1.3, 62, -13, -78 } },
+	{ at = 0.215, pose = { -0.31, -0.45, -1.19, 58, 57, -6 } },
+	{ at = 0.262, pose = { -0.9, -0.51, -0.93, 43, 99, 52 } },
+	{ at = 0.315, pose = { -0.94, -0.45, -0.87, 38, 92, 24 } },
+	{ at = 0.38, pose = { -0.64, -0.27, -0.9, 41, 92, -5 } },
+	{ at = 0.455, pose = { -0.36, -0.19, -1.08, 57, 90, -2 } },
+	{ at = 0.54, pose = { 0.11, -0.25, -1.01, 61, 90, 0 } },
+	{ at = 0.665, pose = { 0.53, -0.51, -1.09, 68, 54, -17 } },
+	{ at = 0.77, pose = { 0.6, -0.52, -1.09, 66, 41, -26 } },
+	{ at = 0.9, pose = FLIP_REST },
 }
-local FLICK_BACK: Path = {
-	{ at = 0.09, pose = { -0.45, -0.26, -1.55, 44, 50, 62 } },
-	{ at = 0.145, pose = { -0.15, -0.34, -1.95, 34, 54, 60 } },
-	{ at = 0.19, pose = { 0.3, -0.46, -2.1, 20, 44, 58 } },
-	{ at = 0.25, pose = { 0.72, -0.58, -1.9, 6, 10, 52 } },
-	{ at = 0.35, pose = { 0.85, -0.66, -1.72, 8, -14, 44 } },
-	{ at = 0.54, pose = { 0.82, -0.66, -1.68, 20, -6, 24 } },
-	{ at = 0.88, pose = BUTTERFLY_REST },
+local FLIP_BACK: Path = {
+	{ at = 0.045, pose = { 0.04, -0.62, -1.02, 62, 116, 94 } },
+	{ at = 0.075, pose = { -0.47, -0.65, -1.04, 38, 115, 131 } },
+	{ at = 0.105, pose = { -0.83, -0.62, -1.04, 25, 95, 143 } },
+	{ at = 0.145, pose = { -0.53, -0.61, -1.35, 36, 86, 151 } },
+	{ at = 0.18, pose = { 0.02, -0.6, -1.48, 59, 88, 132 } },
+	{ at = 0.215, pose = { 0.7, -0.53, -1.22, 101, 141, 131 } },
+	{ at = 0.262, pose = { 1.33, -0.55, -0.86, 134, 99, 57 } },
+	{ at = 0.31, pose = { 1.13, -0.63, -0.92, 119, 109, 56 } },
+	{ at = 0.36, pose = { 0.79, -0.57, -0.82, 101, 184, 117 } },
+	{ at = 0.5, pose = { 0.58, -0.45, -0.88, 111, 219, 150 } },
+	{ at = 0.6, pose = { 0.61, -0.6, -1.09, 115, 219, 152 } },
+	{ at = 0.72, pose = { 0.62, -0.54, -1.09, 115, 217, 152 } },
+	{ at = 0.85, pose = FLIP_REST },
 }
-local POKE: Path = {
-	{ at = 0.07, pose = { 0.66, -0.5, -1.35, 16, 24, 50 } },
-	{ at = 0.13, pose = { 0.16, -0.46, -2.5, 16, 18, 84 } },
-	{ at = 0.21, pose = { 0.18, -0.47, -2.44, 17, 19, 84 } },
-	{ at = 0.38, pose = { 0.42, -0.54, -1.88, 28, 24, 30 } },
-	{ at = 0.54, pose = { 0.56, -0.6, -1.78, 46, 30, -6 } },
-	{ at = 0.8, pose = BUTTERFLY_REST },
+local FLIP_DOWN: Path = {
+	{ at = 0.1, pose = { 1.2, -0.29, -0.81, 61, -64, -125 } },
+	{ at = 0.145, pose = { 1.05, -0.33, -1.07, 61, -40, -104 } },
+	{ at = 0.18, pose = { 0.51, -0.42, -1.35, 48, 11, -70 } },
+	{ at = 0.215, pose = { -0.21, -0.59, -1.29, 22, 41, -66 } },
+	{ at = 0.262, pose = { -0.82, -0.77, -0.89, 10, 55, -58 } },
+	{ at = 0.31, pose = { -0.76, -0.53, -1.05, 32, 61, -65 } },
+	{ at = 0.36, pose = { -0.61, -0.35, -0.91, 41, 91, -9 } },
+	{ at = 0.425, pose = { -0.4, -0.21, -1.1, 54, 90, 0 } },
+	{ at = 0.505, pose = { -0.26, -0.19, -1.1, 50, 90, -1 } },
+	{ at = 0.59, pose = { -0.02, -0.16, -1.09, 64, 91, -1 } },
+	{ at = 0.74, pose = { 0.53, -0.5, -1.08, 67, 48, -20 } },
+	{ at = 0.84, pose = { 0.6, -0.52, -1.09, 65, 40, -26 } },
+	{ at = 0.95, pose = FLIP_REST },
 }
--- Taken out: folded; the wrist cocks back and whips it open (InspectPose.Draws has it unfold).
-local BUTTERFLY_DRAW: Draw = {
-	From = { 0.8, -1.45, -1.3, 10, 50, -30 },
+-- Its heavy attack: turned over in the hand on the way up, to point down out of the fist, driven down into the middle of the
+-- view from the right, and held there; then it comes back as it is flipped shut and open.
+local SPIKE: Path = {
+	{ at = 0.055, pose = { 0.57, -0.41, -0.86, 68, 37, -15 } },
+	{ at = 0.1, pose = { 0.42, 0.01, -0.64, 6, 51, -14 } },
+	{ at = 0.155, pose = { 0.49, 0.09, -0.9, -34, 42, -22 } },
+	{ at = 0.21, pose = { 0.61, 0.14, -0.93, -48, 27, -31 } },
+	{ at = 0.24, pose = { 0.59, 0.16, -0.93, -46, 18, -31 } },
+	{ at = 0.3, pose = { 0.15, 0.06, -1.72, -39, 23, -57 } },
+	{ at = 0.345, pose = { 0.13, -0.03, -1.69, -36, 24, -59 } },
+	{ at = 0.45, pose = { 0.16, -0.06, -1.63, -36, 24, -53 } },
+	{ at = 0.515, pose = { 0.19, -0.13, -1.34, -35, 34, -33 } },
+	{ at = 0.56, pose = { 0.13, -0.27, -1.02, 22, 57, 12 } },
+	{ at = 0.61, pose = { 0.2, -0.22, -1.02, 46, 92, 4 } },
+	{ at = 0.67, pose = { -0.1, -0.18, -1.09, 55, 91, -1 } },
+	{ at = 0.765, pose = { -0.21, -0.18, -1.1, 48, 90, -1 } },
+	{ at = 0.865, pose = { -0.01, -0.17, -1.09, 63, 91, -1 } },
+	{ at = 1.06, pose = { 0.56, -0.51, -1.09, 67, 48, -20 } },
+	{ at = 1.3, pose = FLIP_REST },
+}
+-- Taken out: up from below, shut, and flicked open on the way.
+local FLIP_DRAW: Draw = {
+	From = { 0.49, -0.94, -0.87, 83, 68, -19 },
 	Path = {
-		{ at = 0.15, pose = { 0.52, -0.62, -1.7, 66, 40, -20 } },
-		{ at = 0.29, pose = { 0.48, -0.52, -1.92, 22, 26, -14 } },
-		{ at = 0.45, pose = { 0.56, -0.56, -1.82, 62, 28, -14 } },
-		{ at = DRAW_TIME, pose = BUTTERFLY_REST },
+		{ at = 0.12, pose = { 0.13, -0.35, -1.05, 67, 89, -3 } },
+		{ at = 0.2, pose = { -0.07, -0.24, -1.1, 49, 90, -1 } },
+		{ at = 0.285, pose = { 0.04, -0.18, -1.1, 61, 91, -1 } },
+		{ at = 0.4, pose = { 0.39, -0.39, -1, 68, 73, -8 } },
+		{ at = 0.5, pose = { 0.61, -0.56, -1.09, 66, 41, -25 } },
+		{ at = DRAW_TIME, pose = FLIP_REST },
 	},
 }
+-- And how a body holds it.
+local BUTTERFLY_REST: Pose = { 0.6, -0.6, -1.75, 54, 30, -16 }
 
 -- A knife held in a closed fist, which never moves on its handle (Rigid): how it is held ready, low on the right with the
 -- blade across to the left and the back of the hand up, the empty hand beside it; and taken out, up from below with the
@@ -718,13 +767,49 @@ KnifeSwing.Styles = {
 		},
 		Lands = 0.3,
 	},
-	Butterfly = {
-		Rest = BUTTERFLY_REST,
-		Swings = { FLICK, FLICK_BACK, POKE },
-		Draw = BUTTERFLY_DRAW,
+	Flip = {
+		Rest = FLIP_REST,
+		Swings = { FLIP_CUT, FLIP_BACK, FLIP_DOWN },
+		Draw = FLIP_DRAW,
 		Low = 0.54,
-		Lean = Vector3.new(0.3, 0.6, 1),
-		Marks = { "Slash", "Slash", "Stab" },
+		Lean = Vector3.new(-0.3, 0.7, 1.1),
+		Marks = { "Slash", "Slash", "Slash" },
+		Strikes = { 0.18, 0.19, 0.18 },
+		Rigid = true,
+		Follows = true,
+		Flips = { "Drop", "Toss", "Double" },
+		Cut = {
+			ways = {
+				{ Vector3.new(1.94, -0.34, -1.47), Vector3.new(0.51, 0.34, -1.64), Vector3.new(-1.48, 0.18, -0.72) },
+				{ Vector3.new(-1.63, -0.3, -1.01), Vector3.new(-0.18, 0.25, -1.33), Vector3.new(2.03, 0.05, -0.85) },
+				{ Vector3.new(1.6, 0.46, -1.16), Vector3.new(0.37, 0.24, -1.98), Vector3.new(-1.47, -0.53, -1.5) },
+			},
+			from = 0.13,
+			to = 0.27,
+			tip = 0.914,
+			drop = -0.148,
+			times = { { 0.13, 0.262 }, { 0.12, 0.262 }, { 0.13, 0.262 } },
+		},
+	},
+	Spike = {
+		Rest = FLIP_REST,
+		Swings = { SPIKE },
+		Low = 0.9,
+		Lean = Vector3.new(-1.2, 0.3, 0),
+		Marks = { "Stab" },
+		Rigid = true,
+		Follows = true,
+		Flips = { "Over" },
+		Waits = 0.24,
+		Cut = {
+			ways = { { Vector3.new(0.9, 0.5, -1.9), Vector3.new(0.45, 0.22, -3.45), Vector3.new(0, -0.04, -5) } },
+			from = 0.22,
+			to = 0.31,
+			tip = 0.914,
+			drop = -0.148,
+			times = { { 0.24, 0.305 } },
+		},
+		Lands = 0.3,
 	},
 } :: { [string]: Style }
 
@@ -748,9 +833,9 @@ onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
 KnifeSwing.Styles.JabSeen = onBody
 -- The combat knife's: the same swings, but from where a body holds it, and straight back there once they have been.
 local ON_BODY: Pose = { 0.6, -0.6, -1.75, 64, 28, -10 }
-local function fromBody(style: Style, been: { number }): Style
-	local seen = table.clone(style)
-	seen.Rest, seen.Swings = ON_BODY, {}
+local function fromBody(style: Style, been: { number }, rest: Pose?): Style
+	local seen, on = table.clone(style), rest or ON_BODY
+	seen.Rest, seen.Swings, seen.Flips = on, {}, nil
 	for which, path in style.Swings do
 		local own: Path = {}
 		for _, key in path do
@@ -758,7 +843,7 @@ local function fromBody(style: Style, been: { number }): Style
 				table.insert(own, key)
 			end
 		end
-		table.insert(own, { at = path[#path].at, pose = ON_BODY })
+		table.insert(own, { at = path[#path].at, pose = on })
 		seen.Swings[which] = own
 	end
 	return seen
@@ -767,6 +852,24 @@ KnifeSwing.Styles.Combat = fromBody(KnifeSwing.Styles.Hack, { 0.6, 0.5, 0.6 })
 onBody = table.clone(KnifeSwing.Styles.Plunge)
 onBody.Swings, onBody.Rigid = { HEAVY_SEEN }, nil
 KnifeSwing.Styles.PlungeSeen = fromBody(onBody, { 1 })
+-- And the butterfly knife's, without the flips; its wrist would bend too far as the third ends, and in the stab.
+onBody = table.clone(KnifeSwing.Styles.Flip)
+onBody.Swings = { FLIP_CUT, FLIP_BACK, table.clone(FLIP_DOWN) }
+onBody.Swings[3][5] = { at = 0.262, pose = { -0.82, -0.77, -1.35, 37, 48, -97 } }
+KnifeSwing.Styles.Butterfly = fromBody(onBody, { 0.3, 0.3, 0.3 }, BUTTERFLY_REST)
+onBody = table.clone(KnifeSwing.Styles.Spike)
+onBody.Rigid = nil
+onBody.Swings = { {
+	{ at = 0.09, pose = { 0.29, -0.67, -1.5, 53, 9, -109 } },
+	{ at = 0.19, pose = { 0.24, -0.59, -1.3, 47, 12, -112 } },
+	{ at = 0.25, pose = { 0.11, -0.51, -1.77, 37, 9, -117 } },
+	{ at = 0.295, pose = { -0.04, -0.46, -2.2, 30, 1, -117 } },
+	{ at = 0.38, pose = { -0.09, -0.46, -2.26, 30, -2, -108 } },
+	{ at = 0.56, pose = { 0, -0.5, -2.12, 35, 3, -115 } },
+	{ at = 0.8, pose = { 0.34, -0.62, -1.73, 55, 5, -114 } },
+	{ at = 1.2, pose = BUTTERFLY_REST },
+} }
+KnifeSwing.Styles.SpikeSeen = fromBody(onBody, { 1 }, BUTTERFLY_REST)
 
 -- The name of the style a body swings in, for one that is swung in `style` in first person.
 function KnifeSwing.seen(style: string?): string?
@@ -848,6 +951,7 @@ function KnifeSwing.swing(swinger: Swinger, name: string?)
 	swinger.looseFrom = swinger.loose
 	swinger.turning = nil
 	swinger.held = nil
+	swinger.late = nil
 end
 
 -- A curve through places (Catmull-Rom): where it is `elapsed` seconds in, between the one before `index` and that one.
@@ -930,11 +1034,21 @@ local function carried(at: (number) -> (number, Pose), index: number, last: numb
 	return result
 end
 
+-- How many seconds into its swing it is. One that Waits begins `late`, and is below 0 until then.
+function KnifeSwing.since(swinger: Swinger): number
+	local elapsed = os.clock() - (swinger.swungAt + (swinger.held or 0))
+	local late, by = swinger.late, swinger.style.Waits
+	if not late or not by or elapsed >= by then
+		return elapsed
+	end
+	return if elapsed < late then elapsed - late else (elapsed - late) * by / (by - late)
+end
+
 -- Where the knife is now: a curve through the swing's places, so it never stops on one. `again`: another
 -- swing is coming right after this one.
 function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	local drawing = swinger.drawnAt ~= nil and swinger.style.Draw or nil
-	local elapsed = os.clock() - (if drawing then swinger.drawnAt :: number else swinger.swungAt + (swinger.held or 0))
+	local elapsed = if drawing then os.clock() - swinger.drawnAt :: number else KnifeSwing.since(swinger)
 	local swings = swinger.style.Swings
 	local rest = swinger.style.Rest
 	local path = if drawing then drawing.Path else swings[swinger.which] or swings[1]
@@ -944,9 +1058,17 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 		swinger.drawnAt = nil
 		return rest
 	end
+	local start = swinger.startPose
+	if swinger.late and swinger.style.Waits and not drawing then -- first back to how it is held
+		if elapsed < 0 then
+			swinger.pose = KnifeSwing.along({ { at = swinger.late, pose = rest } }, start, elapsed + swinger.late)
+			return swinger.pose
+		end
+		start = rest
+	end
 	local function at(index: number): (number, Pose)
 		if index < 1 then
-			return 0, swinger.startPose
+			return 0, start
 		end
 		if index == last - 1 and swinger.turning and not swinger.style.Flows then
 			return path[index].at, swings[swinger.which % #swings + 1][1].pose
@@ -957,7 +1079,7 @@ function KnifeSwing.step(swinger: Swinger, again: boolean): Pose
 	while elapsed > path[index].at do
 		index += 1
 	end
-	if index == last - 1 and swinger.turning == nil and not drawing then
+	if index == last - 1 and swinger.turning == nil and not drawing and not swinger.style.Flips then
 		swinger.turning = again -- the hand turns now, ready for the next swing
 	end
 	local result = if swinger.style.Rigid then carried(at, index, last, elapsed) else between(at, index, last, elapsed, swinger.style.Flows)

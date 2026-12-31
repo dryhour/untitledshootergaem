@@ -24,6 +24,8 @@ local KnifeConfig = {
 			Model = "Butterfly",
 			Turn = 90,
 			Style = "Butterfly",
+			Swing = "Flip",
+			Heavy = "Spike",
 			Folds = { Blade = Vector3.new(-0.315, 0.081, 0), Bite = Vector3.new(-0.37, 0.007, 0) },
 			Parts = { ["Butterfly_knife.001_Plane.010"] = "Blade", ["Butterfly_knife.002_Plane.011"] = "Bite" },
 		},
