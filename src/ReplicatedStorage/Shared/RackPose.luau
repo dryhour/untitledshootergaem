@@ -3,7 +3,8 @@
 -- Where the hand goes is the Rack attachment GunBuilder puts on the gun (GunModels says where); one without has
 -- nothing to pull: it is only turned over for a look, and takes as long. Only rifles are worked like this (RackByHand in GunConfig); the
 -- others are raised: they come straight up from below, muzzle first, and bounce, held as they always are. How long is RackTime in GunConfig. On a lever gun the right hand swings the
--- lever down and back up instead, and the attachment is what the lever turns about.
+-- lever down and back up instead, and the attachment is what the lever turns about. A bolt on the right side (Right) is the
+-- right hand's too: the gun comes up with that on it, and the left one holds the gun.
 local HandPose = require(script.Parent:WaitForChild("HandPose"))
 
 local RackPose = {}
@@ -19,6 +20,8 @@ RackPose.Pull = GRAB -- when it starts going back
 local TILT_IN, TILT_FROM, TILT_OUT = 0.28, 0.62, 0.82 -- in between, the gun is turned toward the hand
 local LEVER_DOWN, LEVER_HELD, LEVER_UP = 0.58, 0.62, 0.8 -- a lever: all the way down, and shut again
 local LEVER_TURN = math.rad(52) -- how far it swings
+-- A bolt on the right: when it starts back, is there, starts forward and is shut again; and then the gun is level again
+local BOLT_FROM, BOLT_BACK, BOLT_HELD, BOLT_SHUT, BOLT_LEVEL = 0.36, 0.54, 0.6, 0.76, 0.97
 local KEYS = {
 	{ 0, "start" },
 	{ 0.32, "grab" },
@@ -36,7 +39,7 @@ RackPose.Hands = {
 	Top = { Wrist = Vector3.new(-0.85, 0.05, 0.5), Thumb = Vector3.zAxis, At = Vector3.new(0, 0.04, 0) },
 	Rear = { Wrist = Vector3.new(-0.7, -0.15, 0.7), Thumb = Vector3.new(0.7, 0, 0.7), At = Vector3.new(-0.04, 0.05, 0.02) }, -- from behind, palm down
 	Left = { Wrist = Vector3.new(-0.5, -0.4, 0.8), Thumb = Vector3.yAxis, At = Vector3.new(-0.02, 0, 0) },
-	Right = { Wrist = Vector3.new(-0.8, -0.55, 0.25), Thumb = -Vector3.zAxis, At = Vector3.new(0, -0.05, 0) }, -- from below
+	Right = { Wrist = Vector3.new(-0.05, -0.12, 1), Thumb = Vector3.new(0.5, 1, 0.68), At = Vector3.new(0.14, -0.12, 0.1) }, -- the right hand, as it is on the grip
 } :: { [string]: { Wrist: Vector3, Thumb: Vector3, At: Vector3 } }
 
 -- And how its fingers take hold (HandPose.Poses): over a slide, or hooked behind a handle.
@@ -60,11 +63,16 @@ RackPose.Turns = {
 	Top = turn(-0.1, 0.02, 0.05, 6, 12, -8),
 	Rear = turn(-0.12, 0.02, 0, 8, 12, -14),
 	Left = turn(-0.12, 0.04, 0, 8, 10, -22),
-	Right = turn(-0.1, 0.08, 0, 8, 18, 28),
+	Right = CFrame.new(-0.03, -0.02, -0.34) * CFrame.fromEulerAnglesYXZ(math.rad(20), math.rad(15), 0), -- its muzzle up, the bolt close to us
 	Lever = turn(-0.1, 0.14, 0, 16, 10, -24),
 	None = turn(-0.14, 0.12, 0.05, 24, 26, -38), -- nothing to pull
 	Raised = turn(0, 0.07, 0, 15, 0, 0), -- only up: to the side it would look like loading it
 } :: { [string]: CFrame }
+
+-- Where our shoulders go while the right hand is on the bolt, in camera space (ViewmodelController).
+RackPose.BoltArms = { Right = Vector3.new(1.15, -1.05, 0.7), Left = Vector3.new(-1.3, -1.15, -0.05) }
+
+local BOLT_FINGERS: HandPose.Keys = { { 0, "Handle" }, { BOLT_SHUT, "Handle" }, { 0.86, "Open" }, { 1, "grip", true } }
 
 local function smooth(a: number): number
 	a = math.clamp(a, 0, 1)
@@ -93,9 +101,13 @@ function RackPose.poses(leftGrip: CFrame, rack: Attachment?, rightGrip: CFrame, 
 	if raised then
 		return { start = leftGrip, grab = leftGrip, back = leftGrip, off = leftGrip, grip = leftGrip, raised = leftGrip }
 	end
-	if not rack or rack:GetAttribute("Side") == "Lever" then -- the left hand holds the gun meanwhile
+	local side = rack and rack:GetAttribute("Side")
+	if not rack or side == "Lever" or side == "Right" then -- the left hand holds the gun meanwhile
 		local poses: Poses = { start = leftGrip, grab = leftGrip, back = leftGrip, off = leftGrip, grip = leftGrip, right = rightGrip }
-		if rack then
+		if rack and side == "Right" then
+			poses.bolt = rack.CFrame
+			poses.boltBack = rack.CFrame + Vector3.new(0, 0, (rack:GetAttribute("Travel") or 0) :: number)
+		elseif rack then
 			poses.lever = rack.CFrame
 		end
 		return poses
@@ -131,7 +143,7 @@ end
 -- How its fingers are by then, for one that holds the gun as `grip`.
 function RackPose.fingers(rack: Attachment?, grip: HandPose.Pose, progress: number, raised: boolean?): HandPose.Pose
 	local side = rack and rack:GetAttribute("Side") :: string?
-	if raised or not side or side == "Lever" then
+	if raised or not side or side == "Lever" or side == "Right" then
 		return grip -- it stays on the gun
 	end
 	return HandPose.along(FINGERS, { grip = grip, hold = HandPose.Poses[HOLDS[side] or "Handle"] }, progress)
@@ -142,9 +154,30 @@ function RackPose.swing(hinge: CFrame, pulled: number, thing: CFrame): CFrame
 	return hinge * CFrame.Angles(LEVER_TURN * pulled, 0, 0) * hinge:Inverse() * thing
 end
 
--- Where the right hand is by then, on a lever gun: it goes with the lever. Nil on the others, where it stays put.
+-- Where the right hand is by then, on a lever gun: it goes with the lever, or with a bolt on that side. Nil on the others,
+-- where it stays put.
 function RackPose.right(poses: Poses, progress: number): CFrame?
+	if poses.bolt then
+		return poses.bolt:Lerp(poses.boltBack, RackPose.boltPull(progress)):Lerp(poses.right, smooth((progress - BOLT_SHUT) / (1 - BOLT_SHUT)))
+	end
 	return if poses.lever then RackPose.swing(poses.lever, RackPose.pull(progress, true), poses.right) else nil
+end
+
+-- How its fingers are by then, for one that holds the gun as `grip`; nil where they stay on that.
+function RackPose.rightFingers(poses: Poses, grip: HandPose.Pose, progress: number): HandPose.Pose?
+	return if poses.bolt then HandPose.along(BOLT_FINGERS, { grip = grip }, progress) else nil
+end
+
+-- How far back the right hand has a bolt on its side, 0 to 1: there, and forward again. How far the gun is turned
+-- meanwhile (Turns), and how far our arms go along with it (BoltArms).
+function RackPose.boltPull(progress: number): number
+	return smooth((progress - BOLT_FROM) / (BOLT_BACK - BOLT_FROM)) * (1 - smooth((progress - BOLT_HELD) / (BOLT_SHUT - BOLT_HELD)))
+end
+function RackPose.boltTilt(progress: number): number
+	return 1 - smooth((progress - BOLT_HELD) / (BOLT_LEVEL - BOLT_HELD))
+end
+function RackPose.boltLoose(progress: number): number
+	return 1 - smooth((progress - BOLT_SHUT) / (1 - BOLT_SHUT))
 end
 
 -- How far back the slide or bolt is, 0 to 1: the hand takes it there, and then it snaps shut. Or how far down a lever

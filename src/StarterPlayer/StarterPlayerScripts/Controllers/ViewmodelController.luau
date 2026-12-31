@@ -331,7 +331,8 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		belt = nil :: any, -- { part, rest }
 		left = nil, -- while reloading: the left hand's pose in the body's space
 		letGo = 0, -- how far the left hand has let go of the gun, 0 to 1
-		loading = 0, -- how far they go along with one turned aside to load it (Arms in ReloadHolds)
+		loading = 0, -- how far they go along with one turned aside to load it (Arms in ReloadHolds) or to work its bolt (RackPose)
+		loadingArms = nil :: any, -- and how
 		loose = 0, -- how far the arms go along with a gun that is looked over, 0 to 1 (loosen)
 		followed = nil :: any, -- and how (InspectPose.Arms)
 		lone = cfg ~= nil and cfg.OneHanded == true, -- held in the right hand alone
@@ -721,7 +722,7 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		local shoulder, pole = arm.shoulder, arm.pole
 		if viewmodel.loading > loose then
-			loose, arms = viewmodel.loading, viewmodel.shellAnim.poses.arms
+			loose, arms = viewmodel.loading, viewmodel.loadingArms
 		end
 		if loose > 0 then
 			shoulder, pole = follow(arm, view:ToObjectSpace(arm.hand.CFrame), loose, arms)
@@ -855,6 +856,7 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	anim.cycle = at
 	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, at)
 	viewmodel.loading = if anim.poses.arms then alpha * alpha * (3 - 2 * alpha) else 0
+	viewmodel.loadingArms = anim.poses.arms
 	if viewmodel.grips and viewmodel.grips.Left then
 		viewmodel.fingers.Left = ReloadPose.shellFingers(viewmodel.grips.Left, alpha, at, anim.poses)
 	end
@@ -871,6 +873,10 @@ function ViewmodelController.pullBack(_self, viewmodel, progress: number?): numb
 			viewmodel.left = nil
 			viewmodel.right = nil
 			viewmodel.pulled = 0
+			if viewmodel.rack and viewmodel.rack.bolt then
+				viewmodel.fingers.Right = nil
+				viewmodel.loading = 0
+			end
 		end
 		return 0
 	end
@@ -880,6 +886,14 @@ function ViewmodelController.pullBack(_self, viewmodel, progress: number?): numb
 	viewmodel.right = RackPose.right(viewmodel.rack, progress)
 	if viewmodel.grips and viewmodel.grips.Left then
 		viewmodel.fingers.Left = RackPose.fingers(viewmodel.body:FindFirstChild("Rack"), viewmodel.grips.Left, progress, raised)
+	end
+	if viewmodel.rack.bolt then
+		if viewmodel.grips and viewmodel.grips.Left then
+			viewmodel.fingers.Right = RackPose.rightFingers(viewmodel.rack, viewmodel.grips.Right, progress)
+		end
+		viewmodel.loading, viewmodel.loadingArms = RackPose.boltLoose(progress), RackPose.BoltArms
+		viewmodel.pulled = RackPose.boltPull(progress)
+		return RackPose.boltTilt(progress)
 	end
 	viewmodel.pulled = if raised then 0 else RackPose.pull(progress, viewmodel.rack.lever ~= nil)
 	return RackPose.tilt(progress, raised)
