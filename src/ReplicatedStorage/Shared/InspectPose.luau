@@ -260,16 +260,16 @@ InspectPose.Looks = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.45, pose = { -0.34, 0.26, 0.1, 56, 30, -84 } },
-			{ at = 1.05, pose = { -0.36, 0.29, 0.12, 60, 36, -94 } },
-			{ at = 1.25, pose = { -0.35, 0.04, 0.08, 50, 28, -88 } }, -- dips, to throw it
-			{ at = 1.39, pose = { -0.35, 0.2, 0.04, 60, 28, -88 } },
-			{ at = 2.05, pose = { -0.35, 0.16, 0.04, 58, 28, -88 } },
-			{ at = 2.17, pose = { -0.35, 0.03, 0.08, 50, 28, -88 } }, -- gives as it lands
-			{ at = 2.65, pose = { -0.36, 0.27, 0.1, 40, 42, 82 } },
-			{ at = 3.2, pose = { -0.37, 0.29, 0.12, 43, 47, 92 } },
-			{ at = 3.5, pose = { -0.12, 0.08, 0.2, 4, 4, 10 } },
-			{ at = 3.62, pose = { -0.14, 0.1, -0.35, 2, 2, 0 } },
+			{ at = 0.45, pose = { -0.49, 0.36, -0.11, 20, 17, -117 } },
+			{ at = 1.05, pose = { -0.51, 0.39, -0.09, 21, 23, -129 } },
+			{ at = 1.25, pose = { -0.5, 0.14, -0.13, 17, 16, -119 } }, -- dips, to throw it
+			{ at = 1.39, pose = { -0.5, 0.3, -0.17, 19, 15, -122 } },
+			{ at = 2.05, pose = { -0.5, 0.26, -0.17, 18, 17, -119 } },
+			{ at = 2.17, pose = { -0.5, 0.13, -0.13, 18, 16, -123 } }, -- gives as it lands
+			{ at = 2.65, pose = { -0.37, 0.18, 0.04, 21, 9, -12 } },
+			{ at = 3.2, pose = { -0.35, 0.2, 0.09, 11, 24, 9 } },
+			{ at = 3.5, pose = { -0.1, 0.05, 0.14, -5, -1, -8 } },
+			{ at = 3.62, pose = { -0.29, 0.18, -0.56, -17, -7, -15 } },
 			{ at = 3.95, pose = STILL },
 		},
 		Tricks = {
@@ -277,15 +277,17 @@ InspectPose.Looks = {
 		},
 		Fingers = {
 			{ 0, "grip" },
+			{ 0.16, "Loose" },
 			{ 0.45, "Palm", true }, -- it lies in the open hand
-			{ 1.27, "Palm" },
-			{ 1.45, "Splayed" },
-			{ 1.75, "Palm" },
-			{ 1.95, "Cup" },
-			{ 2.08, "grip" },
+			{ 1.39, "Palm" },
+			{ 1.46, "Splayed" },
+			{ 1.96, "Splayed" },
+			{ 2.05, "Palm" },
+			{ 2.22, "grip" }, -- shuts round its bar
 			{ 2.75, "grip" },
-			{ 2.95, "Loose", true }, -- the fist flexes round its bar
+			{ 2.95, "Loose", true }, -- the fist flexes
 			{ 3.2, "grip", true },
+			{ 3.5, "grip" },
 		},
 		Sounds = {
 			{ at = 3.54, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab

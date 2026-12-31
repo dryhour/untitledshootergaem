@@ -89,7 +89,7 @@ local DRAW: Draw = {
 }
 -- The T-dagger, held in the fist with the blade out between the fingers: punched straight out, then a hook from the
 -- right. The blade lies nearly flat, as the bar across the palm does.
-local STAB_REST: Pose = { 0.5, -0.5, -1.75, 12, 28, 70 } -- turned in a little, so the blade shows past the fist
+local STAB_REST: Pose = { 0.65, -0.6, -1.54, 31, 37, 100 } -- the fist turned over, so the blade's flat shows past it
 local JAB: Path = {
 	{ at = 0.07, pose = { 0.62, -0.55, -1.4, 14, 30, 70 } }, -- drawn back
 	{ at = 0.13, pose = { 0.18, -0.42, -2.55, 6, 14, 80 } }, -- and in
@@ -109,7 +109,7 @@ local HOOK_STAB: Path = {
 
 -- Taken out: the fist comes up on its side, punches forward a little as it turns the blade flat, and draws back.
 local STAB_DRAW: Draw = {
-	From = { 0.85, -1.4, -1.2, -35, 40, -40 },
+	From = { 0.85, -1.4, -1.2, -21, 47, -37 },
 	Path = {
 		{ at = 0.2, pose = { 0.6, -0.6, -1.6, 24, 40, -10 } },
 		{ at = 0.34, pose = { 0.36, -0.44, -2.15, 12, 20, 70 } },
@@ -514,7 +514,7 @@ KnifeSwing.Styles = {
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
-	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
+	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Rigid = true, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
 	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
 	Combat = {
 		Rest = COMBAT_REST,
