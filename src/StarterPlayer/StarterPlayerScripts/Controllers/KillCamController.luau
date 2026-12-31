@@ -564,8 +564,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 					grip.CFrame = hand
 				end
 				now.item.Arms(now.vm, now.swinger, pose, knife)
-				local forward = now.item.Forward
-				ViewmodelController:pivotTo(now.vm, camera.CFrame * knife * forward:Inverse() * lowered * moved * forward)
+				ViewmodelController:pivotTo(now.vm, camera.CFrame * now.item.Carry(now.vm, knife, lowered, moved))
 			else
 				now.vm.left = now.item.Left
 				ViewmodelController:pivotTo(now.vm, camera.CFrame * now.item.Offset * lowered * moved)

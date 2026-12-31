@@ -222,6 +222,42 @@ local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, 
 end
 local _, RIGHT_HAND = place(KnifeSwing.Rest)
 
+-- Where the knife goes as it moves with us (ViewmodelMotion): about the way the blade points, as it is for guns. An empty
+-- hand goes as far on the screen as the one that holds it, and tips as much. Fixed to the knife it was swung round it,
+-- and went up twice as far when we jumped.
+local ON_IT, OFF_IT = 0.45, 0.75 -- studs from the knife: this near a hand holds it and goes with it, this far it is empty
+local STILL = 0.001
+local NEAREST = 0.5 -- how far in front of the eyes a hand counts as at least
+local function empty(hand: CFrame): number
+	local x = math.clamp((hand.Position.Magnitude - ON_IT) / (OFF_IT - ON_IT), 0, 1)
+	return x * x * (3 - 2 * x)
+end
+local function carry(shown: any, knife: CFrame, lowered: CFrame, moved: CFrame): CFrame
+	local to = knife * FORWARD:Inverse() * lowered * moved * FORWARD
+	local grip, left = shown.body:FindFirstChild("RightGrip"), shown.left
+	local tipped = to.Rotation * knife.Rotation:Inverse()
+	local far = (to.Position - knife.Position).Magnitude + (tipped.XVector - Vector3.xAxis).Magnitude + (tipped.YVector - Vector3.yAxis).Magnitude
+	if not grip or not left or far < STILL then
+		return to
+	end
+	-- `hand` going as the other does, which was at `was` and is at `now` (all as the knife sees them)
+	local function along(hand: CFrame, was: CFrame, now: CFrame, much: number): CFrame
+		if much <= 0 then
+			return hand
+		end
+		local from, before, after = knife * hand, (knife * was).Position, (to * now).Position
+		local deep, deepBefore, deepAfter = math.max(-from.Z, NEAREST), math.max(-before.Z, NEAREST), math.max(-after.Z, NEAREST)
+		local deeper = deep * deepAfter / deepBefore
+		local went = (after / deepAfter - before / deepBefore) * deeper + from.Position / deep * (deeper - deep)
+		local at = from.Position + Vector3.new(went.X, went.Y, deep - deeper)
+		return hand:Lerp(to:Inverse() * (CFrame.new(at) * tipped * from.Rotation), much)
+	end
+	local right = grip.CFrame
+	grip.CFrame = along(right, left, left, empty(right) * (1 - empty(left)))
+	shown.left = along(left, right, grip.CFrame, empty(left))
+	return to
+end
+
 -- The new hands' fingers (HandPose), for the knife in hand: how they hold it, half let go of it ("Loose"), and with only
 -- the index finger in its ring ("Hook"), or one handle between the thumb and the first fingers while the other swings
 -- round ("Pinch").
@@ -321,7 +357,7 @@ local KnifeController = { networker = nil :: any }
 
 -- How it is held, for the kill cam: `Place` gives the knife and the hand on it for a KnifeSwing pose.
 -- `Arms` then does the rest of the arms, `LeftOf` is the left hand to build it with, and `SwingOf` how it is swung.
-KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, Forward = FORWARD, Arms = arms, LeftOf = leftOf, SwingOf = swingOf }
+KnifeController.Held = { Scale = HELD_SCALE, Right = RIGHT_HAND, Place = place, Carry = carry, Arms = arms, LeftOf = leftOf, SwingOf = swingOf }
 
 local function refreshInput()
 	context.Enabled = held ~= nil and not MouseController.free
@@ -662,8 +698,7 @@ local function update(dt: number)
 	-- (looking it over, the empty hand goes as the knife is raised, and is back by the end)
 	local away = offset ~= nil and not both and inspected > 0.2 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.6
 	arms(viewmodel, swinger, swung, knife, away, busy)
-	-- the sway is about the way the blade points, as it is for guns
-	local shown = knife * FORWARD:Inverse() * lowered * moved * FORWARD
+	local shown = carry(viewmodel, knife, lowered, moved)
 	tipAt = if swinger.style.Cut then shown * Vector3.new(-swinger.style.Cut.tip, 0, 0) else nil
 	ViewmodelController:pivotTo(viewmodel, camera.CFrame * shown)
 end
