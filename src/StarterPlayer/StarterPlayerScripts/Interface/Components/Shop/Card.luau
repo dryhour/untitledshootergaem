@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
+local CreditText = require(script.Parent.Parent.CreditText)
 local Parts = require(script.Parent.Parent.Parts)
 
 export type Look = {
@@ -56,10 +57,10 @@ function Card.new(button: TextButton, stroke: UIStroke, price: TextLabel)
 		pad:Disconnect()
 	end)
 	local base = stroke.Transparency
-	-- `text` is the price, or what it is now
+	-- `text` is the price (as in CreditText), or what it is now
 	function card.state(text: string, look: Look)
 		local tint = if look.bought then BOUGHT elseif look.owned then OWNED else nil
-		price.Text = text
+		CreditText.put(price, text)
 		price.TextColor3 = tint or (if look.poor then UI.Theirs else Parts.White)
 		price.TextTransparency = if look.off then 0.5 else 0
 		stroke.Color = tint or Parts.Line

@@ -1324,7 +1324,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  		local state = MatchController.current
 --- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/Shop.luau
 +++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/Shop.luau
-@@ -32,6 +32,7 @@
+@@ -33,6 +33,7 @@
  local TeamCard = require(Pieces:WaitForChild("TeamCard"))
  local Window = require(Pieces:WaitForChild("Window"))
  local Parts = require(Pieces.Parent:WaitForChild("Parts"))
@@ -1332,7 +1332,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local GunHud = require(script.Parent.GunHud)
  local Hud = require(script.Parent.Hud)
  local DeathmatchController = require(script.Parent.Parent.Parent.Controllers.DeathmatchController)
-@@ -68,8 +69,18 @@
+@@ -70,8 +71,18 @@
  	return if amount > 0 then "$" .. UI.credits(amount) else "FREE"
  end
  
@@ -1352,7 +1352,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  end
  
  -- Buys `item`, or with `selling` sells it back; or says why not.
-@@ -80,6 +91,7 @@
+@@ -82,6 +93,7 @@
  	end
  	if not canBuy(state) then
  		MatchController:say(if not player:GetAttribute("Alive") then "YOU CAN'T BUY WHILE DEAD"
@@ -1360,7 +1360,7 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  			elseif selling then "YOU CAN ONLY SELL DURING THE BUY PHASE"
  			else "YOU CAN ONLY BUY DURING THE BUY PHASE")
  		return
-@@ -282,6 +294,8 @@
+@@ -284,6 +296,8 @@
  	end
  end
  
@@ -1369,10 +1369,10 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  local function refresh()
  	if ShopScreen.deathmatch then
  		if ShopScreen.open then
-@@ -296,6 +310,22 @@
+@@ -298,6 +312,22 @@
  	local least, fresh = MatchController:minNext(state)
- 	window.credits.Text = `CREDITS - {UI.credits(state.me.credits)}`
- 	window.nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
+ 	CreditText.put(window.credits, `CREDITS  ${UI.credits(state.me.credits)}`)
+ 	CreditText.put(window.nextRound, if fresh then `NEXT ROUND  ${UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  ${UI.credits(least)}`)
 +	if state.quick then -- in quickplay you can be someone else from the next round on
 +		local coming = state.me.next and Agents.All[state.me.next]
 +		local soon = if Parts.compact() then "NEXT" else "NEXT ROUND" -- (there is little room on a phone)
@@ -1392,34 +1392,35 @@ copy of the project that has those newer versions. Apply with: patch -p1 < art/q
  	fillTeam()
  	fillGoods(state.me)
  end
-@@ -329,8 +359,11 @@
+@@ -331,9 +361,12 @@
  		if not alive() or deathmatchOver() or not fieldEnds() then
  			return
  		end
 -	elseif open and (not state or state.phase ~= "playing" or not state.me or state.roundOver or workspace:GetServerTimeNow() >= state.buyEnds) then
 +	elseif open and (not state or state.phase ~= "playing" or not state.me or not buyTime(state)) then
  		return -- only in the buy phase
-+	end
+ 	end
 +	if open then
 +		AgentSelect:setChanging(false)
- 	end
++	end
  	if open == self.open then
  		return
-@@ -364,6 +397,13 @@
- 	window.message.Text = HINTS[Keybinds.device()]
+ 	end
+@@ -367,6 +400,13 @@
  	window.close.Activated:Connect(function()
  		ShopScreen:setOpen(false)
-+	end)
+ 	end)
 +	window.change.Activated:Connect(function()
 +		ShopScreen:setOpen(false)
 +		AgentSelect:setChanging(true)
 +	end)
 +	window.switch.Activated:Connect(function()
 +		MatchController:send("switchSide") -- (again: they stay)
- 	end)
++	end)
  	for index = 1, TEAM_MAX do
  		team[index] = TeamCard.new(index)
-@@ -492,11 +532,11 @@
+ 		team[index].frame.Parent = window.team
+@@ -494,11 +534,11 @@
  			return
  		end
  		local left = math.ceil(state.buyEnds - workspace:GetServerTimeNow())

@@ -28,6 +28,7 @@ local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent:WaitForChild("Components")
 local New = require(Components:WaitForChild("New"))
 local Parts = require(Components:WaitForChild("Parts"))
+local CreditText = require(Components:WaitForChild("CreditText"))
 local ItemIcon = require(Components:WaitForChild("ItemIcon"))
 local AgentStand = require(script.Parent.AgentStand)
 local Hud = require(script.Parent.Hud)
@@ -478,15 +479,15 @@ local function showKit(id: string)
 			Size = UDim2.new(1, -x - 72, 0, 20),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
-		text(frame, right, 14, {
+		CreditText.put(text(frame, "", 14, {
 			Position = UDim2.new(1, -72, 0, top + 15),
 			Size = UDim2.new(0, 62, 0, 20),
 			TextXAlignment = Enum.TextXAlignment.Right,
 			TextColor3 = rightColor,
-		})
+		}), right)
 	end
 	for index, entry in agent.Guns do
-		local price = if entry.Price then UI.credits(entry.Price) else "FREE"
+		local price = if entry.Price then "$" .. UI.credits(entry.Price) else "FREE"
 		row(index, string.upper(entry.Kind), entry.Gun, price, if entry.Price then Parts.White else UI.Good, Shop.modelOf(entry.Gun))
 	end
 	for order, thing in { agent.Gadget, agent.Ability, agent.Expensive } do
@@ -494,7 +495,7 @@ local function showKit(id: string)
 		if Keybinds.device() ~= "Touch" then
 			kind ..= "  ·  " .. Keybinds.label(({ "Slot4", "AbilityQ", "AbilityE" })[order])
 		end
-		row(10 + order, kind, thing.Name, if thing.Taken then "" else UI.credits(thing.Price), Parts.White, nil, thing.Item)
+		row(10 + order, kind, thing.Name, if thing.Taken then "" else "$" .. UI.credits(thing.Price), Parts.White, nil, thing.Item)
 	end
 	local passive = agent.Passive
 	if passive then

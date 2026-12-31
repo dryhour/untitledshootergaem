@@ -4,6 +4,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Components = script.Parent.Parent
+local CreditText = require(Components.CreditText)
 local New = require(Components.New)
 local Parts = require(Components.Parts)
 local Style = require(Components.Crates.Style)
@@ -99,7 +100,7 @@ function PlayerRow.new(order: number, color: Color3)
 		kills.Text = tostring(player.kills)
 		deaths.Text = tostring(player.deaths)
 		assists.Text = tostring(player.assists)
-		credits.Text = if player.credits then UI.credits(player.credits) else "–" -- (only matches have credits)
+		CreditText.put(credits, if player.credits then "$" .. UI.credits(player.credits) else "–") -- (only matches have credits)
 		ping.Text = if player.ping then `{player.ping} ms` else "BOT"
 		ping.TextColor3 = if player.ping then pingColor(player.ping) else Theme.Soft
 		local fade = if player.alive then 0 else 0.5

@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
+local CreditText = require(script.Parent.Parent.CreditText)
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local ModelView = require(script.Parent.Parent.ModelView)
@@ -87,7 +88,7 @@ function TeamCard.new(order: number)
 	end)
 	function card.set(member: Member)
 		playerName.Text = string.upper(member.name)
-		credits.Text = member.credits
+		CreditText.put(credits, member.credits)
 		agent.Text = string.upper(member.agent)
 		view.set(member.model, member.gun)
 	end
@@ -97,7 +98,7 @@ function TeamCard.new(order: number)
 			agent.Text = `WANTS {string.upper(what)}`
 		end
 		gift.Visible = what ~= nil and cost ~= nil
-		gift.Text = `BUY IT FOR THEM  {cost or ""}`
+		CreditText.put(gift, `BUY IT FOR THEM {cost or ""}`)
 		view.frame.Visible = not gift.Visible
 	end
 	return card

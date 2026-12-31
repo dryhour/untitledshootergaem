@@ -26,6 +26,7 @@ local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Pieces = script.Parent.Parent:WaitForChild("Components"):WaitForChild("Shop")
 local ArmorCard = require(Pieces:WaitForChild("ArmorCard"))
 local AttachmentCard = require(Pieces:WaitForChild("AttachmentCard"))
+local CreditText = require(Pieces.Parent:WaitForChild("CreditText"))
 local GunCard = require(Pieces:WaitForChild("GunCard"))
 local ItemCard = require(Pieces:WaitForChild("ItemCard"))
 local PlayerPreview = require(Pieces:WaitForChild("PlayerPreview"))
@@ -64,6 +65,7 @@ local guns: { { card: any, attachments: { [string]: any } } } = {}
 local items: { [string]: any } = {}
 local armor: { [string]: any } = {}
 
+-- (a "$" is shown as the picture of a credit: CreditText)
 local function price(amount: number): string
 	return if amount > 0 then "$" .. UI.credits(amount) else "FREE"
 end
@@ -146,7 +148,7 @@ local function fillGun(index: number, entry: any, me: any)
 	local asked = not owned and me.request == index
 	card.set(entry.Kind, entry.Gun, Shop.modelOf(entry.Gun))
 	card.state(
-		if fresh then (if gun.gift then "A GIFT" else `SELL +{UI.credits(cost)}`)
+		if fresh then (if gun.gift then "A GIFT" else `SELL ${UI.credits(cost)}`)
 			elseif owned then "OWNED"
 			elseif asked then "ASKED FOR"
 			else price(cost),
@@ -179,7 +181,7 @@ local function fillGun(index: number, entry: any, me: any)
 		local mine = on and gun.parts[offer.Key] == true -- bought this round
 		attachment.set(offer.Name, Shop.modelOf(name))
 		attachment.state(
-			if mine then `SELL +{offer.Price}` elseif on then "ON" else price(offer.Price),
+			if mine then `SELL ${offer.Price}` elseif on then "ON" else price(offer.Price),
 			{ owned = on, bought = mine, poor = offer.Price > me.credits, off = not owned }
 		)
 		attachment.onBuy = if owned and not on then buying(item) else nil
@@ -202,7 +204,7 @@ local function fillThing(card: any, item: string, thing: any, has: boolean, fres
 		return
 	end
 	card.state(
-		if fresh then `SELL +{UI.credits(thing.Price)}` elseif has then "OWNED" else price(thing.Price),
+		if fresh then `SELL ${UI.credits(thing.Price)}` elseif has then "OWNED" else price(thing.Price),
 		{ owned = has, bought = fresh, poor = thing.Price > me.credits }
 	)
 	card.onBuy = if not has or again then buying(item) else nil
@@ -294,8 +296,8 @@ local function refresh()
 		return
 	end
 	local least, fresh = MatchController:minNext(state)
-	window.credits.Text = `CREDITS - {UI.credits(state.me.credits)}`
-	window.nextRound.Text = if fresh then `NEXT ROUND  {UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  {UI.credits(least)}`
+	CreditText.put(window.credits, `CREDITS  ${UI.credits(state.me.credits)}`)
+	CreditText.put(window.nextRound, if fresh then `NEXT ROUND  ${UI.credits(least)}  ({fresh})` else `MIN NEXT ROUND  ${UI.credits(least)}`)
 	fillTeam()
 	fillGoods(state.me)
 end
