@@ -89,8 +89,8 @@ local DRAW: Draw = {
 		{ at = DRAW_TIME, pose = REST },
 	},
 }
--- The T-dagger, held in the fist with the blade out between the fingers, and swung as the default is: jabbed straight in
--- from the right, then from over on the left, then all the way across from left to right. The right button's comes up from
+-- The T-dagger, held in the fist with the blade out between the fingers. All of it is jabs: straight in from the right,
+-- then from over on the left, then over the top, the fist rolling over as it goes in. The right button's comes up from
 -- below, the palm to us, and goes in as far as the arm does.
 local STAB_REST: Pose = { 0.65, -0.6, -1.54, 31, 37, 100 } -- the fist turned over, so the blade's flat shows past it
 local JAB: Path = {
@@ -114,16 +114,16 @@ local CROSS_JAB: Path = {
 	{ at = 0.74, pose = { 0.38, -0.66, -1.8, 29, 27, 94 } },
 	{ at = 0.98, pose = STAB_REST },
 }
-local CROSS_CUT: Path = {
-	{ at = 0.06, pose = { -0.17, -0.7, -1.39, 18, 65, 97 } },
-	{ at = 0.1, pose = { -0.86, -0.68, -1.14, 12, 88, 94 } }, -- over on the left, the blade back toward us
-	{ at = 0.143, pose = { -0.47, -0.57, -1.82, 11, 58, 100 } },
-	{ at = 0.183, pose = { 0.27, -0.5, -2.36, 8, 38, 103 } }, -- across, the edge first
-	{ at = 0.218, pose = { 1.26, -0.48, -2.38, 7, 20, 109 } },
-	{ at = 0.258, pose = { 2.04, -0.48, -2.02, 13, 4, 120 } }, -- and out in front on the right
-	{ at = 0.54, pose = { 1.92, -0.54, -1.92, 15, 15, 120 } },
-	{ at = 0.75, pose = { 1.28, -0.65, -1.69, 21, 36, 114 } },
-	{ at = 0.98, pose = STAB_REST },
+local HIGH_JAB: Path = {
+	{ at = 0.07, pose = { 0.45, -0.52, -1.46, 45, 29, 61 } },
+	{ at = 0.125, pose = { 0.58, -0.23, -1.02, 53, 24, -12 } }, -- drawn back, high by the shoulder, the palm to us
+	{ at = 0.158, pose = { 0.55, -0.23, -1.96, 30, 22, 61 } },
+	{ at = 0.19, pose = { 0.31, -0.19, -2.98, 19, 22, 95 } }, -- over the top and straight down the middle
+	{ at = 0.24, pose = { 0.53, -0.37, -2.37, 25, 23, 97 } }, -- springs back
+	{ at = 0.33, pose = { 0.49, -0.35, -2.49, 22, 22, 96 } },
+	{ at = 0.54, pose = { 0.61, -0.51, -2.18, 25, 26, 101 } },
+	{ at = 0.76, pose = { 0.65, -0.62, -1.81, 30, 34, 102 } },
+	{ at = 1, pose = STAB_REST },
 }
 local UPPERCUT: Path = {
 	{ at = 0.08, pose = { 0.52, -0.91, -1.41, 37, 39, 62 } },
@@ -547,24 +547,24 @@ KnifeSwing.Styles = {
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
 	Stab = {
 		Rest = STAB_REST,
-		Swings = { JAB, CROSS_JAB, CROSS_CUT },
+		Swings = { JAB, CROSS_JAB, HIGH_JAB },
 		Draw = STAB_DRAW,
 		Low = 0.54,
 		Lean = Vector3.zero,
-		Marks = { "Stab", "Stab", "Slash" },
-		Strikes = { 0.17, 0.19, 0.18 },
+		Marks = { "Stab" },
+		Strikes = { 0.17, 0.19, 0.185 },
 		Rigid = true,
 		Follows = true,
 		Cut = {
 			ways = {
 				{ Vector3.new(0.7, -0.7, -1.8), Vector3.new(0.35, -0.37, -3.4), Vector3.new(0, -0.04, -5) },
 				{ Vector3.new(-1, -0.4, -1.8), Vector3.new(-0.4, -0.2, -3.2), Vector3.new(0, -0.04, -5) },
-				{ Vector3.new(-2, -0.5, -1.2), Vector3.new(0, -0.35, -2.9), Vector3.new(2, -0.35, -2.4) },
+				{ Vector3.new(0.5, 0.45, -1.6), Vector3.new(0.15, 0.22, -3.2), Vector3.new(0, -0.04, -5) },
 			},
 			from = 0.1,
 			to = 0.22,
 			tip = 0.7,
-			times = { { 0.115, 0.19 }, { 0.125, 0.208 }, { 0.1, 0.262 } },
+			times = { { 0.115, 0.19 }, { 0.125, 0.208 }, { 0.125, 0.2 } },
 			stays = true,
 		},
 	},
