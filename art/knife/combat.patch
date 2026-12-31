@@ -1,5 +1,4 @@
-The combat knife's inspect and pull-out: the hand's new places, and its own ways of holding it (open, turned over, to stab
-with). For the InspectPose and HandGrips that are in Studio, which are newer than the ones here. They are in Studio already.
+The combat knife's inspect and pull-out: the hand's new places, and its own ways of holding it (open, turned over). For the InspectPose and HandGrips that are in Studio, which are newer than the ones here. They are in Studio already.
 For a copy of those two: git apply art/knife/combat.patch
 (With the first one of 30 December in already: take that out before, with git show a322847:art/knife/combat.patch | git apply -R)
 
@@ -113,14 +112,13 @@ For a copy of those two: git apply art/knife/combat.patch
  	},
 --- a/src/ReplicatedStorage/Shared/HandGrips.luau
 +++ b/src/ReplicatedStorage/Shared/HandGrips.luau
-@@ -364,15 +364,11 @@
+@@ -364,15 +364,10 @@
  	},
  	Combat = {
 -		Right = pose({ 66, 80, 50, 3 }, { 66, 88, 54 }, { 66, 88, 54 }, { 62, 86, 52, -2 }, { 10, 30, 40 }, V(0.1, -0.015, -0.03)),
 -		Reverse = { 63, 73, 47, 11, 45, 91, 75, -11, 56, 89, 43, 1, 59, 68, 29, -2, 28, 11, 32, 5, 0.152, -0.049, -0.008, -0.008, 0.076, -0.041, -10, 12, -3 },
 +		Right = { 34, 61, 46, -17, 55, 67, 41, 7, 71, 52, 26, -4, 84, 32, 8, -1, 5, 13, 58, 21, 0, 0, 0, 0.151, -0.047, 0.005, -0.5, -14.5, -13.4 },
 +		Tight = { 34, 61, 46, -17, 55, 67, 41, 7, 71, 52, 26, -4, 84, 32, 8, -1, 5, 13, 58, 21, 0, 0, 0, 0.151, -0.047, 0.005, -0.5, -14.5, -13.4 },
-+		Thrust = { 18, 54, 57, -15, 43, 66, 51, 9, 66, 48, 33, -12, 87, 31, 14, -8, -4, 17, 33, 0, 0, 0, 0, 0.164, 0.002, 0.035, 13.6, -13.2, -9.5 }, -- to stab with
 +		Open = { 0, 9, 9, 5, 2, 12, 9, 1, 4, 13, 11, -4, 6, 15, 12, -8, -16, -10, 0, 8, 0, 0, 0, 0.151, -0.047, 0.005, -0.5, -14.5, -13.4 },
 +		Reverse = { 29, 60, 54, -14, 56, 65, 40, 9, 74, 47, 18, -2, 86, 24, 5, 2, 9, 12, 64, 21, 0, 0, 0, 0.157, -0.049, -0.039, 9.7, -10.3, -11.9 }, -- the blade out below the little finger
 +		ReverseOpen = { 0, 9, 9, 5, 2, 12, 9, 1, 4, 13, 11, -4, 6, 15, 12, -8, -16, -10, 0, 8, 0, 0, 0, 0.157, -0.049, -0.039, 9.7, -10.3, -11.9 },

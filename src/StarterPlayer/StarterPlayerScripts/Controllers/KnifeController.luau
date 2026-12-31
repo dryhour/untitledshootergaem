@@ -48,7 +48,7 @@ local GRIPS: { [any]: Grip } = {
 	-- (the karambit's hand is fixed on it: KnifeSwing's Hold)
 }
 GRIPS[KnifeSwing.Styles.Uppercut] = GRIPS[KnifeSwing.Styles.Stab]
-GRIPS[KnifeSwing.Styles.Gut] = GRIPS[KnifeSwing.Styles.Hack]
+GRIPS[KnifeSwing.Styles.Plunge] = GRIPS[KnifeSwing.Styles.Hack]
 local KNIFE_GRIP: Grip = { handle = HANDLE, thumb = -Vector3.xAxis }
 -- in a closed fist: the handle across the palm on the slant, all four fingers round it, and the thumb along it to the guard
 local FIST_GRIP: Grip = {
@@ -212,8 +212,9 @@ local function place(pose: KnifeSwing.Pose, style: KnifeSwing.Style?): (CFrame, 
 		local hand = ViewmodelController.gripPose(grip.handle, grip.wrist :: Vector3, grip.thumb)
 		local over = pose[7] or 0
 		if over > 0 then -- turned over in the open hand, to point down out of the fist (KnifeSwing: Pose)
-			local clear = hand.XVector * -OVER_CLEAR * math.sin(math.pi * math.min(over, 1)) + OVER_SEAT * over
-			local turn = CFrame.new(OVER_AT + clear) * CFrame.Angles(0, 0, math.pi * over) * CFrame.new(-OVER_AT)
+			local at, seat = chosen.Over or OVER_AT, if chosen.Over then Vector3.zero else OVER_SEAT
+			local clear = hand.XVector * -OVER_CLEAR * math.sin(math.pi * math.min(over, 1)) + seat * over
+			local turn = CFrame.new(at + clear) * CFrame.Angles(0, 0, math.pi * over) * CFrame.new(-at)
 			return knife * turn, turn:Inverse() * hand
 		end
 		return knife, hand
@@ -581,7 +582,11 @@ local function fingersNow(spinning: number?): HandPose.Pose?
 		if hand.Reverse then
 			holding = HandPose.lerp(holding, hand.Reverse, math.clamp(over * 2 - 0.5, 0, 1))
 		end
-		return HandPose.lerp(holding, HandPose.Poses.Open, math.clamp(math.sin(math.pi * over) * 3.5, 0, 1))
+		local open = HandPose.Poses.Open
+		if hand.ReverseOpen then
+			open = HandPose.lerp(hand.Open, hand.ReverseOpen, math.clamp(over * 2 - 0.5, 0, 1))
+		end
+		return HandPose.lerp(holding, open, math.clamp(math.sin(math.pi * over) * 3.5, 0, 1))
 	elseif swinging < 1 then
 		return HandPose.lerp(hand.grip, hand.Tight, math.sin(swinging * math.pi))
 	end

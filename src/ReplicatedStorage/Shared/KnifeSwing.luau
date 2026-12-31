@@ -41,6 +41,7 @@ export type Style = {
 	-- style go the way the hands do, so that the wrists hardly bend (KnifeController)
 	Loose: { Rest: Pose, Swings: { Path } }?,
 	Rigid: boolean?, -- the hand never moves on the handle: it goes round with the knife
+	Over: Vector3?, -- where on it a knife is turned over in the hand (a Pose's seventh), if not where the plain one is
 	Follows: boolean?, -- without a left hand (Loose), its one arm goes the way the hand does all the same (KnifeController)
 	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, drop: number?, times: { { number } }, stays: boolean? }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when. Your own runs along behind the tip of the blade, `tip`
@@ -252,22 +253,20 @@ local SWEEP: Path = {
 	{ at = 0.72, pose = { 0.28, -0.86, -1.24, 47, 130, 144 } },
 	{ at = 0.95, pose = COMBAT_REST },
 }
--- Its heavy attack: drawn back to the hip, driven into the middle with the palm up, turned over in it, and torn out to the
--- right.
-local GUT: Path = {
-	{ at = 0.085, pose = { 0.85, -0.76, -1.15, 120, -62, -46 } },
-	{ at = 0.165, pose = { 1.13, -0.66, -0.91, 71, 7, -38 } },
-	{ at = 0.225, pose = { 1.18, -0.67, -0.85, 70, 3, -46 } },
-	{ at = 0.262, pose = { 0.79, -0.54, -1.6, 54, 15, -35 } },
-	{ at = 0.3, pose = { 0.17, -0.57, -2.38, 39, 14, -28 } },
-	{ at = 0.33, pose = { 0.26, -0.65, -2.4, 45, 24, -1 } },
-	{ at = 0.385, pose = { 0.57, -0.45, -2.49, 30, 45, 123 } },
-	{ at = 0.43, pose = { 1.39, -0.34, -2.2, 16, 38, 143 } },
-	{ at = 0.475, pose = { 2.54, -0.18, -1.66, 24, -9, 138 } },
-	{ at = 0.53, pose = { 2.35, -0.21, -1.72, 27, 8, 143 } },
-	{ at = 0.64, pose = { 1.87, -0.34, -1.66, 29, 44, 154 } },
-	{ at = 0.84, pose = { 1.05, -0.62, -1.5, 29, 88, 162 } },
-	{ at = 1.1, pose = COMBAT_REST },
+-- Its heavy attack, the plain knife's overhand jab with the one hand: the knife turned over in the fist (a pose's seventh)
+-- and taken up to the left, then driven down into the middle of the view, held there, and brought back low on the left.
+local PLUNGE: Path = {
+	{ at = 0.08, pose = { -0.32, -0.09, -1.26, 160, -53, -6, 0.45 } },
+	{ at = 0.165, pose = { -0.99, 0.47, -1.55, 166, -59, -8, 1 } }, -- up on the left
+	{ at = 0.235, pose = { -1.05, 0.55, -1.52, 165, -57, -6, 1 } },
+	{ at = 0.3, pose = { -0.9, -0.15, -2.12, 180, -73, -17, 1 } }, -- down into the middle
+	{ at = 0.345, pose = { -0.71, -0.41, -1.89, 180, -74, -20, 1 } },
+	{ at = 0.42, pose = { -0.69, -0.39, -1.93, 180, -74, -20, 1 } },
+	{ at = 0.58, pose = { -0.72, -0.44, -1.84, 179, -72, -20, 1 } },
+	{ at = 0.74, pose = { -0.74, -0.67, -1.42, 165, -60, -22, 1 } }, -- back, low on the left
+	{ at = 0.89, pose = { -0.19, -0.71, -1.19, 155, -51, -11, 0.45 } },
+	{ at = 1.02, pose = { 0.41, -0.72, -1.2, 148, -59, -10, 0 } },
+	{ at = 1.2, pose = COMBAT_REST },
 }
 -- Taken out: up from the hip, tossed over off the open hand on the way (InspectPose.Draws).
 local COMBAT_DRAW: Draw = {
@@ -701,23 +700,23 @@ KnifeSwing.Styles = {
 			times = { { 0.12, 0.27 }, { 0.13, 0.27 }, { 0.12, 0.27 } },
 		},
 	},
-	Gut = {
+	Plunge = {
 		Rest = COMBAT_REST,
-		Swings = { GUT },
-		Low = 0.8,
-		Lean = Vector3.new(-1.2, 0, 0),
+		Swings = { PLUNGE },
+		Low = 0.9,
+		Lean = Vector3.zero,
 		Marks = { "Stab" },
 		Rigid = true,
 		Follows = true,
+		Over = Vector3.zero,
 		Cut = {
-			ways = { { Vector3.new(0.7, -0.5, -1.8), Vector3.new(0.3, -0.25, -3.4), Vector3.new(0, -0.04, -5) } },
-			from = 0.235,
+			ways = { { Vector3.new(-0.7, 0.4, -1.9), Vector3.new(-0.35, 0.18, -3.45), Vector3.new(0, -0.04, -5) } },
+			from = 0.22,
 			to = 0.31,
 			tip = 0.914,
-			times = { { 0.235, 0.48 } },
+			times = { { 0.24, 0.305 } },
 		},
 		Lands = 0.3,
-		Thrust = { from = 0.02, on = 0.16, off = 0.44, back = 0.82 },
 	},
 	Butterfly = {
 		Rest = BUTTERFLY_REST,
@@ -765,7 +764,9 @@ local function fromBody(style: Style, been: { number }): Style
 	return seen
 end
 KnifeSwing.Styles.Combat = fromBody(KnifeSwing.Styles.Hack, { 0.6, 0.5, 0.6 })
-KnifeSwing.Styles.GutSeen = fromBody(KnifeSwing.Styles.Gut, { 0.6 })
+onBody = table.clone(KnifeSwing.Styles.Plunge)
+onBody.Swings, onBody.Rigid = { HEAVY_SEEN }, nil
+KnifeSwing.Styles.PlungeSeen = fromBody(onBody, { 1 })
 
 -- The name of the style a body swings in, for one that is swung in `style` in first person.
 function KnifeSwing.seen(style: string?): string?
