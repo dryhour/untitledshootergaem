@@ -268,7 +268,7 @@ function equip(tool, swapping, since)
 		racked = false, -- the hand has begun pulling it
 		wantsReload = false, -- asked for meanwhile
 		turned = cfg.ReloadTilt, -- which way the gun last turned toward the left hand
-		inspector = InspectPose.new(if cfg.Slot == "Sidearm" then "Sidearm" else "Gun"),
+		inspector = InspectPose.new(if cfg.Slot == "Sidearm" then "Sidearm" else "Gun", tool:GetAttribute("GunType") :: string?),
 		inspectPivot = inspectPivot(viewmodel), -- what it turns about meanwhile
 	}
 	syncAmmo()
@@ -664,6 +664,7 @@ local function onRenderStep(dt)
 		dip *= InspectPose.about(inspected, gun.inspectPivot)
 	end
 	ViewmodelController:letGo(gun.viewmodel, if inspected then inspected[7] else 0)
+	ViewmodelController:loosen(gun.viewmodel, InspectPose.arms(gun.inspector))
 	ViewmodelController:setIdle(gun.viewmodel, inspected ~= nil)
 	ViewmodelController:setSlide(gun.viewmodel, gun.slide:step(dt, gun.viewmodel.staysOpen or (gun.ammo <= 0 and not gun.reloading)))
 	ViewmodelController:showReticle(gun.viewmodel, GunHud:reticle(aimAlpha))

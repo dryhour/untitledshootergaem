@@ -390,8 +390,8 @@ function ReloadPose.jolt(poses: Poses, progress: number, dry: boolean?): CFrame
 end
 
 -- The same as magazineFingers, for shells (shellHand).
-function ReloadPose.shellFingers(grip: HandPose.Pose, alpha: number, cycle: number): HandPose.Pose
-	return HandPose.roll(grip, HandPose.along(SHELL_FINGERS, {}, cycle), smooth(alpha * 2.2), true) -- open before it goes
+function ReloadPose.shellFingers(grip: HandPose.Pose, alpha: number, cycle: number, poses: Poses?): HandPose.Pose
+	return HandPose.roll(grip, HandPose.along(SHELL_FINGERS, poses and poses.fingers or {}, cycle), smooth(alpha * 2.2), true) -- open before it goes
 end
 
 -- The poses for loading shell by shell.
@@ -410,10 +410,12 @@ function ReloadPose.shells(leftGrip: CFrame, rightGrip: CFrame, gun: string?): P
 		push = push,
 		pushed = push + (hold and hold.Into or Vector3.new(0, 0.02, -0.07)),
 		below = turned(push + (hold and hold.Come or Vector3.new(-0.08, -0.26, 0.14)), 10, 0, 0),
-		pouch = turned(push + Vector3.new(-0.5, -1.15, 0.6), -30, 0, 0),
+		pouch = turned(push + (hold and hold.Pouch or Vector3.new(-0.5, -1.15, 0.6)), -30, 0, 0),
 		off = leftGrip + (hold and hold.Off or leftGrip.XVector * -0.2),
 		shell = if hold then hold.Shell else nil,
 		slides = if hold then hold.Slides else nil,
+		arms = if hold then hold.Arms else nil,
+		fingers = if hold then hold.Fingers else nil,
 	}
 end
 
