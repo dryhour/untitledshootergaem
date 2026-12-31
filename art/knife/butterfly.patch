@@ -290,7 +290,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  		},
  	},
  } :: { [string]: Look }
-@@ -505,25 +598,88 @@
+@@ -505,25 +598,90 @@
  			{ 0.49, "grip" },
  		},
  	},
@@ -345,36 +345,38 @@ For a copy of those four: git apply art/knife/butterfly.patch
 +InspectPose.Flips = {
 +	-- after a cut: the other handle let go of as the hand comes back, to swing out to the back of the blade and round again
 +	Drop = {
-+		Path = { { at = 0, pose = STILL }, { at = 0.661, pose = STILL } },
++		Path = { { at = 0, pose = STILL }, { at = 0.678, pose = STILL } },
 +		Flows = true,
 +		Leads = true,
 +		Swings = true,
 +		Folds = {
-+			{ at = 0.3, blade = 0, bite = 0 },
-+			{ at = 0.327, blade = 0, bite = -15 },
-+			{ at = 0.342, blade = 0, bite = -33 },
-+			{ at = 0.365, blade = 0, bite = -73 },
-+			{ at = 0.406, blade = 0, bite = -147 },
-+			{ at = 0.421, blade = 0, bite = -166 },
-+			{ at = 0.448, blade = 0, bite = SHUT },
-+			{ at = 0.477, blade = 0, bite = -163 },
-+			{ at = 0.492, blade = 0, bite = -143 },
-+			{ at = 0.529, blade = 0, bite = -75 },
-+			{ at = 0.552, blade = 0, bite = -35 },
-+			{ at = 0.567, blade = 0, bite = -16 },
-+			{ at = 0.594, blade = 0, bite = 0 },
++			{ at = 0.32, blade = 0, bite = 0 },
++			{ at = 0.347, blade = 0, bite = -15 },
++			{ at = 0.362, blade = 0, bite = -34 },
++			{ at = 0.385, blade = 0, bite = -74 },
++			{ at = 0.416, blade = 0, bite = -132 },
++			{ at = 0.426, blade = 0, bite = -149 },
++			{ at = 0.441, blade = 0, bite = -167 },
++			{ at = 0.466, blade = 0, bite = SHUT },
++			{ at = 0.495, blade = 0, bite = -163 },
++			{ at = 0.507, blade = 0, bite = -146 },
++			{ at = 0.53, blade = 0, bite = -107 },
++			{ at = 0.56, blade = 0, bite = -51 },
++			{ at = 0.572, blade = 0, bite = -31 },
++			{ at = 0.587, blade = 0, bite = -13 },
++			{ at = 0.612, blade = 0, bite = 0 },
 +		},
 +		Fingers = {
-+			{ 0, "grip" }, { 0.235, "grip" }, { 0.259, "Let1" }, { 0.282, "Let2" }, { 0.305, "Let" }, { 0.565, "Let" },
-+			{ 0.601, "Take1" }, { 0.631, "Take2" }, { 0.661, "grip" },
++			{ 0, "grip" }, { 0.255, "grip" }, { 0.279, "Let1" }, { 0.302, "Let2" }, { 0.325, "Let" }, { 0.582, "Let" },
++			{ 0.618, "Take1" }, { 0.648, "Take2" }, { 0.678, "grip" },
 +		},
 +		Sounds = {
-+			{ at = 0.3, name = "KnifeFlick", volume = 0.56 },
-+			{ at = 0.37, name = "KnifeSpin", volume = 0.64 },
-+			{ at = 0.44, name = "KnifeCatch", volume = 0.32, speed = 1.4 },
-+			{ at = 0.52, name = "KnifeSpin", volume = 0.56, speed = 1.05 },
-+			{ at = 0.58, name = "KnifeCatch", volume = 0.8, speed = 1.15 },
-+			{ at = 0.65, name = "KnifeGrip", volume = 0.4 },
++			{ at = 0.32, name = "KnifeFlick", volume = 0.56 },
++			{ at = 0.39, name = "KnifeSpin", volume = 0.64 },
++			{ at = 0.46, name = "KnifeCatch", volume = 0.32, speed = 1.4 },
++			{ at = 0.54, name = "KnifeSpin", volume = 0.56, speed = 1.05 },
++			{ at = 0.6, name = "KnifeCatch", volume = 0.8, speed = 1.15 },
++			{ at = 0.66, name = "KnifeGrip", volume = 0.4 },
 +		},
 +	},
 +	-- turned over in the hand on the way up to stab; and turned back out of view, below the screen, with nothing to see of it
@@ -391,7 +393,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  		},
  	},
  } :: { [string]: Look }
-@@ -647,6 +803,12 @@
+@@ -647,6 +805,12 @@
  	if startedAt and not inspector.stoppedAt and os.clock() - startedAt < AGAIN then
  		return false
  	end
@@ -404,7 +406,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	inspector.startedAt, inspector.stoppedAt, inspector.heard = os.clock(), nil, 0
  	return true
  end
-@@ -689,6 +851,7 @@
+@@ -689,6 +853,7 @@
  end
  
  function InspectPose.stop(inspector: Inspector)
@@ -412,7 +414,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	if inspector.startedAt and not inspector.stoppedAt then
  		inspector.stoppedAt = os.clock()
  	end
-@@ -704,10 +867,80 @@
+@@ -704,10 +869,80 @@
  	local now = os.clock()
  	local elapsed = (stoppedAt or now) - startedAt -- it stays where it was stopped, and fades
  	local share = if stoppedAt then 1 - (now - stoppedAt) / STOP_TIME else 1
@@ -493,7 +495,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How the right hand's fingers are now, for one that holds it as `own.grip` ("Loose" and "Hook" are in there too: see
-@@ -718,7 +951,17 @@
+@@ -718,7 +953,17 @@
  	if not elapsed or not keys then
  		return nil
  	end
@@ -512,7 +514,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How far what it holds hangs on its index finger alone, going round that: 0 to 1.
-@@ -736,11 +979,6 @@
+@@ -736,11 +981,6 @@
  		end
  	end
  	return 0
@@ -524,7 +526,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How it is moved now, and how many seconds in it is; nil when it isn't being looked over. A curve through the path's
-@@ -813,13 +1051,10 @@
+@@ -813,13 +1053,10 @@
  	return angle, hand * share, rounds, math.min(rounds / 0.75, 1) * share
  end
  
@@ -542,7 +544,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	local index = 1
  	while index < #folds and elapsed > folds[index].at do
  		index += 1
-@@ -827,9 +1062,61 @@
+@@ -827,9 +1064,61 @@
  	local to = folds[index]
  	local from = folds[index - 1] or to
  	local x = if to == from then 1 else math.clamp((elapsed - from.at) / (to.at - from.at), 0, 1)
@@ -605,7 +607,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- Where that moves its blade and its other handle, in the space of the one in the hand. `pins`: KnifeConfig's Folds.
-@@ -850,8 +1137,17 @@
+@@ -850,8 +1139,17 @@
  -- big it is drawn.
  function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, scale: number): (CFrame, CFrame)
  	local elapsed, share = progress(inspector)
@@ -623,7 +625,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	end
  	local kept = 0 -- half turns made so far
  	local tricks = inspector.look.Tricks or {} :: { Trick }
-@@ -897,6 +1193,77 @@
+@@ -897,6 +1195,77 @@
  	return knife, hand
  end
  
