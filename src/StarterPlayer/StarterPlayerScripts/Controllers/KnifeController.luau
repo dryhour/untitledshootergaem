@@ -43,11 +43,12 @@ type Grip = { handle: Vector3, thumb: Vector3, wrist: Vector3? }
 local GRIPS: { [any]: Grip } = {
 	[KnifeSwing.Styles.Stab] = { handle = Vector3.new(0.1382, 0.0121, -0.1446), thumb = Vector3.new(0.2143, 0.9765, -0.0245), wrist = Vector3.new(0.9766, -0.2147, -0.0129) },
 	-- its short handle, right under the guard; the wrist turned so that all four fingers go round it
-	[KnifeSwing.Styles.Combat] = { handle = Vector3.new(0.09, -0.021, 0.02), thumb = -Vector3.xAxis, wrist = Vector3.new(0.484, 0.867, -0.116) },
+	[KnifeSwing.Styles.Hack] = { handle = Vector3.new(0.09, -0.021, 0.02), thumb = -Vector3.xAxis, wrist = Vector3.new(0.484, 0.867, -0.116) },
 	[KnifeSwing.Styles.Butterfly] = { handle = Vector3.new(0.078, 0.036, 0), thumb = -Vector3.xAxis }, -- both its handles
 	-- (the karambit's hand is fixed on it: KnifeSwing's Hold)
 }
 GRIPS[KnifeSwing.Styles.Uppercut] = GRIPS[KnifeSwing.Styles.Stab]
+GRIPS[KnifeSwing.Styles.Gut] = GRIPS[KnifeSwing.Styles.Hack]
 local KNIFE_GRIP: Grip = { handle = HANDLE, thumb = -Vector3.xAxis }
 -- in a closed fist: the handle across the palm on the slant, all four fingers round it, and the thumb along it to the guard
 local FIST_GRIP: Grip = {
