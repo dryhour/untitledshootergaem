@@ -49,7 +49,7 @@ local Guns: { [string]: { [string]: any } } = {
 	["Charlie & Satina MP-7"] = { Kind = "SMG", Push = 0.088, Speed = 36 }, -- a fast light buzz
 	["Bernadetta KPX"] = { Kind = "SMG" },
 	["Charlie and Satina UMP-45 LW"] = { Kind = "SMG", Push = 0.164, Rise = 1.44, Speed = 25 }, -- .45: slower and heavier
-	["Uzi"] = { Kind = "SMG", Push = 0.139, Yaw = 0.65, Roll = 1.7, Damping = 0.44, Stock = 0.4 }, -- its heavy bolt shakes it about
+	["Uzi"] = { Kind = "SMG", Push = 0.139, Rise = 2.2, Yaw = 0.65, Roll = 1.7, Damping = 0.44, Stock = 0 }, -- in one fist, no shoulder behind it: its heavy bolt shakes it about
 	["Tecci"] = { Kind = "SMG", Push = 0.125, Rise = 4.2, Yaw = 1.6, Roll = 3, Right = 0.35, Lean = 0.6, Speed = 21, Damping = 0.46, Ride = 0.3, Settle = 6, Stock = 0 }, -- far too much for one fist: every burst drives it back and throws it about
 
 	["C8-Tactical"] = { Kind = "Rifle" },

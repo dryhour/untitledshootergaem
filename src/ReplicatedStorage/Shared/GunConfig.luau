@@ -173,7 +173,8 @@ local Categories: { [string]: any } = {
 			LeftElbowPole = Vector3.new(-0.5, -1, 0),
 			Scale = 1.15,
 		},
-		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
+		OneHanded = true, -- there is nothing on them for the left hand to hold
+		BodyHold = { RightHand = Vector3.new(0.3, 0.35, -2.05), Stance = 0 }, -- that arm out, nearly straight
 	},
 	["Assault Rifles"] = {
 		RackByHand = true,
@@ -342,6 +343,14 @@ local Overrides: { [string]: any } = {
 		MoveSpread = 2.5,
 		JumpSpread = 5,
 		Recoil = { Vertical = 2.4, VerticalMin = 2.4 },
+	},
+	["Uzi"] = { -- in one fist: its magazine is in the grip, and there is nothing in front to hold
+		OneHanded = true,
+		BodyHold = { RightHand = Vector3.new(0.3, 0.35, -2.05), Stance = 0 },
+		HipOffset = hold(0.65, -0.35, -1.1),
+		-- up and over to the left, so that the magazine is seen going in
+		ReloadTilt = CFrame.new(-0.2, 0.33, -0.02) * CFrame.Angles(math.rad(16), math.rad(10), math.rad(-26)),
+		Arms = { RightShoulder = Vector3.new(1.05, -1, 1.55), LeftShoulder = Vector3.new(-0.4, -2.05, 1.1), RightElbowPole = Vector3.new(-0.1, -0.5, 0.85), LeftElbowPole = Vector3.new(-0.5, -0.1, 0.85), Scale = 1.4 },
 	},
 	["1887"] = {
 		Sounds = { Cycle = "GunSounds/Default Reload" },
