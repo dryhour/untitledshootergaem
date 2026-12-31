@@ -699,7 +699,8 @@ local function update(dt: number)
 	local away = offset ~= nil and not both and inspected > 0.2 and inspected < inspector.look.Path[#inspector.look.Path].at - 0.6
 	arms(viewmodel, swinger, swung, knife, away, busy)
 	local shown = carry(viewmodel, knife, lowered, moved)
-	tipAt = if swinger.style.Cut then shown * Vector3.new(-swinger.style.Cut.tip, 0, 0) else nil
+	local cut = swinger.style.Cut
+	tipAt = if cut then shown * Vector3.new(-cut.tip, -(cut.drop or 0), 0) else nil
 	ViewmodelController:pivotTo(viewmodel, camera.CFrame * shown)
 end
 

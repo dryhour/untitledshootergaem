@@ -42,9 +42,9 @@ export type Style = {
 	Loose: { Rest: Pose, Swings: { Path } }?,
 	Rigid: boolean?, -- the hand never moves on the handle: it goes round with the knife
 	Follows: boolean?, -- without a left hand (Loose), its one arm goes the way the hand does all the same (KnifeController)
-	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, times: { { number } }, stays: boolean? }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
+	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, drop: number?, times: { { number } }, stays: boolean? }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when. Your own runs along behind the tip of the blade, `tip`
-	-- studs from where it is held, between those `times` of each swing; `stays`: it ends where the blade struck, and does not come
+	-- studs from where it is held (and `drop` below that line, for a blade that curves), between those `times` of each swing; `stays`: it ends where the blade struck, and does not come
 	-- back with that
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
 	Strikes: { number }?, -- seconds into each swing that the blade gets there, for its mark on a wall, if not as usual (KnifeController)
@@ -153,35 +153,59 @@ local STAB_DRAW: Draw = {
 -- The karambit, held in the fist with the index finger through the ring and the hooked blade out below the little
 -- finger, curving the way the knuckles face. Its poses are the fist's, not the blade's: at no turn the fist punches
 -- straight ahead with the thumb up; pitch raises the knuckles, yaw turns them left and roll turns the thumb to the left.
--- Its slashes cut with the hook. Across from the right with the palm to the floor, the blade out below the little
--- finger and its edge to the front; coming back a rising hook, the blade turned out ahead and the knuckles leading.
+-- Its slashes go from off one side of the view to off the other, the arm carrying the blade round in front with the wrist
+-- hardly bent: from high on the right down to the left with the palm to us, the blade leading; back up the same way with the
+-- back of the hand up; then a hook punched across, the blade behind the fist with its edge the way it goes.
 local HOOK_REST: Pose = { 0.52, -0.4, -1.75, 20, 25, -50 }
-local DOWN_SLASH: Path = {
-	{ at = 0.12, pose = { 0.95, -0.3, -1.55, 7, -29, 59 } },
-	{ at = 0.17, pose = { 0.6, -0.38, -1.95, 0, -14, 73 } },
-	{ at = 0.215, pose = { 0.05, -0.45, -2.15, 0, 11, 76 } },
-	{ at = 0.275, pose = { -0.45, -0.55, -1.95, 0, 31, 76 } },
-	{ at = 0.37, pose = { -0.6, -0.62, -1.75, -3, 55, 76 } },
-	{ at = 0.54, pose = { -0.55, -0.64, -1.7, 0, 53, 71 } },
-	{ at = 0.88, pose = HOOK_REST },
+local CLAW_LEFT: Path = {
+	{ at = 0.11, pose = { 1.6, -0.19, -1.16, 84, -63, -117 } },
+	{ at = 0.15, pose = { 1.16, -0.32, -1.6, 64, 0, -74 } },
+	{ at = 0.183, pose = { 0.31, -0.47, -1.89, 36, 30, -72 } },
+	{ at = 0.215, pose = { -0.53, -0.58, -1.62, 19, 54, -76 } },
+	{ at = 0.25, pose = { -1.13, -0.66, -1.19, 12, 75, -79 } },
+	{ at = 0.3, pose = { -0.97, -0.67, -1.26, 13, 66, -79 } },
+	{ at = 0.4, pose = { -0.88, -0.7, -1.3, 17, 65, -73 } },
+	{ at = 0.54, pose = { -0.25, -0.69, -1.49, 37, 53, -58 } },
+	{ at = 0.93, pose = HOOK_REST },
 }
-local ACROSS_SLASH: Path = { -- back the other way, palm still down, the blade pointing the way it goes
-	{ at = 0.13, pose = { -0.42, -0.62, -1.65, 6, 61, 71 } },
-	{ at = 0.18, pose = { -0.2, -0.53, -2.0, 0, 27, 73 } },
-	{ at = 0.225, pose = { 0.25, -0.45, -2.15, 0, 0, 73 } },
-	{ at = 0.28, pose = { 0.7, -0.35, -1.95, 3, -22, 73 } },
-	{ at = 0.38, pose = { 0.95, -0.3, -1.75, 3, -29, 71 } },
-	{ at = 0.56, pose = { 0.9, -0.32, -1.72, 0, -27, 68 } },
-	{ at = 0.88, pose = HOOK_REST },
+local CLAW_RIGHT: Path = {
+	{ at = 0.12, pose = { -0.99, -0.75, -1.31, 19, 71, 102 } },
+	{ at = 0.155, pose = { -0.48, -0.66, -1.71, 17, 49, 105 } },
+	{ at = 0.19, pose = { 0.51, -0.5, -2.02, 28, 28, 108 } },
+	{ at = 0.222, pose = { 1.43, -0.36, -1.84, 43, -3, 102 } },
+	{ at = 0.258, pose = { 2.01, -0.25, -1.35, 55, -34, 82 } },
+	{ at = 0.31, pose = { 1.87, -0.28, -1.4, 54, -15, 89 } },
+	{ at = 0.4, pose = { 1.78, -0.32, -1.45, 50, -1, 88 } },
+	{ at = 0.54, pose = { 1.13, -0.46, -1.6, 50, 26, 15 } },
+	{ at = 0.74, pose = { 0.7, -0.48, -1.7, 47, 32, -25 } },
+	{ at = 0.97, pose = HOOK_REST },
 }
-local UP_SLASH: Path = {
-	{ at = 0.1, pose = { 0.75, -0.85, -1.55, 21, 11, 4 } },
-	{ at = 0.155, pose = { 0.35, -0.55, -2.0, 50, 27, 27 } },
-	{ at = 0.2, pose = { 0, -0.25, -2.1, 66, 63, 92 } },
-	{ at = 0.26, pose = { -0.3, 0.0, -1.95, 45, 98, 132 } },
-	{ at = 0.36, pose = { -0.4, 0.05, -1.8, 38, 105, 133 } },
-	{ at = 0.54, pose = { -0.35, 0.0, -1.78, 38, 105, 133 } },
-	{ at = 0.88, pose = HOOK_REST },
+local CLAW_HOOK: Path = {
+	{ at = 0.11, pose = { 1.82, -0.52, -1.12, 42, -2, 74 } },
+	{ at = 0.15, pose = { 1.38, -0.47, -1.62, 40, 9, 85 } },
+	{ at = 0.183, pose = { 0.51, -0.4, -1.98, 30, 27, 101 } },
+	{ at = 0.215, pose = { -0.43, -0.39, -1.76, 22, 48, 111 } },
+	{ at = 0.25, pose = { -1.09, -0.45, -1.35, 20, 70, 115 } },
+	{ at = 0.3, pose = { -0.93, -0.48, -1.4, 19, 63, 111 } },
+	{ at = 0.4, pose = { -0.85, -0.52, -1.43, 16, 57, 102 } },
+	{ at = 0.54, pose = { -0.34, -0.62, -1.57, 33, 49, 15 } },
+	{ at = 0.74, pose = { 0.17, -0.56, -1.68, 41, 41, -25 } },
+	{ at = 0.97, pose = HOOK_REST },
+}
+-- Its heavy attack: raised high on the right, hooked over the top so that its point comes down on the middle, then ripped
+-- down through what it is in.
+local REAP: Path = {
+	{ at = 0.09, pose = { 0.65, -0.11, -1.31, 68, 57, -23 } },
+	{ at = 0.18, pose = { 0.8, 0.26, -1.04, 81, 152, 70 } },
+	{ at = 0.225, pose = { 0.83, 0.29, -1.02, 81, 162, 80 } },
+	{ at = 0.262, pose = { 0.59, 0.26, -1.65, 64, 27, -13 } },
+	{ at = 0.3, pose = { 0.35, 0.2, -2.17, 48, 11, -23 } },
+	{ at = 0.34, pose = { 0.11, -0.05, -2.13, 28, 24, -22 } },
+	{ at = 0.4, pose = { -0.09, -0.49, -1.75, 20, 48, -26 } },
+	{ at = 0.46, pose = { -0.31, -0.76, -1.41, 20, 71, -32 } },
+	{ at = 0.58, pose = { -0.27, -0.77, -1.41, 26, 67, -33 } },
+	{ at = 0.82, pose = { 0.28, -0.6, -1.62, 42, 52, -36 } },
+	{ at = 1.1, pose = HOOK_REST },
 }
 -- The fist at no turn, in camera space: the wrist (its +Y) back toward the eyes and the thumb (its -Z) up.
 local FIST = CFrame.fromMatrix(Vector3.zero, Vector3.xAxis, Vector3.zAxis, -Vector3.yAxis)
@@ -587,7 +611,45 @@ KnifeSwing.Styles = {
 		},
 		Lands = 0.3,
 	},
-	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
+	Hook = {
+		Rest = HOOK_REST,
+		Swings = { CLAW_LEFT, CLAW_RIGHT, CLAW_HOOK },
+		Low = 0.54,
+		Lean = Vector3.new(-0.5, 0.7, 1.3),
+		Strikes = { 0.18, 0.19, 0.18 },
+		Rigid = true,
+		Follows = true,
+		Cut = {
+			ways = {
+				{ Vector3.new(1.05, 0.05, -1.59), Vector3.new(-0.56, -0.53, -1.74), Vector3.new(-1.53, -0.73, -0.69) },
+				{ Vector3.new(-0.84, -0.53, -2.02), Vector3.new(1.34, -0.17, -2.29), Vector3.new(2.62, -0.1, -1.21) },
+				{ Vector3.new(2.37, -0.46, -1.46), Vector3.new(0.69, -0.15, -2.38), Vector3.new(-0.99, -0.14, -1.94) },
+			},
+			from = 0.12,
+			to = 0.27,
+			tip = 0.631,
+			drop = 0.17,
+			times = { { 0.12, 0.262 }, { 0.13, 0.27 }, { 0.12, 0.262 } },
+		},
+	},
+	Reap = {
+		Rest = HOOK_REST,
+		Swings = { REAP },
+		Low = 0.8,
+		Lean = Vector3.new(-1.2, 0, 0),
+		Marks = { "Hook" },
+		Rigid = true,
+		Follows = true,
+		Cut = {
+			ways = { { Vector3.new(0.18, 0.47, -1.26), Vector3.new(-0.34, -0.51, -2.42), Vector3.new(-0.8, -1.17, -1.24) } },
+			from = 0.235,
+			to = 0.46,
+			tip = 0.631,
+			drop = 0.17,
+			times = { { 0.235, 0.46 } },
+		},
+		Lands = 0.3,
+	},
 	Combat = {
 		Rest = COMBAT_REST,
 		Swings = { HACK, RIP, THRUST },
@@ -668,6 +730,7 @@ end
 
 KnifeSwing.Styles.Hook.Turn = FORWARD:Inverse() * FIST * HOOK_IN_FIST
 KnifeSwing.Styles.Hook.Hold = HOOK_IN_FIST:Inverse()
+KnifeSwing.Styles.Reap.Turn, KnifeSwing.Styles.Reap.Hold = KnifeSwing.Styles.Hook.Turn, KnifeSwing.Styles.Hook.Hold
 
 -- `style`: a name from KnifeSwing.Styles (KnifeConfig skins' Style).
 function KnifeSwing.new(style: string?): Swinger

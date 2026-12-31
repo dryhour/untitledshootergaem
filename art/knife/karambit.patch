@@ -1,0 +1,24 @@
+The karambit's inspect: the hand turned so that the wrist is hardly bent, its thumb and middle finger out of the way of
+the blade as it goes round. For the InspectPose and HandGrips that are in Studio (the endless spin), which are newer than
+the ones here. They are in Studio already. For a copy of those two: git apply art/knife/karambit.patch
+
+--- a/src/ReplicatedStorage/Shared/InspectPose.luau
++++ b/src/ReplicatedStorage/Shared/InspectPose.luau
+@@ -338,6 +338,6 @@
+ 		Path = {
+ 			{ at = 0, pose = STILL },
+-			{ at = 0.3, pose = { -0.36, 0.3, 0, -30, 45, 0 } },
+-			{ at = 1.1, pose = { -0.37, 0.31, 0.02, -28, 47, 2 } },
++			{ at = 0.3, pose = { -0.36, 0.02, 0.25, 19, 22, 1 } },
++			{ at = 1.1, pose = { -0.37, 0.04, 0.26, 20, 24, 0 } },
+ 		},
+ 		Whip = { at = 0.08, turns = -2.5 },
+--- a/src/ReplicatedStorage/Shared/HandGrips.luau
++++ b/src/ReplicatedStorage/Shared/HandGrips.luau
+@@ -388,5 +388,5 @@
+ 		Right = pose({ 68, 76, 40 }, { 52, 80, 66 }, { 50, 72, 58 }, { 46, 66, 46 }, { 9, 20, 40 }, V(0.1, -0.045, -0.072)),
+ 		Loose = { 42, 50, 27, 2, 34, 53, 43, 0, 33, 49, 39, -1, 31, 46, 32, -3, 5, 13, 25, 1, 0.1, -0.046, -0.066, 0.007, -0.004, 0.018, -2, -7, 5 },
+-		Hook = { 83, 0, 30, 8, -5, 30, 20, 3, 2, 15, 14, -7, 6, 18, 12, -13, -21, 19, 8, 28, 0.1, -0.045, -0.072, 0.196, -0.09, -0.096, -4, 23, -10 },
++		Hook = { 83, 0, 30, 8, -18, 20, 12, 3, 2, 15, 14, -7, 6, 18, 12, -13, 20, 40, 20, -10, 0.1, -0.045, -0.072, 0.196, -0.09, -0.096, -4, 23, -10 },
+ 	},
+ }
