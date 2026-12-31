@@ -290,7 +290,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  		},
  	},
  } :: { [string]: Look }
-@@ -505,25 +598,116 @@
+@@ -505,25 +598,88 @@
  			{ 0.49, "grip" },
  		},
  	},
@@ -377,49 +377,21 @@ For a copy of those four: git apply art/knife/butterfly.patch
 +			{ at = 0.65, name = "KnifeGrip", volume = 0.4 },
 +		},
 +	},
-+	-- turned over in the hand on the way up; and rolled back upright along the fingers into the palm, and flipped as those are, on the way back
++	-- turned over in the hand on the way up to stab; and turned back out of view, below the screen, with nothing to see of it
 +	Over = {
-+		Path = { { at = 0, pose = STILL }, { at = 1.092, pose = STILL } },
++		Path = { { at = 0, pose = STILL }, { at = 0.71, pose = STILL } },
 +		Flows = true,
-+		Swings = true,
-+		Folds = {
-+			{ at = 0.726, blade = 0, bite = 0 },
-+			{ at = 0.753, blade = 0, bite = -14 },
-+			{ at = 0.768, blade = 0, bite = -32 },
-+			{ at = 0.793, blade = 0, bite = -74 },
-+			{ at = 0.824, blade = 0, bite = -132 },
-+			{ at = 0.834, blade = 0, bite = -148 },
-+			{ at = 0.849, blade = 0, bite = -166 },
-+			{ at = 0.876, blade = 0, bite = SHUT },
-+			{ at = 0.903, blade = 0, bite = -166 },
-+			{ at = 0.918, blade = 0, bite = -148 },
-+			{ at = 0.928, blade = 0, bite = -132 },
-+			{ at = 0.959, blade = 0, bite = -74 },
-+			{ at = 0.984, blade = 0, bite = -32 },
-+			{ at = 0.999, blade = 0, bite = -14 },
-+			{ at = 1.026, blade = 0, bite = 0 },
-+		},
 +		Fingers = {
 +			{ 0, "grip" }, { 0.005, "grip" }, { 0.052, "Roll1" }, { 0.1, "Roll2" }, { 0.155, "Roll3" }, { 0.21, "Reverse" },
-+			{ 0.46, "Reverse" }, { 0.504, "Back1" }, { 0.576, "Back2" }, { 0.603, "Back3" }, { 0.661, "Back4" },
-+			{ 0.67, "Back5" }, { 0.693, "Back6" }, { 0.726, "Back7" }, { 0.746, "Let" }, { 0.996, "Let" }, { 1.032, "Take1" },
-+			{ 1.062, "Take2" }, { 1.092, "grip" },
++			{ 0.62, "Reverse" }, { 0.644, "Roll3" }, { 0.668, "Roll2" }, { 0.689, "Roll1" }, { 0.71, "grip" },
 +		},
 +		Sounds = {
 +			{ at = 0.09, name = "KnifeSpin", volume = 0.7, speed = 0.95 },
 +			{ at = 0.2, name = "KnifeGrip", volume = 0.8 },
-+			{ at = 0.53, name = "KnifeSpin", volume = 0.6, speed = 0.95 },
-+			{ at = 0.7, name = "KnifeCatch", volume = 0.35, speed = 1.3 },
-+			{ at = 0.74, name = "KnifeFlick", volume = 0.56 },
-+			{ at = 0.81, name = "KnifeSpin", volume = 0.64 },
-+			{ at = 0.87, name = "KnifeCatch", volume = 0.32, speed = 1.4 },
-+			{ at = 0.95, name = "KnifeSpin", volume = 0.56, speed = 1.05 },
-+			{ at = 1.01, name = "KnifeCatch", volume = 0.8, speed = 1.15 },
-+			{ at = 1.08, name = "KnifeGrip", volume = 0.4 },
  		},
  	},
  } :: { [string]: Look }
-@@ -647,6 +831,12 @@
+@@ -647,6 +803,12 @@
  	if startedAt and not inspector.stoppedAt and os.clock() - startedAt < AGAIN then
  		return false
  	end
@@ -432,7 +404,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	inspector.startedAt, inspector.stoppedAt, inspector.heard = os.clock(), nil, 0
  	return true
  end
-@@ -689,6 +879,7 @@
+@@ -689,6 +851,7 @@
  end
  
  function InspectPose.stop(inspector: Inspector)
@@ -440,7 +412,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	if inspector.startedAt and not inspector.stoppedAt then
  		inspector.stoppedAt = os.clock()
  	end
-@@ -704,10 +895,80 @@
+@@ -704,10 +867,80 @@
  	local now = os.clock()
  	local elapsed = (stoppedAt or now) - startedAt -- it stays where it was stopped, and fades
  	local share = if stoppedAt then 1 - (now - stoppedAt) / STOP_TIME else 1
@@ -521,7 +493,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How the right hand's fingers are now, for one that holds it as `own.grip` ("Loose" and "Hook" are in there too: see
-@@ -718,7 +979,17 @@
+@@ -718,7 +951,17 @@
  	if not elapsed or not keys then
  		return nil
  	end
@@ -540,7 +512,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How far what it holds hangs on its index finger alone, going round that: 0 to 1.
-@@ -736,11 +1007,6 @@
+@@ -736,11 +979,6 @@
  		end
  	end
  	return 0
@@ -552,7 +524,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- How it is moved now, and how many seconds in it is; nil when it isn't being looked over. A curve through the path's
-@@ -813,13 +1079,10 @@
+@@ -813,13 +1051,10 @@
  	return angle, hand * share, rounds, math.min(rounds / 0.75, 1) * share
  end
  
@@ -570,7 +542,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	local index = 1
  	while index < #folds and elapsed > folds[index].at do
  		index += 1
-@@ -827,9 +1090,61 @@
+@@ -827,9 +1062,61 @@
  	local to = folds[index]
  	local from = folds[index - 1] or to
  	local x = if to == from then 1 else math.clamp((elapsed - from.at) / (to.at - from.at), 0, 1)
@@ -633,7 +605,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  end
  
  -- Where that moves its blade and its other handle, in the space of the one in the hand. `pins`: KnifeConfig's Folds.
-@@ -850,8 +1165,17 @@
+@@ -850,8 +1137,17 @@
  -- big it is drawn.
  function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, scale: number): (CFrame, CFrame)
  	local elapsed, share = progress(inspector)
@@ -651,7 +623,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  	end
  	local kept = 0 -- half turns made so far
  	local tricks = inspector.look.Tricks or {} :: { Trick }
-@@ -897,6 +1221,77 @@
+@@ -897,6 +1193,77 @@
  	return knife, hand
  end
  
@@ -731,7 +703,7 @@ For a copy of those four: git apply art/knife/butterfly.patch
  local HANDS_IN = 0.2 -- seconds until it is all there
 --- a/src/ReplicatedStorage/Shared/HandGrips.luau
 +++ b/src/ReplicatedStorage/Shared/HandGrips.luau
-@@ -365,13 +365,90 @@
+@@ -365,13 +365,82 @@
  		Loose = { 43, 0, 0, -2, 30, 12, 75, -3, 48, 1, 75, 13, -15, 2, 12, 2, -2, 40, 57, 3, 0.107, -0.036, -0.032, 0.066, -0.019, -0.015, 6, 1, -10 },
  	},
  	Butterfly = {
@@ -746,18 +718,10 @@ For a copy of those four: git apply art/knife/butterfly.patch
 +		Tight = { 69, 41, 25, -3, 76, 45, 26, 9, 74, 46, 27, 15, 67, 40, 26, 0, -11, 12, 46, 15, 0, 0, 0 },
 +		-- turned over: the blade out below the little finger
 +		Reverse = { 59, 30, 36, 11, 65, 37, 26, -9, 64, 30, 24, 10, 56, 18, 22, -12, 5, 10, 33, 25, 0, 0, 0, -0.085, 0.164, -0.152, 163.7, -12.1, -76.1 },
-+		-- turning it over
++		-- turning it over, and back
 +		Roll1 = { 0, 8, 5, 3, 3, 9, 5, 1, 4, 11, 7, 0, 6, 9, 6, -1, -12, -6, 4, 16, 0, 0, 0, 0.155, 0.014, -0.03, 21.8, 1, -5.5 },
 +		Roll2 = { -5, 4, 2, 5, -3, 4, 3, 0, -5, 19, 6, 4, 9, 16, 4, 9, -4, -2, -1, 9, 0, 0, 0, 0.441, 0.063, -0.102, 106.8, 16.7, -39.4 },
 +		Roll3 = { 10, 12, 9, 5, 3, 16, 9, 4, 15, 15, -2, 7, -4, 2, 13, -3, 6, 0, 15, 24, 0, 0, 0, 0.113, 0.135, -0.124, 151.8, 0.7, -63 },
-+		-- from turned over back upright: along the fingers, and dropped into the open palm
-+		Back1 = { 27, 18, 20, 7, 34, 26, 15, 2, 35, 19, 5, 14, 16, 7, 17, -7, 5, 3, 23, 25, 0, 0, 0, 0.019, 0.158, -0.133, 167.2, -8.5, -66 },
-+		Back2 = { 3, 10, 10, 4, 3, 5, 3, 1, -1, 21, -2, 10, 4, 11, 6, 6, 1, -1, 3, 14, 0, 0, 0, 0.26, 0.026, -0.067, 137, 14.6, -49.5 },
-+		Back3 = { 8, 12, 2, -4, -3, 7, 6, 7, -1, 9, 2, 16, 7, 13, 4, 8, -4, -2, 0, 10, 0, 0, 0, 0.282, -0.018, -0.032, 98.1, 11.2, -35.1 },
-+		Back4 = { 3, 3, 4, 9, 4, -1, -1, 2, 10, 3, 3, -16, 7, 8, 1, 2, -10, -5, 4, 15, 0, 0, 0, 0.194, 0.055, -0.036, 36.2, 14.3, 1.7 },
-+		Back5 = { 2, 2, 3, 9, 13, -2, -2, 4, 13, 6, 3, -16, 6, 7, 3, 2, -10, -5, 7, 15, 0, 0, 0, 0.133, 0.123, -0.065, 25.9, 17.3, 16.8 },
-+		Back6 = { 14, 16, 14, -9, 11, 4, 2, -2, 10, 9, 5, -7, 5, 7, 5, -3, -2, -3, 20, 14, 0, 0, 0, 0.047, 0.073, -0.012, 17.9, 6.5, 25.5 },
-+		Back7 = { 16, 17, 11, 6, 13, 16, 9, 1, 10, 16, 10, -2, 6, 14, 9, -6, 4, -5, 45, 19, 0, 0, 0, -0.016, 0.13, -0.021, 1.5, 3.3, 35.1 },
 +		-- the one handle under the thumb across the open palm, the fingers back out of the way of the other one
 +		Let = { 19, 17, 10, 10, 15, 18, 11, 1, 12, 18, 11, -3, 8, 17, 10, -7, 6, 0, 60, 21, 0, 0, 0, -0.047, 0.17, -0.044, -5.4, 2.8, 50 },
 +		-- the one handle in the fist by itself, the thumb back, for the blade to swing past it

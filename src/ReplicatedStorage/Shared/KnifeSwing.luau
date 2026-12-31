@@ -286,7 +286,7 @@ local COMBAT_DRAW: Draw = {
 	},
 }
 
--- The butterfly knife: in a closed fist while it cuts, and flipped in the hand on the way back from every swing and as it is
+-- The butterfly knife: in a closed fist while it cuts, and flipped in the hand on the way back from every cut and as it is
 -- taken out (InspectPose: Flips and Draws). In those these places are the hand's, as if the knife were in the fist: it lies
 -- where the fingers have it. Three cuts from one side of the view to the other, each with the point coming round through the
 -- middle of it, ahead, where it hits: right to left, back again, and from high on the right to low on the left. Then the hand
@@ -336,7 +336,7 @@ local FLIP_DOWN: Path = {
 	{ at = 0.78, pose = FLIP_REST },
 }
 -- Its heavy attack: turned over in the hand on the way up, to point down out of the fist, driven down into the middle of the
--- view from the right, and held there; then it is rolled upright along the fingers again, and flipped, on the way back.
+-- view from the right, and held there; then the hand drops straight out of view, and brings it up again as it was before.
 local SPIKE: Path = {
 	{ at = 0.055, pose = { 0.57, -0.41, -0.86, 68, 37, -15 } },
 	{ at = 0.1, pose = { 0.42, 0.01, -0.64, 6, 51, -14 } },
@@ -346,19 +346,16 @@ local SPIKE: Path = {
 	{ at = 0.3, pose = { 0.15, 0.06, -1.72, -39, 23, -57 } },
 	{ at = 0.345, pose = { 0.13, -0.03, -1.69, -36, 24, -59 } },
 	{ at = 0.45, pose = { 0.16, -0.06, -1.63, -36, 24, -53 } },
-	{ at = 0.51, pose = { 0.139, -0.043, -1.59, -27, 22.4, -32.7 } },
-	{ at = 0.55, pose = { 0.106, -0.026, -1.538, -6.9, 18.3, -14.8 } },
-	{ at = 0.59, pose = { 0.085, -0.019, -1.473, 22.1, 10.1, -5.8 } },
-	{ at = 0.63, pose = { 0.107, -0.099, -1.44, 55, 9, -2.8 } },
-	{ at = 0.67, pose = { 0.183, -0.168, -1.44, 81.4, 27.9, -4.7 } },
-	{ at = 0.71, pose = { 0.297, -0.211, -1.341, 100.7, -17.8, -69.4 } },
-	{ at = 0.76, pose = { 0.31, -0.261, -1.273, 112.4, 9.9, -67.3 } },
-	{ at = 0.82, pose = { 0.353, -0.335, -1.244, 108.2, -6.7, -85.3 } },
-	{ at = 0.89, pose = { 0.433, -0.399, -1.157, 103.3, -36.9, -125.5 } },
-	{ at = 0.96, pose = { 0.529, -0.421, -1.083, 93.7, -72.5, -171.5 } },
-	{ at = 1.04, pose = { 0.567, -0.507, -1.155, 103.5, -128, -217.5 } },
-	{ at = 1.13, pose = { 0.612, -0.541, -1.151, 118, -144.6, -218.2 } },
-	{ at = 1.3, pose = FLIP_REST },
+	{ at = 0.5, pose = { 0.182, -0.261, -1.442, -35.4, 25.7, -48.9 } },
+	{ at = 0.55, pose = { 0.193, -0.558, -1.168, -30.5, 25.4, -48.7 } },
+	{ at = 0.6, pose = { 0.193, -0.928, -0.878, -20.4, 23.5, -36.6 } },
+	{ at = 0.65, pose = { 0.193, -1.375, -0.706, -8.4, 19.6, -10.7 } },
+	{ at = 0.7, pose = { 0.469, -1.588, -0.638, 52.8, -4.2, -17.9 } },
+	{ at = 0.75, pose = { 0.598, -1.394, -0.554, 76.5, -58.3, -77.7 } },
+	{ at = 0.81, pose = { 0.686, -1.127, -0.669, 77.6, -50.4, -90.8 } },
+	{ at = 0.88, pose = { 0.665, -0.852, -0.875, 78.9, -11.8, -66.9 } },
+	{ at = 0.96, pose = { 0.647, -0.635, -1.036, 70.5, 23.6, -38.4 } },
+	{ at = 1.05, pose = FLIP_REST },
 }
 -- Taken out: up from below, shut, held by the one handle; the rest is whipped over, and the other handle swings into the hand.
 local FLIP_DRAW: Draw = {
