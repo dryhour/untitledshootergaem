@@ -9,6 +9,8 @@
 --   Catch = where the flat hand hits the bolt's catch, in the body's space
 --   Handle = where the hand is on its bolt's handle, in the body's space, and Pull = its fingers then
 --   Bolt = its bolt is worked by the right hand
+--   Into, Slides = for shells: how the hand moves as it pushes one in, and how much further that goes; Round = its Size and the
+--     color of its Nose, for a grenade
 --   Lid = where the left one takes the lid over its belt, which turns about Hinge; LidMesh and BeltMesh = those two parts
 --   Off, Come, Near, Over = the ways it goes that keep it clear of the gun: off the grip, to the magazine, to the handle, catch
 --     or lid, and back over that (studs)
@@ -47,14 +49,15 @@ local HOLDS: { [string]: any } = {
 		Hand = { -0.022, -0.456, 0.063, -11.6, 60, 90 },
 		Fingers = { 58, 67, 41, 1, 40, 48, 29, 0, 40, 48, 29, -1, 58, 67, 41, -3, 17, 31, 37, 10, 0, 0, 0 },
 	},
-	["Kastet (One Hand)"] = {
-		Kind = "Grip",
-		Out = Vector3.new(0, -0.963, 0.27),
-		Depth = 0.42,
-		Hand = { -0.067, -0.27, 0.013, -15.6, 60, 90 },
-		Fingers = { 84, 96, 58, 1, 84, 96, 58, 0, 40, 48, 29, -1, 44, 53, 32, -3, 24, 40, 46, -10, 0, 0, 0 },
-		Off = Vector3.new(-0.171, -0.137, 0.205),
-		Come = Vector3.new(-0.117, -0.117, -0.07),
+	["Kastet (One Hand)"] = { -- grenades, down the front of its barrel
+		Kind = "Shell",
+		Hand = { -0.12, 0.02, -0.86, 140, 0, -20 },
+		Shell = Vector3.new(0.12, 0.066, 0.13),
+		Into = Vector3.new(0, 0, 0.14),
+		Slides = Vector3.new(0, 0, 0.22),
+		Come = Vector3.new(-0.08, -0.08, -0.32),
+		Off = Vector3.new(0, 0, 0),
+		Round = { Size = Vector3.new(0.26, 0.17, 0.17), Nose = Color3.fromRGB(176, 142, 62) },
 	},
 	["Klobb M1911"] = {
 		Kind = "Grip",
@@ -172,11 +175,11 @@ local HOLDS: { [string]: any } = {
 		Depth = 0.17,
 		Hand = { 0.017, -0.408, -0.094, 0, 60, 90 },
 		Fingers = { 62, 72, 44, 1, 44, 53, 32, 0, 49, 58, 35, -1, 84, 96, 58, -3, 19, 33, 39, 10, 0, 0, 0 },
-		Handle = { 0.008, 0.808, -0.331, -170.6, -70.1, 120 },
-		Pull = { 58, 42, 26, 3, 60, 44, 28, 1, 60, 46, 28, -1, 58, 46, 28, -4, 4, 12, 14, -2, 0, 0, 0 },
+		Handle = { -0.37, 0.45, -0.46, 109.8, 11.9, 36 },
+		Pull = { 48, 58, 30, 1, 54, 62, 32, 0, 58, 66, 36, 0, 60, 70, 40, -2, 6, 26, 30, 0, 0, 0, 0 },
 		Off = Vector3.new(-0.198, -0.555, -0.112),
 		Come = Vector3.new(-0.48, 0.002, -0.141),
-		Near = Vector3.new(-0.341, 0.231, -0.436),
+		Near = Vector3.new(-0.3, 0.1, -0.2),
 	},
 	["Forge Tac SCAR L"] = {
 		Kind = "Box",

@@ -6,7 +6,7 @@
 --   Under: the same with the palm under it, for one that hardly sticks out, a drum or a box of belt.
 --   Grip: the magazine is in the pistol grip. The right thumb lets it fall out by itself, and the left hand pushes the next
 --     one home with its palm.
--- With nothing left in the gun, its slide or bolt is let go at the end (`finish`).
+-- With nothing left in the gun, its slide or bolt is let go at the end (`finish`); by the left hand only on a rifle (RackByHand).
 local HandPose = require(script.Parent:WaitForChild("HandPose"))
 local ReloadHolds = require(script.Parent:WaitForChild("ReloadHolds"))
 
@@ -204,8 +204,9 @@ local UNDER = CFrame.fromMatrix(Vector3.zero, Vector3.yAxis, Vector3.new(-0.766,
 
 -- What is on the gun besides its magazine, all in the space of its body, for magazine():
 --   Gun = its name (or that of whatever is loaded like one); Size = its magazine's
+--   ByHand = whether the left hand works its bolt (not if false)
 --   Rack = where its handle is (GunBuilder), and Lid = whether the lid of its belt can turn (only in our own viewmodel)
-export type Parts = { Gun: string?, Size: Vector3?, Rack: Attachment?, Lid: boolean? }
+export type Parts = { Gun: string?, Size: Vector3?, Rack: Attachment?, Lid: boolean?, ByHand: boolean? }
 
 -- The poses for swapping a magazine that sits at `magRest`. At "grab" the hand holds the magazine
 -- where it sits in the gun, and it carries a magazine that way afterwards: `held` is where the
@@ -246,13 +247,13 @@ function ReloadPose.magazine(leftGrip: CFrame, magRest: CFrame, parts: Parts?): 
 	local side = rack and rack:GetAttribute("Side")
 	if of.Lid and hold and hold.Lid then
 		poses.lid = CFrame.new(hold.Hinge)
-	elseif hold and hold.Catch then
+	elseif hold and hold.Catch and of.ByHand ~= false then
 		poses.finish = "Catch"
 		poses.catch = HandPose.place(hold.Catch)
 		poses.near = poses.catch + (hold.Near or poses.catch.XVector * -0.2)
 	elseif side == "Slide" then
 		poses.finish = "Slide"
-	elseif rack and (side == "Left" or side == "Top") then
+	elseif rack and (side == "Left" or side == "Top") and of.ByHand ~= false then
 		poses.finish = "Rack"
 		local handle = if hold and hold.Handle then HandPose.place(hold.Handle) else rack.CFrame
 		local near = hold and hold.Near or handle.XVector * -0.2
@@ -407,11 +408,12 @@ function ReloadPose.shells(leftGrip: CFrame, rightGrip: CFrame, gun: string?): P
 	return {
 		grip = leftGrip,
 		push = push,
-		pushed = push + Vector3.new(0, 0.02, -0.07),
+		pushed = push + (hold and hold.Into or Vector3.new(0, 0.02, -0.07)),
 		below = turned(push + (hold and hold.Come or Vector3.new(-0.08, -0.26, 0.14)), 10, 0, 0),
 		pouch = turned(push + Vector3.new(-0.5, -1.15, 0.6), -30, 0, 0),
 		off = leftGrip + (hold and hold.Off or leftGrip.XVector * -0.2),
 		shell = if hold then hold.Shell else nil,
+		slides = if hold then hold.Slides else nil,
 	}
 end
 
@@ -442,10 +444,44 @@ end
 function ReloadPose.shellAt(hand: CFrame, poses: Poses?, cycle: number?): CFrame
 	local at: Vector3 = poses and poses.shell or Vector3.new(0, 0.12, -0.12)
 	local into = if poses and poses.shell and cycle then smooth((cycle - 0.55) / 0.13) else 0
-	return CFrame.new(hand.Position + at + Vector3.new(0, 0.05, -0.16) * into) * CFrame.Angles(0, math.pi / 2, 0)
+	return CFrame.new(hand.Position + at + (poses and poses.slides or Vector3.new(0, 0.05, -0.16)) * into) * CFrame.Angles(0, math.pi / 2, 0)
 end
 
-function ReloadPose.newShell(color: Color3): Part
+-- Shows that shell or not, and puts it at `at` if it isn't welded to a hand.
+function ReloadPose.showShell(shell: Part, shown: boolean, at: CFrame?)
+	shell.Transparency = if shown then 0 else 1
+	if at then
+		shell.CFrame = at
+	end
+	local nose = shell:FindFirstChild("Nose")
+	if nose and nose:IsA("BasePart") then
+		nose.Transparency = shell.Transparency
+		if at then
+			nose.CFrame = at * CFrame.new(shell.Size.X / 2, 0, 0)
+		end
+	end
+end
+
+-- `gun`: what it is for; a launcher's are grenades (Round in ReloadHolds).
+function ReloadPose.newShell(color: Color3, gun: string?): Part
+	local hold = ReloadHolds.of(gun)
+	local round = hold and hold.Round
+	if round then
+		local grenade = ReloadPose.newShell(color)
+		grenade.Size = round.Size
+		grenade.Material = Enum.Material.Metal
+		local nose = grenade:Clone()
+		nose.Name = "Nose"
+		nose.Shape = Enum.PartType.Ball
+		nose.Size = Vector3.one * round.Size.Y * 0.96
+		nose.Color = round.Nose
+		local weld = Instance.new("Weld")
+		weld.Part0, weld.Part1 = grenade, nose
+		weld.C0 = CFrame.new(round.Size.X / 2, 0, 0)
+		weld.Parent = nose
+		nose.Parent = grenade
+		return grenade
+	end
 	local shell = Instance.new("Part")
 	shell.Name = "LoadingShell"
 	shell.Shape = Enum.PartType.Cylinder

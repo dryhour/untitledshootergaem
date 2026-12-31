@@ -17,6 +17,7 @@ local Held = require(Shared:WaitForChild("Held"))
 local InspectPose = require(Shared:WaitForChild("InspectPose"))
 local GunStats = require(Shared:WaitForChild("GunStats"))
 local GunSpread = require(Shared:WaitForChild("GunSpread"))
+local LauncherRound = require(Shared:WaitForChild("LauncherRound"))
 local ComfortSettings = require(Shared:WaitForChild("ComfortSettings"))
 local Ballistics = require(Shared:WaitForChild("Ballistics"))
 local StimBoost = require(Shared:WaitForChild("StimBoost"))
@@ -40,6 +41,7 @@ local ViewmodelController = require(script.Parent.ViewmodelController)
 local BodyViewController = require(script.Parent.BodyViewController)
 local MouseController = require(script.Parent.MouseController)
 local MovementController = require(script.Parent.MovementController)
+local RoundController = require(script.Parent.RoundController)
 
 -- Gun controls (Input Action System), built here so they travel with this script.
 -- The context is only enabled while a gun is out and the mouse is locked.
@@ -428,7 +430,10 @@ local function fireShot(now)
 
 	-- what we see right away
 	local traced = EffectsController:isTracer(cfg, gun.ammo)
-	for _, pellet in Ballistics.pellets(direction, cfg) do
+	if cfg.Launcher then -- a grenade instead of a bullet; the server sets it off
+		LauncherRound.show(origin, direction * cfg.Launcher.Speed, cfg.Launcher.Gravity, gun.viewmodel.anchor.Position, { character :: any })
+	end
+	for _, pellet in if cfg.Launcher then {} else Ballistics.pellets(direction, cfg) do
 		local path = Ballistics.trace(origin, pellet, cfg, { character })
 		if traced then
 			EffectsController:tracer(gun.viewmodel.anchor.Position, path.finish)
@@ -447,7 +452,7 @@ local function fireShot(now)
 	ViewmodelController:shot(gun.viewmodel)
 	if cfg.CycleDelay then
 		gun.cycleAt = now + cfg.CycleDelay
-	else
+	elseif not cfg.Launcher then
 		ejectCasing()
 	end
 	if #gun.fireSounds > 0 then
@@ -537,7 +542,7 @@ local function onRenderStep(dt)
 		if gun.wantsReload then
 			requestReload()
 		end
-	elseif drawing and drawing >= RackPose.Pull and not gun.racked then
+	elseif drawing and drawing >= RackPose.Pull and not gun.racked and cfg.RackByHand then
 		gun.racked = true
 		play("Rack")
 	end
@@ -756,6 +761,19 @@ function GunController.shotFx(_self, id: number, shots: { { Vector3 } })
 	Slide.kick(tool)
 end
 
+-- Called by GunService: someone else (by id) fired a grenade launcher. It is seen coming out of their gun, if that is.
+function GunController.roundFx(_self, id: number, position: Vector3, velocity: Vector3, gravity: number)
+	if ReplayLog.ignoring() then
+		return -- nothing new shows during the kill cam
+	end
+	local body = Bodies.of(id)
+	local tool = Held.look(body)
+	local barrel = tool and tool:FindFirstChild("gun")
+	local muzzle = barrel and barrel:FindFirstChild("Muzzle")
+	local from = if muzzle and muzzle:IsA("Attachment") then muzzle.WorldPosition else nil
+	LauncherRound.show(position, velocity, gravity, from, { body :: any })
+end
+
 -- Called by GunService: someone we aren't shown fired; we only hear it.
 function GunController.heardShot(_self, from: Vector3, attrs: { [string]: any })
 	EffectsController:heardShot(from, attrs)
@@ -773,6 +791,9 @@ function GunController.start(_self)
 		end
 		if gun.reloading and gun.cfg.ShellTime and gun.ammo > 0 then
 			gun.reloading = false -- stop loading shells and shoot
+		end
+		if gun.cfg.Launcher and RoundController:refuseThrow() then
+			return -- like any grenade, not in the buy phase
 		end
 		pullTrigger()
 		nextShot = math.max(nextShot, os.clock())

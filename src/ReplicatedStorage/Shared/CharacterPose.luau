@@ -58,6 +58,7 @@ local REACH_IN, REACH_OUT = 0.1, 0.25 -- seconds the arm takes to leave what it 
 local REACH_BACK, REACH_THROW = 0.12, 0.1 -- drawing back, and throwing
 local REACH_COCKED = Vector3.new(-0.25, 0.75, 0.6) -- which way the arm points, drawn back
 local REACH_ELBOW = Vector3.new(-0.8, -1, 0.3)
+local LONE_TIME = 0.18 -- seconds the left arm takes from hanging down to loading a gun that is held in one hand, and back
 local TRAIL_SPEED = 45 -- studs/second at which the legs trail all the way
 local TRAIL = { Left = math.rad(38), Right = math.rad(18) } -- how far back each goes
 
@@ -181,6 +182,7 @@ type Rig = {
 	reloadStart: number?, -- os.clock(); nil once the magazine is swapped
 	shellCycle: number, -- and how far through the current one, 0 to 1
 	shellAlpha: number, -- how far the left hand is into loading shells
+	lone: number, -- how far the left arm has come up to load a gun held in the right hand alone, 0 to 1
 	knife: KnifeSwing.Swinger?, -- once they have swung one
 	ready: number, -- 0 arm as animated, 1 holding the knife up before them
 	swinging: number, -- 0 body as it is, 1 following the swing
@@ -295,6 +297,7 @@ local function buildRig(character: Model): Rig?
 		aimAlpha = 0,
 		reloading = false,
 		shellAlpha = 0,
+		lone = 0,
 		shellCycle = 0,
 		knife = nil,
 		ready = 0,
@@ -412,9 +415,14 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		held *= HandPose.place(fitted.RightAt)
 		grip *= HandPose.place(fitted.LeftAt)
 	end
+	if cfg.OneHanded then -- beside the body, where it comes from to load it
+		local down = (armL.upperLength + armL.lowerLength) * 0.9
+		grip = gun:Inverse() * CFrame.new(shoulderL + Vector3.new(-0.15, -down, -0.15)) * CFrame.new(rig.gripL)
+	end
 
 	local mag = tool:FindFirstChild("Mag") :: BasePart?
 	local rack = body:FindFirstChild("Rack") :: Attachment?
+	local raised = not RackPose.byHand(tool)
 	local result: Hold = {
 		cfg = cfg,
 		joints = {},
@@ -427,15 +435,17 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 			then ReloadPose.magazine(grip, body.CFrame:ToObjectSpace(mag.CFrame), { Gun = tool:GetAttribute("GunType") :: string?, Size = mag.Size })
 			else nil,
 		shells = if cfg.ShellTime then ReloadPose.shells(grip, held, tool:GetAttribute("GunType") :: string?) else nil,
-		rack = RackPose.poses(grip, rack, held),
-		rackTurn = RackPose.turned(rack),
+		rack = if cfg.OneHanded then nil else RackPose.poses(grip, rack, held, raised),
+		rackTurn = RackPose.turned(rack, raised),
 		rackAt = rack,
 		loadNear = Vector3.zero,
 		rackNear = Vector3.zero,
 	}
 	local loading = if result.magazine then { result.magazine.grab, result.magazine.slap } elseif result.shells then { result.shells.push } else {}
 	result.loadNear = bringIn(rig, result, cfg.ReloadTilt.Rotation, loading)
-	result.rackNear = bringIn(rig, result, result.rackTurn.Rotation, { result.rack.grab, result.rack.back })
+	if result.rack then
+		result.rackNear = bringIn(rig, result, result.rackTurn.Rotation, { result.rack.grab, result.rack.back })
+	end
 	result.joints = armJoints(rig, result, gun, grip)
 	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
 	result.aimJoints = armJoints(rig, result, CFrame.new(shift) * gun, grip)
@@ -465,6 +475,10 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 	local grip = if RunService:IsClient() then PlayerBody.grip(body, "Left") else nil
 	local fingers: HandPose.Pose? = nil
 	local cfg = hold.cfg
+	if grip and cfg.OneHanded then
+		grip = HandPose.Poses.Relaxed -- (not the way it would be on the gun)
+		fingers = grip
+	end
 	local now = os.clock()
 	local reloading = rig.tool ~= nil and rig.tool:GetAttribute("Reloading") == true
 	if reloading and not rig.reloading then
@@ -494,13 +508,15 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 			rig.reloadStart = nil
 		end
 	end
+	rig.lone = math.clamp(rig.lone + (if left then dt else -dt) / LONE_TIME, 0, 1)
 	local turned, near = cfg.ReloadTilt.Rotation, hold.loadNear
 	local drawing = if hold.rack and not left then RackPose.progress(rig.tool) else nil
 	if hold.rack and drawing then
-		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing), hold.rackTurn.Rotation
+		local raised = hold.rack.raised ~= nil
+		left, tilt, turned = RackPose.hand(hold.rack, drawing), RackPose.tilt(drawing, raised), hold.rackTurn.Rotation
 		near = hold.rackNear
 		-- (the right hand stays put as a lever swings: the gun is welded to it, and would swing along)
-		fingers = grip and RackPose.fingers(hold.rackAt, grip, drawing)
+		fingers = grip and RackPose.fingers(hold.rackAt, grip, drawing, raised)
 	end
 	if grip then
 		PlayerBody.bend(body, "Left", fingers)
@@ -976,6 +992,7 @@ local function handling(rig: Rig): boolean
 	return rig.reloading
 		or rig.reloadStart ~= nil
 		or rig.shellAlpha > 0
+		or rig.lone > 0
 		or (tool ~= nil and (tool:GetAttribute("Reloading") == true or RackPose.progress(tool) ~= nil))
 end
 
@@ -991,7 +1008,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 	local tool = Held.look(character)
 	if tool ~= rig.tool then
 		rig.tool = tool
-		rig.reloading, rig.reloadStart, rig.shellAlpha = false, nil, 0
+		rig.reloading, rig.reloadStart, rig.shellAlpha, rig.lone = false, nil, 0, 0
 		local hold, stance = nil, 0
 		if tool then
 			hold, stance = holdGun(rig, tool)
@@ -1129,6 +1146,7 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 
 	if not sameArms then
 		local hold = if raised > 0 and rig.hold then holdJoints(rig, rig.hold, dt) else nil
+		local leftFree = rig.hold ~= nil and rig.hold.cfg.OneHanded
 		local reached = if rig.reach then reachJoints(rig, rig.reach, torso) else nil
 		local reaching = rig.reaching * rig.reaching * (3 - 2 * rig.reaching)
 		local thrown = if throw then throwJoints(rig, since, throw.lob, torso) else nil
@@ -1138,7 +1156,11 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 			local joint = joints[name]
 			local base = animated(joint)
 			if hold then
-				base = if raised == 1 then hold[name] else base:Lerp(hold[name], raised)
+				local on = raised
+				if leftFree and string.sub(name, 1, 1) == "L" then
+					on *= rig.lone * rig.lone * (3 - 2 * rig.lone) -- it swings as they walk
+				end
+				base = if on == 1 then hold[name] else base:Lerp(hold[name], on)
 			end
 			if slash and slash[name] then
 				base = base:Lerp(slash[name], math.max(swinging, ready))

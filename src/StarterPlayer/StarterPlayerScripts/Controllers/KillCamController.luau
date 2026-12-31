@@ -625,7 +625,7 @@ function KillCamController.play(self, killer: string, theirs: Frames, ours: Fram
 		local pulling = ViewmodelController:pullBack(now.vm, drawing)
 		if drawing then
 			tilt, now.turned = pulling, now.vm.rackTurn
-			if drawing >= RackPose.Pull and not now.racked then
+			if drawing >= RackPose.Pull and not now.racked and cfg.RackByHand then
 				now.racked = true
 				gunSound(cfg, "Rack")
 			end

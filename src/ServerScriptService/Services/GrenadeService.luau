@@ -343,12 +343,13 @@ function GrenadeService.detonate(self, grenade: Live, bang: number)
 	end
 end
 
--- A blast right now, for abilities: hurts, blows out cover, and everyone sees it.
-function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scale: number, weapon: string)
+-- A blast right now, for abilities: hurts, blows out cover, and everyone sees it. `reach` and `radius` are for a smaller
+-- one: how far it hurts, and how much cover it blows out.
+function GrenadeService.explodeAt(self, position: Vector3, thrower: Player, scale: number, weapon: string, reach: number?, radius: number?)
 	thrown += 1
 	local id = thrown
-	self:damage(position, thrower, scale, weapon)
-	blowOut(self, coverNear(position), id, position, thrower)
+	self:damage(position, thrower, scale, weapon, reach)
+	blowOut(self, coverNear(position, radius), id, position, thrower, radius)
 	self:blowAwaySmokes(position)
 	self.networker:fireAll("exploded", id, position, thrower)
 	if GrenadeService.onBang then

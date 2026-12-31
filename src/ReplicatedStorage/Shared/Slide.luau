@@ -66,7 +66,7 @@ local function run(tool: Instance?): any
 		while tool.Parent do
 			local dt = RunService.Heartbeat:Wait()
 			local locked = tool:GetAttribute("Ammo") == 0 and tool:GetAttribute("Reloading") ~= true
-			local progress = RackPose.progress(tool)
+			local progress = if RackPose.byHand(tool) then RackPose.progress(tool) else nil
 			local pulled = if progress then RackPose.pull(progress) else 0
 			local amount = math.max(Slide.step(slide, dt, locked), pulled)
 			for _, weld in welds do
@@ -97,7 +97,9 @@ end
 
 -- They have just drawn the gun, and pull it back by hand (RackPose).
 function Slide.rack(tool: Instance?)
-	run(tool)
+	if RackPose.byHand(tool) then
+		run(tool)
+	end
 end
 
 return Slide

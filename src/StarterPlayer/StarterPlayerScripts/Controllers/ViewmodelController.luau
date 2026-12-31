@@ -45,6 +45,7 @@ local OFF_TRIGGER = { 1, 9, 7, 8 }
 local PULL_TIME, PULL_BACK = 0.045, 0.13 -- seconds for one shot: down, and up again
 local OFF_SPEED = 14 -- how quickly it goes off the trigger and back
 local BRASS = Color3.fromRGB(205, 165, 80)
+local HANGS = Vector3.new(-1.1, -2.1, -0.6) -- where the left hand is while a gun is held in the right one alone: out of sight (in camera space)
 local CATCH = { 6, 26, 16, 0 } -- how much further the right thumb bends onto a pistol's magazine catch
 
 -- Our arms holding something that isn't a gun, in camera space, like Arms in GunConfig
@@ -200,9 +201,13 @@ end
 -- For guns loaded shell by shell: the left hand's poses, and the shell it carries.
 -- `rightGrip` is the gun's own; `held`: where the left hand really is on it.
 local function buildShellAnim(rightGrip: CFrame, held: CFrame, gunModel: Model, color: Color3, gunType: string?)
-	local shell = ReloadPose.newShell(color)
-	prepare(shell)
-	shell.Transparency = 1
+	local shell = ReloadPose.newShell(color, gunType)
+	for _, part in { shell, table.unpack(shell:GetChildren()) } do
+		if part:IsA("BasePart") then
+			prepare(part)
+		end
+	end
+	ReloadPose.showShell(shell, false)
 	shell.Parent = gunModel
 
 	return { shell = shell, poses = ReloadPose.shells(held, rightGrip, gunType), cycle = 0 }
@@ -402,6 +407,15 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 				leftGrip.CFrame = left * HandPose.place(grips.LeftAt)
 			end
 		end
+		if left and cfg and cfg.OneHanded then -- it hangs down by our side, and only comes up to load it
+			local seen = cfg.HipOffset * body.PivotOffset:Inverse()
+			leftGrip.CFrame = left.Rotation + seen:Inverse() * HANGS
+			if grips then
+				grips = table.clone(grips)
+				grips.Left, grips.LeftAt = HandPose.Poses.Relaxed, nil
+				viewmodel.grips = grips
+			end
+		end
 		if rightGrip then
 			viewmodel.wrist = body.PivotOffset:PointToObjectSpace(rightGrip.CFrame.Position)
 		end
@@ -414,8 +428,9 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 			end
 			if right then
 				local rack = body:FindFirstChild("Rack")
-				viewmodel.rack = RackPose.poses(leftGrip.CFrame, rack, rightGrip.CFrame)
-				viewmodel.rackTurn = RackPose.turned(rack)
+				local raised = not RackPose.byHand(tool)
+				viewmodel.rack = RackPose.poses(leftGrip.CFrame, rack, rightGrip.CFrame, raised)
+				viewmodel.rackTurn = RackPose.turned(rack, raised)
 			end
 			if mag then
 				for _, part in if hold and hold.Lid then gunModel:GetChildren() else {} do
@@ -430,6 +445,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 						Gun = tool:GetAttribute("Grips") or gunType,
 						Size = mag.Size,
 						Rack = body:FindFirstChild("Rack"),
+						ByHand = RackPose.byHand(tool),
 						Lid = viewmodel.lid ~= nil,
 					}),
 					last = 0,
@@ -799,7 +815,7 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	if alpha < 0.01 then
 		viewmodel.left = nil
 		viewmodel.fingers.Left = nil
-		anim.shell.Transparency = 1
+		ReloadPose.showShell(anim.shell, false)
 		return
 	end
 	local at: number = cycle or anim.cycle
@@ -808,8 +824,7 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	if viewmodel.grips and viewmodel.grips.Left then
 		viewmodel.fingers.Left = ReloadPose.shellFingers(viewmodel.grips.Left, alpha, at)
 	end
-	anim.shell.Transparency = if ReloadPose.hasShell(at) and alpha > 0.5 then 0 else 1
-	anim.shell.CFrame = viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left, anim.poses, at)
+	ReloadPose.showShell(anim.shell, ReloadPose.hasShell(at) and alpha > 0.5, viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left, anim.poses, at))
 end
 
 -- Poses the left hand and the slide or bolt `progress` (0 to 1) of the way through drawing the gun; nil when that is
@@ -826,13 +841,14 @@ function ViewmodelController.pullBack(_self, viewmodel, progress: number?): numb
 		return 0
 	end
 	viewmodel.racking = true
+	local raised = viewmodel.rack.raised ~= nil
 	viewmodel.left = RackPose.hand(viewmodel.rack, progress)
 	viewmodel.right = RackPose.right(viewmodel.rack, progress)
 	if viewmodel.grips and viewmodel.grips.Left then
-		viewmodel.fingers.Left = RackPose.fingers(viewmodel.body:FindFirstChild("Rack"), viewmodel.grips.Left, progress)
+		viewmodel.fingers.Left = RackPose.fingers(viewmodel.body:FindFirstChild("Rack"), viewmodel.grips.Left, progress, raised)
 	end
-	viewmodel.pulled = RackPose.pull(progress, viewmodel.rack.lever ~= nil)
-	return RackPose.tilt(progress)
+	viewmodel.pulled = if raised then 0 else RackPose.pull(progress, viewmodel.rack.lever ~= nil)
+	return RackPose.tilt(progress, raised)
 end
 
 -- The gun has just fired: the finger pulls the trigger.

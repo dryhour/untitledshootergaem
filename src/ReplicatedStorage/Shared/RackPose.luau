@@ -1,7 +1,8 @@
 -- Drawing a gun: the left hand pulls its slide, bolt or charging handle back and lets it go, and only then can it
 -- fire. Used for our own first-person arms (ViewmodelController) and for how everyone else sees it (CharacterPose).
 -- Where the hand goes is the Rack attachment GunBuilder puts on the gun (GunModels says where); one without has
--- nothing to pull: it is only turned over for a look, and takes as long. How long is RackTime in GunConfig. On a lever gun the right hand swings the
+-- nothing to pull: it is only turned over for a look, and takes as long. Only rifles are worked like this (RackByHand in GunConfig); the
+-- others are raised: they come up muzzle first, and the left hand joins the right one on them. How long is RackTime in GunConfig. On a lever gun the right hand swings the
 -- lever down and back up instead, and the attachment is what the lever turns about.
 local HandPose = require(script.Parent:WaitForChild("HandPose"))
 
@@ -11,6 +12,8 @@ export type Poses = { [string]: CFrame }
 
 -- In fractions of the time it takes:
 local GRAB, BACK, LET_GO, SHUT = 0.4, 0.58, 0.64, 0.68
+local RAISED: { any } = { { 0, "start" }, { 0.2, "start" }, { 0.66, "grip" }, { 1, "grip" } } -- the left hand, on one that is raised
+local RAISE_FROM, RAISE_TO = 0.22, 0.75 -- when that levels out
 RackPose.Pull = GRAB -- when it starts going back
 local TILT_IN, TILT_FROM, TILT_OUT = 0.28, 0.62, 0.82 -- in between, the gun is turned toward the hand
 local LEVER_DOWN, LEVER_HELD, LEVER_UP = 0.58, 0.62, 0.8 -- a lever: all the way down, and shut again
@@ -46,6 +49,7 @@ local FINGERS: HandPose.Keys = {
 	{ 0.8, "Open" },
 	{ 1, "grip", true },
 }
+local RAISED_FINGERS: HandPose.Keys = { { 0, "Relaxed" }, { 0.3, "Relaxed" }, { 0.58, "Open" }, { 0.8, "grip", true } }
 
 local function turn(x: number, y: number, z: number, pitch: number, yaw: number, roll: number): CFrame
 	return CFrame.new(x, y, z) * CFrame.Angles(math.rad(pitch), math.rad(yaw), math.rad(roll))
@@ -59,6 +63,7 @@ RackPose.Turns = {
 	Right = turn(-0.1, 0.08, 0, 8, 18, 28),
 	Lever = turn(-0.1, 0.14, 0, 16, 10, -24),
 	None = turn(-0.14, 0.12, 0.05, 24, 26, -38), -- nothing to pull
+	Raised = turn(0.02, -0.08, 0.06, 17, 7, -15),
 } :: { [string]: CFrame }
 
 local function smooth(a: number): number
@@ -77,8 +82,17 @@ function RackPose.progress(tool: Instance?): number?
 	return if progress < 1 then math.max(progress, 0) else nil
 end
 
--- The hand's poses, from its grip on the gun, the gun's Rack attachment (if it has one) and the right hand's grip.
-function RackPose.poses(leftGrip: CFrame, rack: Attachment?, rightGrip: CFrame): Poses
+-- Whether a gun (the tool, or the copy of it in a hand) is worked by hand as it is drawn. GunBuilder sets RackByHand.
+function RackPose.byHand(tool: Instance?): boolean
+	return tool ~= nil and tool:GetAttribute("RackByHand") ~= false
+end
+
+-- The hand's poses, from its grip on the gun, the gun's Rack attachment (if it has one) and the right hand's grip. `raised`: it
+-- isn't worked by hand, whatever it has.
+function RackPose.poses(leftGrip: CFrame, rack: Attachment?, rightGrip: CFrame, raised: boolean?): Poses
+	if raised then
+		return { start = leftGrip + Vector3.new(-0.45, -1.25, 0.45), grab = leftGrip, back = leftGrip, off = leftGrip, grip = leftGrip, raised = leftGrip }
+	end
 	if not rack or rack:GetAttribute("Side") == "Lever" then -- the left hand holds the gun meanwhile
 		local poses: Poses = { start = leftGrip, grab = leftGrip, back = leftGrip, off = leftGrip, grip = leftGrip, right = rightGrip }
 		if rack then
@@ -98,16 +112,17 @@ function RackPose.poses(leftGrip: CFrame, rack: Attachment?, rightGrip: CFrame):
 end
 
 -- How the gun is turned meanwhile (Turns).
-function RackPose.turned(rack: Attachment?): CFrame
-	return RackPose.Turns[if rack then rack:GetAttribute("Side") :: string else "None"]
+function RackPose.turned(rack: Attachment?, raised: boolean?): CFrame
+	return RackPose.Turns[if raised then "Raised" else if rack then rack:GetAttribute("Side") :: string else "None"]
 end
 
 -- Where the hand is by then.
 function RackPose.hand(poses: Poses, progress: number): CFrame
-	for i = 2, #KEYS do
-		local key = KEYS[i]
+	local keys = if poses.raised then RAISED else KEYS
+	for i = 2, #keys do
+		local key = keys[i]
 		if progress <= key[1] then
-			local previous = KEYS[i - 1]
+			local previous = keys[i - 1]
 			return poses[previous[2]]:Lerp(poses[key[2]], smooth((progress - previous[1]) / (key[1] - previous[1])))
 		end
 	end
@@ -115,7 +130,10 @@ function RackPose.hand(poses: Poses, progress: number): CFrame
 end
 
 -- How its fingers are by then, for one that holds the gun as `grip`.
-function RackPose.fingers(rack: Attachment?, grip: HandPose.Pose, progress: number): HandPose.Pose
+function RackPose.fingers(rack: Attachment?, grip: HandPose.Pose, progress: number, raised: boolean?): HandPose.Pose
+	if raised then
+		return HandPose.along(RAISED_FINGERS, { grip = grip }, progress)
+	end
 	local side = rack and rack:GetAttribute("Side") :: string?
 	if not side or side == "Lever" then
 		return grip -- it stays on the gun
@@ -148,7 +166,10 @@ function RackPose.pull(progress: number, lever: boolean?): number
 end
 
 -- How far the gun is turned (Turns), 0 to 1.
-function RackPose.tilt(progress: number): number
+function RackPose.tilt(progress: number, raised: boolean?): number
+	if raised then
+		return 1 - smooth((progress - RAISE_FROM) / (RAISE_TO - RAISE_FROM))
+	end
 	return math.min(smooth(progress / TILT_IN), 1 - smooth((progress - TILT_FROM) / (TILT_OUT - TILT_FROM)))
 end
 

@@ -202,7 +202,7 @@ function SpectateController.shot(_self, tool: Instance?)
 	ViewmodelController:shot(now.vm)
 	now.kick:fire(now.aimAlpha)
 	local template = now.vm.shell
-	if template and not cfg.CycleDelay then
+	if template and not cfg.CycleDelay and not cfg.Launcher then
 		local cf = camera.CFrame
 		local velocity = cf.RightVector * rng:NextNumber(6, 9) + cf.UpVector * rng:NextNumber(3.5, 6)
 		EffectsController:ejectShell(template, ViewmodelController:toWorld(template.CFrame), velocity, cfg.CasingColor)

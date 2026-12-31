@@ -59,6 +59,7 @@ local GrenadeConfig = require(Shared.GrenadeConfig)
 local Modules = script.Parent.Parent.Modules
 local AgentAbilities = require(Modules.AgentAbilities)
 local BotAim = require(Modules.BotAim)
+local LauncherRound = require(ReplicatedStorage.Shared.LauncherRound)
 local BotConfig = require(Modules.BotConfig)
 local BotStyles = require(script.Parent.Parent.Modules.BotStyles)
 local BotSpots = require(Modules.BotSpots)
@@ -1036,7 +1037,8 @@ local function pull(brain: Brain, cfg: any, origin: Vector3, direction: Vector3,
 	if blocker and blocker ~= target and TeamService:areTeammates(brain.bot, blocker) then
 		return false
 	end
-	GunService:fire(brain.bot, origin, direction)
+	-- (a grenade launcher's falls on the way there)
+	GunService:fire(brain.bot, origin, if cfg.Launcher then LauncherRound.aimAt(direction * math.min(distance, 150), cfg.Launcher) else direction)
 	brain.burst += 1
 	brain.lastShot = now
 	local boost = StimBoost.fire(brain.root)

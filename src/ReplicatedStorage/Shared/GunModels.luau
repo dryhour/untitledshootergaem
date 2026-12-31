@@ -55,7 +55,7 @@ local GunModels = {
 			Mount = { 0.7, 0.885 },
 			Grip = { 0.88, 0.38 },
 			Fore = { 0.82, 0.26 },
-			Magazine = { Size = Vector3.new(0.045, 0.36, 0.1), At = CFrame.new(-0.015, -0.085, 0.47) * CFrame.Angles(math.atan(-0.28), 0, 0) },
+			Muzzle = 0.656,
 		},
 		["Charlie and Satina USP .45"] = { Muzzle = 0.83, Irons = { { 0.862, 1.001 }, { 0.064, 0.999 } } },
 		["CGS Takedown .30"] = { Muzzle = 0.83, MuzzleBack = 0.048, Irons = { { 0.905, 1.001 }, { 0.070, 0.980 } }, IronsSide = 0.005 },

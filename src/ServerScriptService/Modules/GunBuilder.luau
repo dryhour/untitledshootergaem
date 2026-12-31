@@ -197,6 +197,7 @@ function GunBuilder.build(_self, gunType: string, fitted: { [string]: string }?)
 	tool.Grip = TOOL_GRIP
 	tool:SetAttribute("GunType", gunType)
 	tool:SetAttribute("RackTime", cfg.RackTime) -- how long drawing it takes (RackPose)
+	tool:SetAttribute("RackByHand", cfg.RackByHand) -- and whether its bolt is worked by hand meanwhile
 	local handle = newPart("Handle", Vector3.new(0.22, 0.86, 0.72)) -- what the character holds
 	handle.Parent = tool
 

@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FLAGS = require(Shared.FLAGS)
 local GunStats = require(Shared.GunStats)
+local GrenadeConfig = require(Shared.GrenadeConfig)
+local LauncherRound = require(Shared.LauncherRound)
 local Bodies = require(Shared.Bodies)
 local Held = require(Shared.Held)
 local Ballistics = require(Shared.Ballistics)
@@ -106,6 +108,43 @@ local function refused(player: Player)
 	end
 end
 
+-- A gun with a Launcher (the Kastet) fires a small grenade, which goes off on the first thing it hits. Everyone else is shown
+-- it flying; the shooter has it on their own screen already.
+local function launch(self, player: Player, character: Model, origin: Vector3, direction: Vector3, cfg: any)
+	local launcher = cfg.Launcher
+	local round = LauncherRound.start(origin, direction, launcher)
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			self.networker:fire(other, "roundFx", player.UserId, round.position, round.velocity, round.gravity)
+		end
+	end
+	local over, hit, at = false, nil :: RaycastResult?, nil :: Vector3?
+	repeat
+		over, hit, at = LauncherRound.step(round, task.wait(), { character })
+	until over
+	if not hit or not at or not player.Parent or GrenadeService:isLocked(player) then
+		return -- it flew off, they have left, or the next round's buy phase has begun
+	end
+	-- the hitmarker is for one that hits somebody itself, and not through smoke
+	local humanoid = Ballistics.humanoidFromPart(hit.Instance)
+	local victim = humanoid and Roster.fromCharacter(humanoid.Parent)
+	local marked = humanoid ~= nil
+		and humanoid.Health > 0
+		and not TeamService:areTeammates(player, victim)
+		and (Passives.has(player, "SmokeSight") or not GrenadeService:smokeBetween(origin, hit.Position))
+	if AbilityService:shot(hit.Instance, cfg.Damage.Body, player, {}) then
+		self.networker:fire(player, "hitConfirm", false, false, hit.Position)
+	end
+	GrenadeService:explodeAt(at, player, launcher.Damage / GrenadeConfig.Damage, cfg.DisplayName, launcher.Reach, launcher.BreakRadius)
+	if humanoid and marked then
+		local killed = humanoid.Health <= 0
+		self.networker:fire(player, "hitConfirm", false, killed, hit.Position)
+		if self.onHit then
+			self.onHit(player, false, killed)
+		end
+	end
+end
+
 -- Called by GunController, with where the camera points and how much spread the shot had (GunSpread), which pull of
 -- the trigger it is from and the number of the shot. BotService calls it too, with just the way the bullet goes.
 function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, spread: number?, pull: number?, shotNumber: number?)
@@ -141,7 +180,7 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 		end
 	end
 	local st = state[tool]
-	if tool:GetAttribute("Ammo") <= 0 or os.clock() < st.readyAt then
+	if tool:GetAttribute("Ammo") <= 0 or os.clock() < st.readyAt or (cfg.Launcher and GrenadeService:isLocked(player)) then
 		refused(player)
 		return
 	end
@@ -185,7 +224,10 @@ function GunService.fire(self, player: Player, origin: Vector3, aim: Vector3, sp
 
 	local shots = {} -- what others need to draw each bullet: see EffectsController.otherShot
 	local hits = {} -- [humanoid] = what all the pellets did to them together
-	for _, pellet in Ballistics.pellets(direction, cfg) do
+	if cfg.Launcher then
+		task.spawn(launch, self, player, character, origin, direction, cfg)
+	end
+	for _, pellet in if cfg.Launcher then {} else Ballistics.pellets(direction, cfg) do
 		local path = Ballistics.trace(origin, pellet, cfg, { character })
 		local shot = { path.finish }
 		for _, hit in path.hits do

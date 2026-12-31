@@ -49,6 +49,9 @@ local Base: { [string]: any } = {
 	Magazines = 3, -- spare magazines carried, on top of the one in the gun
 	ReloadTime = 2.2,
 	RackTime = 0.65, -- drawing it: working its bolt, slide or lever, before it can fire. The same for every weapon (KnifeSwing.DrawTime)
+	RackByHand = false, -- its bolt or lever is worked by hand as it is drawn, and after loading it from empty (RackPose, ReloadPose);
+		-- only rifles do. The others just come up into the hands, and shut by themselves.
+	OneHanded = false, -- held in the right hand alone: the left one only comes up to load it
 	Range = 600,
 	Penetration = 2.5, -- studs of wall a bullet goes through straight on; less at an angle (see Ballistics)
 	Tracers = true,
@@ -173,6 +176,7 @@ local Categories: { [string]: any } = {
 		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
 	},
 	["Assault Rifles"] = {
+		RackByHand = true,
 		Loudness = 1.3, -- heavier guns carry further
 		Sounds = { Fire = "GunSounds/AR/Shoot" },
 		FireInterval = 0.092,
@@ -183,6 +187,7 @@ local Categories: { [string]: any } = {
 		AimFov = 45,
 	},
 	["Battle Rifles"] = {
+		RackByHand = true,
 		Weight = 4.4,
 		Loudness = 1.5, -- heavier guns carry further
 		Sounds = { Fire = "GunSounds/DMR/Shoot", Suppressed = "GunSounds/DMR/Supressed", Reload = "GunSounds/DMR/Reload" },
@@ -194,6 +199,7 @@ local Categories: { [string]: any } = {
 		Recoil = { Vertical = 1.3, VerticalMin = 0.8 },
 	},
 	["Snipers"] = {
+		RackByHand = true,
 		HipOffset = hold(0.85, -0.34, -1), -- the scope reaches a long way back
 		Weight = 6,
 		Loudness = 2.2, -- heavier guns carry further
@@ -245,6 +251,7 @@ local Categories: { [string]: any } = {
 		AimWalkSpeed = 7,
 	},
 	["Lever Rifles"] = {
+		RackByHand = true,
 		Loudness = 1.4, -- heavier guns carry further
 		Sounds = { Fire = "GunSounds/DMR/Shoot", Suppressed = "GunSounds/DMR/Supressed", Reload = "Pistol Revolver Reload" },
 		FireInterval = 0.7,
@@ -297,6 +304,8 @@ local Overrides: { [string]: any } = {
 	-- a machine pistol that fires three rounds for each pull of the trigger
 	["Tecci"] = {
 		Slot = "Sidearm",
+		OneHanded = true,
+		BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5), Stance = 0 },
 		WeightRecoil = PISTOL_WEIGHT,
 		Burst = 3,
 		BurstInterval = 0.07,
@@ -304,6 +313,35 @@ local Overrides: { [string]: any } = {
 		MagSize = 24,
 		Damage = { Head = 78, Body = 26, Legs = 22 },
 		Falloff = falloff(20),
+	},
+	["Makarova"] = { OneHanded = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } }, -- small and light
+	["Wolfram PP7"] = { OneHanded = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
+	-- a small grenade launcher: fires a grenade that goes off on what it hits (Shared/LauncherRound), not a bullet
+	["Kastet (One Hand)"] = {
+		Launcher = {
+			Speed = 140, -- studs a second
+			Gravity = 50, -- studs a second a second: it flies in an arc
+			Damage = 100, -- right by the blast, and less further off
+			Reach = 20, -- studs from it that it hurts at all; all of Damage within a bit over a quarter of that
+			BreakRadius = 6, -- how much cover it blows out
+		},
+		Damage = { Head = 100, Body = 100, Legs = 100 }, -- (what it does to a drone or camera it hits)
+		Sounds = { Fire = "GunSounds/Shotgun/Supressed", Shell = "GunSounds/Shotgun/Reload" }, -- a thump
+		FireVolume = 1,
+		FireInterval = 0.9,
+		MagSize = 3,
+		Magazines = 1,
+		OneHanded = true,
+		BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) },
+		-- loaded through the front of its barrel, one grenade at a time
+		ShellStart = 0.3,
+		ShellTime = 0.7,
+		CasingColor = Color3.fromRGB(74, 82, 56),
+		ReloadTilt = CFrame.new(-0.08, -0.02, 0.3) * CFrame.Angles(math.rad(40), math.rad(10), math.rad(-10)), -- its muzzle up, to see into it
+		Tracers = false,
+		MoveSpread = 2.5,
+		JumpSpread = 5,
+		Recoil = { Vertical = 2.4, VerticalMin = 2.4 },
 	},
 	["1887"] = {
 		Sounds = { Cycle = "GunSounds/Default Reload" },

@@ -37,7 +37,7 @@ local Guns: { [string]: { [string]: any } } = {
 	["Hawk & Little P226"] = { Kind = "Pistol", Rise = 5.4 }, -- a high bore
 	["Bernadetta M92FS"] = { Kind = "Pistol", Rise = 4.4, Push = 0.112, Damping = 0.66 }, -- heavy and smooth
 	["L35"] = { Kind = "Pistol", Rise = 5.6, Push = 0.096, Speed = 20 }, -- a long thin barrel: more flip than shove
-	["Kastet (One Hand)"] = { Kind = "Pistol", Rise = 6.4, Yaw = 1.6, Roll = 2.6 }, -- light, and hard to hold still
+	["Kastet (One Hand)"] = { Kind = "Pistol", Push = 0.2, Rise = 7.2, Yaw = 1.6, Roll = 2.6, Speed = 13, Damping = 0.66 }, -- a grenade launcher in one hand
 	["CGS Takedown .30"] = { Kind = "Pistol", Rise = 5.8, Speed = 21, Damping = 0.52 }, -- a sharp crack
 	-- .45: a slower, heavier shove
 	["Charlie and Satina USP .45"] = { Kind = "Pistol", Push = 0.152, Rise = 4.8, Speed = 16.5 },

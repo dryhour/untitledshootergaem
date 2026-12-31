@@ -119,13 +119,15 @@ local function loadShells(tool: Instance, cfg: any, hand: BasePart, going: () ->
 	if not left or not right or not left:IsA("Attachment") or not right:IsA("Attachment") then
 		return
 	end
-	local push = ReloadPose.shells(left.CFrame, right.CFrame, tool:GetAttribute("GunType") :: string?).push
+	local gun = tool:GetAttribute("GunType") :: string?
+	local poses = ReloadPose.shells(left.CFrame, right.CFrame, gun)
+	local push = poses.push
 	local start = os.clock() + cfg.ShellStart
-	local shell = ReloadPose.newShell(cfg.CasingColor)
-	putInHand(shell, hand, push:Inverse() * ReloadPose.shellAt(push))
+	local shell = ReloadPose.newShell(cfg.CasingColor, gun)
+	putInHand(shell, hand, push:Inverse() * ReloadPose.shellAt(push, if poses.slides then poses else nil))
 	while going() and tool:GetAttribute("Reloading") do
 		local loading = math.max(os.clock() - start, 0)
-		shell.Transparency = if ReloadPose.hasShell(loading / cfg.ShellTime % 1) then 0 else 1
+		ReloadPose.showShell(shell, ReloadPose.hasShell(loading / cfg.ShellTime % 1))
 		task.wait()
 	end
 	shell:Destroy()
