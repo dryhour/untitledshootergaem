@@ -268,7 +268,13 @@ local HOOK_AT = Vector3.new(-0.123, -0.254, -0.147) -- and where its ring is the
 local THREAD = 0.18 -- how far (studs) it lifts off the hand as the finger goes into the ring, and out
 local HAND_SCALE = 1.15 -- how big the arms are drawn (ViewmodelController's ITEM_ARMS)
 local GRIP_IN = 0.42 -- of the time taking a knife out takes: the fingers are round it
-local OPENS, OPEN_BY, SEATED = 0.56, 0.68, 0.8 -- (one that hangs on the finger by a hole: they open for its handle to come into, and close on it)
+-- (one that hangs on the finger by a hole: the others open for its handle to come into, and as its turn ends it slides off
+-- the end of that finger and on into the palm; the finger lets it go, and they all close on it as it gets there)
+local OPENS, OPEN_BY = 0.48, 0.79
+local SLIDES, SEATED = 0.45, 0.97
+local LETS, LET_BY = 0.76, 0.9
+local SHUTS = 0.74
+local SLIP, ALONG = 0.135, 0.04 -- how far (studs) it comes away from the palm on that way, and toward the end of the finger
 local LET_GO, CATCH = 0.62, 0.9 -- of the time one takes to spin out: they start closing again, and have it
 local SQUEEZE = 0.16 -- seconds into a swing the fist is tightest
 local own: { [string]: HandPose.Pose }? = nil
@@ -550,6 +556,11 @@ local function lean(elapsed: number)
 	end
 end
 
+local function eased(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
 -- What the fingers do now. `spinning`: how far into a spin it is (0 to 1), or nil.
 local function fingersNow(spinning: number?): HandPose.Pose?
 	local hand = own
@@ -557,11 +568,10 @@ local function fingersNow(spinning: number?): HandPose.Pose?
 		return nil
 	end
 	if spinning and spinning < 1 then -- it flies round the finger, and the others take it back
-		if hand.Caught and spinning < OPEN_BY then
-			return HandPose.lerp(hand.Hook, hand.Caught, (spinning - OPENS) / (OPEN_BY - OPENS))
-		elseif hand.Caught then
-			local open = HandPose.lerp(hand.Caught, hand.Open, (spinning - OPEN_BY) / (SEATED - OPEN_BY))
-			return HandPose.roll(open, hand.grip, (spinning - SEATED) / (1 - SEATED))
+		if hand.Caught then
+			local ready = HandPose.lerp(hand.Hook, hand.Caught, eased((spinning - OPENS) / (OPEN_BY - OPENS)))
+			local open = HandPose.lerp(ready, hand.Open, eased((spinning - LETS) / (LET_BY - LETS)))
+			return HandPose.roll(open, hand.grip, (spinning - SHUTS) / (1 - SHUTS))
 		end
 		return HandPose.roll(hand.Hook, hand.grip, (spinning - LET_GO) / (CATCH - LET_GO))
 	end
@@ -644,8 +654,7 @@ local function update(dt: number)
 		local since = (os.clock() - drawnAt) / KnifeSwing.DrawTime
 		if since < 1 then
 			spinning = since
-			hooked = 1 - math.clamp((since - OPEN_BY) / (SEATED - OPEN_BY), 0, 1)
-			hooked *= hooked * (3 - 2 * hooked)
+			hooked = 1 - eased((since - SLIDES) / (SEATED - SLIDES))
 		end
 		local whipAt = inspector.look.WhipAt
 		if offset and whipAt and inspected > whipAt and not inspector.stoppedAt then
@@ -679,7 +688,11 @@ local function update(dt: number)
 		-- out of the fist, to hang by its hole on the index finger: it moves, the hand doesn't
 		local ring = knife * (skin.Pivot * HELD_SCALE)
 		local finger = knife * hand * (HOOK_AT * HAND_SCALE)
-		local moved = knife + (finger - ring) * hooked + knife.ZVector * THREAD * math.sin(math.pi * hooked) -- (over the end of it)
+		local off = knife.ZVector * THREAD -- (over the end of it)
+		if spinning then
+			off = knife.ZVector * SLIP - (knife * hand).YVector * ALONG
+		end
+		local moved = knife + (finger - ring) * hooked + off * math.sin(math.pi * hooked)
 		knife, hand = moved, moved:Inverse() * knife * hand
 	end
 	viewmodel.fingers.Right = fingersNow(spinning)
