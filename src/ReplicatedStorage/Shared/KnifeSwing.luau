@@ -87,24 +87,37 @@ local DRAW: Draw = {
 		{ at = DRAW_TIME, pose = REST },
 	},
 }
--- The T-dagger, held in the fist with the blade out between the fingers: punched straight out, then a hook from the
--- right. The blade lies nearly flat, as the bar across the palm does.
+-- The T-dagger, held in the fist with the blade out between the fingers: jabbed in from the right with the palm to the
+-- floor, then from over on the left with the back of the hand to us. The right button's comes up from below, the palm to us.
 local STAB_REST: Pose = { 0.65, -0.6, -1.54, 31, 37, 100 } -- the fist turned over, so the blade's flat shows past it
 local JAB: Path = {
-	{ at = 0.07, pose = { 0.62, -0.55, -1.4, 14, 30, 70 } }, -- drawn back
-	{ at = 0.13, pose = { 0.18, -0.42, -2.55, 6, 14, 80 } }, -- and in
-	{ at = 0.22, pose = { 0.19, -0.43, -2.48, 7, 15, 80 } },
-	{ at = 0.4, pose = { 0.42, -0.52, -1.85, 10, 24, 72 } },
-	{ at = 0.54, pose = { 0.48, -0.52, -1.78, 11, 26, 70 } },
+	{ at = 0.065, pose = { 1.12, -0.62, -1.3, 23, 38, 102 } }, -- drawn back beside us
+	{ at = 0.13, pose = { 0.49, -0.38, -2.21, 22, 35, 109 } }, -- in from the right
+	{ at = 0.17, pose = { 0.47, -0.36, -2.27, 19, 29, 112 } },
+	{ at = 0.29, pose = { 0.49, -0.45, -2.1, 27, 39, 108 } },
+	{ at = 0.42, pose = { 0.6, -0.58, -1.83, 33, 44, 106 } },
+	{ at = 0.75, pose = STAB_REST },
+}
+local CROSS_JAB: Path = {
+	{ at = 0.05, pose = { -0.3, -0.78, -1.44, 41, 45, 86 } },
+	{ at = 0.1, pose = { -1.06, -0.66, -1.32, 31, 13, 76 } }, -- drawn back over on the left
+	{ at = 0.165, pose = { -0.16, -0.46, -2.13, 35, -15, 74 } }, -- and in from there
+	{ at = 0.205, pose = { -0.07, -0.45, -2.21, 35, -18, 74 } },
+	{ at = 0.32, pose = { -0.15, -0.54, -2.01, 36, 0, 78 } },
+	{ at = 0.47, pose = { 0.3, -0.68, -1.78, 40, 32, 89 } },
 	{ at = 0.8, pose = STAB_REST },
 }
-local HOOK_STAB: Path = {
-	{ at = 0.07, pose = { 0.85, -0.45, -1.45, 14, 48, 55 } },
-	{ at = 0.13, pose = { 0.02, -0.36, -2.45, 6, 4, 75 } },
-	{ at = 0.22, pose = { -0.02, -0.38, -2.4, 7, 2, 78 } },
-	{ at = 0.4, pose = { 0.3, -0.5, -1.85, 10, 18, 70 } },
-	{ at = 0.54, pose = { 0.46, -0.52, -1.78, 11, 24, 70 } },
-	{ at = 0.8, pose = STAB_REST },
+local UPPERCUT: Path = {
+	{ at = 0.08, pose = { 0.55, -0.94, -1.41, 28, 54, 65 } },
+	{ at = 0.17, pose = { 0.45, -1.06, -0.92, 38, 66, -24 } }, -- down out of sight, the fist turned palm up
+	{ at = 0.215, pose = { 0.47, -1.02, -0.89, 36, 63, -43 } },
+	{ at = 0.262, pose = { 0.35, -0.69, -1.38, 33, 50, -49 } },
+	{ at = 0.3, pose = { 0.24, -0.38, -1.86, 31, 29, -52 } }, -- up into the middle
+	{ at = 0.345, pose = { 0.17, -0.3, -1.99, 29, 21, -52 } },
+	{ at = 0.42, pose = { 0.18, -0.35, -1.9, 30, 29, -50 } },
+	{ at = 0.58, pose = { 0.28, -0.61, -1.47, 30, 60, -16 } },
+	{ at = 0.8, pose = { 0.49, -0.78, -1.51, 26, 49, 61 } },
+	{ at = 1.06, pose = STAB_REST },
 }
 
 -- Taken out: the fist comes up on its side, punches forward a little as it turns the blade flat, and draws back.
@@ -514,7 +527,42 @@ KnifeSwing.Styles = {
 		},
 	},
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
-	Stab = { Rest = STAB_REST, Swings = { JAB, HOOK_STAB }, Draw = STAB_DRAW, Rigid = true, Low = 0.4, Lean = Vector3.new(-0.8, 0.25, 0.4) },
+	Stab = {
+		Rest = STAB_REST,
+		Swings = { JAB, CROSS_JAB },
+		Draw = STAB_DRAW,
+		Low = 0.42,
+		Lean = Vector3.new(-0.5, 0.6, 0.7),
+		Marks = { "Stab" },
+		Strikes = { 0.13, 0.165 },
+		Rigid = true,
+		Cut = {
+			ways = {
+				{ Vector3.new(0.58, -0.29, -2.02), Vector3.new(0.12, -0.12, -2.74), Vector3.new(0, -0.04, -5) },
+				{ Vector3.new(-0.92, -0.24, -2.08), Vector3.new(-0.01, -0.06, -2.68), Vector3.new(0, -0.04, -5) },
+			},
+			from = 0.08,
+			to = 0.18,
+			tip = 0.7,
+			times = { { 0.08, 0.145 }, { 0.115, 0.18 } },
+		},
+	},
+	Uppercut = {
+		Rest = STAB_REST,
+		Swings = { UPPERCUT },
+		Low = 0.8,
+		Lean = Vector3.new(1.1, 0, 0),
+		Marks = { "Stab" },
+		Rigid = true,
+		Cut = {
+			ways = { { Vector3.new(-0.06, -0.48, -1.41), Vector3.new(-0.05, -0.02, -2.38), Vector3.new(0, -0.04, -5) } },
+			from = 0.23,
+			to = 0.315,
+			tip = 0.7,
+			times = { { 0.235, 0.315 } },
+		},
+		Lands = 0.3,
+	},
 	Hook = { Rest = HOOK_REST, Swings = { DOWN_SLASH, ACROSS_SLASH, UP_SLASH }, Low = 0.54, Lean = Vector3.new(-0.5, 0.7, 1.3) },
 	Combat = {
 		Rest = COMBAT_REST,

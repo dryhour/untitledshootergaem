@@ -52,6 +52,7 @@ local SHUT = -180 -- how far a butterfly knife's blade and other handle turn to 
 
 local FLAT = Vector3.zAxis -- turning in the plane of the blade
 local ALONG = Vector3.xAxis -- rolling about its length
+local POCKET = Vector3.new(-0.084, 0.1, 0) -- the T-Dagger's, between its guard and its bar, where the index finger goes to spin it
 local BIG_HOLE = Vector3.new(-0.194, 0, 0) -- the middle of the Skeleton's, between its blade and its handle (as its Pivot in KnifeConfig)
 
 InspectPose.Looks = {
@@ -255,42 +256,43 @@ InspectPose.Looks = {
 			{ at = 7.22, name = "KnifeGrip", volume = 0.55, speed = 1.05 },
 		},
 	},
-	-- in the open palm; thrown up, rolling, and caught; the back of the fist; and a jab
+	-- spun round the index finger, thrown up off it, turning over, and caught; and a jab
 	["T-Dagger"] = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.45, pose = { -0.49, 0.36, -0.11, 20, 17, -117 } },
-			{ at = 1.05, pose = { -0.51, 0.39, -0.09, 21, 23, -129 } },
-			{ at = 1.25, pose = { -0.5, 0.14, -0.13, 17, 16, -119 } }, -- dips, to throw it
-			{ at = 1.39, pose = { -0.5, 0.3, -0.17, 19, 15, -122 } },
-			{ at = 2.05, pose = { -0.5, 0.26, -0.17, 18, 17, -119 } },
-			{ at = 2.17, pose = { -0.5, 0.13, -0.13, 18, 16, -123 } }, -- gives as it lands
-			{ at = 2.65, pose = { -0.37, 0.18, 0.04, 21, 9, -12 } },
-			{ at = 3.2, pose = { -0.35, 0.2, 0.09, 11, 24, 9 } },
-			{ at = 3.5, pose = { -0.1, 0.05, 0.14, -5, -1, -8 } },
-			{ at = 3.62, pose = { -0.29, 0.18, -0.56, -17, -7, -15 } },
-			{ at = 3.95, pose = STILL },
+			{ at = 0.06, pose = { -0.13, -0.08, -0.12, -11, 2, -7 } },
+			{ at = 0.11, pose = { -0.4, -0.12, 0.09, 2, 2, -52 } },
+			{ at = 0.17, pose = { -0.47, -0.03, 0.17, 17, -2, -54 } },
+			{ at = 0.42, pose = { -0.49, 0.27, 0.57, -14, 11, -110 } },
+			{ at = 0.96, pose = { -0.49, 0.31, 0.6, -16, 14, -114 } },
+			{ at = 1.1, pose = { -0.5, 0.13, 0.56, -12, 10, -106 } }, -- dips, to throw it
+			{ at = 1.22, pose = { -0.52, 0.28, 0.53, -10, 7, -103 } },
+			{ at = 1.83, pose = { -0.46, 0.1, 0.27, -11, 25, -75 } },
+			{ at = 1.95, pose = { -0.41, -0.02, 0.27, -10, 27, -67 } }, -- gives as it lands
+			{ at = 2.2, pose = { 0.35, -0.03, 0.24, -6, 6, -6 } }, -- drawn back
+			{ at = 2.27, pose = { 0.4, -0.02, 0.26, -8, 5, -1 } },
+			{ at = 2.36, pose = { -0.19, 0.2, -0.67, -8, -3, 7 } }, -- and in
+			{ at = 2.48, pose = { -0.22, 0.17, -0.66, -6, -4, 0 } },
+			{ at = 2.98, pose = STILL },
 		},
 		Tricks = {
-			{ at = 1.39, time = 0.66, turns = 2, axis = ALONG, pivot = Vector3.zero, height = 0.7 },
+			{ at = 0.17, time = 1.01, turns = -3.5, axis = FLAT, pivot = POCKET },
+			{ at = 1.22, time = 0.61, turns = -1.5, axis = FLAT, pivot = POCKET, height = 0.75, behind = Vector3.new(0.2, 0.12, -0.35) },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 0.16, "Loose" },
-			{ 0.45, "Palm", true }, -- it lies in the open hand
-			{ 1.39, "Palm" },
-			{ 1.46, "Splayed" },
-			{ 1.96, "Splayed" },
-			{ 2.05, "Palm" },
-			{ 2.22, "grip" }, -- shuts round its bar
-			{ 2.75, "grip" },
-			{ 2.95, "Loose", true }, -- the fist flexes
-			{ 3.2, "grip", true },
-			{ 3.5, "grip" },
+			{ 0.055, "Slip" }, -- opens under it,
+			{ 0.11, "Lift" }, -- all but the index finger drawn back
+			{ 0.17, "Hook" }, -- and it hangs on that by its pocket
+			{ 1.32, "Hook" },
+			{ 1.38, "Splayed" },
+			{ 1.77, "Splayed" },
+			{ 1.83, "Palm" },
+			{ 1.97, "grip" }, -- shuts round its bar
 		},
 		Sounds = {
-			{ at = 3.54, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab
+			{ at = 2.3, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab
 		},
 	},
 	-- (the hand would hide its other side: it is tipped over instead)
