@@ -358,10 +358,18 @@ InspectPose.Looks = {
 			{ at = 1.22, pose = { -0.35, 0.2, -0.02, -81, 68, -54 } }, -- dips, to throw it
 			{ at = 1.34, pose = { -0.41, 0.42, -0.12, -91, 40, -71 } },
 			{ at = 1.66, pose = { -0.4, 0.24, -0.08, -88, 95, -23 } }, -- gives as it lands
-			{ at = 1.98, pose = { -0.37, 0.35, -0.12, -48, 27, -61 } }, -- the fist turned up, so it points down and out
-			{ at = 2.27, pose = { -0.02, 0.42, 0, -35, 70, -13 } },
-			{ at = 2.44, pose = { -1.26, 0.39, -0.22, -96, 79, -11 } }, -- the cut
-			{ at = 2.66, pose = { -1.23, 0.33, -0.2, -89, 80, -11 } },
+			{ at = 1.78, pose = { -0.68, 0.26, 0.04, -47, -27, -115 } },
+			{ at = 1.9, pose = { -1.13, 0.58, 0.02, -25, 28, -25 } },
+			{ at = 2.02, pose = { -1.52, 0.99, -0.09, 8, 18, -5 } },
+			{ at = 2.12, pose = { -1.68, 1.18, -0.15, 20, 19, 5 } }, -- raised on the left, as the default's jab
+			{ at = 2.25, pose = { -1.73, 1.24, -0.12, 20, 20, 7 } },
+			{ at = 2.285, pose = { -1.58, 0.85, -0.43, 25, 10, 1 } },
+			{ at = 2.315, pose = { -1.42, 0.37, -0.69, 30, 3, -6 } }, -- down into the middle
+			{ at = 2.36, pose = { -1.47, 0.44, -0.5, 29, 6, -4 } },
+			{ at = 2.54, pose = { -1.48, 0.41, -0.45, 28, 7, -5 } },
+			{ at = 2.66, pose = { -1.36, 0.2, -0.18, 4, 16, -15 } },
+			{ at = 2.78, pose = { -1.07, 0.08, -0.03, -32, 19, -40 } },
+			{ at = 2.89, pose = { -0.69, 0.09, 0.01, -68, 129, 36 } },
 			{ at = 2.98, pose = { -0.42, 0.16, -0.04, -83, 97, -22 } },
 			{ at = 3.1, pose = { -0.43, 0.36, -0.12, -94, 62, -57 } },
 			{ at = 3.52, pose = { -0.41, 0.2, -0.1, -78, 79, -33 } },
@@ -389,7 +397,7 @@ InspectPose.Looks = {
 			{ 3.57, "grip" },
 		},
 		Sounds = {
-			{ at = 2.28, name = "KnifeSpin", volume = 1.5, speed = 0.8 }, -- the cut
+			{ at = 2.25, name = "KnifeSpin", volume = 1.5, speed = 0.8 }, -- the jab
 		},
 	},
 	-- shut and whipped open again; one side; thrown up open, over twice; shut and open once more, quicker; the other side
