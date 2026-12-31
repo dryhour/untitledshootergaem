@@ -36,7 +36,7 @@ if game.PlaceId ~= MENU_PLACE then
 		flags:SetAttribute("GUN_GAME", true) -- every 1v1 is a gun game: the same gun for both, a new one with each kill
 		flags:SetAttribute("MAP", if type(teleport.map) == "string" then teleport.map else "")
 	elseif type(teleport) == "table" and teleport.mode == "quickplay" then
-		-- a match that never stops, with bots, on a smaller map (CurrentMap): people join a side of it at any time (MatchService)
+		-- a match with bots, on a smaller map (CurrentMap): people join a side of it at any time (MatchService)
 		local flags = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("FLAGS")
 		flags:SetAttribute("AI_ENABLED", true)
 		flags:SetAttribute("AI_DIFFICULTY", 1) -- easy: people come here to warm up

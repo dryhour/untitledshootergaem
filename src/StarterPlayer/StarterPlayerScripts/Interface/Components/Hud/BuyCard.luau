@@ -1,6 +1,6 @@
 -- The buy phase's panel under the top bar: which round it is and our side over a big BUY PHASE, and the shop's key under it.
 --   card.set({ round = 7, side = "ATTACKERS", key = "B", touch = false }): nil closes it. Without a `key` there is no
---     line about the shop.
+--     line about the shop. `of`: how many rounds there are, where that is known.
 --   card.news(text, color): takes the place of that line for as long as it is given; nil takes it away.
 -- It is drawn for a screen 1080 high and grows out of its middle like the notices (Pop).
 local New = require(script.Parent.Parent.New)
@@ -14,7 +14,7 @@ local WIDTH, HEIGHT = 380, 150
 local SMALLEST = 0.66 -- of that, on a small screen: any less and it can't be read
 local EDGE = 22 -- pixels in from the sides
 
-export type Phase = { round: number?, side: string?, key: string?, touch: boolean }
+export type Phase = { round: number?, of: number?, side: string?, key: string?, touch: boolean }
 
 local BuyCard = {}
 
@@ -136,7 +136,7 @@ function BuyCard.new()
 			Pop.close(panel)
 			return
 		end
-		round.Text = if phase.round then `ROUND {phase.round}` else ""
+		round.Text = if phase.round then `ROUND {phase.round}{if phase.of then ` OF {phase.of}` else ""}` else ""
 		side.Text = phase.side or ""
 		press.Text = if phase.touch then "TAP" else "PRESS"
 		key.Text = phase.key or ""

@@ -15,6 +15,14 @@ return {
 
 	EndTime = 10, -- showing who won, before going back to the lobby
 
+	-- Quickplay: a match is QuickRounds rounds. Then who won is shown for QuickResult, and everyone votes for the next map for
+	-- VoteTime (or only VoteHurry more once all of them have); the map that won is shown for VoteShown, and it starts over.
+	QuickRounds = 10,
+	QuickResult = 5,
+	VoteTime = 15,
+	VoteHurry = 3,
+	VoteShown = 3,
+
 	RejoinGrace = 60, -- a team whose last player lost their connection isn't given up on for this long: they may be on their way back
 
 	-- Someone who does nothing for a whole round is AFK: they only watch, from the next round on, until they do something,

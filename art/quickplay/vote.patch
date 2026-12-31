@@ -1,0 +1,384 @@
+Quickplay's ten rounds and the vote for the next map: the changes to the game's scripts whose newer versions are only in Studio.
+They are in the game place already; this is for a copy of the project that has those newer versions, with game.patch (beside
+this one) applied to it first. Apply with: patch -p1 < art/quickplay/vote.patch
+(The rest of it is in the project as usual: Interface/Game/MapVote, TopBar and BuyTimer, BuyCard, MatchConfig, RestartService.)
+
+--- a/src/ServerScriptService/Services/MatchService.luau
++++ b/src/ServerScriptService/Services/MatchService.luau
+@@ -20,9 +20,10 @@
+ -- The two teams are squads 1 and 2; which one is attacking changes, and player.Team follows it.
+ -- What everyone can see is in player attributes: Squad, Agent, Locked, Credits, Guns (names, with commas) and
+ -- Wants (the place in their agent's Guns of the one they have asked for).
+--- Quickplay (FLAGS.MODE "quickplay") never stops: there is no agent select, bots play from the start, and nobody wins the
+--- match: the rounds go on for as long as the server is there, with the sides swapped after every MatchConfig.HalfTime of them
+--- (every two halves count as a match in everyone's history: `book`). Whoever comes picks a side (`side`), then an agent, and takes
++-- Quickplay (FLAGS.MODE "quickplay") has no agent select, and bots play from the start. A match is MatchConfig.QuickRounds
++-- rounds, with the sides swapped after every HalfTime of them; whoever has won more of them wins it (or it is a draw). Then
++-- everyone votes for the next map (`holdVote`, `vote`), and it starts over: here, or for another map in a new server that
++-- everyone goes to together (RestartService). Whoever comes picks a side (`side`), then an agent, and takes
+ -- a bot's place: at once in the buy phase, or else from the next round. In a buy phase they can choose another agent for
+ -- the round after it (`change`; the NextAgent attribute). An agent a bot has is free to take: the bot gets another.
+ -- They can go over to the other side for the next round too (`switchSide`), in exchange for a bot or someone coming the other way.
+@@ -37,6 +38,7 @@
+ local Config = require(Shared.MatchConfig)
+ local FLAGS = require(Shared.FLAGS)
+ local GunConfig = require(Shared.GunConfig)
++local MapPools = require(Shared.MapPools)
+ local Shop = require(Shared.Shop)
+ local Networker = require(ReplicatedStorage.Packages.Networker)
+ 
+@@ -110,7 +112,9 @@
+ local buyEnds, roundEnds = 0, 0
+ local scores = { 0, 0 }
+ local history: { { squad: number, side: string, how: string } } = {} -- each round that was won, in order
+-local booked = { 0, 0 } -- quickplay: the score when `book` last wrote it down
++-- quickplay: the vote for the next map, while there is one: whose vote is for which, and the map that won once it is over
++type Vote = { maps: { string }, here: string?, ends: number, votes: { [Player]: string }, picked: string? }
++local voting: Vote? = nil
+ local attacking = 1 -- the squad attacking
+ local losses = { 0, 0 } -- rounds lost in a row
+ local roundOver = false
+@@ -137,6 +141,7 @@
+ 	onRoundEnded = nil :: (() -> ())?, -- and somebody has won one
+ 	onOver = nil :: (() -> ())?, -- and the match
+ 	onHalted = nil :: (() -> ())?, -- or it was called off
++	changeMap = nil :: ((string) -> ())?, -- set by RestartService: everyone goes to a new server on that map
+ 	-- set by RankedService: whether the lobby still waits for people who are on their way; what it does before the teams are
+ 	-- made (saying why, if the match can't be played); how it ended, with the score and the log; and what comes after it,
+ 	-- in place of another match in this server
+@@ -213,7 +218,7 @@
+ 
+ local function isOver(): boolean
+ 	if QUICK then
+-		return false
++		return played() >= Config.QuickRounds
+ 	end
+ 	local a, b = scores[1], scores[2]
+ 	local last = Config.RoundsToWin - 1
+@@ -275,6 +280,19 @@
+ 		end
+ 	end
+ 	return people >= TEAM_SIZE
++end
++
++-- The vote for the next map as one player sees it: how many are for each of `maps`, and theirs.
++local function ballot(player: Player): any
++	local now = voting
++	if not now then
++		return nil
++	end
++	local counts = table.create(#now.maps, 0)
++	for _, map in now.votes do
++		counts[table.find(now.maps, map) :: number] += 1
++	end
++	return { maps = now.maps, counts = counts, mine = now.votes[player], ends = now.ends, picked = now.picked, here = now.here }
+ end
+ 
+ -- What one player's screen needs; their own things only for themselves.
+@@ -325,6 +343,7 @@
+ 		attacking = attacking,
+ 		overtime = isOvertime(),
+ 		winner = winner,
++		vote = ballot(player),
+ 		me = mine,
+ 	}
+ end
+@@ -573,12 +592,14 @@
+ 	return if phase == "select" or phase == "loading" or phase == "playing" then log else {}
+ end
+ 
+--- Tells `onResult` how it went for everyone in the log. `won`: the squad that won it, or 0 for neither.
++-- Tells `onResult` how it went for everyone in the log. `won`: the squad that won it, or 0 for neither (a draw, in
++-- quickplay, isn't a loss).
+ local function results(self, won: number)
++	local drawn = QUICK and phase == "ended" and won == 0
+ 	for userId, entry in log do
+ 		local member = entry.member
+ 		if entry.counts and self.onResult then
+-			self.onResult(userId, member.squad == won, scores[member.squad], scores[3 - member.squad], member.agent)
++			self.onResult(userId, member.squad == won or drawn, scores[member.squad], scores[3 - member.squad], member.agent)
+ 		end
+ 	end
+ 	if self.onFinished then
+@@ -1507,9 +1528,6 @@
+ 	scores[won] += 1
+ 	lastWinner = won
+ 	table.insert(history, { squad = won, side = side, how = how })
+-	if QUICK and #history > Config.HalfTime then -- (it goes to everyone with every change, and this never ends)
+-		table.remove(history, 1)
+-	end
+ 	local pay = Config.Credits
+ 	for player, member in members do
+ 		-- a survivor who could have saved the round gets less than a loss pays
+@@ -1528,7 +1546,8 @@
+ 		local before = member.credits
+ 		addCredits(member, amount)
+ 		local boost = 0
+-		if QUICK and not isHalf(played()) then
++		local last = QUICK and isOver() -- the next round is a new match's
++		if QUICK and not last and not isHalf(played()) then
+ 			boost = math.max(least() + member.earned.kill + member.earned.plant - member.credits, 0)
+ 			addCredits(member, boost)
+ 		end
+@@ -1541,7 +1560,8 @@
+ 			plant = member.earned.plant,
+ 			kills = member.earned.kill,
+ 			boost = boost, -- quickplay
+-			next = member.credits,
++			next = if last then START else member.credits,
++			reset = if last then "NEW MATCH" else nil,
+ 			gained = member.credits - before,
+ 			capped = before + amount > pay.Max,
+ 		}
+@@ -1573,18 +1593,6 @@
+ 	end
+ end
+ 
+--- Quickplay: what everyone here did in the last two halves goes into their history as a match. A draw isn't a loss.
+-local function book()
+-	for userId, entry in log do
+-		local squad = entry.member.squad
+-		local mine, theirs = scores[squad] - booked[squad], scores[3 - squad] - booked[3 - squad]
+-		if entry.counts and MatchService.onResult then
+-			MatchService.onResult(userId, mine >= theirs, mine, theirs, entry.member.agent)
+-		end
+-	end
+-	booked = table.clone(scores)
+-end
+-
+ local function swapSides()
+ 	attacking = 3 - attacking
+ 	placeTeams()
+@@ -1643,6 +1651,65 @@
+ 		self.networker:fire(player, "refused", why)
+ 	end
+ 	task.spawn(LobbyService.send, LobbyService, here)
++end
++
++-- Called by the MapVote screen, in quickplay: the map they want next. They can change their mind until the vote is over.
++function MatchService.vote(self, player: Player, map: any)
++	local now = voting
++	if now and not now.picked and table.find(now.maps, map) and now.votes[player] ~= map then
++		now.votes[player] = map
++		self:tellAll()
++	end
++end
++
++-- Quickplay: once it has been shown who won, everyone here votes for the map of the next match. Returns the one they want,
++-- or nil to stay on this one (when nobody votes, too).
++local function holdVote(self): string?
++	task.wait(Config.QuickResult)
++	local map = CurrentMap.get()
++	local maps, known = {}, CurrentMap.names()
++	for _, name in MapPools.quickplay do
++		if table.find(known, name) then
++			table.insert(maps, name)
++		end
++	end
++	if #maps < 2 then
++		return nil
++	end
++	local now: Vote = { maps = maps, here = map and map.Name, ends = workspace:GetServerTimeNow() + Config.VoteTime, votes = {} }
++	voting = now
++	self:tellAll()
++	local hurried = false
++	while workspace:GetServerTimeNow() < now.ends do
++		task.wait(0.1)
++		local here, voted = 0, 0
++		for _, player in Players:GetPlayers() do
++			if loaded[player] and not player:GetAttribute("InTutorial") then
++				here += 1
++				voted += if now.votes[player] then 1 else 0
++			end
++		end
++		if not hurried and here > 0 and voted == here then -- everyone has: only a moment to change it
++			hurried = true
++			now.ends = math.min(now.ends, workspace:GetServerTimeNow() + Config.VoteHurry)
++			self:tellAll()
++		end
++	end
++	local counts: { [string]: number } = {}
++	local most, best = 0, {}
++	for _, name in now.votes do
++		counts[name] = (counts[name] or 0) + 1
++		most = math.max(most, counts[name])
++	end
++	for name, count in counts do
++		if count == most then
++			table.insert(best, name)
++		end
++	end
++	now.picked = if #best > 0 then best[math.random(#best)] else now.here -- (a tie: any of them)
++	self:tellAll()
++	task.wait(Config.VoteShown)
++	return if now.picked ~= now.here then now.picked else nil
+ end
+ 
+ function MatchService.play(self)
+@@ -1667,7 +1734,7 @@
+ 		TeamService:balance()
+ 	end
+ 	attacking = 1
+-	scores, booked = { 0, 0 }, { 0, 0 }
++	scores = { 0, 0 }
+ 	losses = { 0, 0 }
+ 	table.clear(history)
+ 	winner = 0
+@@ -1797,14 +1864,11 @@
+ 			break
+ 		end
+ 		if isOver() then
+-			winner = if scores[1] > scores[2] then 1 else 2
++			winner = if scores[1] > scores[2] then 1 elseif scores[1] < scores[2] then 2 else 0 -- (0: a draw, in quickplay)
+ 			break
+ 		end
+ 		if played() ~= counted then -- not after a round that was played again
+ 			counted = played()
+-			if QUICK and counted % (Config.HalfTime * 2) == 0 then
+-				book()
+-			end
+ 			if isHalf(counted) then
+ 				swapSides()
+ 				losses = { 0, 0 }
+@@ -1831,7 +1895,12 @@
+ 		self.onOver()
+ 	end
+ 	self:tellAll()
+-	task.wait(Config.EndTime)
++	local nextMap: string? = nil
++	if QUICK then
++		nextMap = holdVote(self)
++	else
++		task.wait(Config.EndTime)
++	end
+ 	for _, player in Roster.all() do
+ 		if player.Character then
+ 			player.Character:Destroy()
+@@ -1846,8 +1915,15 @@
+ 	if self.afterPlay then
+ 		self.afterPlay()
+ 	end
++	voting = nil
+ 	if QUICK then
+-		return -- `start` plays the next one
++		if nextMap and self.changeMap then
++			phase = "lobby" -- (if they can't go, the lobby starts the next match here)
++			lobbySince = os.clock()
++			task.spawn(self.changeMap, nextMap)
++			self:tellAll()
++		end
++		return -- else `start` plays the next one
+ 	end
+ 	calledOff = calledOff or self.afterMatch ~= nil
+ 	phase = "lobby"
+@@ -1895,7 +1971,7 @@
+ 	playThread = task.spawn(function()
+ 		repeat
+ 			self:play()
+-		until not QUICK or phase == "lobby" -- quickplay: match after match, for as long as the server is there
++		until not QUICK or phase == "lobby" -- quickplay: match after match, until they go to another map
+ 	end)
+ end
+ 
+@@ -1908,6 +1984,7 @@
+ 		task.cancel(playThread)
+ 	end
+ 	playThread = nil
++	voting = nil
+ 	RoundService:stop()
+ 	for _, player in Roster.all() do
+ 		if not player:GetAttribute("InTutorial") then
+@@ -1937,7 +2014,7 @@
+ 	if not FLAGS.MATCHES_ENABLED or not FLAGS.TEAMS_ENABLED then
+ 		return
+ 	end
+-	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.side, self.change, self.switchSide, self.buy, self.sell, self.request, self.gift })
++	self.networker = Networker.server.new("MatchService", self, { self.ready, self.mapReady, self.start, self.hover, self.lock, self.side, self.change, self.switchSide, self.vote, self.buy, self.sell, self.request, self.gift })
+ 	LoadoutService.kit = equip
+ 	RoundService.onStart = roundStarted
+ 	RoundService.onEnd = roundEnded
+@@ -1975,6 +2052,9 @@
+ 		end
+ 		if QUICK then -- anyone may leave at any time: it isn't a loss, and nothing is kept for them
+ 			log[player.UserId], picks[player] = nil, nil
++			if voting then
++				voting.votes[player] = nil
++			end
+ 		end
+ 		members[player] = nil
+ 		if wasIn and phase == "select" then
+--- a/src/StarterPlayer/StarterPlayerScripts/Controllers/MatchController.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Controllers/MatchController.luau
+@@ -82,6 +82,9 @@
+ 		return pay.Overtime, "OVERTIME"
+ 	end
+ 	local after = mine + theirs + 1
++	if state.quick and after >= Config.QuickRounds then
++		return Config.QuickCredits[1], "NEW MATCH"
++	end
+ 	if after == Config.HalfTime or (state.quick and after % Config.HalfTime == 0) then
+ 		return if state.quick then Config.QuickCredits[1] else pay.Start, "SIDE SWITCH"
+ 	end
+@@ -127,8 +130,11 @@
+ 	if state.phase == "ended" then
+ 		local mine = self:squad()
+ 		local won = state.winner == mine
+-		local title = if not state.me then "MATCH OVER" elseif won then "VICTORY" else "DEFEAT"
+-		MatchScreens.ending(title, if state.me then won else nil, state.scores[mine], state.scores[3 - mine])
++		local drawn = state.winner == 0 -- (only in quickplay)
++		local title = if drawn then "DRAW" elseif not state.me then "MATCH OVER" elseif won then "VICTORY" else "DEFEAT"
++		local line = if state.quick then `{state.scores[1] + state.scores[2]} ROUNDS PLAYED` else nil
++		local after = if state.quick then "THE NEXT MATCH STARTS SOON" else nil
++		MatchScreens.ending(title, if state.me and not drawn then won else nil, state.scores[mine], state.scores[3 - mine], line, after)
+ 	else
+ 		MatchScreens.ending(nil)
+ 	end
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/MatchScreens.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/MatchScreens.luau
+@@ -206,8 +206,8 @@
+ end
+ 
+ -- The end of a match, for us: `won` nil for someone who only watched. `title` nil takes it down. It may be told again
+--- while it is up. `line`: what is under the title.
+-function MatchScreens.ending(title: string?, won: boolean?, mine: number?, theirs: number?, line: string?)
++-- while it is up. `line`: what is under the title; `after`: what is under the score, that comes next.
++function MatchScreens.ending(title: string?, won: boolean?, mine: number?, theirs: number?, line: string?, after: string?)
+ 	build()
+ 	if not title then
+ 		if ended then
+@@ -235,6 +235,8 @@
+ 	ended = true
+ 	coverHud(true)
+ 	placeEnding()
++	endLine.Text = after or "BACK TO THE LOBBY SOON"
++	endScore.Visible, endLine.Visible = true, true
+ 	RoundResult.hide(true)
+ 	local slow = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+ 	ending.BackgroundTransparency = 1
+@@ -256,6 +258,15 @@
+ 	Audio.play(if won == false then "MatchLost" else "MatchWon")
+ end
+ 
++-- Who won makes way for what comes next (MapVote): only the dark and the blur stay.
++function MatchScreens.stepAside()
++	if ended then
++		drifts += 1 -- no more bits
++		endBanner:hide()
++		endScore.Visible, endLine.Visible = false, false
++	end
++end
++
+ -- For the emulate command: the same with a made-up end, in place of the last one; `title` nil takes that down. A real one
+ -- stays: returns false then.
+ function MatchScreens.example(title: string?, won: boolean?, mine: number?, theirs: number?, line: string?): boolean
+--- a/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
++++ b/src/StarterPlayer/StarterPlayerScripts/Interface/Game/PadMenus.luau
+@@ -29,7 +29,7 @@
+ 		return Settings.panel()
+ 	end
+ 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+-	for _, name in { "ShopScreen", "SideSelect", "AgentSelect" } do
++	for _, name in { "MapVote", "ShopScreen", "SideSelect", "AgentSelect" } do
+ 		local screen = playerGui and playerGui:FindFirstChild(name)
+ 		if screen and screen:IsA("ScreenGui") and screen.Enabled then
+ 			return screen

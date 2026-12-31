@@ -1,5 +1,6 @@
 -- Restarting the game for everyone here, on the same map or another: for admins, from the Settings panel or the commands
--- "reload" and "changemap". Much of the game reads its map once, as it starts, so nothing is swapped here: everyone goes
+-- "reload" and "changemap"; and in quickplay, when another map has won the vote (MatchService).
+-- Much of the game reads its map once, as it starts, so nothing is swapped here: everyone goes
 -- together to a new server of the same mode, which starts from nothing (scores, credits, and flags changed by command).
 -- Studio can't teleport: there, reload starts the match over on the spot, and changemap only says what to do instead.
 -- While they are on their way workspace has the attribute Restarting: no match starts (MatchService), and leaving isn't
@@ -29,7 +30,7 @@ local tries: { [Player]: number } = {} -- everyone on their way
 
 -- The menu's queue sends more players into a deathmatch by its listing (QueueService): the new server takes over ours.
 -- A match has one of its own, for whoever loses their connection (RejoinService).
-local function moveListing(code: string, serverId: string, map: string)
+local function moveListing(code: string, serverId: string, map: string, going: { Player })
 	if FLAGS.MODE == "match" then
 		pcall(function()
 			MemoryStoreService:GetHashMap("Matches"):SetAsync(serverId, { code = code, map = map, ai = FLAGS.AI_ENABLED }, MATCH_TIME)
@@ -40,10 +41,18 @@ local function moveListing(code: string, serverId: string, map: string)
 		return
 	end
 	local ok, problem = pcall(function()
-		local listings = MemoryStoreService:GetSortedMap(if FLAGS.MODE == "quickplay" then "Quickplays" else "Deathmatches")
+		local quick = FLAGS.MODE == "quickplay"
+		local listings = MemoryStoreService:GetSortedMap(if quick then "Quickplays" else "Deathmatches")
 		local old = listings:GetAsync(game.PrivateServerId)
 		if old then
-			listings:SetAsync(serverId, { code = code, map = map, players = #Players:GetPlayers() }, LISTING_TIME)
+			local new: any = { code = code, map = map, players = #going }
+			if quick then -- they have their places there until they arrive, as the menu's queue keeps them (QuickplayService)
+				new.players, new.coming, new.open = 0, {}, true
+				for _, player in going do
+					new.coming[tostring(player.UserId)] = os.time()
+				end
+			end
+			listings:SetAsync(serverId, new, LISTING_TIME)
 			listings:RemoveAsync(game.PrivateServerId)
 		end
 	end)
@@ -79,7 +88,7 @@ local function move(map: string): string
 		goOnHere()
 		return `Couldn't send everyone to the new server: {result}`
 	end
-	task.spawn(moveListing, result.ReservedServerAccessCode, result.PrivateServerId, map)
+	task.spawn(moveListing, result.ReservedServerAccessCode, result.PrivateServerId, map, going)
 	task.delay(GIVE_UP, goOnHere)
 	return `Restarting on {map}.`
 end
@@ -123,6 +132,12 @@ end
 
 function RestartService.init(self)
 	self.networker = Networker.server.new("RestartService", self, { self.ask })
+	MatchService.changeMap = function(map: string)
+		local said = self:restart(map)
+		if not busy then
+			warn(`The vote's map: {said}`) -- (it goes on here)
+		end
+	end
 	TeleportService.TeleportInitFailed:Connect(function(player, _result, message, placeId, options)
 		local count = tries[player]
 		if not count then

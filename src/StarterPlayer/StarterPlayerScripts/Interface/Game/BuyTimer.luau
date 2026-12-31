@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MatchConfig"))
 local Keybinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Keybinds"))
 local BuyCard = require(script.Parent.Parent:WaitForChild("Components"):WaitForChild("Hud"):WaitForChild("BuyCard"))
 local Hud = require(script.Parent.Hud)
@@ -53,6 +54,7 @@ function BuyTimer.set(text: string?)
 	end
 	card.set({
 		round = if state then state.scores[1] + state.scores[2] + 1 else nil,
+		of = if state and state.quick then Config.QuickRounds else nil,
 		side = if player.Team then string.upper(player.Team.Name) else nil,
 		key = if canBuy then Keybinds.label("Shop") else nil,
 		touch = Keybinds.device() == "Touch",

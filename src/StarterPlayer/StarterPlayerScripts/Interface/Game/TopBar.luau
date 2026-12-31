@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Agents = require(Shared:WaitForChild("Agents"))
 local Bodies = require(Shared:WaitForChild("Bodies"))
 local Bots = require(Shared:WaitForChild("Bots"))
+local Config = require(Shared:WaitForChild("MatchConfig"))
 local UI = require(Shared:WaitForChild("Utils"):WaitForChild("WhiteUI"))
 local Audio = require(Shared:WaitForChild("Audio"))
 local BombHud = require(script.Parent.BombHud)
@@ -129,8 +130,8 @@ local function update()
 	planted.Visible = state.phase == "playing" and state.planted == true and not state.roundOver
 	if state.phase == "ended" then
 		roundLabel.Text = "MATCH OVER"
-		timer.Text = if state.winner == mine then "WON" else "LOST"
-		timer.TextColor3 = if state.winner == mine then UI.Ours else UI.Theirs
+		timer.Text = if state.winner == 0 then "DRAW" elseif state.winner == mine then "WON" else "LOST"
+		timer.TextColor3 = if state.winner == 0 then WHITE elseif state.winner == mine then UI.Ours else UI.Theirs
 	elseif state.roundOver then
 		roundLabel.Text = "ROUND OVER"
 		if state.lastWinner == 0 then
@@ -152,7 +153,9 @@ local function update()
 		tickDown(state.buyEnds - now)
 	else
 		local left = state.roundEnds - now
-		roundLabel.Text = if state.overtime then "OVERTIME" else "ROUND LIVE"
+		roundLabel.Text = if state.overtime then "OVERTIME"
+			elseif state.quick then `ROUND {state.scores[1] + state.scores[2] + 1} OF {Config.QuickRounds}`
+			else "ROUND LIVE"
 		timer.Text = UI.clock(left)
 		tickDown(left)
 		timer.TextColor3 = if left <= 10 then UI.Theirs else WHITE
