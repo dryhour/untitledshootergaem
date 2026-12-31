@@ -2,6 +2,7 @@
 -- GunController and KnifeController each keep an Inspector and add what step() gives. Only we see it, and anything else
 -- done with the weapon stops it.
 local HandPose = require(script.Parent:WaitForChild("HandPose"))
+local InspectHolds = require(script.Parent:WaitForChild("InspectHolds"))
 local KnifeSwing = require(script.Parent:WaitForChild("KnifeSwing"))
 
 local InspectPose = {}
@@ -39,7 +40,11 @@ type Look = {
 	Fingers: HandPose.Keys?,
 	Folds: { Fold }?,
 	Hands: Hands?,
+	Arms: Arms?,
 }
+-- For a gun: where the shoulders go while it is looked over (camera space), so that the arms can follow it, and how the left
+-- hand hangs once it has let go.
+export type Arms = { Right: Vector3, Left: Vector3, Hangs: CFrame }
 -- How far a butterfly knife is folded by then, degrees: the blade about the handle in the hand, and the other handle about
 -- the blade. 0 and 0 is open, SHUT and SHUT closed: the blade comes back over the top, the other handle under it.
 type Fold = { at: number, blade: number, bite: number }
@@ -56,27 +61,46 @@ local FLAT = Vector3.zAxis -- turning in the plane of the blade
 local ALONG = Vector3.xAxis -- rolling about its length
 local BIG_HOLE = Vector3.new(-0.194, 0, 0) -- the middle of the Skeleton's, between its blade and its handle (as its Pivot in KnifeConfig)
 
+-- A hand that hangs loose (camera space): the ways its wrist and its thumb point.
+local function hanging(wrist: Vector3, thumb: Vector3): CFrame
+	local up = wrist.Unit
+	local back = -(thumb - up * thumb:Dot(up)).Unit
+	return CFrame.fromMatrix(Vector3.zero, up:Cross(back), up, back)
+end
+
 InspectPose.Looks = {
 	-- its left side, muzzle up and to the left; over to its right side, in one hand; and back
 	Gun = {
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.45, pose = { -0.3, 0.16, -0.1, 14, 52, -16, 0 } },
-			{ at = 1.35, pose = { -0.32, 0.18, -0.1, 18, 60, -22, 0 } },
-			{ at = 1.95, pose = { -0.25, 0.32, -0.3, 10, -62, 12, 1 } },
-			{ at = 2.85, pose = { -0.27, 0.34, -0.3, 14, -70, 18, 1 } },
-			{ at = 3.4, pose = STILL },
+			{ at = 0.5, pose = { -0.35, 0.3, -0.35, 39, 47, 5, 0 } },
+			{ at = 1.35, pose = { -0.37, 0.32, -0.35, 42, 51, 1, 0 } },
+			{ at = 2, pose = { -0.22, 0.35, -0.35, 61, 22, 82, 1 } },
+			{ at = 2.85, pose = { -0.24, 0.37, -0.35, 63, 19, 86, 1 } },
+			{ at = 3.45, pose = STILL },
+		},
+		Settles = true,
+		Arms = {
+			Right = Vector3.new(1.1, -1.05, 0.8),
+			Left = Vector3.new(-1.3, -1.15, -0.05),
+			Hangs = hanging(Vector3.new(-0.05, 0, 0.9), Vector3.new(-0.86, -0.5, 0)), -- palm up, as it was under the gun
 		},
 	},
 	-- the same, closer
 	Sidearm = {
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.45, pose = { -0.38, 0.28, 0.22, 10, 50, -13, 0 } },
-			{ at = 1.35, pose = { -0.4, 0.3, 0.25, 14, 56, -18, 0 } },
-			{ at = 1.95, pose = { -0.38, 0.32, 0.28, 12, -57, 18, 1 } },
-			{ at = 2.85, pose = { -0.4, 0.34, 0.3, 16, -64, 24, 1 } },
-			{ at = 3.4, pose = STILL },
+			{ at = 0.5, pose = { -0.2, 0.22, 0.2, 50, 27, -8, 0 } },
+			{ at = 1.35, pose = { -0.22, 0.24, 0.2, 53, 31, -12, 0 } },
+			{ at = 2, pose = { -0.22, 0.31, 0.32, 42, 30, 97, 1 } },
+			{ at = 2.85, pose = { -0.24, 0.33, 0.32, 44, 27, 101, 1 } },
+			{ at = 3.45, pose = STILL },
+		},
+		Settles = true,
+		Arms = {
+			Right = Vector3.new(1, -1.1, 0.8),
+			Left = Vector3.new(-1.2, -1.1, 0.2),
+			Hangs = hanging(Vector3.new(-0.2, 0.35, 0.9), Vector3.new(0.5, 0.8, 0)), -- thumb up
 		},
 	},
 	-- knives, by their name in KnifeConfig
@@ -556,8 +580,34 @@ local function soundsOf(look: Look): { Heard }
 	return sounds
 end
 
-function InspectPose.new(name: string): Inspector
-	return InspectPose.of(InspectPose.Looks[name] or InspectPose.Looks.Default)
+-- `look` for a gun with its own places: the times and the drifting stay.
+local DRIFT_LEFT, DRIFT_RIGHT = { -0.02, 0.02, 0, 3, 4, -4 }, { -0.02, 0.02, 0, 2, -3, 4 }
+local function lookOf(look: Look, hold: { Left: { number }, Right: { number } }): Look
+	local function key(index: number, place: { number }, drift: { number }?): Key
+		local pose = {}
+		for i, value in place do
+			pose[i] = value + (if drift then drift[i] else 0)
+		end
+		pose[7] = look.Path[index].pose[7]
+		return { at = look.Path[index].at, pose = pose }
+	end
+	local own = table.clone(look)
+	own.Path = {
+		look.Path[1],
+		key(2, hold.Left),
+		key(3, hold.Left, DRIFT_LEFT),
+		key(4, hold.Right),
+		key(5, hold.Right, DRIFT_RIGHT),
+		look.Path[6],
+	}
+	return own
+end
+
+-- `gun`: which gun it is, for one held as InspectHolds has it.
+function InspectPose.new(name: string, gun: string?): Inspector
+	local look = InspectPose.Looks[name] or InspectPose.Looks.Default
+	local hold = if gun then InspectHolds[gun] else nil
+	return InspectPose.of(if hold then lookOf(look, hold) else look)
 end
 
 -- What the knife of that name does while it is taken out, already started; nil if it does nothing of its own.
@@ -814,6 +864,22 @@ function InspectPose.others(inspector: Inspector, own: { [string]: HandPose.Pose
 	local elapsed = progress(inspector)
 	local both = inspector.look.Hands
 	return if elapsed and both then HandPose.along(both.Fingers, own, elapsed) else nil
+end
+
+-- How far the arms go along with a gun that is looked over (0 to 1), and how: for ViewmodelController.loosen. They do so
+-- soon after it begins, and until it is nearly back.
+local ARMS_IN, ARMS_OUT = 0.35, 0.42 -- seconds
+function InspectPose.arms(inspector: Inspector): (number, Arms?)
+	local elapsed, share = progress(inspector)
+	local look = inspector.look
+	if not elapsed or not look.Arms then
+		return 0, nil
+	end
+	local function eased(x: number): number
+		x = math.clamp(x, 0, 1)
+		return x * x * (3 - 2 * x)
+	end
+	return eased(elapsed / ARMS_IN) * eased((look.Path[#look.Path].at - elapsed) / ARMS_OUT) * share, look.Arms
 end
 
 -- The same as a turn about `pivot`, in the space of what is held.

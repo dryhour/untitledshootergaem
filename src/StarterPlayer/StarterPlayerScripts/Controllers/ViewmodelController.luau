@@ -331,6 +331,10 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		belt = nil :: any, -- { part, rest }
 		left = nil, -- while reloading: the left hand's pose in the body's space
 		letGo = 0, -- how far the left hand has let go of the gun, 0 to 1
+		loose = 0, -- how far the arms go along with a gun that is looked over, 0 to 1 (loosen)
+		followed = nil :: any, -- and how (InspectPose.Arms)
+		lone = cfg ~= nil and cfg.OneHanded == true, -- held in the right hand alone
+		seen = if cfg then cfg.HipOffset * body.PivotOffset:Inverse() else nil, -- its body, held at the hip (camera space)
 		right = nil, -- while working a lever: the right hand's
 		reloadAnim = nil,
 		shellAnim = nil,
@@ -591,6 +595,17 @@ local function poseFingers(viewmodel): boolean
 	return still
 end
 
+-- An arm that goes along with what its hand holds, `loose` (0 to 1) of the way: from another shoulder, and with the elbow
+-- behind the hand, a little to the little finger's side and hanging down, so that the wrist stays nearly straight. The
+-- shoulder and the way the elbow bends, in camera space, for a `hand` that is there.
+local LEAN = 0.35
+local HANGING = { Right = Vector3.new(0.15, -0.24, 0), Left = Vector3.new(-0.15, -0.24, 0) }
+local function follow(arm: any, hand: CFrame, loose: number, arms: any): (Vector3, Vector3)
+	local shoulder = arm.shoulder:Lerp(arms[arm.side], loose)
+	local behind = hand * arm.wristC + (hand.YVector + hand.ZVector * LEAN).Unit * arm.lowerLength
+	return shoulder, arm.pole.Unit:Lerp((behind - shoulder).Unit + HANGING[arm.side], loose)
+end
+
 local function near(a: CFrame, b: CFrame): boolean
 	return (a.Position - b.Position).Magnitude < STILL
 		and (a.LookVector - b.LookVector).Magnitude < STILL
@@ -619,6 +634,7 @@ local function isStill(viewmodel, seen: CFrame, view: CFrame, side: CFrame): boo
 		and posed.pulled == viewmodel.pulled
 		and posed.turned == viewmodel.turned
 		and posed.letGo == math.max(viewmodel.letGo, ViewmodelController.leftAway)
+		and posed.loose == viewmodel.loose
 		and posed.noReticle == viewmodel.noReticle
 		-- the fingers
 		and posed.grips == viewmodel.grips
@@ -689,13 +705,24 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		local pose = if arm.side == "Left" then viewmodel.left else viewmodel.right
 		local target = if pose then body * pose else arm.grip.WorldCFrame
 		local letGo = if viewmodel.loneLeft then 0 else math.max(viewmodel.letGo, ViewmodelController.leftAway)
-		if arm.side == "Left" and letGo > 0 then
+		local loose, arms = viewmodel.loose, viewmodel.followed
+		if loose > 0 and arm.side == "Left" and viewmodel.seen then
+			-- looked over: the hand turns to how it hangs as it lets go, always the same way round from how it holds the gun
+			letGo = if viewmodel.lone then math.max(letGo, loose) else letGo
+			local at = view:ToObjectSpace(target)
+			local rest = (viewmodel.seen * arm.grip.CFrame).Rotation
+			local turned = CFrame.identity:Lerp(at.Rotation * rest:Inverse(), 1 - letGo) * rest:Lerp(arms.Hangs, letGo)
+			target = view * (turned + at.Position:Lerp(LET_GO.Position, letGo))
+		elseif arm.side == "Left" and letGo > 0 then
 			target = target:Lerp(view * LET_GO * view:ToObjectSpace(target).Rotation, letGo)
 		end
 		arm.gripped = arm.grip.CFrame
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
-		arm.upper.CFrame, arm.lower.CFrame =
-			LimbIK.solve(arm, arm.hand.CFrame, view * side * arm.shoulder, view:VectorToWorldSpace(arm.pole))
+		local shoulder, pole = arm.shoulder, arm.pole
+		if loose > 0 then
+			shoulder, pole = follow(arm, view:ToObjectSpace(arm.hand.CFrame), loose, arms)
+		end
+		arm.upper.CFrame, arm.lower.CFrame = LimbIK.solve(arm, arm.hand.CFrame, view * side * shoulder, view:VectorToWorldSpace(pole))
 	end
 	local still = poseFingers(viewmodel)
 	if viewmodel.skin then
@@ -713,6 +740,7 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	posed.left, posed.right, posed.magPose = viewmodel.left, viewmodel.right, viewmodel.magPose
 	posed.slide, posed.pulled, posed.turned = viewmodel.slide, viewmodel.pulled, viewmodel.turned
 	posed.letGo, posed.noReticle = math.max(viewmodel.letGo, ViewmodelController.leftAway), viewmodel.noReticle
+	posed.loose = viewmodel.loose
 	posed.grips, posed.rightFingers, posed.leftFingers = viewmodel.grips, viewmodel.fingers.Right, viewmodel.fingers.Left
 	posed.thumb, posed.shotAt, posed.idle, posed.racking = viewmodel.thumb, viewmodel.shotAt, viewmodel.idle, viewmodel.racking
 	posed.fov, posed.worldFov, posed.size = CameraController:viewmodelFov(), camera.FieldOfView, screen.AbsoluteSize
@@ -880,6 +908,11 @@ ViewmodelController.jolt = CFrame.identity
 -- Takes the left hand off the gun, down out of sight: how far, 0 to 1, from the next pivotTo on.
 function ViewmodelController.letGo(_self, viewmodel, amount: number)
 	viewmodel.letGo = math.clamp(amount, 0, 1)
+end
+
+-- Lets the elbows and shoulders go along with a gun that is looked over (InspectPose.arms), from the next pivotTo on.
+function ViewmodelController.loosen(_self, viewmodel, amount: number, arms: any?)
+	viewmodel.loose, viewmodel.followed = if arms then amount else 0, arms
 end
 
 -- How far back the slide is (0 to 1), for the next pivotTo.
