@@ -122,14 +122,14 @@ end
 local BOTH_AT = CFrame.fromMatrix(Vector3.new(-0.1945, -0.1205, 0.1083), Vector3.new(0.6918, 0.6212, -0.3682), Vector3.new(-0.7219, 0.5827, -0.3733))
 local BOTH_LIFT = 0.6 -- and it comes onto it, and off it, from outside
 local BOTH_FINGERS: HandPose.Pose = { 39, 49, 19, 4, 32, 68, 18, 6, 52, 96, 24, 6, 73, 77, 36, -1, -30, 12, 60, -15, 0, 0, 0 }
--- How far it is there by now, 0 to 1.
-local function joined(swinging: KnifeSwing.Swinger): number
-	local both = swinging.style.Both
+-- How far it is there by now, 0 to 1; the same for anything else a hand does at some moments of a swing (Thrust).
+type Span = { from: number, on: number, off: number, back: number }
+local function during(swinging: KnifeSwing.Swinger, span: Span?): number
 	local since = os.clock() - swinging.swungAt - (swinging.held or 0)
-	if not both or since <= both.from or since >= both.back then
+	if not span or since <= span.from or since >= span.back then
 		return 0
 	end
-	local x = math.clamp(math.min((since - both.from) / (both.on - both.from), (both.back - since) / (both.back - both.off)), 0, 1)
+	local x = math.clamp(math.min((since - span.from) / (span.on - span.from), (span.back - since) / (span.back - span.off)), 0, 1)
 	return x * x * (3 - 2 * x)
 end
 local tipAt: Vector3? = nil -- where the tip of our blade is now, as seen from the eyes (for the cut it leaves in the air)
@@ -143,7 +143,7 @@ local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.
 	if not swinging.style.Loose or not grip then
 		return
 	end
-	local on = joined(swinging)
+	local on = during(swinging, swinging.style.Both)
 	local along = on * math.max(-(knife * grip.CFrame).Z - LUNGES, 0)
 	for _, arm in shown.arms do
 		if arm.side == "Right" then
@@ -261,6 +261,7 @@ local HEAVY_SOUND = { Speed = 0.82, Volume = 1.25 } -- the heavy attack through 
 local DRAW_DROP = 0.5 -- how far below where it is held a spinning knife comes up from
 local LEAN_PEAK = 0.2 -- when it is furthest
 local LEAN_TIME = 0.5
+local LEAN_LANDS = 0.16 -- how long before that a heavy attack lands is when it starts
 local KICK = Vector3.new(-0.8, 0.5, 1.4) -- how far the view jerks as the blade hits someone (degrees, as KnifeSwing's Lean)
 local KICK_PEAK, KICK_TIME = 0.03, 0.24
 local DEEP_KICK = 1.7 -- times that for a kill, or from behind
@@ -478,6 +479,7 @@ end
 -- since last frame is applied; roll it drops by itself every frame.
 local function lean(elapsed: number)
 	local amount = 0
+	elapsed = math.max(elapsed - math.max((swinger.style.Lands or 0) - LEAN_LANDS, 0), 0) -- (a heavy one: as it lands)
 	if elapsed < LEAN_PEAK then
 		amount = math.sin(elapsed / LEAN_PEAK * math.pi / 2) ^ 2
 	elseif elapsed < LEAN_TIME then
@@ -522,8 +524,10 @@ local function fingersNow(spinning: number?): HandPose.Pose?
 		return HandPose.roll(hand.Loose, hand.grip, drawing / GRIP_IN)
 	end
 	local swinging = (now - swinger.swungAt) / (SQUEEZE * 2)
-	local over = swinger.pose[7] or 0
-	if over > 0 then -- it lets go of it to turn it over
+	local over, thrust = swinger.pose[7] or 0, during(swinger, swinger.style.Thrust)
+	if thrust > 0 and hand.Thrust then
+		return HandPose.lerp(hand.grip, hand.Thrust, thrust)
+	elseif over > 0 then -- it lets go of it to turn it over
 		local holding = hand.grip
 		if hand.Reverse then
 			holding = HandPose.lerp(holding, hand.Reverse, math.clamp(over * 2 - 0.5, 0, 1))

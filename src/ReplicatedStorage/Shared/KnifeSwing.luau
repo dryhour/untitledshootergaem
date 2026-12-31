@@ -48,6 +48,8 @@ export type Style = {
 	Strikes: { number }?, -- seconds into each swing that the blade gets there, for its mark on a wall, if not as usual (KnifeController)
 	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
 	-- until `off`, and back in its own place at `back`
+	Thrust: { from: number, on: number, off: number, back: number }?, -- and the right hand slides round on the handle, to
+	-- hold it as one does to stab, its thumb behind the blade (HandGrips: Thrust), at such moments
 }
 
 local DRAW_TIME = 0.65 -- seconds taking a knife out takes, before it can be swung; as for guns (GunConfig: RackTime)
@@ -399,15 +401,15 @@ local DOWN_LEFT: Path = {
 	{ at = 0.98, pose = SIDE_REST },
 }
 local SIDE_JAB: Path = {
-	{ at = 0.1, pose = { 0.93, -0.71, -1.42, 139, -83, -14 } },
-	{ at = 0.17, pose = { 1.2, -0.68, -1.44, 143, -103, -16 } }, -- drawn back
-	{ at = 0.215, pose = { 1.23, -0.68, -1.41, 143, -103, -16 } },
-	{ at = 0.262, pose = { 0.87, -0.39, -1.97, 157, -124, -39 } },
-	{ at = 0.3, pose = { 0.57, -0.28, -2.36, 170, -137, -38 } }, -- straight out to the middle, the arm at full stretch
-	{ at = 0.345, pose = { 0.62, -0.34, -2.16, 171, -134, -41 } }, -- springs back
-	{ at = 0.42, pose = { 0.67, -0.38, -2.08, 166, -129, -38 } },
-	{ at = 0.58, pose = { 0.83, -0.51, -1.85, 153, -111, -27 } },
-	{ at = 0.8, pose = { 0.65, -0.66, -1.57, 140, -77, -20 } },
+	{ at = 0.08, pose = { 0.8, -0.72, -1.36, 135, -81, -36 } },
+	{ at = 0.16, pose = { 1.07, -0.77, -1.35, 144, -107, -58 } }, -- drawn back low beside us, the point still on the target
+	{ at = 0.215, pose = { 1.1, -0.79, -1.28, 144, -107, -58 } },
+	{ at = 0.255, pose = { 0.75, -0.52, -1.96, 148, -128, -59 } },
+	{ at = 0.29, pose = { 0.38, -0.34, -2.47, 156, -147, -68 } }, -- straight out along the forearm, the shoulder behind it
+	{ at = 0.335, pose = { 0.36, -0.33, -2.53, 156, -147, -54 } }, -- and turned in it
+	{ at = 0.4, pose = { 0.43, -0.37, -2.41, 154, -142, -55 } },
+	{ at = 0.56, pose = { 0.75, -0.55, -1.9, 143, -121, -58 } }, -- back the way it came
+	{ at = 0.8, pose = { 0.63, -0.68, -1.52, 133, -81, -31 } },
 	{ at = 1.08, pose = SIDE_REST },
 }
 -- The left hand gets out of the way when the knife comes over to its side.
@@ -424,10 +426,10 @@ local LOOSE_SIDE_R: Path = {
 	{ at = 1.1, pose = SIDE_LOOSE },
 }
 local LOOSE_SIDE_JAB: Path = {
-	{ at = 0.15, pose = { -0.52, -0.52, -1.3, 36, -56, 67, 0.9 } }, -- up in front
-	{ at = 0.24, pose = { -0.52, -0.53, -1.28, 36, -56, 67, 0.95 } },
-	{ at = 0.32, pose = { -0.86, -0.82, -1, 34, -40, 70, 1 } }, -- pulled back as the other goes out
-	{ at = 0.62, pose = { -0.84, -0.81, -1.02, 34, -41, 70, 1 } },
+	{ at = 0.14, pose = { -0.6, -0.66, -1.2, 36, -54, 67, 0.95 } },
+	{ at = 0.22, pose = { -0.6, -0.67, -1.18, 36, -54, 67, 1 } },
+	{ at = 0.31, pose = { -1.02, -1.05, -0.85, 32, -36, 70, 1 } }, -- pulled back as the other goes out
+	{ at = 0.6, pose = { -1, -1.03, -0.87, 32, -37, 70, 1 } },
 	{ at = 1.12, pose = SIDE_LOOSE },
 }
 KnifeSwing.Styles = {
@@ -457,18 +459,19 @@ KnifeSwing.Styles = {
 		Rest = SIDE_REST,
 		Swings = { SIDE_JAB },
 		Low = 0.8,
-		Lean = Vector3.new(-0.6, 0, 0),
+		Lean = Vector3.new(-1, 0, 0),
 		Marks = { "Stab" },
 		Loose = { Rest = SIDE_LOOSE, Swings = { LOOSE_SIDE_JAB } },
 		Rigid = true,
 		Cut = {
-			ways = { { Vector3.new(0.63, -0.23, -1.7), Vector3.new(0.32, -0.14, -3.35), Vector3.new(0, -0.04, -5) } },
+			ways = { { Vector3.new(0.57, -0.39, -1.45), Vector3.new(0.04, -0.06, -2.98), Vector3.new(0, -0.04, -5) } },
 			from = 0.235,
 			to = 0.31,
 			tip = 0.68,
 			times = { { 0.245, 0.31 } },
 		},
 		Lands = 0.3,
+		Thrust = { from = 0.01, on = 0.15, off = 0.56, back = 0.98 },
 	},
 	Heavy = {
 		Rest = FIST_REST,
