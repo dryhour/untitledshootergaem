@@ -10,7 +10,9 @@
 --   Handle = where the hand is on its bolt's handle, in the body's space, and Pull = its fingers then
 --   Bolt = its bolt is worked by the right hand
 --   Into, Slides = for shells: how the hand moves as it pushes one in, and how much further that goes; Round = its Size and the
---     color of its Nose, for a grenade
+--     color of its Nose, for a grenade; Pouch = where it takes the next one, from there; Fingers = instead
+--     of the poses of HandPose with those names; Arms = where our shoulders go
+--     meanwhile, in camera space (ViewmodelController)
 --   Lid = where the left one takes the lid over its belt, which turns about Hinge; LidMesh and BeltMesh = those two parts
 --   Off, Come, Near, Over = the ways it goes that keep it clear of the gun: off the grip, to the magazine, to the handle, catch
 --     or lid, and back over that (studs)
@@ -51,11 +53,17 @@ local HOLDS: { [string]: any } = {
 	},
 	["Kastet (One Hand)"] = { -- grenades, down the front of its barrel
 		Kind = "Shell",
-		Hand = { -0.12, 0.02, -0.86, 140, 0, -20 },
-		Shell = Vector3.new(0.12, 0.066, 0.13),
-		Into = Vector3.new(0, 0, 0.14),
-		Slides = Vector3.new(0, 0, 0.22),
-		Come = Vector3.new(-0.08, -0.08, -0.32),
+		Hand = { -0.159, 0.019, -0.954, 90, 16.1, 80 }, -- the palm to its muzzle
+		Shell = Vector3.new(0.159, 0.067, 0.224),
+		Into = Vector3.new(0, 0, 0.27),
+		Slides = Vector3.new(0, 0, 0.1),
+		Come = Vector3.new(0, 0, -0.42),
+		Pouch = Vector3.new(-1.13, -0.59, 0.28),
+		Fingers = {
+			Shell = { 26, 34, 22, 5, 30, 38, 24, 1, 34, 42, 26, -2, 38, 44, 26, -7, 16, 30, 26, 0, 0, 0, 0 },
+			ShellPushed = { -4, 12, 10, 3, -4, 14, 10, 1, -2, 16, 12, -2, 0, 18, 12, -6, -8, 0, 4, 8, 0, 0, 0 },
+		},
+		Arms = { Right = Vector3.new(1, -1.1, 0.8), Left = Vector3.new(-1.2, -1.1, 0.2) },
 		Off = Vector3.new(0, 0, 0),
 		Round = { Size = Vector3.new(0.26, 0.17, 0.17), Nose = Color3.fromRGB(176, 142, 62) },
 	},

@@ -496,7 +496,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 				rig.shellCycle = math.max(elapsed - cfg.ShellStart, 0) / cfg.ShellTime % 1
 			end
 			left = ReloadPose.shellHand(hold.shells, tilt, rig.shellCycle)
-			fingers = grip and ReloadPose.shellFingers(grip, tilt, rig.shellCycle)
+			fingers = grip and ReloadPose.shellFingers(grip, tilt, rig.shellCycle, hold.shells)
 		end
 	elseif rig.reloadStart then
 		local progress = elapsed / cfg.ReloadTime

@@ -331,6 +331,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		belt = nil :: any, -- { part, rest }
 		left = nil, -- while reloading: the left hand's pose in the body's space
 		letGo = 0, -- how far the left hand has let go of the gun, 0 to 1
+		loading = 0, -- how far they go along with one turned aside to load it (Arms in ReloadHolds)
 		loose = 0, -- how far the arms go along with a gun that is looked over, 0 to 1 (loosen)
 		followed = nil :: any, -- and how (InspectPose.Arms)
 		lone = cfg ~= nil and cfg.OneHanded == true, -- held in the right hand alone
@@ -719,6 +720,9 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 		arm.gripped = arm.grip.CFrame
 		arm.hand.CFrame = target * CFrame.new(-arm.gripC)
 		local shoulder, pole = arm.shoulder, arm.pole
+		if viewmodel.loading > loose then
+			loose, arms = viewmodel.loading, viewmodel.shellAnim.poses.arms
+		end
 		if loose > 0 then
 			shoulder, pole = follow(arm, view:ToObjectSpace(arm.hand.CFrame), loose, arms)
 		end
@@ -842,6 +846,7 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	end
 	if alpha < 0.01 then
 		viewmodel.left = nil
+		viewmodel.loading = 0
 		viewmodel.fingers.Left = nil
 		ReloadPose.showShell(anim.shell, false)
 		return
@@ -849,8 +854,9 @@ function ViewmodelController.loadShells(_self, viewmodel, alpha: number, cycle: 
 	local at: number = cycle or anim.cycle
 	anim.cycle = at
 	viewmodel.left = ReloadPose.shellHand(anim.poses, alpha, at)
+	viewmodel.loading = if anim.poses.arms then alpha * alpha * (3 - 2 * alpha) else 0
 	if viewmodel.grips and viewmodel.grips.Left then
-		viewmodel.fingers.Left = ReloadPose.shellFingers(viewmodel.grips.Left, alpha, at)
+		viewmodel.fingers.Left = ReloadPose.shellFingers(viewmodel.grips.Left, alpha, at, anim.poses)
 	end
 	ReloadPose.showShell(anim.shell, ReloadPose.hasShell(at) and alpha > 0.5, viewmodel.body.CFrame * ReloadPose.shellAt(viewmodel.left, anim.poses, at))
 end
