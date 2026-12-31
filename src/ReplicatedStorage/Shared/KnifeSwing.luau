@@ -349,9 +349,9 @@ local HEAVY_SEEN: Path = {
 -- flat, which comes round from toward us to outward, the edge first: the back of the hand up one way, the palm up the
 -- other. After each the hand turns over, ready to go back. The right button's is a jab with the one hand, from beside us
 -- straight out to the middle.
-local SIDE_REST: Pose = { 0.53, -0.75, -1.39, 135, -50, -9 }
+local SIDE_REST: Pose = { 0.68, -0.73, -1.26, 148, -81, -26 }
 local TO_RIGHT: Path = { -- left to right
-	{ at = 0.06, pose = { -0.49, -0.65, -1.31, 145, -7, -20 } },
+	{ at = 0.06, pose = { -0.5, -0.64, -1.31, 137, -11, -19 } },
 	{ at = 0.12, pose = { -1.11, -0.6, -0.95, 170, -73, -76 } },
 	{ at = 0.163, pose = { -0.65, -0.57, -1.58, 171, -102, -67 } },
 	{ at = 0.203, pose = { 0.4, -0.53, -2.14, 171, -129, -66 } },
@@ -376,7 +376,7 @@ local TO_LEFT: Path = { -- and back
 	{ at = 0.98, pose = SIDE_REST },
 }
 local DOWN_RIGHT: Path = { -- the same two, coming down as they cross
-	{ at = 0.06, pose = { -0.4, -0.51, -1.29, 134, -20, -34 } },
+	{ at = 0.06, pose = { -0.41, -0.5, -1.29, 127, -28, -37 } },
 	{ at = 0.12, pose = { -0.99, -0.32, -0.96, 167, -71, -73 } },
 	{ at = 0.163, pose = { -0.55, -0.37, -1.59, 168, -102, -67 } },
 	{ at = 0.203, pose = { 0.38, -0.52, -2.14, 168, -127, -72 } },
@@ -413,7 +413,7 @@ local SIDE_JAB: Path = {
 	{ at = 1.08, pose = SIDE_REST },
 }
 -- The left hand gets out of the way when the knife comes over to its side.
-local SIDE_LOOSE: Pose = { -0.62, -0.6, -1.25, 36, -49, 67, 0.8 } -- a loose fist, thumb up
+local SIDE_LOOSE: Pose = { -0.58, -0.56, -1.25, 30, -57, 2, 0.5 } -- half open, the back of it up
 local LOOSE_SIDE_L: Path = {
 	{ at = 0.1, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
 	{ at = 0.3, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
