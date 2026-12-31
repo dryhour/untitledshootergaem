@@ -6,7 +6,7 @@
 return {
 	-- Chorus is off for now: to have it back, add it here
 	match = { "Nuked Town", "Oilrig", "La Vida" },
-	quickplay = { "Nuked Town" },
+	quickplay = { "Nuked Town", "Oilrig", "La Vida" },
 	practice = { "Nuked Town", "Oilrig", "La Vida" },
 	duel = { "Scrims" },
 	gungame = { "Scrims" },

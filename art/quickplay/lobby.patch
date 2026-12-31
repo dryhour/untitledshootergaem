@@ -258,7 +258,7 @@ The same for the lobby's scripts (after art/lobby/stylize.patch). Apply with: pa
  local MODES = {
 -	{ id = "match", name = "MATCH", line = "5v5. Plant the spike or stop it.", picture = MapViews.image("Oilrig") },
 -	{ id = "ranked", name = "RANKED", line = if Config.RankedSoon then "Coming soon. See the ranks you can climb." else "Climb the ranks & Reach the leaderboard.", picture = MapViews.image("Nuked Town") },
-+	{ id = "quickplay", name = "QUICKPLAY", line = if Config.QuickplaySoon then "Coming soon. Short rounds on a small map." else "Jump into a match that is going on. Small map.", picture = Pictures.Quickplay },
++	{ id = "quickplay", name = "QUICKPLAY", line = if Config.QuickplaySoon then "Coming soon. Ten rounds on a small map." else "Jump into a match that is going on. Small maps.", picture = Pictures.Quickplay },
 +	{ id = "ranked", name = "RANKED", line = if Config.RankedSoon then "Coming soon." else "Climb the ranks.", picture = MapViews.image("Nuked Town") },
 +	{ id = "match", name = "UNRATED", line = "The normal 5v5.", picture = MapViews.image("Oilrig") },
  	{ id = "practice", name = "DEATHMATCH", line = "Everyone for themselves. Most kills wins.", picture = MapViews.image("La Vida") },

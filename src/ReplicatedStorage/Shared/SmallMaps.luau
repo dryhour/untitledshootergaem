@@ -1,6 +1,6 @@
 -- The small maps of Quickplay: the same places built again on less ground, both bomb sites and every way between them, with
 -- crates, doors and houses at their own size. They are in ServerStorage.SmallMaps under the name of the full map (made by
--- art/smalltown). For another one, put it there and its name in MapPools.quickplay.
+-- art/smalltown, art/smallrig and art/smallvida). For another one, put it there and its name in MapPools.quickplay.
 local ServerStorage = game:GetService("ServerStorage")
 
 local SmallMaps = {}
