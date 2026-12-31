@@ -90,51 +90,52 @@ local DRAW: Draw = {
 	},
 }
 -- The T-dagger, held in the fist with the blade out between the fingers. All of it is jabs: straight in from the right,
--- then from over on the left, then over the top, the fist rolling over as it goes in. The right button's comes up from
--- below, the palm to us, and goes in as far as the arm does.
+-- then from over on the left, then over the top with the fist upright. The right button's comes up from below, the palm to
+-- us, and goes in as far as the arm does. In all of them the point is on the middle of the view all the way, drawn back too.
 local STAB_REST: Pose = { 0.65, -0.6, -1.54, 31, 37, 100 } -- the fist turned over, so the blade's flat shows past it
 local JAB: Path = {
-	{ at = 0.06, pose = { 1.05, -0.62, -1.48, 25, 43, 107 } },
-	{ at = 0.115, pose = { 1.55, -0.61, -1.19, 30, 47, 120 } }, -- drawn back beside us
-	{ at = 0.15, pose = { 0.98, -0.36, -2.06, 34, 45, 125 } },
-	{ at = 0.178, pose = { 0.41, -0.21, -2.76, 7, 24, 105 } }, -- straight out to the middle, the arm nearly straight
-	{ at = 0.222, pose = { 0.81, -0.43, -2.23, 15, 35, 114 } }, -- springs back
-	{ at = 0.31, pose = { 0.7, -0.39, -2.35, 13, 31, 111 } },
-	{ at = 0.54, pose = { 0.85, -0.49, -2.13, 17, 35, 115 } },
+	{ at = 0.06, pose = { 1.1, -0.67, -1.37, 19, 34, 99 } },
+	{ at = 0.115, pose = { 1.48, -0.64, -1.18, 13, 33, 99 } }, -- drawn back beside us, the point on the middle
+	{ at = 0.15, pose = { 1.06, -0.37, -2.02, 11, 34, 109 } },
+	{ at = 0.178, pose = { 0.51, -0.27, -2.92, 17, 35, 107 } }, -- straight out to the middle, the arm nearly straight
+	{ at = 0.222, pose = { 0.84, -0.43, -2.29, 15, 33, 108 } }, -- springs back
+	{ at = 0.31, pose = { 0.76, -0.4, -2.42, 16, 33, 108 } },
+	{ at = 0.54, pose = { 0.88, -0.49, -2.13, 18, 35, 111 } },
+	{ at = 0.75, pose = { 0.75, -0.58, -1.75, 24, 36, 104 } },
 	{ at = 0.92, pose = STAB_REST },
 }
 local CROSS_JAB: Path = {
-	{ at = 0.075, pose = { -0.15, -0.85, -1.45, 30, 46, 82 } },
-	{ at = 0.125, pose = { -0.99, -0.86, -1.24, 25, 41, 64 } }, -- drawn back over on the left
-	{ at = 0.158, pose = { -0.75, -0.72, -1.8, 25, 16, 60 } },
-	{ at = 0.195, pose = { -0.11, -0.45, -2.65, 20, -11, 60 } }, -- and in from there
-	{ at = 0.24, pose = { -0.24, -0.6, -2.21, 29, -2, 63 } }, -- springs back
-	{ at = 0.33, pose = { -0.17, -0.59, -2.31, 28, -2, 65 } },
-	{ at = 0.54, pose = { -0.04, -0.65, -2.11, 27, 6, 76 } },
-	{ at = 0.74, pose = { 0.38, -0.66, -1.8, 29, 27, 94 } },
+	{ at = 0.075, pose = { 0.02, -0.85, -1.52, 30, 1, 59 } },
+	{ at = 0.125, pose = { -0.59, -0.89, -1.52, 22, -13, 54 } }, -- drawn back over on the left
+	{ at = 0.158, pose = { -0.49, -0.63, -2.08, 21, -17, 61 } },
+	{ at = 0.195, pose = { -0.15, -0.4, -2.82, 26, -10, 66 } }, -- and in from there
+	{ at = 0.24, pose = { -0.3, -0.57, -2.28, 23, -13, 66 } }, -- springs back
+	{ at = 0.33, pose = { -0.25, -0.53, -2.4, 24, -12, 67 } },
+	{ at = 0.54, pose = { -0.03, -0.65, -2.13, 27, -1, 77 } },
+	{ at = 0.74, pose = { 0.37, -0.66, -1.83, 33, 21, 88 } },
 	{ at = 0.98, pose = STAB_REST },
 }
 local HIGH_JAB: Path = {
-	{ at = 0.07, pose = { 0.45, -0.52, -1.46, 45, 29, 61 } },
-	{ at = 0.125, pose = { 0.58, -0.23, -1.02, 53, 24, -12 } }, -- drawn back, high by the shoulder, the palm to us
-	{ at = 0.158, pose = { 0.55, -0.23, -1.96, 30, 22, 61 } },
-	{ at = 0.19, pose = { 0.31, -0.19, -2.98, 19, 22, 95 } }, -- over the top and straight down the middle
-	{ at = 0.24, pose = { 0.53, -0.37, -2.37, 25, 23, 97 } }, -- springs back
-	{ at = 0.33, pose = { 0.49, -0.35, -2.49, 22, 22, 96 } },
-	{ at = 0.54, pose = { 0.61, -0.51, -2.18, 25, 26, 101 } },
-	{ at = 0.76, pose = { 0.65, -0.62, -1.81, 30, 34, 102 } },
+	{ at = 0.07, pose = { 0.92, -0.28, -1.39, 8, 27, 63 } },
+	{ at = 0.125, pose = { 1.02, 0.07, -1.32, -2, 24, 16 } }, -- drawn back, high on the right, the fist upright
+	{ at = 0.158, pose = { 0.69, 0.08, -1.97, -2, 23, 33 } },
+	{ at = 0.19, pose = { 0.18, -0.02, -2.78, 1, 12, 16 } }, -- over the top and down into the middle
+	{ at = 0.24, pose = { 0.52, -0.02, -2.23, 1, 21, 28 } }, -- springs back
+	{ at = 0.33, pose = { 0.47, -0.07, -2.34, 3, 21, 35 } },
+	{ at = 0.54, pose = { 0.6, -0.37, -2.12, 15, 25, 66 } },
+	{ at = 0.76, pose = { 0.66, -0.59, -1.8, 26, 34, 97 } },
 	{ at = 1, pose = STAB_REST },
 }
 local UPPERCUT: Path = {
-	{ at = 0.08, pose = { 0.52, -0.91, -1.41, 37, 39, 62 } },
-	{ at = 0.17, pose = { 0.12, -1.13, -0.88, 41, 56, -18 } }, -- down out of sight, the fist turned palm up
-	{ at = 0.215, pose = { 0.07, -1.09, -0.79, 40, 60, -41 } },
-	{ at = 0.262, pose = { -0.06, -0.62, -1.69, 33, 30, -59 } },
-	{ at = 0.3, pose = { 0.15, -0.21, -2.77, 24, 23, -59 } }, -- up into the middle, as far as the arm goes
-	{ at = 0.345, pose = { 0.15, -0.19, -2.95, 21, 23, -59 } },
-	{ at = 0.42, pose = { 0.16, -0.23, -2.79, 24, 23, -57 } },
-	{ at = 0.58, pose = { 0.2, -0.54, -1.99, 30, 20, -26 } },
-	{ at = 0.8, pose = { 0.5, -0.77, -1.59, 31, 32, 57 } },
+	{ at = 0.08, pose = { 0.39, -0.96, -1.39, 35, 17, 24 } },
+	{ at = 0.17, pose = { 0.11, -1.09, -1.12, 33, 4, -40 } }, -- down out of sight, the fist turned palm up
+	{ at = 0.215, pose = { 0.02, -1.07, -1.07, 30, 1, -54 } },
+	{ at = 0.262, pose = { -0.1, -0.71, -2.01, 25, -4, -43 } },
+	{ at = 0.3, pose = { -0.05, -0.34, -2.88, 21, -4, -42 } }, -- up into the middle, as far as the arm goes
+	{ at = 0.345, pose = { -0.05, -0.3, -2.99, 19, -4, -42 } },
+	{ at = 0.42, pose = { -0.04, -0.34, -2.86, 21, -2, -41 } },
+	{ at = 0.58, pose = { 0.15, -0.6, -2.06, 24, 6, -18 } },
+	{ at = 0.8, pose = { 0.48, -0.77, -1.6, 33, 24, 50 } },
 	{ at = 1.08, pose = STAB_REST },
 }
 
