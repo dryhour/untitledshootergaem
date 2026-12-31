@@ -41,9 +41,11 @@ export type Style = {
 	-- style go the way the hands do, so that the wrists hardly bend (KnifeController)
 	Loose: { Rest: Pose, Swings: { Path } }?,
 	Rigid: boolean?, -- the hand never moves on the handle: it goes round with the knife
-	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, times: { { number } } }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
+	Follows: boolean?, -- without a left hand (Loose), its one arm goes the way the hand does all the same (KnifeController)
+	Cut: { ways: { { Vector3 } }, from: number, to: number, tip: number, times: { { number } }, stays: boolean? }?, -- its cut in the air (KnifeArc) and on a wall: where that begins, its
 	-- middle and its end for each swing, as seen from the eyes, and when. Your own runs along behind the tip of the blade, `tip`
-	-- studs from where it is held, between those `times` of each swing
+	-- studs from where it is held, between those `times` of each swing; `stays`: it ends where the blade struck, and does not come
+	-- back with that
 	Lands: number?, -- seconds into it that it hits; without, at once (KnifeService)
 	Strikes: { number }?, -- seconds into each swing that the blade gets there, for its mark on a wall, if not as usual (KnifeController)
 	Both: { from: number, on: number, off: number, back: number }?, -- the left hand comes to the right one from then on, is on it
@@ -87,37 +89,53 @@ local DRAW: Draw = {
 		{ at = DRAW_TIME, pose = REST },
 	},
 }
--- The T-dagger, held in the fist with the blade out between the fingers: jabbed in from the right with the palm to the
--- floor, then from over on the left with the back of the hand to us. The right button's comes up from below, the palm to us.
+-- The T-dagger, held in the fist with the blade out between the fingers, and swung as the default is: jabbed straight in
+-- from the right, then from over on the left, then all the way across from left to right. The right button's comes up from
+-- below, the palm to us, and goes in as far as the arm does.
 local STAB_REST: Pose = { 0.65, -0.6, -1.54, 31, 37, 100 } -- the fist turned over, so the blade's flat shows past it
 local JAB: Path = {
-	{ at = 0.065, pose = { 1.12, -0.62, -1.3, 23, 38, 102 } }, -- drawn back beside us
-	{ at = 0.13, pose = { 0.49, -0.38, -2.21, 22, 35, 109 } }, -- in from the right
-	{ at = 0.17, pose = { 0.47, -0.36, -2.27, 19, 29, 112 } },
-	{ at = 0.29, pose = { 0.49, -0.45, -2.1, 27, 39, 108 } },
-	{ at = 0.42, pose = { 0.6, -0.58, -1.83, 33, 44, 106 } },
-	{ at = 0.75, pose = STAB_REST },
+	{ at = 0.06, pose = { 1.05, -0.62, -1.48, 25, 43, 107 } },
+	{ at = 0.115, pose = { 1.55, -0.61, -1.19, 30, 47, 120 } }, -- drawn back beside us
+	{ at = 0.15, pose = { 0.98, -0.36, -2.06, 34, 45, 125 } },
+	{ at = 0.178, pose = { 0.41, -0.21, -2.76, 7, 24, 105 } }, -- straight out to the middle, the arm nearly straight
+	{ at = 0.222, pose = { 0.81, -0.43, -2.23, 15, 35, 114 } }, -- springs back
+	{ at = 0.31, pose = { 0.7, -0.39, -2.35, 13, 31, 111 } },
+	{ at = 0.54, pose = { 0.85, -0.49, -2.13, 17, 35, 115 } },
+	{ at = 0.92, pose = STAB_REST },
 }
 local CROSS_JAB: Path = {
-	{ at = 0.05, pose = { -0.3, -0.78, -1.44, 41, 45, 86 } },
-	{ at = 0.1, pose = { -1.06, -0.66, -1.32, 31, 13, 76 } }, -- drawn back over on the left
-	{ at = 0.165, pose = { -0.16, -0.46, -2.13, 35, -15, 74 } }, -- and in from there
-	{ at = 0.205, pose = { -0.07, -0.45, -2.21, 35, -18, 74 } },
-	{ at = 0.32, pose = { -0.15, -0.54, -2.01, 36, 0, 78 } },
-	{ at = 0.47, pose = { 0.3, -0.68, -1.78, 40, 32, 89 } },
-	{ at = 0.8, pose = STAB_REST },
+	{ at = 0.075, pose = { -0.15, -0.85, -1.45, 30, 46, 82 } },
+	{ at = 0.125, pose = { -0.99, -0.86, -1.24, 25, 41, 64 } }, -- drawn back over on the left
+	{ at = 0.158, pose = { -0.75, -0.72, -1.8, 25, 16, 60 } },
+	{ at = 0.195, pose = { -0.11, -0.45, -2.65, 20, -11, 60 } }, -- and in from there
+	{ at = 0.24, pose = { -0.24, -0.6, -2.21, 29, -2, 63 } }, -- springs back
+	{ at = 0.33, pose = { -0.17, -0.59, -2.31, 28, -2, 65 } },
+	{ at = 0.54, pose = { -0.04, -0.65, -2.11, 27, 6, 76 } },
+	{ at = 0.74, pose = { 0.38, -0.66, -1.8, 29, 27, 94 } },
+	{ at = 0.98, pose = STAB_REST },
+}
+local CROSS_CUT: Path = {
+	{ at = 0.06, pose = { -0.17, -0.7, -1.39, 18, 65, 97 } },
+	{ at = 0.1, pose = { -0.86, -0.68, -1.14, 12, 88, 94 } }, -- over on the left, the blade back toward us
+	{ at = 0.143, pose = { -0.47, -0.57, -1.82, 11, 58, 100 } },
+	{ at = 0.183, pose = { 0.27, -0.5, -2.36, 8, 38, 103 } }, -- across, the edge first
+	{ at = 0.218, pose = { 1.26, -0.48, -2.38, 7, 20, 109 } },
+	{ at = 0.258, pose = { 2.04, -0.48, -2.02, 13, 4, 120 } }, -- and out in front on the right
+	{ at = 0.54, pose = { 1.92, -0.54, -1.92, 15, 15, 120 } },
+	{ at = 0.75, pose = { 1.28, -0.65, -1.69, 21, 36, 114 } },
+	{ at = 0.98, pose = STAB_REST },
 }
 local UPPERCUT: Path = {
-	{ at = 0.08, pose = { 0.55, -0.94, -1.41, 28, 54, 65 } },
-	{ at = 0.17, pose = { 0.45, -1.06, -0.92, 38, 66, -24 } }, -- down out of sight, the fist turned palm up
-	{ at = 0.215, pose = { 0.47, -1.02, -0.89, 36, 63, -43 } },
-	{ at = 0.262, pose = { 0.35, -0.69, -1.38, 33, 50, -49 } },
-	{ at = 0.3, pose = { 0.24, -0.38, -1.86, 31, 29, -52 } }, -- up into the middle
-	{ at = 0.345, pose = { 0.17, -0.3, -1.99, 29, 21, -52 } },
-	{ at = 0.42, pose = { 0.18, -0.35, -1.9, 30, 29, -50 } },
-	{ at = 0.58, pose = { 0.28, -0.61, -1.47, 30, 60, -16 } },
-	{ at = 0.8, pose = { 0.49, -0.78, -1.51, 26, 49, 61 } },
-	{ at = 1.06, pose = STAB_REST },
+	{ at = 0.08, pose = { 0.52, -0.91, -1.41, 37, 39, 62 } },
+	{ at = 0.17, pose = { 0.12, -1.13, -0.88, 41, 56, -18 } }, -- down out of sight, the fist turned palm up
+	{ at = 0.215, pose = { 0.07, -1.09, -0.79, 40, 60, -41 } },
+	{ at = 0.262, pose = { -0.06, -0.62, -1.69, 33, 30, -59 } },
+	{ at = 0.3, pose = { 0.15, -0.21, -2.77, 24, 23, -59 } }, -- up into the middle, as far as the arm goes
+	{ at = 0.345, pose = { 0.15, -0.19, -2.95, 21, 23, -59 } },
+	{ at = 0.42, pose = { 0.16, -0.23, -2.79, 24, 23, -57 } },
+	{ at = 0.58, pose = { 0.2, -0.54, -1.99, 30, 20, -26 } },
+	{ at = 0.8, pose = { 0.5, -0.77, -1.59, 31, 32, 57 } },
+	{ at = 1.08, pose = STAB_REST },
 }
 
 -- Taken out: the fist comes up on its side, punches forward a little as it turns the blade flat, and draws back.
@@ -529,22 +547,25 @@ KnifeSwing.Styles = {
 	Slash = { Rest = REST, Swings = { FOREHAND, BACKHAND }, Draw = DRAW, Low = 0.54, Lean = Vector3.new(-0.35, 0.7, 1.1) },
 	Stab = {
 		Rest = STAB_REST,
-		Swings = { JAB, CROSS_JAB },
+		Swings = { JAB, CROSS_JAB, CROSS_CUT },
 		Draw = STAB_DRAW,
-		Low = 0.42,
-		Lean = Vector3.new(-0.5, 0.6, 0.7),
-		Marks = { "Stab" },
-		Strikes = { 0.13, 0.165 },
+		Low = 0.54,
+		Lean = Vector3.zero,
+		Marks = { "Stab", "Stab", "Slash" },
+		Strikes = { 0.17, 0.19, 0.18 },
 		Rigid = true,
+		Follows = true,
 		Cut = {
 			ways = {
-				{ Vector3.new(0.58, -0.29, -2.02), Vector3.new(0.12, -0.12, -2.74), Vector3.new(0, -0.04, -5) },
-				{ Vector3.new(-0.92, -0.24, -2.08), Vector3.new(-0.01, -0.06, -2.68), Vector3.new(0, -0.04, -5) },
+				{ Vector3.new(0.7, -0.7, -1.8), Vector3.new(0.35, -0.37, -3.4), Vector3.new(0, -0.04, -5) },
+				{ Vector3.new(-1, -0.4, -1.8), Vector3.new(-0.4, -0.2, -3.2), Vector3.new(0, -0.04, -5) },
+				{ Vector3.new(-2, -0.5, -1.2), Vector3.new(0, -0.35, -2.9), Vector3.new(2, -0.35, -2.4) },
 			},
-			from = 0.08,
-			to = 0.18,
+			from = 0.1,
+			to = 0.22,
 			tip = 0.7,
-			times = { { 0.08, 0.145 }, { 0.115, 0.18 } },
+			times = { { 0.115, 0.19 }, { 0.125, 0.208 }, { 0.1, 0.262 } },
+			stays = true,
 		},
 	},
 	Uppercut = {
@@ -554,12 +575,14 @@ KnifeSwing.Styles = {
 		Lean = Vector3.new(1.1, 0, 0),
 		Marks = { "Stab" },
 		Rigid = true,
+		Follows = true,
 		Cut = {
-			ways = { { Vector3.new(-0.06, -0.48, -1.41), Vector3.new(-0.05, -0.02, -2.38), Vector3.new(0, -0.04, -5) } },
-			from = 0.23,
-			to = 0.315,
+			ways = { { Vector3.new(0.1, -0.7, -1.6), Vector3.new(0.05, -0.25, -3.3), Vector3.new(0, -0.04, -5) } },
+			from = 0.22,
+			to = 0.345,
 			tip = 0.7,
-			times = { { 0.235, 0.315 } },
+			times = { { 0.225, 0.345 } },
+			stays = true,
 		},
 		Lands = 0.3,
 	},

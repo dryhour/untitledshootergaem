@@ -15,8 +15,10 @@ type Key = { at: number, pose: Offset }
 -- thrown up that many studs and caught; without, it goes round a finger. Half turns are kept: it stays the other way round
 -- in the hand until another half turns it back.
 -- `behind`: the hand takes it from above. It keeps this far away (studs, as we see it) while it comes down, goes up to it,
--- and comes onto it from there as they fall together.
-type Trick = { at: number, time: number, turns: number, axis: Vector3, pivot: Vector3, height: number?, behind: Vector3? }
+-- and comes onto it from there as they fall together. `even`: it goes round as fast from the first moment to the last, on
+-- from the trick before and into the one after, as what spins on the tip of a finger does. Thrown off that, it slows down
+-- until it is caught.
+type Trick = { at: number, time: number, turns: number, axis: Vector3, pivot: Vector3, height: number?, behind: Vector3?, even: boolean? }
 -- Settles: it comes to rest at each place where it turns back, rather than swinging a little past.
 -- WhipAt: when it spins as it does being drawn (KnifeSwing.spin).
 -- Sounds: what is heard of the hand moving on it. The tricks and the whip bring their own (soundsOf).
@@ -52,7 +54,6 @@ local SHUT = -180 -- how far a butterfly knife's blade and other handle turn to 
 
 local FLAT = Vector3.zAxis -- turning in the plane of the blade
 local ALONG = Vector3.xAxis -- rolling about its length
-local POCKET = Vector3.new(-0.084, 0.1, 0) -- the T-Dagger's, between its guard and its bar, where the index finger goes to spin it
 local BIG_HOLE = Vector3.new(-0.194, 0, 0) -- the middle of the Skeleton's, between its blade and its handle (as its Pivot in KnifeConfig)
 
 InspectPose.Looks = {
@@ -256,43 +257,48 @@ InspectPose.Looks = {
 			{ at = 7.22, name = "KnifeGrip", volume = 0.55, speed = 1.05 },
 		},
 	},
-	-- spun round the index finger, thrown up off it, turning over, and caught; and a jab
+	-- tossed up off the fist to spin on the tip of the index finger, the point up; thrown off it, caught; and a jab
 	["T-Dagger"] = {
 		Settles = true,
 		Path = {
 			{ at = 0, pose = STILL },
-			{ at = 0.06, pose = { -0.13, -0.08, -0.12, -11, 2, -7 } },
-			{ at = 0.11, pose = { -0.4, -0.12, 0.09, 2, 2, -52 } },
-			{ at = 0.17, pose = { -0.47, -0.03, 0.17, 17, -2, -54 } },
-			{ at = 0.42, pose = { -0.49, 0.27, 0.57, -14, 11, -110 } },
-			{ at = 0.96, pose = { -0.49, 0.31, 0.6, -16, 14, -114 } },
-			{ at = 1.1, pose = { -0.5, 0.13, 0.56, -12, 10, -106 } }, -- dips, to throw it
-			{ at = 1.22, pose = { -0.52, 0.28, 0.53, -10, 7, -103 } },
-			{ at = 1.83, pose = { -0.46, 0.1, 0.27, -11, 25, -75 } },
-			{ at = 1.95, pose = { -0.41, -0.02, 0.27, -10, 27, -67 } }, -- gives as it lands
-			{ at = 2.2, pose = { 0.35, -0.03, 0.24, -6, 6, -6 } }, -- drawn back
-			{ at = 2.27, pose = { 0.4, -0.02, 0.26, -8, 5, -1 } },
-			{ at = 2.36, pose = { -0.19, 0.2, -0.67, -8, -3, 7 } }, -- and in
-			{ at = 2.48, pose = { -0.22, 0.17, -0.66, -6, -4, 0 } },
-			{ at = 2.98, pose = STILL },
+			{ at = 0.08, pose = { -0.11, -0.17, -0.01, 17, -1, -24 } },
+			{ at = 0.13, pose = { -0.28, 0.07, -0.06, 38, -10, -50 } }, -- and tossed up
+			{ at = 0.4, pose = { -0.31, 0.62, 0.02, 45, 50, -72 } }, -- onto the finger
+			{ at = 0.52, pose = { -0.23, 0.5, -0.01, 54, 37, -105 } },
+			{ at = 0.78, pose = { -0.24, 0.55, -0.03, 55, 24, -119 } },
+			{ at = 1.06, pose = { -0.25, 0.52, -0.02, 53, 33, -113 } },
+			{ at = 1.34, pose = { -0.23, 0.54, 0, 56, 41, -98 } },
+			{ at = 1.5, pose = { -0.24, 0.4, 0, 54, 29, -107 } }, -- dips, to throw it
+			{ at = 1.6, pose = { -0.26, 0.61, 0, 54, 43, -101 } },
+			{ at = 1.92, pose = { -0.41, 0.02, 0.37, 42, 5, -142 } },
+			{ at = 2.22, pose = { -0.41, 0.08, 0.26, 42, 4, -142 } },
+			{ at = 2.33, pose = { -0.4, -0.07, 0.25, 40, 2, -135 } }, -- gives as it lands
+			{ at = 2.58, pose = { 0.41, -0.04, 0.13, -6, 6, -2 } }, -- drawn back
+			{ at = 2.65, pose = { 0.47, -0.04, 0.17, -6, 8, 4 } },
+			{ at = 2.74, pose = { -0.25, 0.36, -1.2, -24, -13, 3 } }, -- and in
+			{ at = 2.86, pose = { -0.17, 0.27, -1.07, -20, -13, 5 } },
+			{ at = 3.36, pose = STILL },
 		},
 		Tricks = {
-			{ at = 0.17, time = 1.01, turns = -3.5, axis = FLAT, pivot = POCKET },
-			{ at = 1.22, time = 0.61, turns = -1.5, axis = FLAT, pivot = POCKET, height = 0.75, behind = Vector3.new(0.2, 0.12, -0.35) },
+			{ at = 0.13, time = 0.27, turns = -0.5, axis = ALONG, pivot = Vector3.zero, height = 0.3, even = true },
+			{ at = 0.4, time = 1.2, turns = -4.5, axis = ALONG, pivot = Vector3.zero, even = true },
+			{ at = 1.6, time = 0.62, turns = -1, axis = ALONG, pivot = Vector3.zero, height = 0.75, behind = Vector3.new(0.05, -0.04, -0.24) },
 		},
 		Fingers = {
 			{ 0, "grip" },
-			{ 0.055, "Slip" }, -- opens under it,
-			{ 0.11, "Lift" }, -- all but the index finger drawn back
-			{ 0.17, "Hook" }, -- and it hangs on that by its pocket
-			{ 1.32, "Hook" },
-			{ 1.38, "Splayed" },
-			{ 1.77, "Splayed" },
-			{ 1.83, "Palm" },
-			{ 1.97, "grip" }, -- shuts round its bar
+			{ 0.04, "grip" },
+			{ 0.13, "Palm" }, -- opens under it
+			{ 0.165, "Off" },
+			{ 0.38, "Tip" }, -- the index finger under the middle of its bar, the others out of the way
+			{ 1.61, "Tip" },
+			{ 1.92, "Splayed" },
+			{ 2.02, "Splayed" },
+			{ 2.18, "Palm" },
+			{ 2.31, "grip" }, -- shuts round its bar
 		},
 		Sounds = {
-			{ at = 2.3, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab
+			{ at = 2.68, name = "KnifeSpin", volume = 1.3, speed = 0.85 }, -- the jab
 		},
 	},
 	-- (the hand would hide its other side: it is tipped over instead)
@@ -514,19 +520,27 @@ local function soundsOf(look: Look): { Heard }
 	local function add(at: number, name: string, volume: number?, speed: number?)
 		table.insert(sounds, { at = at, name = name, volume = volume, speed = speed })
 	end
-	for _, trick in look.Tricks or {} :: { Trick } do
+	local tricks = look.Tricks or {} :: { Trick }
+	local function follows(first: Trick?, second: Trick?): boolean -- the one goes straight on from the other
+		return first ~= nil and second ~= nil and second.at - first.at - first.time < 0.02
+	end
+	for i, trick in tricks do
 		local turns = math.abs(trick.turns)
-		add(trick.at, "KnifeFlick")
+		if trick.height or not follows(tricks[i - 1], trick) then
+			add(trick.at, "KnifeFlick")
+		end
 		for turn = 1, math.ceil(turns) do
 			local round = (turn - 0.5) / turns -- as it is half way round
-			if not trick.height then -- that does not go evenly (InspectPose.trick): when it has got that far
+			if not trick.height and not trick.even then -- that does not go evenly (InspectPose.trick): when it has got that far
 				round = spunAt(round)
 			end
 			add(trick.at + trick.time * round, "KnifeSpin", nil, 1 + 0.06 * (turn - 1))
 		end
-		if trick.height then
+		if trick.height and follows(trick, tricks[i + 1]) then -- only onto a fingertip
+			add(trick.at + trick.time, "KnifeCatch", 0.4, 1.25)
+		elseif trick.height then
 			add(trick.at + trick.time, "KnifeCatch")
-		else -- round a finger: it only comes to rest in the hand
+		elseif not trick.even then -- round a finger: it only comes to rest in the hand
 			add(trick.at + trick.time * 0.95, "KnifeCatch", 0.55, 1.15)
 		end
 	end
@@ -712,14 +726,14 @@ function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, sc
 		return knife, hand
 	end
 	local kept = 0 -- half turns made so far
-	for _, trick in inspector.look.Tricks or {} do
+	local tricks = inspector.look.Tricks or {} :: { Trick }
+	for i, trick in tricks do
 		local x = (elapsed - trick.at) / trick.time
 		if x >= 1 then
 			kept = (kept + trick.turns) % 1
 			if kept > 0 then
 				local over = CFrame.new(trick.pivot * scale) * CFrame.fromAxisAngle(trick.axis, kept * 2 * math.pi * share) * CFrame.new(-trick.pivot * scale)
-				local next = inspector.look.Tricks :: { Trick }
-				if trick == next[#next] or elapsed < next[table.find(next, trick) :: number + 1].at then
+				if i == #tricks or elapsed < tricks[i + 1].at then
 					return knife * over, over:Inverse() * hand
 				end
 			end
@@ -728,7 +742,10 @@ function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, sc
 			continue
 		end
 		local height = trick.height
-		local turned = if height then x else spun(x) -- in the air it goes round evenly
+		local turned = if height or trick.even then x else spun(x) -- in the air it goes round evenly
+		if height and not trick.even and i > 1 and tricks[i - 1].even then -- thrown with the spin it has, which is gone as it is caught
+			turned = x + math.sin(math.pi * x) / math.pi
+		end
 		local angle = ((kept + trick.turns * turned) * 2 * math.pi + math.pi) % (2 * math.pi) - math.pi -- the short way back if it is stopped
 		local pivot = CFrame.new(trick.pivot * scale)
 		local lift = 4 * (height or 0) * x * (1 - x) * share
@@ -738,7 +755,7 @@ function InspectPose.trick(inspector: Inspector, knife: CFrame, hand: CFrame, sc
 			* CFrame.fromAxisAngle(trick.axis, angle * share)
 			* pivot:Inverse()
 		local hold = knife * hand
-		if not height then -- the finger keeps it going
+		if not height and not trick.even then -- the finger keeps it going
 			local drive = DRIVE * math.sin(angle) * math.min(x / 0.1, (1 - x) / 0.25, 1) * share
 			hold = knife * pivot * CFrame.fromAxisAngle(trick.axis, drive) * pivot:Inverse() * hand
 		end

@@ -135,13 +135,24 @@ local function during(swinging: KnifeSwing.Swinger, span: Span?): number
 end
 local tipAt: Vector3? = nil -- where the tip of our blade is now, as seen from the eyes (for the cut it leaves in the air)
 local LUNGES = 1 -- and how far out (studs) the hands go before the body goes along with them
+local REACH = 2 -- the same for a style with only the one arm (KnifeSwing: Follows)
 
 -- The arms of such a style, once the right hand is on the knife: both go the way the hands do. `away`: the empty hand is
 -- to go out of sight, as it is while the knife is being taken out. `busy`: or what it is doing instead, and how much of that.
 type Busy = { hold: CFrame, fingers: HandPose.Pose, much: number }
 local function arms(shown: any, swinging: KnifeSwing.Swinger, _pose: KnifeSwing.Pose, knife: CFrame, away: boolean?, busy: Busy?)
 	local grip = shown.body:FindFirstChild("RightGrip")
-	if not swinging.style.Loose or not grip then
+	if not grip then
+		return
+	elseif not swinging.style.Loose then
+		if swinging.style.Follows then
+			local hold = knife * grip.CFrame
+			for _, arm in shown.arms do
+				if arm.side == "Right" then
+					follow(arm, hold, 0.3, math.max(-hold.Z - REACH, 0), 0)
+				end
+			end
+		end
 		return
 	end
 	local on = during(swinging, swinging.style.Both)

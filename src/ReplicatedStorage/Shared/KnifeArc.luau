@@ -36,6 +36,7 @@ type Arc = {
 	bold: number, -- how much more than usual its colour shows
 	tip: (() -> Vector3?)?, -- where the tip of the blade is now, in the frame's space: it goes along behind that instead
 	trail: { { at: number, place: Vector3 } }, -- where that was
+	stays: boolean?, -- its head stays where the blade struck, instead of coming back with it
 }
 
 local free: { Set } = {}
@@ -138,7 +139,7 @@ end
 -- The one that keeps to the tip of the blade: from where that was TRAIL ago to where it is now, so it is gone once that stops.
 local function follow(arc: Arc, frame: CFrame, time: number, long: number)
 	local trail = arc.trail
-	local place = (arc.tip :: any)()
+	local place = if arc.stays and time > long and #trail > 0 then trail[#trail].place else (arc.tip :: any)()
 	if place then
 		table.insert(trail, { at = time, place = place })
 	end
@@ -199,12 +200,12 @@ local function step()
 	end
 end
 
-local function add(points: { Vector3 }, starts: number, lands: number, width: number, color: Color3?, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?, tip: (() -> Vector3?)?)
+local function add(points: { Vector3 }, starts: number, lands: number, width: number, color: Color3?, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?, tip: (() -> Vector3?)?, stays: boolean?)
 	local set = table.remove(free) or newSet()
 	for i, beam in set.whole do
 		beam.Color = ColorSequence.new(color or LAYERS[i][3])
 	end
-	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 6 else 1, tip = tip, trail = {} })
+	table.insert(busy, { set = set, at = os.clock(), starts = starts, lands = lands, points = points, frame = frame, map = map, width = width, bold = if color then 6 else 1, tip = tip, trail = {}, stays = stays })
 	if not bound then
 		bound = true
 		RunService:BindToRenderStep("KnifeArc", Enum.RenderPriority.Camera.Value + 4, step) -- (after the view has moved with the swing)
@@ -239,7 +240,8 @@ end
 -- the blade is now, as the eyes see it, for it to keep to that.
 function KnifeArc.play(name: string, which: number, frame: () -> CFrame?, map: ((Vector3) -> Vector3)?, tip: (() -> Vector3?)?)
 	local points, starts, lands, stab = shape(name, which)
-	add(points, starts, lands, if stab then 0.6 else 1, nil, frame, map, tip)
+	local cut = KnifeSwing.style(name).Cut
+	add(points, starts, lands, if stab then 0.6 else 1, nil, frame, map, tip, cut and cut.stays)
 end
 
 -- Which way the blade goes across what it hits, as seen from the eyes.
