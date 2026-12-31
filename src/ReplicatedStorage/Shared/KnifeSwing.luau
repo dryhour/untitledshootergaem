@@ -288,53 +288,55 @@ local COMBAT_DRAW: Draw = {
 
 -- The butterfly knife: in a closed fist while it cuts, and flipped in the hand on the way back from every swing and as it is
 -- taken out (InspectPose: Flips and Draws). In those these places are the hand's, as if the knife were in the fist: it lies
--- where the fingers have it, and the parts that are let go of swing as this very way of the hand flings them, so neither can be
--- changed without the other. Three cuts from one side of the view to the other: level, right to left; back again with the
--- back of the hand up; and down from high on the right to low on the left.
+-- where the fingers have it. Three cuts from one side of the view to the other, each with the point coming round through the
+-- middle of it, ahead, where it hits: right to left, back again, and from high on the right to low on the left. Then the hand
+-- comes back in one go, under the handle that swings.
 local FLIP_REST: Pose = { 0.63, -0.52, -1.09, 65, 36, -30 }
 local FLIP_CUT: Path = {
-	{ at = 0.1, pose = { 1.315, -0.708, -0.845, 9.4, -57.3, -132.8 } },
-	{ at = 0.145, pose = { 1.096, -0.615, -1.103, 37.2, -40.7, -114.4 } },
-	{ at = 0.18, pose = { 0.457, -0.515, -1.303, 61.8, -12.7, -76.6 } },
-	{ at = 0.215, pose = { -0.333, -0.452, -1.192, 56, 51.5, -2.4 } },
-	{ at = 0.262, pose = { -1.034, -0.527, -1.097, 45.8, 61, 41.3 } },
-	{ at = 0.32, pose = { -0.726, -0.314, -1.067, 55.8, 37, -12.9 } },
-	{ at = 0.38, pose = { -0.558, -0.499, -1.089, 55.6, 58.8, 3.5 } },
-	{ at = 0.44, pose = { -0.035, -0.429, -1.126, 58.6, 38.7, -16.7 } },
-	{ at = 0.51, pose = { 0.305, -0.473, -1.115, 66.9, 59.6, 18.9 } },
-	{ at = 0.62, pose = { 0.53, -0.557, -1.089, 67.7, 61.4, 18.6 } },
-	{ at = 0.75, pose = FLIP_REST },
+	{ at = 0.09, pose = { 1.207, -0.43, -0.877, 59.8, -45.5, -119.3 } },
+	{ at = 0.14, pose = { 1.031, -0.362, -1.192, 14, -4.3, -54.9 } },
+	{ at = 0.18, pose = { 0.603, -0.369, -1.466, 14.3, 2.5, -79.5 } },
+	{ at = 0.215, pose = { -0.327, -0.353, -1.4, 18.1, 15.4, -80.1 } },
+	{ at = 0.255, pose = { -1.148, -0.309, -1.09, 24, 39.2, -55.3 } },
+	{ at = 0.32, pose = { -1.079, -0.345, -1.126, 22.9, 30.8, -40.9 } },
+	{ at = 0.38, pose = { -0.937, -0.388, -1.142, 33, 33.8, -29 } },
+	{ at = 0.44, pose = { -0.74, -0.436, -1.136, 39.1, 41, -18.4 } },
+	{ at = 0.5, pose = { -0.477, -0.455, -1.16, 42.2, 36.4, -20.2 } },
+	{ at = 0.565, pose = { -0.162, -0.456, -1.19, 41.9, 30.7, -24.5 } },
+	{ at = 0.65, pose = { 0.307, -0.441, -1.09, 66.7, 32.1, -47.5 } },
+	{ at = 0.78, pose = FLIP_REST },
 }
 local FLIP_BACK: Path = {
-	{ at = 0.045, pose = { 0.04, -0.624, -1.022, 58.9, 109.3, 85.4 } },
-	{ at = 0.075, pose = { -0.464, -0.65, -1.04, 37.7, 114.2, 123.8 } },
-	{ at = 0.105, pose = { -0.845, -0.612, -1.025, 29.8, 95.8, 137 } },
-	{ at = 0.145, pose = { -0.541, -0.602, -1.344, 40.9, 84.8, 146.2 } },
-	{ at = 0.18, pose = { 0.196, -0.629, -1.515, 58.8, 90.4, 141 } },
-	{ at = 0.215, pose = { 0.878, -0.612, -1.372, 79, 90.6, 115.1 } },
-	{ at = 0.262, pose = { 1.306, -0.54, -1.056, 112.4, 151.3, 142.8 } },
-	{ at = 0.32, pose = { 0.897, -0.215, -1.253, 125.1, 150.9, 125.3 } },
-	{ at = 0.385, pose = { 0.925, -0.84, -0.965, 120.5, 211.6, 177.7 } },
-	{ at = 0.455, pose = { 0.923, -0.48, -1.119, 117.7, 202.5, 156.2 } },
-	{ at = 0.53, pose = { 0.716, -0.425, -1.113, 110.4, 201.1, 142.9 } },
-	{ at = 0.65, pose = { 0.601, -0.531, -1.094, 113.2, 219, 161.9 } },
-	{ at = 0.8, pose = FLIP_REST },
+	{ at = 0.05, pose = { -0.136, -0.509, -0.993, 59.8, 44.8, -6.4 } },
+	{ at = 0.095, pose = { -0.852, -0.474, -0.911, 40.3, 52.5, -31.4 } },
+	{ at = 0.14, pose = { -0.693, -0.456, -1.225, 18.8, 26.2, -78.3 } },
+	{ at = 0.185, pose = { 0.149, -0.371, -1.466, 15.1, -5.4, -56.3 } },
+	{ at = 0.22, pose = { 0.731, -0.327, -1.369, 14.1, -2.3, -54.9 } },
+	{ at = 0.26, pose = { 1.146, -0.337, -1.074, 22.6, -57.2, -115.7 } },
+	{ at = 0.32, pose = { 1.079, -0.353, -1.091, 39.2, -45.6, -105.3 } },
+	{ at = 0.38, pose = { 0.98, -0.398, -1.129, 53.3, -22.3, -73.9 } },
+	{ at = 0.44, pose = { 0.873, -0.451, -1.169, 54.6, 9.3, -33.9 } },
+	{ at = 0.5, pose = { 0.798, -0.481, -1.202, 51, 20.9, -17.9 } },
+	{ at = 0.565, pose = { 0.723, -0.471, -1.231, 49.3, 15.7, -20.9 } },
+	{ at = 0.65, pose = { 0.678, -0.478, -1.105, 73.1, 23.3, -34.1 } },
+	{ at = 0.78, pose = FLIP_REST },
 }
 local FLIP_DOWN: Path = {
-	{ at = 0.1, pose = { 1.198, -0.288, -0.809, 61.8, -61.8, -124.3 } },
-	{ at = 0.145, pose = { 1.064, -0.337, -1.077, 60.4, -37, -107 } },
-	{ at = 0.18, pose = { 0.516, -0.42, -1.342, 46.7, 10.3, -74.4 } },
-	{ at = 0.215, pose = { -0.21, -0.564, -1.305, 19.3, 36.9, -64.9 } },
-	{ at = 0.262, pose = { -0.934, -0.706, -0.804, 6.5, 53.8, -53.1 } },
-	{ at = 0.32, pose = { -0.402, -0.612, -1.059, 43.1, 36.5, -48.4 } },
-	{ at = 0.38, pose = { -0.396, -0.52, -1.104, 58.9, 37.2, -26.4 } },
-	{ at = 0.44, pose = { 0.104, -0.407, -1.14, 61.2, 2.5, -64.8 } },
-	{ at = 0.51, pose = { 0.376, -0.478, -1.104, 69.4, 32.6, -29.3 } },
-	{ at = 0.62, pose = { 0.6, -0.52, -1.092, 69, 27.6, -30.9 } },
-	{ at = 0.75, pose = FLIP_REST },
+	{ at = 0.09, pose = { 1.188, -0.203, -0.883, 62.5, -50, -134.3 } },
+	{ at = 0.14, pose = { 1.073, -0.248, -1.168, 22.8, 0.8, -97.4 } },
+	{ at = 0.18, pose = { 0.542, -0.275, -1.47, 10.6, -1.3, -53.3 } },
+	{ at = 0.215, pose = { -0.398, -0.4, -1.404, 10.4, 18.1, -59.8 } },
+	{ at = 0.255, pose = { -1.149, -0.476, -1.147, 6.4, 38.6, -69.1 } },
+	{ at = 0.32, pose = { -1.058, -0.476, -1.148, 16.8, 33.4, -59.2 } },
+	{ at = 0.38, pose = { -0.884, -0.489, -1.147, 32.4, 34.7, -41.2 } },
+	{ at = 0.44, pose = { -0.647, -0.509, -1.142, 39.6, 42.7, -22.1 } },
+	{ at = 0.5, pose = { -0.357, -0.497, -1.166, 42.7, 36.3, -20.6 } },
+	{ at = 0.565, pose = { -0.038, -0.473, -1.197, 41.8, 29.2, -25.4 } },
+	{ at = 0.65, pose = { 0.384, -0.466, -1.094, 67.1, 31.9, -45.9 } },
+	{ at = 0.78, pose = FLIP_REST },
 }
 -- Its heavy attack: turned over in the hand on the way up, to point down out of the fist, driven down into the middle of the
--- view from the right, and held there; then it comes back as it is flipped shut and open.
+-- view from the right, and held there; then it is rolled upright along the fingers again, and flipped, on the way back.
 local SPIKE: Path = {
 	{ at = 0.055, pose = { 0.57, -0.41, -0.86, 68, 37, -15 } },
 	{ at = 0.1, pose = { 0.42, 0.01, -0.64, 6, 51, -14 } },
@@ -344,26 +346,33 @@ local SPIKE: Path = {
 	{ at = 0.3, pose = { 0.15, 0.06, -1.72, -39, 23, -57 } },
 	{ at = 0.345, pose = { 0.13, -0.03, -1.69, -36, 24, -59 } },
 	{ at = 0.45, pose = { 0.16, -0.06, -1.63, -36, 24, -53 } },
-	{ at = 0.515, pose = { 0.19, -0.13, -1.34, -35, 34, -33 } },
-	{ at = 0.56, pose = { 0.13, -0.27, -1.02, 22, 57, 12 } },
-	{ at = 0.61, pose = { 0.2, -0.22, -1.02, 46, 92, 4 } },
-	{ at = 0.67, pose = { -0.1, -0.18, -1.09, 55, 91, -1 } },
-	{ at = 0.765, pose = { -0.21, -0.18, -1.1, 48, 90, -1 } },
-	{ at = 0.865, pose = { -0.01, -0.17, -1.09, 63, 91, -1 } },
-	{ at = 1.06, pose = { 0.56, -0.51, -1.09, 67, 48, -20 } },
+	{ at = 0.51, pose = { 0.139, -0.043, -1.59, -27, 22.4, -32.7 } },
+	{ at = 0.55, pose = { 0.106, -0.026, -1.538, -6.9, 18.3, -14.8 } },
+	{ at = 0.59, pose = { 0.085, -0.019, -1.473, 22.1, 10.1, -5.8 } },
+	{ at = 0.63, pose = { 0.107, -0.099, -1.44, 55, 9, -2.8 } },
+	{ at = 0.67, pose = { 0.183, -0.168, -1.44, 81.4, 27.9, -4.7 } },
+	{ at = 0.71, pose = { 0.297, -0.211, -1.341, 100.7, -17.8, -69.4 } },
+	{ at = 0.76, pose = { 0.31, -0.261, -1.273, 112.4, 9.9, -67.3 } },
+	{ at = 0.82, pose = { 0.353, -0.335, -1.244, 108.2, -6.7, -85.3 } },
+	{ at = 0.89, pose = { 0.433, -0.399, -1.157, 103.3, -36.9, -125.5 } },
+	{ at = 0.96, pose = { 0.529, -0.421, -1.083, 93.7, -72.5, -171.5 } },
+	{ at = 1.04, pose = { 0.567, -0.507, -1.155, 103.5, -128, -217.5 } },
+	{ at = 1.13, pose = { 0.612, -0.541, -1.151, 118, -144.6, -218.2 } },
 	{ at = 1.3, pose = FLIP_REST },
 }
 -- Taken out: up from below, shut, held by the one handle; the rest is whipped over, and the other handle swings into the hand.
 local FLIP_DRAW: Draw = {
 	From = { 0.583, -1.291, -0.904, 82.8, 23, -17.8 },
 	Path = {
-		{ at = 0.1, pose = { 0.314, -0.708, -1.065, 72.4, -47.9, -132.2 } },
-		{ at = 0.17, pose = { 0.737, -0.287, -1.101, 62.3, 6.1, -97.6 } },
-		{ at = 0.23, pose = { 0.443, -0.487, -1.122, 72.1, -13.7, -105.1 } },
-		{ at = 0.29, pose = { 0.475, -0.391, -1.161, 63.9, 8.7, -61.2 } },
-		{ at = 0.36, pose = { 0.308, -0.473, -1.14, 58.1, 40.3, -9.7 } },
-		{ at = 0.43, pose = { 0.476, -0.446, -1.14, 57.6, 25.1, -27.4 } },
-		{ at = 0.52, pose = { 0.592, -0.525, -1.085, 67, 32.3, -24.7 } },
+		{ at = 0.07, pose = { 0.59, -1.044, -0.927, 74.1, 15.5, -56.6 } },
+		{ at = 0.14, pose = { 0.571, -0.76, -1.003, 55.9, 27.8, -70.7 } },
+		{ at = 0.2, pose = { 0.557, -0.598, -1.038, 65.1, 9.6, -84.2 } },
+		{ at = 0.26, pose = { 0.572, -0.535, -1.065, 73.2, -28.8, -111.2 } },
+		{ at = 0.32, pose = { 0.536, -0.564, -1.086, 89.4, 4.8, -58.1 } },
+		{ at = 0.38, pose = { 0.503, -0.565, -1.136, 74.1, 35.2, -7.5 } },
+		{ at = 0.44, pose = { 0.517, -0.563, -1.131, 79.2, 40.2, 10.3 } },
+		{ at = 0.5, pose = { 0.542, -0.565, -1.128, 83.9, 79.1, 57.5 } },
+		{ at = 0.57, pose = { 0.601, -0.521, -1.114, 96.1, 144.5, 110.8 } },
 		{ at = DRAW_TIME, pose = FLIP_REST },
 	},
 }
@@ -777,18 +786,18 @@ KnifeSwing.Styles = {
 		Strikes = { 0.18, 0.19, 0.18 },
 		Rigid = true,
 		Follows = true,
-		Flips = { "Drop", "Back", "Down" },
+		Flips = { "Drop", "Drop", "Drop" },
 		Cut = {
 			ways = {
-				{ Vector3.new(1.94, -0.34, -1.47), Vector3.new(0.49, 0.35, -1.64), Vector3.new(-1.62, 0.18, -1.02) },
-				{ Vector3.new(-1.61, -0.2, -1), Vector3.new(-0.09, 0.15, -1.38), Vector3.new(1.46, 0.36, -1.16) },
-				{ Vector3.new(1.6, 0.46, -1.18), Vector3.new(0.38, 0.22, -2), Vector3.new(-1.47, -0.27, -1.42) },
+				{ Vector3.new(1.55, 0.28, -1.45), Vector3.new(0.64, -0.11, -2.35), Vector3.new(-1.63, 0.09, -1.78) },
+				{ Vector3.new(-1.28, 0.21, -1.38), Vector3.new(0.32, -0.06, -2.31), Vector3.new(1.9, -0.02, -1.51) },
+				{ Vector3.new(1.56, 0.49, -1.41), Vector3.new(0.61, -0.03, -2.35), Vector3.new(-1.67, -0.35, -1.91) },
 			},
-			from = 0.13,
+			from = 0.11,
 			to = 0.27,
 			tip = 0.914,
 			drop = -0.148,
-			times = { { 0.13, 0.262 }, { 0.12, 0.262 }, { 0.13, 0.262 } },
+			times = { { 0.108, 0.262 }, { 0.1, 0.262 }, { 0.108, 0.262 } },
 		},
 	},
 	Spike = {
@@ -852,17 +861,34 @@ KnifeSwing.Styles.Combat = fromBody(KnifeSwing.Styles.Hack, { 0.6, 0.5, 0.6 })
 onBody = table.clone(KnifeSwing.Styles.Plunge)
 onBody.Swings, onBody.Rigid = { HEAVY_SEEN }, nil
 KnifeSwing.Styles.PlungeSeen = fromBody(onBody, { 1 })
--- And the butterfly knife's, without the flips, and turned a little otherwise where its wrist would bend too far.
+-- And the butterfly knife's, without the flips. An arm that comes from the shoulder has its own way to have the point ahead.
 onBody = table.clone(KnifeSwing.Styles.Flip)
-onBody.Swings = { table.clone(FLIP_CUT), table.clone(FLIP_BACK), table.clone(FLIP_DOWN) }
-onBody.Swings[1][4] = { at = 0.215, pose = { -0.33, -0.45, -1.2, 61, 56, -3 } }
-onBody.Swings[1][5] = { at = 0.262, pose = { -1.03, -0.53, -1.1, 49, 64, 42 } }
-onBody.Swings[2][4] = { at = 0.145, pose = { -0.54, -0.6, -1.17, 40, 83, 132 } }
-onBody.Swings[2][5] = { at = 0.18, pose = { 0.2, -0.63, -1.43, 52, 83, 101 } }
-onBody.Swings[2][6] = { at = 0.215, pose = { 0.88, -0.61, -1.34, 73, 71, 68 } }
-onBody.Swings[2][7] = { at = 0.262, pose = { 1.31, -0.54, -0.94, 114, 150, 151 } }
-onBody.Swings[3][4] = { at = 0.215, pose = { -0.21, -0.56, -1.36, 28, 36, -90 } }
-onBody.Swings[3][5] = { at = 0.262, pose = { -0.82, -0.77, -1.35, 35, 48, -101 } }
+onBody.Swings = {
+	{
+		{ at = 0.09, pose = { 1.29, -0.7, -1.17, 12, -57, -131 } },
+		{ at = 0.14, pose = { 1.12, -0.63, -1.19, 34, -42, -115 } },
+		{ at = 0.18, pose = { 0.54, -0.73, -1.33, 24, -13, -101 } },
+		{ at = 0.215, pose = { -0.25, -0.67, -1.25, 47, 15, -66 } },
+		{ at = 0.255, pose = { -1.01, -0.52, -1.19, 60, 85, 42 } },
+		{ at = 0.78, pose = BUTTERFLY_REST },
+	},
+	{
+		{ at = 0.095, pose = { -0.77, -0.62, -1.18, 30, 100, 135 } },
+		{ at = 0.14, pose = { -0.59, -0.6, -1.2, 39, 83, 133 } },
+		{ at = 0.185, pose = { 0.61, -0.78, -1.54, 14, 32, 85 } },
+		{ at = 0.22, pose = { 1.11, -0.68, -1.32, 30, 20, 60 } },
+		{ at = 0.26, pose = { 1.54, -0.48, -1.17, 67, 14, 53 } },
+		{ at = 0.78, pose = BUTTERFLY_REST },
+	},
+	{
+		{ at = 0.09, pose = { 1.19, -0.3, -1.16, 64, -63, -124 } },
+		{ at = 0.14, pose = { 1.08, -0.33, -1.18, 58, -36, -105 } },
+		{ at = 0.18, pose = { 0.55, -0.5, -1.37, 26, 5, -94 } },
+		{ at = 0.215, pose = { -0.2, -0.57, -1.37, 28, 31, -94 } },
+		{ at = 0.255, pose = { -0.8, -0.75, -1.35, 34, 45, -90 } },
+		{ at = 0.78, pose = BUTTERFLY_REST },
+	},
+}
 KnifeSwing.Styles.Butterfly = fromBody(onBody, { 0.3, 0.3, 0.3 }, BUTTERFLY_REST)
 onBody = table.clone(KnifeSwing.Styles.Spike)
 onBody.Rigid = nil
