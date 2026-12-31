@@ -188,7 +188,7 @@ local function draw(now: Item, character: Model, root: BasePart, dt: number, clo
 			grip.CFrame = hand
 		end
 		held.Arms(now.vm, now.swinger, pose, knife)
-		ViewmodelController:pivotTo(now.vm, camera.CFrame * knife * held.Forward:Inverse() * lowered * moved * held.Forward)
+		ViewmodelController:pivotTo(now.vm, camera.CFrame * held.Carry(now.vm, knife, lowered, moved))
 	elseif now.kind == "Bomb" then
 		local since = character:GetAttribute(CharacterPose.PlantAttribute)
 		local place = BombController.Held.At
