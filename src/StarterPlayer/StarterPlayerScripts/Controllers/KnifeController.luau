@@ -55,9 +55,9 @@ local FIST_GRIP: Grip = {
 	wrist = Vector3.new(0.6237, 0.76, -0.1828),
 }
 GRIPS[KnifeSwing.Styles.Wide], GRIPS[KnifeSwing.Styles.Heavy] = FIST_GRIP, FIST_GRIP
--- the Skeleton's: nearly the same, for its flat handle: the thumb on one side of it, all four fingers round to the other
-local SIDE_GRIP: Grip = { handle = Vector3.new(0.1608, -0.0066, -0.151), thumb = Vector3.new(-0.7907, 0.2883, -0.5401), wrist = Vector3.new(0.4611, 0.8608, -0.2155) }
-GRIPS[KnifeSwing.Styles.Side], GRIPS[KnifeSwing.Styles.Sweep] = SIDE_GRIP, SIDE_GRIP
+-- the Skeleton's: the same fist, for its flat handle: all four fingers round it and the thumb closed over them
+local SIDE_GRIP: Grip = { handle = Vector3.new(0.0585, -0.0472, -0.1234), thumb = Vector3.new(-0.9235, 0.3016, -0.2369), wrist = Vector3.new(0.3625, 0.8883, -0.2822) }
+GRIPS[KnifeSwing.Styles.Side], GRIPS[KnifeSwing.Styles.Jab] = SIDE_GRIP, SIDE_GRIP
 
 -- Which way the forearm leaves the hand at rest, as the knife sees it.
 local function restWrist(style: KnifeSwing.Style): Vector3

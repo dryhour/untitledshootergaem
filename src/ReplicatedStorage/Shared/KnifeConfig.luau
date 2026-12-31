@@ -15,7 +15,7 @@ local KnifeConfig = {
 	--     that stays in the hand, and Bite, the other handle's on the blade. Parts = which mesh each of those two is
 	Skins = {
 		{ Name = "Default", Model = "Default", Style = "Slash", Swing = "Wide", Heavy = "Heavy" },
-		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Swing = "Side", Heavy = "Sweep", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
+		{ Name = "Skeleton", Model = "Skeleton", Turn = 90, Style = "Slash", Swing = "Side", Heavy = "Jab", Spin = 1, Pivot = Vector3.new(-0.194, 0, 0), Hook = true },
 		{ Name = "T-Dagger", Model = "TDagger", Turn = 90, Style = "Stab", Size = 1.3 },
 		{ Name = "Karambit", Model = "Karambit", Turn = 90, Style = "Hook", Spin = -1, Pivot = Vector3.new(0.214, -0.169, 0) },
 		{ Name = "Combat", Model = "Combat", Turn = 90, Style = "Combat" },

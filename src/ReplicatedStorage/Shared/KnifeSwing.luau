@@ -1,6 +1,7 @@
 -- How each kind of knife is swung (KnifeConfig.Skins says which), the same for your own arms (KnifeController) and for
 -- how other people see you (CharacterPose): where the knife is at every moment of a swing, as seen from the eyes. Each
--- style has two or three swings, one coming right after the other, and round again.local KnifeSwing = {}
+-- style has two or three swings, one coming right after the other, and round again.
+local KnifeSwing = {}
 
 local FORWARD = CFrame.Angles(0, -math.pi / 2, 0) -- the models' blades point along -X
 
@@ -342,71 +343,72 @@ local HEAVY_SEEN: Path = {
 	{ at = 1.2, pose = REST },
 }
 
--- The Skeleton: every swing goes from one side to the other with the blade flat, which comes round from toward us to
--- outward, the edge first: the back of the hand up one way, the palm up the other. After each the hand turns over, ready
--- to go back. The right button's starts higher and goes all the way across.
-local SIDE_REST: Pose = { 0.65, -0.7, -1.27, 138, -65, -17 }
+-- The Skeleton: every swing goes all the way across, from off one edge of the screen to off the other, with the blade
+-- flat, which comes round from toward us to outward, the edge first: the back of the hand up one way, the palm up the
+-- other. After each the hand turns over, ready to go back. The right button's is a jab with the one hand, from beside us
+-- straight out to the middle.
+local SIDE_REST: Pose = { 0.53, -0.75, -1.39, 135, -50, -9 }
 local TO_RIGHT: Path = { -- left to right
-	{ at = 0.12, pose = { -0.81, -0.61, -1.11, 184, -59, -77 } },
-	{ at = 0.163, pose = { -0.57, -0.55, -1.6, 188, -87, -82 } },
-	{ at = 0.203, pose = { 0.25, -0.51, -2.15, 183, -124, -76 } },
-	{ at = 0.238, pose = { 1.25, -0.55, -2.26, 181, -153, -70 } },
-	{ at = 0.278, pose = { 1.96, -0.47, -2.07, 180, -167, -72 } },
-	{ at = 0.32, pose = { 1.88, -0.48, -2.11, 181, -162, -71 } },
-	{ at = 0.4, pose = { 1.86, -0.55, -1.98, 173, -156, -50 } },
-	{ at = 0.52, pose = { 1.19, -0.64, -1.52, 108, -93, -81 } },
-	{ at = 0.7, pose = { 0.93, -0.74, -1.45, 123, -79, -41 } },
+	{ at = 0.06, pose = { -0.49, -0.65, -1.31, 145, -7, -20 } },
+	{ at = 0.12, pose = { -1.11, -0.6, -0.95, 170, -73, -76 } },
+	{ at = 0.163, pose = { -0.65, -0.57, -1.58, 171, -102, -67 } },
+	{ at = 0.203, pose = { 0.4, -0.53, -2.14, 171, -129, -66 } },
+	{ at = 0.238, pose = { 1.54, -0.51, -2.15, 172, -154, -67 } },
+	{ at = 0.278, pose = { 2.45, -0.48, -1.71, 172, -174, -73 } },
+	{ at = 0.32, pose = { 2.33, -0.5, -1.8, 170, -171, -72 } },
+	{ at = 0.4, pose = { 2.31, -0.5, -1.83, 167, -168, -72 } },
+	{ at = 0.52, pose = { 1.46, -0.72, -1.64, 120, -96, -47 } },
+	{ at = 0.7, pose = { 0.95, -0.75, -1.49, 128, -69, -32 } },
 	{ at = 0.98, pose = SIDE_REST },
 }
 local TO_LEFT: Path = { -- and back
-	{ at = 0.12, pose = { 1.22, -0.46, -1.2, 13, -113, -116 } },
-	{ at = 0.163, pose = { 1.03, -0.45, -1.53, 10, -85, -106 } },
-	{ at = 0.203, pose = { 0.45, -0.44, -1.92, 8, -53, -82 } },
-	{ at = 0.238, pose = { -0.21, -0.49, -1.78, 9, -26, -68 } },
-	{ at = 0.278, pose = { -0.6, -0.56, -1.49, 11, -3, -60 } },
-	{ at = 0.32, pose = { -0.49, -0.6, -1.45, 16, -3, -66 } },
-	{ at = 0.4, pose = { -0.49, -0.6, -1.45, 19, -3, -65 } },
-	{ at = 0.52, pose = { -0.27, -0.72, -1.37, 78, -12, -40 } },
-	{ at = 0.7, pose = { 0.22, -0.75, -1.33, 107, -75, -96 } },
+	{ at = 0.12, pose = { 1.8, -0.45, -1.02, 24, -99, -107 } },
+	{ at = 0.163, pose = { 1.42, -0.46, -1.5, 23, -68, -101 } },
+	{ at = 0.203, pose = { 0.45, -0.47, -1.96, 27, -34, -98 } },
+	{ at = 0.238, pose = { -0.44, -0.56, -1.72, 24, -4, -87 } },
+	{ at = 0.278, pose = { -1.04, -0.62, -1.14, 20, 18, -80 } },
+	{ at = 0.32, pose = { -0.92, -0.64, -1.2, 22, 16, -81 } },
+	{ at = 0.4, pose = { -0.84, -0.67, -1.2, 27, 18, -80 } },
+	{ at = 0.52, pose = { -0.49, -0.74, -1.37, 73, -16, -52 } },
+	{ at = 0.7, pose = { 0.19, -0.77, -1.39, 103, -78, -104 } },
 	{ at = 0.98, pose = SIDE_REST },
 }
 local DOWN_RIGHT: Path = { -- the same two, coming down as they cross
-	{ at = 0.12, pose = { -0.72, -0.29, -1.05, 176, -62, -72 } },
-	{ at = 0.163, pose = { -0.47, -0.31, -1.57, 177, -88, -74 } },
-	{ at = 0.203, pose = { 0.25, -0.45, -2.15, 181, -126, -75 } },
-	{ at = 0.238, pose = { 1.19, -0.67, -2.29, 183, -150, -74 } },
-	{ at = 0.278, pose = { 1.86, -0.86, -2.06, 170, -157, -64 } },
-	{ at = 0.32, pose = { 1.73, -0.92, -2, 167, -151, -56 } },
-	{ at = 0.4, pose = { 1.72, -0.94, -1.93, 164, -148, -52 } },
-	{ at = 0.52, pose = { 1.19, -0.64, -1.52, 108, -93, -81 } },
-	{ at = 0.7, pose = { 0.93, -0.74, -1.45, 123, -79, -41 } },
+	{ at = 0.06, pose = { -0.4, -0.51, -1.29, 134, -20, -34 } },
+	{ at = 0.12, pose = { -0.99, -0.32, -0.96, 167, -71, -73 } },
+	{ at = 0.163, pose = { -0.55, -0.37, -1.59, 168, -102, -67 } },
+	{ at = 0.203, pose = { 0.38, -0.52, -2.14, 168, -127, -72 } },
+	{ at = 0.238, pose = { 1.51, -0.72, -2.19, 168, -153, -78 } },
+	{ at = 0.278, pose = { 2.4, -0.93, -1.85, 172, -171, -90 } },
+	{ at = 0.32, pose = { 2.29, -0.96, -1.93, 170, -168, -89 } },
+	{ at = 0.4, pose = { 2.25, -0.98, -1.96, 167, -165, -92 } },
+	{ at = 0.52, pose = { 1.46, -0.72, -1.64, 120, -96, -47 } },
+	{ at = 0.7, pose = { 0.95, -0.75, -1.49, 128, -69, -32 } },
 	{ at = 0.98, pose = SIDE_REST },
 }
 local DOWN_LEFT: Path = {
-	{ at = 0.12, pose = { 1.21, -0.31, -1.25, 24, -114, -112 } },
-	{ at = 0.163, pose = { 1.01, -0.34, -1.55, 21, -86, -101 } },
-	{ at = 0.203, pose = { 0.42, -0.46, -1.94, 12, -53, -81 } },
-	{ at = 0.238, pose = { -0.21, -0.64, -1.86, 9, -25, -62 } },
-	{ at = 0.278, pose = { -0.58, -0.75, -1.53, 10, -3, -58 } },
-	{ at = 0.32, pose = { -0.48, -0.77, -1.5, 14, -4, -63 } },
-	{ at = 0.4, pose = { -0.48, -0.79, -1.49, 19, -4, -62 } },
-	{ at = 0.52, pose = { -0.27, -0.72, -1.37, 78, -12, -40 } },
-	{ at = 0.7, pose = { 0.22, -0.75, -1.33, 107, -75, -96 } },
+	{ at = 0.12, pose = { 1.75, -0.27, -1.09, 25, -99, -108 } },
+	{ at = 0.163, pose = { 1.36, -0.33, -1.5, 23, -68, -97 } },
+	{ at = 0.203, pose = { 0.42, -0.47, -1.95, 26, -34, -92 } },
+	{ at = 0.238, pose = { -0.45, -0.69, -1.75, 24, -3, -80 } },
+	{ at = 0.278, pose = { -1.01, -0.87, -1.24, 20, 17, -72 } },
+	{ at = 0.32, pose = { -0.88, -0.89, -1.29, 22, 16, -73 } },
+	{ at = 0.4, pose = { -0.8, -0.91, -1.3, 25, 16, -73 } },
+	{ at = 0.52, pose = { -0.49, -0.74, -1.37, 73, -16, -52 } },
+	{ at = 0.7, pose = { 0.19, -0.77, -1.39, 103, -78, -104 } },
 	{ at = 0.98, pose = SIDE_REST },
 }
-local SWEEP: Path = {
-	{ at = 0.1, pose = { 0.08, -0.59, -1.22, 127, -57, -54 } },
-	{ at = 0.2, pose = { -0.66, -0.13, -1.02, 174, -64, -68 } },
-	{ at = 0.27, pose = { -0.77, -0.16, -1.04, 173, -66, -71 } },
-	{ at = 0.31, pose = { -0.51, -0.21, -1.52, 172, -92, -70 } },
-	{ at = 0.346, pose = { 0.26, -0.39, -2.11, 179, -125, -75 } },
-	{ at = 0.38, pose = { 1.2, -0.68, -2.3, 182, -151, -74 } },
-	{ at = 0.42, pose = { 1.94, -0.98, -2.07, 174, -158, -69 } },
-	{ at = 0.47, pose = { 1.82, -1.04, -2.02, 171, -152, -61 } },
-	{ at = 0.6, pose = { 1.81, -1.07, -1.93, 168, -150, -58 } },
-	{ at = 0.78, pose = { 1.19, -0.64, -1.52, 108, -93, -81 } },
-	{ at = 0.98, pose = { 0.93, -0.74, -1.45, 123, -79, -41 } },
-	{ at = 1.24, pose = SIDE_REST },
+local SIDE_JAB: Path = {
+	{ at = 0.1, pose = { 0.93, -0.71, -1.42, 139, -83, -14 } },
+	{ at = 0.17, pose = { 1.2, -0.68, -1.44, 143, -103, -16 } }, -- drawn back
+	{ at = 0.215, pose = { 1.23, -0.68, -1.41, 143, -103, -16 } },
+	{ at = 0.262, pose = { 0.87, -0.39, -1.97, 157, -124, -39 } },
+	{ at = 0.3, pose = { 0.57, -0.28, -2.36, 170, -137, -38 } }, -- straight out to the middle, the arm at full stretch
+	{ at = 0.345, pose = { 0.62, -0.34, -2.16, 171, -134, -41 } }, -- springs back
+	{ at = 0.42, pose = { 0.67, -0.38, -2.08, 166, -129, -38 } },
+	{ at = 0.58, pose = { 0.83, -0.51, -1.85, 153, -111, -27 } },
+	{ at = 0.8, pose = { 0.65, -0.66, -1.57, 140, -77, -20 } },
+	{ at = 1.08, pose = SIDE_REST },
 }
 -- The left hand gets out of the way when the knife comes over to its side.
 local SIDE_LOOSE: Pose = { -0.62, -0.6, -1.25, 36, -49, 67, 0.8 } -- a loose fist, thumb up
@@ -421,24 +423,13 @@ local LOOSE_SIDE_R: Path = {
 	{ at = 0.62, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
 	{ at = 1.1, pose = SIDE_LOOSE },
 }
-local LOOSE_SWEEP: Path = {
-	{ at = 0.16, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
-	{ at = 0.5, pose = { -1.3, -1.42, -0.62, 24, -18, 75, 0.9 } },
-	{ at = 0.8, pose = { -0.82, -0.78, -1.08, 39, -46, 64, 0.9 } },
-	{ at = 1.24, pose = SIDE_LOOSE },
+local LOOSE_SIDE_JAB: Path = {
+	{ at = 0.15, pose = { -0.52, -0.52, -1.3, 36, -56, 67, 0.9 } }, -- up in front
+	{ at = 0.24, pose = { -0.52, -0.53, -1.28, 36, -56, 67, 0.95 } },
+	{ at = 0.32, pose = { -0.86, -0.82, -1, 34, -40, 70, 1 } }, -- pulled back as the other goes out
+	{ at = 0.62, pose = { -0.84, -0.81, -1.02, 34, -41, 70, 1 } },
+	{ at = 1.12, pose = SIDE_LOOSE },
 }
--- And how other people see it.
-local SWEEP_SEEN: Path = {
-	{ at = 0.12, pose = { -0.6, -0.42, -1.6, 6, 90, 104 } },
-	{ at = 0.25, pose = { -0.69, -0.34, -1.5, 8, 96, 90 } },
-	{ at = 0.3, pose = { -0.39, -0.38, -1.9, 2, 78, 84 } },
-	{ at = 0.35, pose = { 0.25, -0.52, -2.16, -6, 54, 62 } },
-	{ at = 0.405, pose = { 0.85, -0.7, -1.92, -8, 32, 60 } },
-	{ at = 0.5, pose = { 0.99, -0.77, -1.7, -2, 25, 68 } },
-	{ at = 0.75, pose = { 0.93, -0.75, -1.65, 8, 24, 86 } },
-	{ at = 1.2, pose = REST },
-}
-
 KnifeSwing.Styles = {
 	Side = {
 		Rest = SIDE_REST,
@@ -451,10 +442,10 @@ KnifeSwing.Styles = {
 		Rigid = true,
 		Cut = {
 			ways = {
-				{ Vector3.new(-1.38, -0.67, -0.92), Vector3.new(-0.4, -0.55, -2.48), Vector3.new(1.79, -0.47, -2.74) },
-				{ Vector3.new(1.83, -0.34, -1.08), Vector3.new(1.05, -0.34, -2.3), Vector3.new(-0.56, -0.43, -2.15) },
-				{ Vector3.new(-1.3, -0.27, -0.9), Vector3.new(-0.38, -0.45, -2.5), Vector3.new(1.58, -0.74, -2.67) },
-				{ Vector3.new(1.78, -0.06, -1.12), Vector3.new(1.02, -0.3, -2.31), Vector3.new(-0.54, -0.63, -2.2) },
+				{ Vector3.new(-1.69, -0.5, -1.04), Vector3.new(-0.23, -0.43, -2.54), Vector3.new(2.36, -0.39, -2.39) },
+				{ Vector3.new(2.36, -0.19, -1.12), Vector3.new(0.89, -0.16, -2.44), Vector3.new(-1.22, -0.39, -1.76) },
+				{ Vector3.new(-1.57, -0.2, -0.99), Vector3.new(-0.25, -0.37, -2.51), Vector3.new(2.28, -0.84, -2.52) },
+				{ Vector3.new(2.3, -0.01, -1.17), Vector3.new(0.86, -0.16, -2.44), Vector3.new(-1.18, -0.64, -1.86) },
 			},
 			from = 0.13,
 			to = 0.285,
@@ -462,22 +453,22 @@ KnifeSwing.Styles = {
 			times = { { 0.135, 0.282 } },
 		},
 	},
-	Sweep = {
+	Jab = {
 		Rest = SIDE_REST,
-		Swings = { SWEEP },
+		Swings = { SIDE_JAB },
 		Low = 0.8,
-		Lean = Vector3.new(-0.6, -1.1, -1.8),
-		Marks = { "Slash" },
-		Loose = { Rest = SIDE_LOOSE, Swings = { LOOSE_SWEEP } },
+		Lean = Vector3.new(-0.6, 0, 0),
+		Marks = { "Stab" },
+		Loose = { Rest = SIDE_LOOSE, Swings = { LOOSE_SIDE_JAB } },
 		Rigid = true,
 		Cut = {
-			ways = { { Vector3.new(-1.37, -0.08, -0.89), Vector3.new(-0.26, -0.39, -2.5), Vector3.new(1.67, -0.91, -2.69) } },
-			from = 0.28,
-			to = 0.43,
+			ways = { { Vector3.new(0.63, -0.23, -1.7), Vector3.new(0.32, -0.14, -3.35), Vector3.new(0, -0.04, -5) } },
+			from = 0.235,
+			to = 0.31,
 			tip = 0.68,
-			times = { { 0.282, 0.424 } },
+			times = { { 0.245, 0.31 } },
 		},
-		Lands = 0.35,
+		Lands = 0.3,
 	},
 	Heavy = {
 		Rest = FIST_REST,
@@ -555,9 +546,9 @@ local onBody = table.clone(KnifeSwing.Styles.Heavy)
 onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
 KnifeSwing.Styles.HeavySeen = onBody
 -- And the Skeleton's.
-onBody = table.clone(KnifeSwing.Styles.Sweep)
-onBody.Rest, onBody.Swings, onBody.Rigid = REST, { SWEEP_SEEN }, nil
-KnifeSwing.Styles.SweepSeen = onBody
+onBody = table.clone(KnifeSwing.Styles.Jab)
+onBody.Rest, onBody.Swings, onBody.Rigid = REST, { HEAVY_SEEN }, nil
+KnifeSwing.Styles.JabSeen = onBody
 
 -- The name of the style a body swings in, for one that is swung in `style` in first person.
 function KnifeSwing.seen(style: string?): string?
