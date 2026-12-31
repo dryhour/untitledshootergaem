@@ -39,7 +39,7 @@ RackPose.Hands = {
 	Top = { Wrist = Vector3.new(-0.85, 0.05, 0.5), Thumb = Vector3.zAxis, At = Vector3.new(0, 0.04, 0) },
 	Rear = { Wrist = Vector3.new(-0.7, -0.15, 0.7), Thumb = Vector3.new(0.7, 0, 0.7), At = Vector3.new(-0.04, 0.05, 0.02) }, -- from behind, palm down
 	Left = { Wrist = Vector3.new(-0.5, -0.4, 0.8), Thumb = Vector3.yAxis, At = Vector3.new(-0.02, 0, 0) },
-	Right = { Wrist = Vector3.new(-0.05, -0.12, 1), Thumb = Vector3.new(0.5, 1, 0.68), At = Vector3.new(0.14, -0.12, 0.1) }, -- the right hand, as it is on the grip
+	Right = { Wrist = Vector3.new(0.06, -0.29, 1), Thumb = Vector3.new(0.59, 1, -0.3), At = Vector3.new(0.14, -0.12, 0.1) }, -- the right hand, as it is on the grip
 } :: { [string]: { Wrist: Vector3, Thumb: Vector3, At: Vector3 } }
 
 -- And how its fingers take hold (HandPose.Poses): over a slide, or hooked behind a handle.
@@ -63,14 +63,15 @@ RackPose.Turns = {
 	Top = turn(-0.1, 0.02, 0.05, 6, 12, -8),
 	Rear = turn(-0.12, 0.02, 0, 8, 12, -14),
 	Left = turn(-0.12, 0.04, 0, 8, 10, -22),
-	Right = CFrame.new(-0.03, -0.02, -0.34) * CFrame.fromEulerAnglesYXZ(math.rad(20), math.rad(15), 0), -- its muzzle up, the bolt close to us
+	Right = CFrame.new(0.05, -0.05, 0.1) * CFrame.fromEulerAnglesYXZ(math.rad(20), math.rad(16), math.rad(-5)), -- its muzzle up, the bolt close to us
 	Lever = turn(-0.1, 0.14, 0, 16, 10, -24),
 	None = turn(-0.14, 0.12, 0.05, 24, 26, -38), -- nothing to pull
 	Raised = turn(0, 0.07, 0, 15, 0, 0), -- only up: to the side it would look like loading it
 } :: { [string]: CFrame }
 
--- Where our shoulders go while the right hand is on the bolt, in camera space (ViewmodelController).
-RackPose.BoltArms = { Right = Vector3.new(1.15, -1.05, 0.7), Left = Vector3.new(-1.3, -1.15, -0.05) }
+-- Where our shoulders go while the right hand is on the bolt, in camera space (ViewmodelController): that
+-- elbow is out to the side, clear of the stock.
+RackPose.BoltArms = { Right = Vector3.new(1.91, -0.55, 0.35), Left = Vector3.new(-1.3, -1.15, -0.05) }
 
 local BOLT_FINGERS: HandPose.Keys = { { 0, "Handle" }, { BOLT_SHUT, "Handle" }, { 0.86, "Open" }, { 1, "grip", true } }
 
