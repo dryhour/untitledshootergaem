@@ -207,7 +207,7 @@ local function setBar(state: State)
 	if over then
 		bar.status.Text, bar.timer.Text = "ROUND OVER", "WON"
 	elseif state.left then
-		bar.status.Text, bar.timer.Text = "PLANTED", UI.clock(state.left)
+		bar.status.Text, bar.timer.Text = "", UI.clock(state.left) -- (the banner says PLANTED)
 	else
 		bar.status.Text, bar.timer.Text = "TUTORIAL", `{state.step}/{state.steps}`
 	end

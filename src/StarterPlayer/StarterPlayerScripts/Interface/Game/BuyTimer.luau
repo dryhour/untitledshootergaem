@@ -8,8 +8,7 @@ local BuyCard = require(script.Parent.Parent:WaitForChild("Components"):WaitForC
 local Hud = require(script.Parent.Hud)
 local MatchController = require(script.Parent.Parent.Parent.Controllers.MatchController)
 
-local UNDER = 1.46 -- times the top bar's height: under the clock's diamond, which hangs out of the bar
-local GAP = 6 -- pixels
+local GAP = 6 -- pixels, under the clock, which hangs out of the top bar
 
 local BUYING = "BUY TIME" -- what RoundController says when there is nothing else to say
 
@@ -41,11 +40,9 @@ function BuyTimer.set(text: string?)
 		card.set(nil)
 		return
 	end
-	-- right under the top bar, however high that is on this screen, and in line with it
+	-- right under the top bar's clock, however far down that is on this screen, and in line with it
 	local top = Hud.parts().topBar
-	local screen = Hud.gui().AbsoluteSize
-	local high = screen.X * 0.95 * top.size.X.Scale / top.frame.UIAspectRatioConstraint.AspectRatio -- (the HUD's padding)
-	card.frame.Position = UDim2.new(0.5, top.frame.Position.X.Offset, 0, high * UNDER + GAP)
+	card.frame.Position = UDim2.new(0.5, top.frame.Position.X.Offset, 0, top.foot() + GAP)
 
 	local player = Players.LocalPlayer
 	local canBuy = state ~= nil and state.me ~= nil and player:GetAttribute("Alive") == true

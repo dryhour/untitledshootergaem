@@ -140,7 +140,7 @@ local function update()
 			timer.TextColor3 = if state.lastWinner == mine then UI.Ours else UI.Theirs
 		end
 	elseif state.planted then
-		roundLabel.Text = "PLANTED"
+		roundLabel.Text = "" -- (the banner says it, in the same place)
 		-- the clock is the bomb's time now, never a word
 		local left = BombHud.left or math.max(state.roundEnds - now, 0)
 		timer.Text = UI.clock(left)

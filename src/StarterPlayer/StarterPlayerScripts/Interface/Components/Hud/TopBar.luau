@@ -1,12 +1,19 @@
--- The bar at the top: both teams, the score, what phase the round is in, and the clock in its diamond with the bomb's
--- banner under it. Interface/Game/TopBar fills it in.
+-- The bar at the top: both teams, the score, and the clock alone in its diamond, which hangs out of the bar, with what phase
+-- the round is in (or the bomb's banner) under it. Interface/Game/TopBar fills it in.
 --   bar.setTeam(ours, states): a PlayerIcon for each of `states`
+--   bar.foot(): how far under the top of the bar all that ends, in pixels
 local New = require(script.Parent.Parent.New)
 local Parts = require(script.Parent.Parent.Parts)
 local PlayerIcon = require(script.Parent.PlayerIcon)
 
 local scale = UDim2.fromScale
 local MIDDLE = Vector2.new(0.5, 0.5)
+
+-- The clock, in times the bar's height: its diamond's sides, and how far over the bar the diamond's point is
+local CLOCK, OVER = 1.3, 0.42
+local CORNER = math.sqrt(2) / 2 -- from the middle of a square to its corner, in its sides
+local GROWS = 0.6 -- how much of what everything is made bigger by on a short screen (Parts.boost) the clock is
+local TEAMS = 0.16 -- how far from the middle the teams' icons begin, in the bar's widths
 
 local TopBar = {}
 
@@ -23,6 +30,13 @@ local function score(name: string, x: number): TextLabel
 		Size = scale(1, 0.6),
 		Parts.aspect(),
 	}
+end
+
+-- Moves a score along the bar, wherever Glitch has put it (it gives every label a frame of its own).
+local function place(label: TextLabel, x: number)
+	local around = label.Parent
+	local box = if around and around:GetAttribute("GlitchWrap") then around :: GuiObject else label
+	box.Position = scale(x, 0.5)
 end
 
 local function team(name: string, right: number, alignment: Enum.HorizontalAlignment): Frame
@@ -78,11 +92,11 @@ function TopBar.new()
 		Text = "",
 		FontFace = Parts.Roboto,
 		TextScaled = true,
-		AnchorPoint = Vector2.new(0.5, 0.25),
-		Position = scale(0.5, 0),
-		Size = scale(0.3, 0.4),
+		TextStrokeTransparency = 0.6,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = scale(0.5, 0.5 + CORNER + 0.1), -- under the diamond's point
+		Size = scale(3, 0.29),
 		ZIndex = 2,
-		Parts.padding(0, 0, 0.1, 0),
 		New "UIShadow" { BlurRadius = UDim.new(0, 20), Spread = scale(-0.4, -0.4), Transparency = 0.5 },
 	}
 	local timer: TextLabel = New "TextLabel" {
@@ -94,16 +108,15 @@ function TopBar.new()
 		Position = scale(0.5, 0.5),
 		Size = scale(2, 1),
 		ZIndex = 3,
-		Parts.scale(0.68),
+		Parts.scale(0.54),
 		New "UIShadow" { BlurRadius = UDim.new(0, 20), Mode = Enum.ApplyShadowMode.Text, Spread = scale(-0.3, -0.3), ZIndex = 0 },
-		Parts.padding(0.1, 0.1, 0.2, 0),
 	}
 	local planted: Frame = New "Frame" {
 		Name = "BombBanner",
 		AnchorPoint = MIDDLE,
 		BackgroundTransparency = 1,
-		Position = scale(0.5, 1),
-		Size = scale(3, 0.5),
+		Position = scale(0.5, 0.5 + CORNER + 0.27), -- (where the phase is said)
+		Size = scale(3, 0.4),
 		Visible = false,
 		New "TextLabel" {
 			Name = "BombBannerText",
@@ -123,6 +136,16 @@ function TopBar.new()
 	glow.Parent = planted
 	local aspect = Parts.aspect(15)
 	local edges = Parts.fade(0, 0.4809, 0.3292, 1, 0.4973, 1, 0.6981, 0.9563, 1, 0.4481)
+	local clock: Frame = New "Frame" {
+		Name = "Clock",
+		AnchorPoint = MIDDLE,
+		BackgroundTransparency = 1,
+		clockBox(),
+		timer,
+		Parts.aspect(),
+		status,
+		planted,
+	}
 	local frame: Frame = New "Frame" {
 		Name = "TopBar",
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -135,19 +158,8 @@ function TopBar.new()
 		Parts.trim({
 			Parts.innerShadow(20, 0.7, New "UIGradient" { Transparency = Parts.fade(0, 0, 0.2964, 1, 0.4973, 1, 0.6967, 1, 1, 0) }),
 		}),
-		New "Frame" {
-			Name = "Clock",
-			AnchorPoint = MIDDLE,
-			BackgroundTransparency = 1,
-			Position = scale(0.5, 0.5),
-			Size = scale(1, 1.15),
-			clockBox(),
-			timer,
-			Parts.aspect(),
-			planted,
-		},
+		clock,
 		aspect,
-		status,
 		ourScore,
 		theirScore,
 		left,
@@ -188,6 +200,28 @@ function TopBar.new()
 	end
 	local bar = { size = frame.Size } -- when it is open
 
+	-- On a short screen the clock is bigger beside the bar: it hangs further out of it, and the score makes room.
+	local grown = 1
+	local function placeClock()
+		local ratio = aspect.AspectRatio
+		local most = (TEAMS * ratio - 0.48) / (CLOCK * CORNER) -- (0.48: half of a score, and a gap)
+		grown = math.clamp(1 + (Parts.boost() - 1) * GROWS, 1, math.max(most, 1))
+		local half = CLOCK * grown * CORNER
+		clock.Size = scale(1, CLOCK * grown)
+		clock.Position = scale(0.5, half - OVER)
+		local aside = math.max(0.1, (half + 0.48) / ratio)
+		place(ourScore, 0.5 - aside)
+		place(theirScore, 0.5 + aside)
+	end
+	placeClock()
+
+	-- (By the size it has once it is open.)
+	function bar.foot(): number
+		local screen = frame.Parent :: ScreenGui
+		local high = screen.AbsoluteSize.X * 0.95 * bar.size.X.Scale / aspect.AspectRatio -- (the HUD's padding)
+		return high * (CLOCK * grown * (CORNER * 2 + 0.1) - OVER)
+	end
+
 	-- No wider than `width` pixels: a shorter bar, a little taller for its width.
 	function bar.fit(width: number)
 		local screen = frame.Parent :: ScreenGui
@@ -199,6 +233,7 @@ function TopBar.new()
 		if open then
 			frame.Size = bar.size
 		end
+		placeClock()
 	end
 
 	local made = {
