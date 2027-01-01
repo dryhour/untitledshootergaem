@@ -52,6 +52,7 @@ local Base: { [string]: any } = {
 	RackByHand = false, -- its bolt or lever is worked by hand as it is drawn, and after loading it from empty (RackPose, ReloadPose);
 		-- only rifles do. The others just come up into the hands, and shut by themselves.
 	OneHanded = false, -- held in the right hand alone: the left one only comes up to load it
+	AimBothHands = false, -- and, with this, to close round the right one while aiming
 	Range = 600,
 	Penetration = 2.5, -- studs of wall a bullet goes through straight on; less at an angle (see Ballistics)
 	Tracers = true,
@@ -173,8 +174,7 @@ local Categories: { [string]: any } = {
 			LeftElbowPole = Vector3.new(-0.5, -1, 0),
 			Scale = 1.15,
 		},
-		OneHanded = true, -- there is nothing on them for the left hand to hold
-		BodyHold = { RightHand = Vector3.new(0.3, 0.35, -2.05), Stance = 0 }, -- that arm out, nearly straight
+		BodyHold = { RightHand = Vector3.new(0.08, 0.35, -1.5), Stance = 0 }, -- both arms out
 	},
 	["Assault Rifles"] = {
 		RackByHand = true,
@@ -315,8 +315,10 @@ local Overrides: { [string]: any } = {
 		Damage = { Head = 78, Body = 26, Legs = 22 },
 		Falloff = falloff(20),
 	},
-	["Makarova"] = { OneHanded = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } }, -- small and light
-	["Wolfram PP7"] = { OneHanded = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
+	-- the three small and light pistols: in one hand, and in both to aim
+	["Makarova"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
+	["Wolfram PP7"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
+	["XRK Blox-Kite"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -2.05) } },
 	-- a small grenade launcher: fires a grenade that goes off on what it hits (Shared/LauncherRound), not a bullet
 	["Kastet (One Hand)"] = {
 		Launcher = {

@@ -375,6 +375,8 @@ local function armJoints(rig: Rig, hold: Hold, gun: CFrame, left: CFrame): { [st
 	return joints
 end
 
+local BOTH_HANDS = Vector3.new(0.08, 0.35, -1.5) -- BodyHold's RightHand while aiming one that only then is in both (AimBothHands)
+
 -- Works out how to hold `tool`. All of it is relative to the upper torso, so it stays
 -- the same however the body tilts and only has to be done once per gun.
 local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
@@ -395,6 +397,8 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 	local stock = body.Size.Z / 2 - right.Position.Z -- how far the gun goes on behind the hand
 	at = Vector3.new(at.X, at.Y, math.min(at.Z, math.max(hold.Stock - stock, -MAX_AHEAD)))
 	local gun = aim * CFrame.new(at * scale) * CFrame.new(-right.Position)
+	local aimAt = if cfg.OneHanded and cfg.AimBothHands then BOTH_HANDS else at
+	local aimGun = CFrame.new(Vector3.new(aimAt.X * AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale) * aim * CFrame.new(aimAt * scale) * CFrame.new(-right.Position)
 
 	-- the left hand slides back along the gun until the arm can reach
 	local shoulderL = rig.joints.LeftShoulder.c0.Position
@@ -402,7 +406,7 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 	local grip = left.CFrame
 	for slide = 0, 1, 0.05 do
 		grip = left.CFrame.Rotation + left.Position:Lerp(right.Position, slide)
-		local handL = gun * grip * CFrame.new(-rig.gripL)
+		local handL = (if aimAt == at then gun else aimGun) * grip * CFrame.new(-rig.gripL)
 		if (handL * armL.wristC - shoulderL).Magnitude <= reach then
 			break
 		end
@@ -415,9 +419,11 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		held *= HandPose.place(fitted.RightAt)
 		grip *= HandPose.place(fitted.LeftAt)
 	end
+	local aimGrip = grip
 	if cfg.OneHanded then -- beside the body, where it comes from to load it
 		local down = (armL.upperLength + armL.lowerLength) * 0.9
 		grip = gun:Inverse() * CFrame.new(shoulderL + Vector3.new(-0.15, -down, -0.15)) * CFrame.new(rig.gripL)
+		aimGrip = if cfg.AimBothHands then aimGrip else grip
 	end
 
 	local mag = tool:FindFirstChild("Mag") :: BasePart?
@@ -447,21 +453,22 @@ local function holdGun(rig: Rig, tool: Instance): (Hold?, number)
 		result.rackNear = bringIn(rig, result, result.rackTurn.Rotation, { result.rack.grab, result.rack.back })
 	end
 	result.joints = armJoints(rig, result, gun, grip)
-	local shift = Vector3.new(-at.X * -AIM_SHIFT.X, AIM_SHIFT.Y, AIM_SHIFT.Z) * scale
-	result.aimJoints = armJoints(rig, result, CFrame.new(shift) * gun, grip)
+	result.aimJoints = armJoints(rig, result, aimGun, aimGrip)
 	return result, stance
 end
 
--- The arm joints holding the gun, with it brought up to the eye as far as the player is aiming.
-local function steady(rig: Rig, hold: Hold): { [string]: CFrame }
+-- The arm joints holding the gun (or `from`, those of loading it), with it brought up to the eye as far as the player is
+-- aiming.
+local function steady(rig: Rig, hold: Hold, from: { [string]: CFrame }?): { [string]: CFrame }
 	local up = hold.aimJoints
 	local alpha = rig.aimAlpha
+	local joints = from or hold.joints
 	if not up or alpha <= 0 then
-		return hold.joints
+		return joints
 	end
 	alpha = alpha * alpha * (3 - 2 * alpha)
 	local blended: { [string]: CFrame } = {}
-	for name, joint in hold.joints do
+	for name, joint in joints do
 		blended[name] = joint:Lerp(up[name], alpha)
 	end
 	return blended
@@ -476,7 +483,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 	local fingers: HandPose.Pose? = nil
 	local cfg = hold.cfg
 	if grip and cfg.OneHanded then
-		grip = HandPose.Poses.Relaxed -- (not the way it would be on the gun)
+		grip = HandPose.roll(HandPose.Poses.Relaxed, grip, if cfg.AimBothHands then rig.aimAlpha else 0) -- (not the way it would be on the gun)
 		fingers = grip
 	end
 	local now = os.clock()
@@ -525,7 +532,7 @@ local function holdJoints(rig: Rig, hold: Hold, dt: number): { [string]: CFrame 
 		return steady(rig, hold)
 	end
 	-- the gun turns about the right hand, and comes in as far as the left one needs
-	return armJoints(rig, hold, turnedGun(hold, CFrame.identity:Lerp(turned, tilt)) + near * tilt, left)
+	return steady(rig, hold, armJoints(rig, hold, turnedGun(hold, CFrame.identity:Lerp(turned, tilt)) + near * tilt, left))
 end
 
 -- The right arm's joints with the knife where the swing has it (at rest: held ready), and how far that turns the body
@@ -1158,7 +1165,8 @@ local function pose(character: Model, rig: Rig, pitch: number, dt: number)
 			if hold then
 				local on = raised
 				if leftFree and string.sub(name, 1, 1) == "L" then
-					on *= rig.lone * rig.lone * (3 - 2 * rig.lone) -- it swings as they walk
+					local held = math.max(rig.lone, if (rig.hold :: Hold).cfg.AimBothHands then rig.aimAlpha else 0)
+					on *= held * held * (3 - 2 * held) -- it swings as they walk
 				end
 				base = if on == 1 then hold[name] else base:Lerp(hold[name], on)
 			end

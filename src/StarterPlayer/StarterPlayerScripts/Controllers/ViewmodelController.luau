@@ -336,6 +336,7 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		loose = 0, -- how far the arms go along with a gun that is looked over, 0 to 1 (loosen)
 		followed = nil :: any, -- and how (InspectPose.Arms)
 		lone = cfg ~= nil and cfg.OneHanded == true, -- held in the right hand alone
+		support = nil :: any, -- of such a one, where the left hand closes round the right one to aim, and its fingers (AimBothHands)
 		seen = if cfg then cfg.HipOffset * body.PivotOffset:Inverse() else nil, -- its body, held at the hip (camera space)
 		right = nil, -- while working a lever: the right hand's
 		reloadAnim = nil,
@@ -415,6 +416,9 @@ function ViewmodelController.build(_self, tool: Tool, character: Model?, armsCon
 		end
 		if left and cfg and cfg.OneHanded then -- it hangs down by our side, and only comes up to load it
 			local seen = cfg.HipOffset * body.PivotOffset:Inverse()
+			if cfg.AimBothHands then
+				viewmodel.support = { at = leftGrip.CFrame, fingers = grips and grips.Left or HandPose.Poses.Relaxed }
+			end
 			leftGrip.CFrame = left.Rotation + seen:Inverse() * HANGS
 			if grips then
 				grips = table.clone(grips)
@@ -536,6 +540,13 @@ end
 local STILL = 1e-4 -- studs (and as far for the ways it points): less than can be seen
 local LOWERED = CFrame.new(0.15, -1.9, 0.3) * CFrame.Angles(math.rad(-35), 0, 0) -- where what is held goes, put down
 
+-- How far the left hand has come up round the right one, with a gun held in that alone: 0 at the hip, 1 aiming.
+local function supported(viewmodel): number
+	local up = if viewmodel.support then math.clamp(viewmodel.aim or 0, 0, 1) else 0
+	return up * up * (3 - 2 * up)
+end
+local ROUND = Vector3.new(-0.12, -0.05, 0) -- and how far to the left of the straight way there it goes, halfway (camera space)
+
 -- Bends the fingers of the new hands: on the gun, or doing whatever they are busy with. Returns whether they are still:
 -- they stay like this until something else changes.
 local function poseFingers(viewmodel): boolean
@@ -561,6 +572,7 @@ local function poseFingers(viewmodel): boolean
 		still = viewmodel.offTrigger == wanted and since >= PULL_TIME + PULL_BACK
 	end
 	local open = math.max(viewmodel.letGo, ViewmodelController.leftAway)
+	local both = supported(viewmodel)
 	local bent = viewmodel.bent
 	if
 		bent.grips == grips
@@ -570,11 +582,13 @@ local function poseFingers(viewmodel): boolean
 		and bent.pulled == pulled
 		and bent.thumb == viewmodel.thumb
 		and bent.open == open
+		and bent.both == both
 	then
 		return still
 	end
 	bent.grips, bent.right, bent.left = grips, right, viewmodel.fingers.Left
 	bent.offTrigger, bent.pulled, bent.thumb, bent.open = viewmodel.offTrigger, pulled, viewmodel.thumb, open
+	bent.both = both
 	if not right then
 		right = grips.Right
 		if onTrigger then
@@ -592,6 +606,9 @@ local function poseFingers(viewmodel): boolean
 	PlayerBody.fingers(viewmodel.skin, "Right", right)
 	if grips.Left then
 		local left = viewmodel.fingers.Left or grips.Left
+		if both > 0 then
+			left = HandPose.roll(left, viewmodel.support.fingers, both)
+		end
 		PlayerBody.fingers(viewmodel.skin, "Left", HandPose.roll(left, HandPose.Poses.Relaxed, open, true))
 	end
 	return still
@@ -637,6 +654,7 @@ local function isStill(viewmodel, seen: CFrame, view: CFrame, side: CFrame): boo
 		and posed.turned == viewmodel.turned
 		and posed.letGo == math.max(viewmodel.letGo, ViewmodelController.leftAway)
 		and posed.loose == viewmodel.loose
+		and posed.both == supported(viewmodel)
 		and posed.noReticle == viewmodel.noReticle
 		-- the fingers
 		and posed.grips == viewmodel.grips
@@ -703,9 +721,13 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	end
 	screenCamera.CFrame = view
 	screenCamera.FieldOfView = CameraController:viewmodelFov()
+	local both = supported(viewmodel)
 	for _, arm in viewmodel.arms do
 		local pose = if arm.side == "Left" then viewmodel.left else viewmodel.right
 		local target = if pose then body * pose else arm.grip.WorldCFrame
+		if both > 0 and arm.side == "Left" then
+			target = target:Lerp(body * viewmodel.support.at, both) + view:VectorToWorldSpace(ROUND * math.sin(math.pi * both))
+		end
 		local letGo = if viewmodel.loneLeft then 0 else math.max(viewmodel.letGo, ViewmodelController.leftAway)
 		local loose, arms = viewmodel.loose, viewmodel.followed
 		if loose > 0 and arm.side == "Left" and viewmodel.seen then
@@ -745,7 +767,7 @@ function ViewmodelController.pivotTo(_self, viewmodel, cframe: CFrame)
 	posed.left, posed.right, posed.magPose = viewmodel.left, viewmodel.right, viewmodel.magPose
 	posed.slide, posed.pulled, posed.turned = viewmodel.slide, viewmodel.pulled, viewmodel.turned
 	posed.letGo, posed.noReticle = math.max(viewmodel.letGo, ViewmodelController.leftAway), viewmodel.noReticle
-	posed.loose = viewmodel.loose
+	posed.loose, posed.both = viewmodel.loose, both
 	posed.grips, posed.rightFingers, posed.leftFingers = viewmodel.grips, viewmodel.fingers.Right, viewmodel.fingers.Left
 	posed.thumb, posed.shotAt, posed.idle, posed.racking = viewmodel.thumb, viewmodel.shotAt, viewmodel.idle, viewmodel.racking
 	posed.fov, posed.worldFov, posed.size = CameraController:viewmodelFov(), camera.FieldOfView, screen.AbsoluteSize
