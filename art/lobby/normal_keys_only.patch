@@ -1,0 +1,127 @@
+Lucky keys can't be bought, only normal ones (2026-12-31). In the lobby place already; the keys themselves are only in Studio,
+so this is for a copy that has them but not this. Where each script is: CrateConfig in ReplicatedStorage.Shared, CrateService in ServerScriptService.Services, OpenPanel in Interface.Components.Crates, OddsPanel in Interface.Components.Crates, Crates in Interface.Lobby.
+Apply with: patch -p0 < normal_keys_only.patch
+
+--- CrateConfig.luau
++++ CrateConfig.luau
+@@ -28,8 +28,8 @@
+ export type Shown = { Name: string, Weapon: string, Model: string, Wrap: Skins.Wrap, Rarity: Rarities.Rarity, Info: string, Condition: Skins.Condition? }
+ 
+ -- Luck: with it, the player picks which of the crate's Guns the skin is for, and each rarity's chance is multiplied by this;
+--- what is left over goes to the Common ones. Model: its name in ReplicatedStorage.Keys, in the menu place (KeyView).
+-export type Key = { Id: string, Name: string, Description: string, Points: number, Color: Color3, Model: string, Luck: { [string]: number }? }
++-- what is left over goes to the Common ones. Unsold: it can't be bought, only used by those who have one. Model: its name in ReplicatedStorage.Keys, in the menu place (KeyView).
++export type Key = { Id: string, Name: string, Description: string, Points: number, Color: Color3, Model: string, Luck: { [string]: number }?, Unsold: boolean? }
+ 
+ local function wrap(id: number, chance: number): Drop
+ 	return { Id = id, Chance = chance }
+@@ -70,6 +70,7 @@
+ 		Name = "LUCKY KEY",
+ 		Description = "Opens any case. You pick the weapon, and rare skins are more likely.",
+ 		Points = 1500,
++		Unsold = true, -- take this line out to sell it
+ 		Color = Color3.fromRGB(255, 196, 80),
+ 		Model = "LuckyKey",
+ 		Luck = { Rare = 1.25, Epic = 2, Legendary = 3, Mythic = 3 },
+--- CrateService.luau
++++ CrateService.luau
+@@ -104,6 +104,8 @@
+ 	local keys = DataService:keys(player)
+ 	if not key or not amount or not keys then
+ 		return false, "TRY AGAIN IN A MOMENT"
++	elseif key.Unsold then
++		return false, `{key.Name}S AREN'T FOR SALE`
+ 	elseif not Policies.randomItems(player) then
+ 		return false, "KEYS AREN'T AVAILABLE IN YOUR REGION"
+ 	end
+--- OpenPanel.luau
++++ OpenPanel.luau
+@@ -217,7 +217,7 @@
+ 			if not weapon or not table.find(picked.Guns, weapon) then
+ 				weapon = picked.Guns[1]
+ 			end
+-			local most = math.min(owned[picked.Id] or 1, Config.MostAtOnce)
++			local most = math.min(owned[picked.Id] or 1, Config.MostAtOnce, if key.Unsold then held[key.Id] or 1 else math.huge)
+ 			amount = math.clamp(amount, 1, most)
+ 			many.Text = `×{amount}`
+ 			less.label.TextTransparency, more.label.TextTransparency = if amount > 1 then 0 else 0.7, if amount < most then 0 else 0.7
+@@ -284,6 +284,9 @@
+ 	end
+ 
+ 	function arrange()
++		if key.Unsold and (held[key.Id] or 0) < 1 then -- that was the last one they had
++			key, chose = Config.Keys[1], false
++		end
+ 		frame.Size = offset(width, height)
+ 		local left, high = if small then 190 else 400, if small then 58 else 120
+ 		list.Size = offset(left, height)
+@@ -325,9 +328,17 @@
+ 		local tall, gap = if small then 44 else 96, if small then 6 else 14
+ 		local across = math.min(if small then 180 else 330, (wide - gap) / 2)
+ 		y -= tall + (if small then 4 else 14)
+-		for i, what in Config.Keys do
++		local shown = {} -- one that isn't sold only while they have it
++		for _, what in Config.Keys do
++			local there = not what.Unsold or (held[what.Id] or 0) > 0
++			keyCards[what.Id].place.Visible = there
++			if there then
++				table.insert(shown, what)
++			end
++		end
++		for i, what in shown do
+ 			local card = keyCards[what.Id]
+-			card.place.Position = offset((wide - across * #Config.Keys - gap * (#Config.Keys - 1)) / 2 + (i - 1) * (across + gap), y)
++			card.place.Position = offset((wide - across * #shown - gap * (#shown - 1)) / 2 + (i - 1) * (across + gap), y)
+ 			card.place.Size = offset(across, tall)
+ 			card.name.Position, card.name.Size = offset(if small then 8 else 16, tall * 0.2), UDim2.new(0.6, 0, 0, tall * 0.34)
+ 			card.count.Position, card.count.Size = offset(if small then 8 else 16, tall * 0.56), UDim2.new(0.6, 0, 0, tall * 0.24)
+--- OddsPanel.luau
++++ OddsPanel.luau
+@@ -1,7 +1,7 @@
+ -- What is inside a case: the case itself, the button that buys one, and every wrap that can come out of it with its
+ -- chance, by rarity: with a plain key, or with the lucky one.
+---   OddsPanel.new(buy) -> { frame, fit(width, height, small), show(crate or nil), state(owned, points, allowed), refuse() }
+---   buy(crate) is run by the button.
++--   OddsPanel.new(buy) -> { frame, fit(width, height, small), show(crate or nil), state(owned, points, allowed, keys), refuse() }
++--   buy(crate) is run by the button. `keys`: how many they have of each, by id.
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local TweenService = game:GetService("TweenService")
+ 
+@@ -164,9 +164,10 @@
+ 		heading.Position, heading.Size = offset(0, if small then 5 else 14), offset(0, if small then 17 else 30);
+ 		(heading :: any).Words.TextSize = if small then 13 else 20
+ 		local wider = if small then 118 else 230
++		local taken = if switch.frame.Visible then wider + (if small then 6 else 14) else 0
+ 		switch.frame.Position, switch.frame.Size = offset(wide - wider, if small then 3 else 12), offset(wider, if small then 21 else 36)
+ 		switch.label.TextSize = if small then 9 else 13
+-		chance.Position, chance.Size, chance.TextSize = offset(wide * 0.3, if small then 5 else 14), offset(wide * 0.7 - wider - (if small then 6 else 14), if small then 17 else 32), if small then 9 else 13
++		chance.Position, chance.Size, chance.TextSize = offset(wide * 0.3, if small then 5 else 14), offset(wide * 0.7 - taken, if small then 17 else 32), if small then 9 else 13
+ 		local gap, between, head = if small then 6 else 12, if small then 12 else 22, if small then 19 else 34
+ 		local notes = if small then 62 else 74
+ 		local each = if small then 78 else math.clamp(math.floor((height - top - notes) / math.max(#rows, 1)) - head - 10, 130, 190)
+@@ -214,8 +215,13 @@
+ 		arrange()
+ 	end
+ 
+-	function self.state(newOwned: number, newPoints: number, newAllowed: boolean)
++	function self.state(newOwned: number, newPoints: number, newAllowed: boolean, keys: { [string]: number })
+ 		owned, points, allowed = newOwned, newPoints, newAllowed
++		local shown = not LUCKY.Unsold or (keys[LUCKY.Id] or 0) > 0 -- its chances, only for those who can use one
++		if switch.frame.Visible ~= shown then
++			switch.frame.Visible = shown
++			arrange()
++		end
+ 		draw()
+ 	end
+ 
+--- Crates.luau
++++ Crates.luau
+@@ -261,7 +261,7 @@
+ 	for _, crate in Config.List do
+ 		cards[crate.Id].count(owned[crate.Id] or 0)
+ 	end
+-	inside.state(crateOpen and owned[crateOpen.Id] or 0, points, allowed)
++	inside.state(crateOpen and owned[crateOpen.Id] or 0, points, allowed, keys)
+ 	opener.count(owned)
+ 	opener.keys(keys, allowed)
+ end
