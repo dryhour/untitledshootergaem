@@ -315,10 +315,9 @@ local Overrides: { [string]: any } = {
 		Damage = { Head = 78, Body = 26, Legs = 22 },
 		Falloff = falloff(20),
 	},
-	-- the three small and light pistols: in one hand, and in both to aim
+	-- the two small and light pistols: in one hand, and in both to aim
 	["Makarova"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
 	["Wolfram PP7"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -1.5) } },
-	["XRK Blox-Kite"] = { OneHanded = true, AimBothHands = true, BodyHold = { RightHand = Vector3.new(0.3, 0.35, -2.05) } },
 	-- a small grenade launcher: fires a grenade that goes off on what it hits (Shared/LauncherRound), not a bullet
 	["Kastet (One Hand)"] = {
 		Launcher = {
