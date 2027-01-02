@@ -1,0 +1,160 @@
+The game place's part of rivals_locker.patch (2027-01-02): four guns on every operator instead of three, and only those that are
+unlocked can be bought; bots keep the guns that go with their operator. In Studio already.
+These are as rivals_locker.patch has them, in both places: Armory, Agents, Skins, WeaponModels and CrateConfig in
+ReplicatedStorage.Shared, and everything of it in Interface.Components and Interface.Lobby.
+Where each script is:
+  ServerScriptService.Services.MatchService
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Shop.GunCard
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Shop.Window
+  StarterPlayer.StarterPlayerScripts.Interface.Game.AgentSelect
+  StarterPlayer.StarterPlayerScripts.Interface.Game.Shop
+Apply with: patch -p0 < rivals_locker_game.patch
+
+--- MatchService.luau
++++ MatchService.luau
+@@ -1514,7 +1514,7 @@
+ 		changeAgents()
+ 	end
+ 	for who, member in members do -- what was bought last round can't be sold any more
+-		if not member.guns[2] and not member.guns[3] then
++		if not member.guns[2] and not member.guns[3] and not member.guns[4] then
+ 			arm(who, member)
+ 		end
+ 		for _, gun in member.guns do
+--- GunCard.luau
++++ GunCard.luau
+@@ -4,6 +4,7 @@
+ local Parts = require(script.Parent.Parent.Parts)
+ local ModelView = require(script.Parent.Parent.ModelView)
+ local Card = require(script.Parent.Card)
++local Weapons = require(script.Parent.Parent:WaitForChild("Crates"):WaitForChild("Weapons"))
+ 
+ local GunCard = {}
+ 
+@@ -64,7 +65,7 @@
+ 	local card = Card.new(button, stroke, price) :: any
+ 	function card.set(kind: string, name: string, model: Instance?)
+ 		category.Text = string.upper(kind)
+-		gunName.Text = name
++		gunName.Text = Weapons.short(name) -- (without its maker: there are four of these side by side)
+ 		view.set(model, name)
+ 	end
+ 	return card
+--- Window.luau
++++ Window.luau
+@@ -1,7 +1,8 @@
+--- The shop itself: the header with its timer, your team, three columns of guns, a row for the gadget and abilities,
++-- The shop itself: the header with its timer, your team, a column for each gun, a row for the gadget and abilities,
+ -- and the armor beside it. It only has the places for the cards; Interface/Game/Shop puts them in.
+ --   window.gui is the screen, and window.shade the one behind it that darkens the game.
+---   window.team, window.columns[1..3], window.items and window.armor are what the cards go in.
++--   window.team, window.columns[1..4], window.items and window.armor are what the cards go in.
++--   window.across(count): how many of the columns are to share the width.
+ local GuiService = game:GetService("GuiService")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local RunService = game:GetService("RunService")
+@@ -54,13 +55,18 @@
+ 		Size = scale(0.33, 1),
+ 		New "UIListLayout" { Padding = UDim.new(0.04, 0), SortOrder = Enum.SortOrder.LayoutOrder },
+ 	})
++end
++
++-- How big each of that many cards in a row is.
++local function share(count: number): UDim2
++	return UDim2.new(0.99 / count, -10, 1, 0)
+ end
+ 
+ -- Cards side by side, three to a row.
+ local function row(): UIGridLayout
+ 	return New "UIGridLayout" {
+ 		CellPadding = UDim2.fromOffset(10, 0),
+-		CellSize = UDim2.new(0.33, -10, 1, 0),
++		CellSize = share(3),
+ 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+ 		SortOrder = Enum.SortOrder.LayoutOrder,
+ 	}
+@@ -164,7 +170,8 @@
+ 			SortOrder = Enum.SortOrder.LayoutOrder,
+ 		},
+ 	})
+-	local columns = { column(1), column(2), column(3) }
++	local columns = { column(1), column(2), column(3), column(4) }
++	local shelf = row()
+ 	local items = holder("Gadgets", { LayoutOrder = 2, Size = scale(1, 0.251), row() })
+ 	local armor = holder("Armor", {
+ 		Position = UDim2.new(1, 20, 0, 0),
+@@ -256,7 +263,7 @@
+ 						VerticalAlignment = Enum.VerticalAlignment.Center,
+ 						SortOrder = Enum.SortOrder.LayoutOrder,
+ 					},
+-					holder("Weapons", { LayoutOrder = 1, Size = scale(1, 0.602), row(), columns[1], columns[2], columns[3] }),
++					holder("Weapons", { LayoutOrder = 1, Size = scale(1, 0.602), shelf, columns[1], columns[2], columns[3], columns[4] }),
+ 					items,
+ 				}),
+ 				armor,
+@@ -389,6 +396,9 @@
+ 		switch = switch,
+ 		team = team,
+ 		columns = columns,
++		across = function(count: number)
++			shelf.CellSize = share(math.max(count, 3))
++		end,
+ 		items = items,
+ 		armor = armor,
+ 	}
+--- AgentSelect.luau
++++ AgentSelect.luau
+@@ -472,11 +472,11 @@
+ 	end
+ 	-- With `model` (a gun), a picture of it on the left; with `item` (a gadget or ability), its icon.
+ 	local function row(order: number, left: string, middle: string, right: string, rightColor: Color3, model: Instance?, item: string?)
+-		local frame = box(kitList, 0.6, { LayoutOrder = order, Size = UDim2.new(1, 0, 0, if model then 52 else 44) })
++		local frame = box(kitList, 0.6, { LayoutOrder = order, Size = UDim2.new(1, 0, 0, 44) })
+ 		local x = 10
+ 		if model then
+-			UI.viewport(frame, model, 88 / 44, { Position = UDim2.fromOffset(6, 4), Size = UDim2.fromOffset(88, 44) })
+-			x = 102
++			UI.viewport(frame, model, 88 / 44, { Position = UDim2.fromOffset(6, 3), Size = UDim2.fromOffset(76, 38) })
++			x = 90
+ 		elseif item then
+ 			local icon = ItemIcon.new(UDim2.fromScale(0.5, 0.5), 1, 0, 0.8)
+ 			icon.set(item, middle)
+@@ -490,7 +490,7 @@
+ 			}
+ 			x = 50
+ 		end
+-		local top = if model then 7 else 5
++		local top = 5
+ 		text(frame, left, if small then 12 else 10, { Position = UDim2.fromOffset(x, top), TextColor3 = Parts.Muted, Size = UDim2.new(1, -x, 0, 13) })
+ 		text(frame, middle, if model then 14 else 15, {
+ 			Position = UDim2.fromOffset(x, top + 15),
+@@ -806,9 +806,9 @@
+ 	put(lockButton, left, under2, if two and not small then width - 98 else width, lockHeight)
+ 	put(spare, left + width - (if small then -6 else 90), under2, if small then 70 else 90, lockHeight)
+ 
+-	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 416) else 1
++	kitScale.Scale = if small then math.min(0.85, (screen.Y - 8 - teamHeight - teamUp * 2) / 440) else math.min(1, (screen.Y - 120) / 510)
+ 	kit.Position = if small then UDim2.new(1, -12, 0, 8) else UDim2.new(1, -40, 0, 110)
+-	kit.Size = UDim2.fromOffset(360, if small then 416 else 486)
++	kit.Size = UDim2.fromOffset(360, if small then 440 else 510)
+ 	kitHeading.Visible = not small
+ 	nameLabel.TextSize = if small then 24 else 30
+ 	nameLabel.Position = UDim2.fromOffset(16, if small then 4 else 12)
+--- Shop.luau
++++ Shop.luau
+@@ -227,6 +227,7 @@
+ local function fillGoods(me: any)
+ 	local agent = me.agent and Agents.All[me.agent]
+ 	local carried = if agent then Armory.carried(player) else {}
++	window.across(#carried)
+ 	for index in guns do
+ 		local entry = carried[index]
+ 		window.columns[index].Visible = entry ~= nil
+@@ -278,6 +279,7 @@
+ end
+ 
+ local function fillArmory()
++	window.across(#DeathmatchConfig.Armory)
+ 	for index, slot in guns do
+ 		local entry = DeathmatchConfig.Armory[index]
+ 		window.columns[index].Visible = entry ~= nil

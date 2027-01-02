@@ -1,0 +1,2444 @@
+Guns are unlocked with weapon keys, and the locker is laid out like Rivals' (2027-01-02). In the lobby place already; most of these
+scripts are only in Studio, so this is for a copy that doesn't have it.
+  - Everyone starts with the M1911, M1014, SCAR H and AWPer on every operator (Armory.Defaults). The other 38 guns take weapon keys
+    (Armory: 1, 2 or 3 each), which playing any match pays (MenuConfig.WeaponKeys, XPService). They can't be bought.
+  - GunPage is the locker's first page now, and SkinPage has the same shape; Crew is their row of operators. SkinList and GunPicker
+    aren't used any more. A gun or a skin can be put on all operators at once.
+  - Cases: pick how many (Stepper), up to CrateConfig.MostBought; holding BUY goes on buying (Holding).
+  - Every gun and knife has skins and is in the cases (Skins.Weapons 16 to 42, WeaponModels).
+The pictures of the chain, the padlock and the key are from art/keys.
+Where each script is:
+  ReplicatedStorage.Shared.Agents
+  ReplicatedStorage.Shared.Armory
+  ReplicatedStorage.Shared.CrateConfig
+  ReplicatedStorage.Shared.MenuConfig
+  ReplicatedStorage.Shared.Skins
+  ReplicatedStorage.Shared.WeaponModels
+  ServerScriptService.Services.ArmoryService
+  ServerScriptService.Services.CrateService
+  ServerScriptService.Services.XPService
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.CrateCard
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.Crew
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.GunPage
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.Holding
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.OddsPanel
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.SkinFilters
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.SkinPage
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.Stepper
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.AgentPanel
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Menu.Pictures
+  StarterPlayer.StarterPlayerScripts.Interface.Lobby.Crates
+Apply with: patch -p0 < rivals_locker.patch
+
+--- Agents.luau
++++ Agents.luau
+@@ -6,8 +6,8 @@
+ --   Character = their model in Assets.Characters, for what they wear (AgentLooks)
+ --   Lean = degrees their own view leans over to the side they swing to on the Grapple (CameraController), if it does
+ --   Guns = three models in Assets.Models.Guns, in the order the shop sells them. The first is free every round,
+---     with iron sights; the others cost Price credits. Kind is what the shop calls it. These are what an agent has to begin with:
+---     players put others on them in the menu (Armory)
++--     with iron sights; the others cost Price credits. Kind is what the shop calls it. Only bots have these: players
++--     all start with the same guns, and put others on their agents in the menu (Armory)
+ --   Passive = what they can do without buying anything (Shared/Passives), if there is something
+ --   Gadget = what goes in inventory slot 4. Ability (Q) and Expensive (E) are used with those keys.
+ --     Item says what each one is (AbilityService does them). Buying one gives one use. Taken: it can't be bought.
+--- Armory.luau
++++ Armory.luau
+@@ -1,9 +1,10 @@
+--- The guns players can unlock in the main menu, with keys, and put on any operator (the menu's ArmoryService and its locker), and
+--- which guns an operator has in the end. Each operator has three places for them: a pistol, which is free every round, and two
+--- main weapons. Until somebody puts something else there, an operator has the guns Agents gives them, which nobody has to
+--- unlock; a gun that is unlocked can go on every operator.
++-- The guns players can unlock in the main menu, with weapon keys, and put on any operator (the menu's ArmoryService and its locker),
++-- and which guns an operator has in the end. Each operator has four places for them: a pistol, which is free every round, and three
++-- main weapons. Until somebody puts something else there, every operator has the same four guns (Defaults), which nobody has to
++-- unlock; a gun that is unlocked can go on every operator. Bots, and agents nobody can pick (Hidden), have the guns Agents gives them.
+ --   Kind is what the shop calls a gun, and Price what it costs in a match, in credits. Pistols have none: theirs is the free place.
+---   Keys = how many keys (the plain one, CrateConfig's) unlock it, if not what its price says (see below)
++--   Keys = how many weapon keys unlock it, if not what its price says (see below). Playing matches earns them (the menu's XPService
++--     and MenuConfig.WeaponKeys), and nothing else: they aren't the keys that open cases.
+ -- What somebody has chosen is in their Arms attribute, set by the server only: the menu's ArmoryService, and SkinService in a match.
+ local HttpService = game:GetService("HttpService")
+ 
+@@ -11,16 +12,17 @@
+ 
+ export type Gun = { Gun: string, Kind: string, Price: number?, Keys: number }
+ export type Entry = { Gun: string, Kind: string, Price: number? } -- as in an agent's Guns
+-export type Arms = { [string]: { [string]: string } } -- by agent, then by place ("1" to "3"): the guns chosen
++export type Arms = { [string]: { [string]: string } } -- by agent, then by place ("1" to "4"): the guns chosen
+ 
+ local PISTOL_KEYS, MAIN_KEYS, SNIPER_KEYS = 1, 2, 3
+ 
+ local Armory = {
+-	Key = "key", -- which of CrateConfig.Keys it takes
+-	Places = { "SIDEARM", "PRIMARY", "PRIMARY 2" },
++	Key = "weapon", -- what weapon keys are called where all keys are counted (DataService.keys). Not one of CrateConfig.Keys, so they can't be bought or open a case
++	Places = { "SIDEARM", "PRIMARY", "PRIMARY 2", "PRIMARY 3" },
++	Defaults = { "Klobb M1911", "M1014", "Forge Tac SCAR H", "AWPer" }, -- one for each place, that everybody has from the start
+ 	Attribute = "Arms",
+ 	Unlocked = "UnlockedGuns", -- in the menu: the guns they have unlocked, with commas between
+-	Carried = "Loadout", -- in a match: the three guns they have as the agent they play, with commas between
++	Carried = "Loadout", -- in a match: the guns they have as the agent they play, with commas between
+ 	Order = {} :: { string }, -- pistols first, then from the cheapest to the dearest
+ 	All = {} :: { [string]: Gun },
+ }
+@@ -80,34 +82,45 @@
+ 	table.insert(Armory.Order, gun.Gun)
+ end
+ 
+--- Whether a gun can go in that place (1 to 3) at all: a pistol in the first, a main weapon in the others.
++-- Whether a gun can go in that place (1 to 4) at all: a pistol in the first, a main weapon in the others.
+ function Armory.fits(place: number, gun: string): boolean
+ 	local info = Armory.All[gun]
+ 	return info ~= nil and Armory.Places[place] ~= nil and (place == 1) == (info.Price == nil)
+ end
+ 
+--- Whether an agent has that gun without anybody unlocking it.
+-function Armory.standard(agent: string, gun: string): boolean
+-	local info = Agents.All[agent]
+-	for _, entry in if info then info.Guns else {} do
+-		if entry.Gun == gun then
+-			return true
+-		end
+-	end
+-	return false
++-- Whether players have that gun without unlocking it.
++function Armory.standard(gun: string): boolean
++	return table.find(Armory.Defaults, gun) ~= nil
+ end
+ 
+--- The three guns of an agent, as in Agents, with those in `chosen` in their places. Two the same can't be.
+-function Armory.pick(agent: string, chosen: { [string]: string }?): { Entry }
+-	local standard = Agents.All[agent].Guns
+-	local guns = table.clone(standard)
++-- The guns an operator has with those in `chosen` in their places, and the defaults in the others. No gun is there twice: where
++-- one of the defaults was chosen for another place, a default that is left over takes its own.
++function Armory.pick(chosen: { [string]: string }?): { Entry }
++	local names: { string } = table.create(#Armory.Places, "")
+ 	for place = 1, #Armory.Places do
+ 		local gun = chosen and chosen[tostring(place)]
+-		if gun and Armory.fits(place, gun) then
+-			guns[place] = Armory.All[gun]
++		if gun and Armory.fits(place, gun) and not table.find(names, gun) then
++			names[place] = gun
+ 		end
+ 	end
+-	return if guns[2] and guns[3] and guns[2].Gun == guns[3].Gun then standard else guns
++	for place, gun in Armory.Defaults do
++		if names[place] == "" and not table.find(names, gun) then
++			names[place] = gun
++		end
++	end
++	local guns: { Entry } = table.create(#names)
++	for place, name in names do
++		if name == "" then
++			for _, gun in Armory.Defaults do
++				if Armory.fits(place, gun) and not table.find(names, gun) then
++					names[place], name = gun, gun
++					break
++				end
++			end
++		end
++		guns[place] = Armory.All[name]
++	end
++	return guns
+ end
+ 
+ -- What somebody (a player; a bot has none of its own) has chosen, by agent.
+@@ -126,9 +139,10 @@
+ 	return arms
+ end
+ 
+--- The three guns an agent has when `who` plays them.
++-- The guns an agent has when `who` plays them. Bots aren't players but tables (Roster).
+ function Armory.guns(agent: string, who: any): { Entry }
+-	return if Agents.All[agent].Hidden then Agents.All[agent].Guns else Armory.pick(agent, Armory.chosen(who)[agent])
++	local info = Agents.All[agent]
++	return if info.Hidden or type(who) == "table" then info.Guns else Armory.pick(Armory.chosen(who)[agent])
+ end
+ 
+ -- The same in a match, for the agent they are playing: what the server says they have (MatchService), which stays as it is once
+@@ -151,7 +165,7 @@
+ 	return guns
+ end
+ 
+--- What of the saved choices is allowed: for each agent, guns that fit, that they have unlocked or the agent has anyway.
++-- What of the saved choices is allowed: for each agent, guns that fit, that they have unlocked or everybody has anyway.
+ -- `exists`: whether there is such a gun, where that can be told.
+ function Armory.clean(saved: any, unlocked: any, exists: ((string) -> boolean)?): Arms
+ 	local has: { [string]: boolean } = {}
+@@ -164,7 +178,7 @@
+ 		local own = {}
+ 		for place = 1, #Armory.Places do
+ 			local gun = type(theirs) == "table" and theirs[tostring(place)]
+-			if type(gun) == "string" and Armory.fits(place, gun) and (has[gun] or Armory.standard(agent, gun)) and (not exists or exists(gun)) then
++			if type(gun) == "string" and Armory.fits(place, gun) and (has[gun] or Armory.standard(gun)) and (not exists or exists(gun)) then
+ 				own[tostring(place)] = gun
+ 			end
+ 		end
+--- CrateConfig.luau
++++ CrateConfig.luau
+@@ -53,6 +53,7 @@
+ local CrateConfig = {
+ 	Announced = { Mythic = true } :: { [string]: boolean }, -- the rarities every server's chat is told about: the knives
+ 	MostAtOnce = 5, -- how many of a crate can be opened at the same time, each with a key of its own
++	MostBought = 50, -- and how many can be bought at once
+ 	AnnounceAfter = 7, -- seconds after opening, when the menu has shown it to the player themselves
+ }
+ 
+--- MenuConfig.luau
++++ MenuConfig.luau
+@@ -68,6 +68,16 @@
+ 		Share = { practice = 0.0225, quickplay = 0.0375, duel = 0.06, gungame = 0.06, match = 0.09, ranked = 0.12 },
+ 	},
+ 
++	-- Weapon keys, which unlock guns (Armory): how many a match pays by its mode, lost and won (XPService). There is no most a day.
++	WeaponKeys = {
++		practice = { 1, 1 },
++		quickplay = { 1, 2 },
++		duel = { 1, 2 },
++		gungame = { 1, 2 },
++		match = { 2, 3 },
++		ranked = { 2, 3 },
++	},
++
+ 	-- Quests (QuestService): everyone gets Each of these a day and Each a week (from Monday), UTC, each asking for a random
+ 	-- amount from the first number to the second, in steps of Step. XP is a share of the day's XP cap at their level
+ 	-- (MatchXP), but isn't counted in it. Id is what the game counts (its QuestCountService).
+--- Skins.luau
++++ Skins.luau
+@@ -111,6 +111,33 @@
+ 	[13] = { Name = "Tecci", Model = "Tecci" },
+ 	[14] = { Name = "E22", Model = "E22" },
+ 	[15] = { Name = "AWPer", Model = "AWPer" },
++	[16] = { Name = "Bernadetta M92FS", Model = "Bernadetta M92FS" },
++	[17] = { Name = "Makarova", Model = "Makarova" },
++	[18] = { Name = "L35", Model = "L35" },
++	[19] = { Name = "Geist 17", Model = "Geist 17" },
++	[20] = { Name = "XRK Blox-Kite", Model = "XRK Blox-Kite" },
++	[21] = { Name = "CGS Takedown .30", Model = "CGS Takedown .30" },
++	[22] = { Name = "Singuard Arms PBX-45", Model = "Singuard Arms PBX-45" },
++	[23] = { Name = "AM D151", Model = "AM D151" },
++	[24] = { Name = "Hawk & Little PX9109L", Model = "Hawk & Little PX9109L" },
++	[25] = { Name = "Wolfram PP7", Model = "Wolfram PP7" },
++	[26] = { Name = "AceShot .45", Model = "AceShot .45" },
++	[27] = { Name = "Uzi", Model = "Uzi" },
++	[28] = { Name = "Charlie and Satina MP-5", Model = "Charlie and Satina MP-5" },
++	[29] = { Name = "Charlie & Satina MP-7", Model = "Charlie & Satina MP-7" },
++	[30] = { Name = "Bernadetta KPX", Model = "Bernadetta KPX" },
++	[31] = { Name = "Charlie and Satina UMP-45 LW", Model = "Charlie and Satina UMP-45 LW" },
++	[32] = { Name = "Klobb POLICE M4-A1", Model = "Klobb POLICE M4-A1" },
++	[33] = { Name = "KPFD-408", Model = "KPFD-408" },
++	[34] = { Name = "Forge Tac SCAR L", Model = "Forge Tac SCAR L" },
++	[35] = { Name = "Klobb M-16-A1", Model = "Klobb M-16-A1" },
++	[36] = { Name = "Klobb XR177", Model = "Klobb XR177" },
++	[37] = { Name = "Bernadetta LK-160", Model = "Bernadetta LK-160" },
++	[38] = { Name = "FAL", Model = "FAL" },
++	[39] = { Name = "M-60", Model = "M-60" },
++	[40] = { Name = "RC BALLISTA", Model = "RC BALLISTA" },
++	[41] = { Name = "Forge Tac Inception", Model = "Forge Tac Inception" },
++	[42] = { Name = "M-82", Model = "M-82" },
+ 
+ 	[101] = { Name = "Skeleton Knife", Model = "Skeleton", Knife = true },
+ 	[102] = { Name = "T-Dagger", Model = "TDagger", Knife = true },
+@@ -188,7 +215,7 @@
+ 
+ Skins.ByModel = {} :: { [string]: number } -- weapons' ids
+ 
+--- Every skin there is, by its id. There are over two thousand, so each is made the first time it is asked for, and kept.
++-- Every skin there is, by its id. There are thousands, so each is made the first time it is asked for, and kept.
+ -- (So looping over this only goes through those asked for already: loop over Weapons, Wraps and Conditions instead.)
+ Skins.All = (setmetatable({
+ 	[0] = { Name = "Developer Pistol", Rarity = "Common" }, -- the starter: not from a crate
+--- WeaponModels.luau
++++ WeaponModels.luau
+@@ -148,7 +148,267 @@
+ 		{ 129279808240823, V(1.428, 0.781, 0.241), CF(3.208, -0.326, 0.056), C("27462d"), M.Metal, "Wrap" },
+ 		{ 86989224881206, V(3.767, 0.977, 0.291), CF(0.936, -0.339, 0.083), C("27462d"), M.Metal, "Wrap" },
+ 		{ 73148798288048, V(0.642, 0.705, 0.166), CF(1.23, -0.247, 0.056), C("1b2a35"), M.Metal },
++	},
++	["Bernadetta M92FS"] = {
++		{ 100357990202081, V(0.56, 0.814, 0.197), CF(0.547, -0.099, 0), C("635f62"), M.Metal, "Wrap" },
++		{ 104144021740991, V(0.119, 0.262, 0.054), CF(0.708, 0.379, 0), C("5b5d69"), M.Metal },
++		{ 134478203039871, V(1.566, 0.32, 0.235), CF(-0.04, 0.404, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 139107560844828, V(1.123, 0.118, 0.102), CF(-0.308, 0.454, 0), C("5b5d69"), M.Metal },
++		{ 139255034833641, V(0.814, 0.731, 0.223), CF(0.238, -0.037, 0), C("111111"), M.SmoothPlastic, "Wrap" },
++		{ 73191579220739, V(1.561, 0.942, 0.165), CF(0.089, -0.037, 0), C("1b2a35"), M.Metal },
++		{ 87770902332340, V(0.523, 0.974, 0.164), CF(0.485, -0.077, 0), C("635f62"), M.Metal },
++	},
++	["Makarova"] = {
++		{ 101403231315740, V(1.167, 0.84, 0.179), CF(0.114, -0.11, -0.016), C("1b2a35"), M.Metal },
++		{ 113519706560742, V(0.38, 0.913, 0.157), CF(0.362, -0.098, -0.021), C("1b2a35"), M.Metal },
++		{ 127343382904462, V(0.514, 0.739, 0.209), CF(0.419, -0.145, -0.016), C("694028"), M.Metal, "Wrap" },
++		{ 71071415022497, V(1.385, 0.267, 0.251), CF(0, 0.42, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 86113498358445, V(1.376, 1.052, 0.195), CF(-0.01, -0.023, 0.004), C("5b5d69"), M.Metal },
++	},
++	["L35"] = {
++		{ 123361396226408, V(0.645, 0.643, 0.186), CF(0.395, -0.099, 0), C("694028"), M.Metal, "Wrap" },
++		{ 123727376568822, V(0.828, 0.14, 0.254), CF(0.381, 0.354, 0), C("a3a2a5"), M.Metal },
++		{ 136403241695107, V(1.551, 0.95, 0.185), CF(-0.02, 0.001, 0), C("635f62"), M.Metal, "Wrap" },
++		{ 80628560639505, V(0.65, 0.821, 0.099), CF(0.415, -0.066, 0), C("a3a2a5"), M.Metal },
++		{ 92019163936620, V(0.567, 0.228, 0.129), CF(0.228, 0.118, 0.04), C("a3a2a5"), M.Metal },
++		{ 93728742312083, V(0.839, 0.743, 0.197), CF(0.194, -0.012, 0.005), C("9fa1ac"), M.Metal },
++	},
++	["Geist 17"] = {
++		{ 121523734028920, V(1.597, 0.913, 0.232), CF(0.008, -0.049, 0.001), C("5b5d69"), M.Metal, "Wrap" },
++		{ 121777800708530, V(1.121, 0.491, 0.245), CF(-0.246, 0.263, 0), C("111111"), M.Metal },
++		{ 76375007847664, V(1.48, 0.276, 0.22), CF(-0.049, 0.415, -0.006), C("1b2a35"), M.Metal, "Wrap" },
++		{ 98762141461143, V(0.611, 0.914, 0.2), CF(0.451, -0.096, -0.002), C("1b2a35"), M.Metal },
++	},
++	["XRK Blox-Kite"] = {
++		{ 109974694975450, V(0.444, 0.788, 0.157), CF(0.501, -0.135, -0.001), C("cacbd1"), M.Metal },
++		{ 128598391791117, V(1.829, 0.989, 0.215), CF(0, -0.006, -0.001), C("cacbd1"), M.Metal },
++		{ 136722039369085, V(1.487, 0.308, 0.251), CF(0.035, 0.375, -0.001), C("cacbd1"), M.Metal, "Wrap" },
++		{ 137925409159352, V(0.454, 0.638, 0.196), CF(0.57, -0.135, -0.001), C("1b2a35"), M.Metal, "Wrap" },
++		{ 97654219829173, V(1.709, 0.579, 0.231), CF(-0.025, 0.236, 0.011), C("e7e7ec"), M.Metal },
++	},
++	["CGS Takedown .30"] = {
++		{ 110333818576498, V(0.857, 0.872, 0.253), CF(0.614, -0.13, -0.003), C("f8f8f8"), M.Metal },
++		{ 129193336961356, V(0.741, 0.958, 0.15), CF(0.81, -0.11, -0.007), C("635f62"), M.Metal },
++		{ 133815188096042, V(0.981, 0.903, 0.238), CF(0.748, -0.145, -0.003), C("1b2a35"), M.Metal, "Wrap" },
++		{ 94118986010409, V(1.724, 0.964, 0.213), CF(0.391, -0.113, -0.025), C("f8f8f8"), M.Metal },
++		{ 98420956424919, V(2.315, 0.382, 0.224), CF(-0.095, 0.406, 0.007), C("f8f8f8"), M.Metal },
++		{ 99953328559040, V(2.288, 0.321, 0.209), CF(-0.026, 0.361, 0.026), C("cacbd1"), M.Metal, "Wrap" },
++	},
++	["Singuard Arms PBX-45"] = {
++		{ 104831624636790, V(0.66, 1.228, 0.203), CF(0.625, -0.112, 0), C("1b2a35"), M.Metal },
++		{ 107781733136059, V(0.126, 0.243, 0.06), CF(0.137, 0.147, 0), C("1b2a35"), M.Metal },
++		{ 111325427148656, V(1.668, 0.391, 0.225), CF(0.061, 0.531, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 122319905602933, V(1.966, 0.614, 0.266), CF(0, 0.314, 0), C("1b2a35"), M.Metal },
++		{ 137906074130939, V(0.166, 0.317, 0.074), CF(0.899, 0.482, 0), C("1b2a35"), M.Metal },
++		{ 74624192829636, V(1.739, 1.077, 0.215), CF(0.107, -0.082, 0), C("bc9b5d"), M.Metal, "Wrap" },
++	},
++	["AM D151"] = {
++		{ 110672769596565, V(0.162, 0.251, 0.069), CF(0.101, 0.047, -0.004), C("111111"), M.Metal },
++		{ 111088522367757, V(0.217, 0.339, 0.058), CF(0.702, 0.287, -0.015), C("5b5d69"), M.Metal },
++		{ 119267660580327, V(1.011, 0.181, 0.134), CF(-0.336, 0.369, -0.018), C("1b2a35"), M.Metal },
++		{ 127096480614549, V(0.534, 0.91, 0.153), CF(0.513, -0.124, -0.011), C("5d5e69"), M.Metal },
++		{ 74706292435485, V(0.559, 0.799, 0.219), CF(0.391, -0.128, -0.015), C("343434"), M.Metal },
++		{ 89020049501021, V(0.599, 0.817, 0.209), CF(0.491, -0.146, -0.011), C("694028"), M.Metal, "Wrap" },
++		{ 91930323692640, V(1.384, 0.884, 0.172), CF(0.15, -0.124, -0.011), C("5d5e69"), M.Metal },
++		{ 92981985817408, V(0.579, 0.066, 0.233), CF(-0.002, 0.243, 0.008), C("343434"), M.Metal },
++		{ 93292882954632, V(1.386, 0.396, 0.202), CF(-0.01, 0.381, -0.004), C("5d5e69"), M.Metal, "Wrap" },
++	},
++	["Hawk & Little PX9109L"] = {
++		{ 75621775347941, V(1.301, 0.276, 0.142), CF(-0.079, 0.327, 0), C("1e1e1e"), M.Metal, "Wrap" },
++		{ 76175999930248, V(0.145, 0.188, 0.05), CF(0.609, 0.322, 0), C("1e1e1e"), M.Metal },
++		{ 78723852513317, V(0.474, 0.765, 0.1), CF(0.413, -0.083, 0), C("1b2a35"), M.Metal },
++		{ 79690749368131, V(0.452, 0.681, 0.175), CF(0.472, -0.114, 0), C("564236"), M.Metal, "Wrap" },
++		{ 86453533862415, V(1.429, 0.836, 0.187), CF(-0.03, 0.001, 0), C("353535"), M.Metal },
++		{ 98096771253372, V(0.122, 0.15, 0.05), CF(0.138, 0.073, 0), C("635f62"), M.Metal },
++		{ 98800503255220, V(1.172, 0.752, 0.122), CF(0.158, -0.082, 0), C("1e1e1e"), M.Metal },
++	},
++	["Wolfram PP7"] = {
++		{ 102443587274477, V(0.652, 0.453, 0.189), CF(0.247, 0.064, -0.005), C("a3a2a5"), M.Metal },
++		{ 103729389151654, V(0.525, 0.643, 0.173), CF(0.445, -0.035, -0.005), C("694028"), M.Metal, "Wrap" },
++		{ 115815265907022, V(0.126, 0.304, 0.065), CF(0.574, 0.346, -0.007), C("a3a2a5"), M.Metal },
++		{ 115980275942398, V(1.363, 0.244, 0.193), CF(-0.051, 0.401, 0.003), C("635f62"), M.Metal, "Wrap" },
++		{ 120904276994859, V(1.251, 0.125, 0.135), CF(-0.12, 0.416, -0.007), C("f8f8f8"), M.Metal },
++		{ 71460775962442, V(1.296, 0.735, 0.131), CF(0.098, -0.011, -0.005), C("635f62"), M.Metal },
++		{ 84151428658171, V(0.443, 0.836, 0.139), CF(0.381, -0.105, -0.005), C("a3a2a5"), M.Metal },
++	},
++	["AceShot .45"] = {
++		{ 117402262304749, V(0.224, 0.19, 0.053), CF(0.489, 0.098, 0), C("a3a2a5"), M.Metal },
++		{ 118888438513538, V(1.938, 0.276, 0.142), CF(-0.076, 0.327, 0), C("5b5d69"), M.Metal, "Wrap" },
++		{ 76175999930248, V(0.145, 0.188, 0.05), CF(0.931, 0.322, 0), C("635f62"), M.Metal },
++		{ 78723852513317, V(0.474, 0.765, 0.1), CF(0.735, -0.083, 0), C("a3a2a5"), M.Metal },
++		{ 79690749368131, V(0.452, 0.681, 0.175), CF(0.794, -0.114, 0), C("6c584b"), M.Metal, "Wrap" },
++		{ 82380978863209, V(2.073, 0.836, 0.187), CF(-0.03, 0.001, 0), C("1b2a35"), M.Metal },
++		{ 98800503255220, V(1.172, 0.752, 0.122), CF(0.48, -0.082, 0), C("5b5d69"), M.Metal },
++	},
++	["Uzi"] = {
++		{ 102127173223254, V(0.728, 0.144, 0.164), CF(-0.096, 0.834, 0), C("635f62"), M.Metal },
++		{ 103244258609774, V(0.525, 0.254, 0.189), CF(0.821, 0.626, 0), C("635f62"), M.Metal },
++		{ 113782930648677, V(3.471, 1.32, 0.367), CF(0, 0.292, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 98490885260287, V(1.777, 0.996, 0.348), CF(-0.167, 0.132, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 98804395426481, V(0.252, 1.488, 0.154), CF(0.417, -0.208, 0), C("5b5d69"), M.Metal },
++	},
++	["Charlie and Satina MP-5"] = {
++		{ 117831997460852, V(0.638, 0.383, 0.189), CF(0.37, 0.142, -0.013), C("635f62"), M.Metal },
++		{ 134046212054858, V(3.173, 1.414, 0.363), CF(-0.14, 0.151, -0.013), C("1b2a35"), M.Metal, "Wrap" },
++		{ 76759917052309, V(1.585, 0.724, 0.353), CF(0.935, 0.241, -0.013), C("1b2a35"), M.Metal, "Wrap" },
++		{ 78164750049615, V(0.671, 0.325, 0.211), CF(-0.06, 0.51, -0.013), C("a3a2a5"), M.Metal },
++		{ 97510050636407, V(0.71, 0.1, 0.256), CF(-0.732, 0.635, 0.067), C("a3a2a5"), M.Metal },
++		{ 97583392282314, V(0.575, 1.285, 0.143), CF(-0.257, -0.216, -0.013), C("635f62"), M.Metal },
++	},
++	["Charlie & Satina MP-7"] = {
++		{ 113153428769661, V(1.236, 0.113, 0.248), CF(0.683, 0.68, 0.01), C("1b2a35"), M.Metal },
++		{ 117872153947770, V(2.733, 1.176, 0.335), CF(-0.081, 0.188, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 136372671515141, V(0.164, 0.05, 0.233), CF(-0.053, 0.346, 0.005), C("cacbd1"), M.Metal },
++		{ 136554400004625, V(2.39, 0.75, 0.239), CF(0.253, 0.241, 0.005), C("1b2a35"), M.Metal, "Wrap" },
++		{ 72311433674957, V(0.189, 0.718, 0.153), CF(-0.812, -0.051, 0), C("1b2a35"), M.Metal, "Grip" },
++		{ 72663525417776, V(0.489, 1.426, 0.169), CF(0.31, -0.313, 0), C("1b2a35"), M.Metal },
++		{ 73225197842382, V(0.068, 0.211, 0.07), CF(-0.85, 0.904, 0.01), C("1b2a35"), M.Metal },
++		{ 77280743601854, V(0.242, 0.132, 0.273), CF(0.281, 0.307, 0.005), C("cacbd1"), M.Metal },
++		{ 83464011405247, V(0.063, 0.216, 0.082), CF(0.936, 0.919, 0.01), C("1b2a35"), M.Metal },
++		{ 83530109430266, V(0.524, 0.108, 0.153), CF(0.434, 0.427, 0.005), C("cacbd1"), M.Metal },
++		{ 92109253243566, V(0.264, 0.117, 0.211), CF(1.003, 0.799, 0), C("1b2a35"), M.Metal },
++		{ 95478707381810, V(0.264, 0.117, 0.211), CF(-0.783, 0.799, 0), C("1b2a35"), M.Metal },
++	},
++	["Bernadetta KPX"] = {
++		{ 108660295360037, V(0.25, 0.321, 0.176), CF(-1.624, 0.787, -0.031), C("1b2a35"), M.SmoothPlastic },
++		{ 125385950515065, V(1.577, 0.8, 0.264), CF(1.33, 0.13, -0.067), C("1b2a35"), M.Metal, "Wrap" },
++		{ 133882313341425, V(0.251, 0.326, 0.176), CF(0.285, 0.787, -0.031), C("1b2a35"), M.SmoothPlastic },
++		{ 135993969608165, V(0.295, 1.35, 0.143), CF(-0.806, -0.276, -0.044), C("a3a2a5"), M.Metal },
++		{ 137127134245031, V(1.043, 0.374, 0.231), CF(-0.506, 0.088, -0.044), C("a3a2a5"), M.Metal },
++		{ 74305775010137, V(0.845, 0.259, 0.37), CF(-0.551, 0.438, 0.033), C("a3a2a5"), M.Metal },
++		{ 85158234018392, V(2.807, 1.234, 0.348), CF(-0.715, 0.051, -0.044), C("1b2a35"), M.Metal, "Wrap" },
++	},
++	["Charlie and Satina UMP-45 LW"] = {
++		{ 119677479341283, V(0.738, 0.486, 0.269), CF(-0.241, 0.203, -0.045), C("635f62"), M.Metal },
++		{ 123150166957418, V(4.179, 1.341, 0.357), CF(0, 0.259, -0.045), C("2c2c2c"), M.Metal, "Wrap" },
++		{ 84362809522330, V(0.58, 0.073, 0.254), CF(-1.349, 0.655, 0.097), C("5b5d69"), M.Metal },
++		{ 90446328755084, V(0.504, 0.169, 0.191), CF(-0.59, 0.486, -0.045), C("5b5d69"), M.Metal },
++		{ 95714191407458, V(0.579, 1.502, 0.215), CF(-0.827, -0.179, -0.045), C("1b2a35"), M.Metal },
+ 	},
++	["Klobb POLICE M4-A1"] = {
++		{ 111355742993414, V(2.763, 0.816, 0.517), CF(1.099, 0.213, -0.018), C("1b2a35"), M.Metal, "Wrap" },
++		{ 119317850824853, V(0.557, 1.26, 0.166), CF(0.165, -0.277, 0.048), C("1b2a35"), M.Metal, "Wrap" },
++		{ 127035354044248, V(1.313, 0.334, 0.286), CF(0.556, 0.74, 0.065), C("1b2a35"), M.Metal },
++		{ 132781269108747, V(0.6, 0.703, 0.177), CF(1.188, -0.316, 0.048), C("1b2a35"), M.Metal, "Grip" },
++		{ 70824247424670, V(3.056, 0.172, 0.166), CF(-1.509, 0.416, 0.048), C("1b2a35"), M.Metal },
++		{ 71881214041939, V(0.073, 0.199, 0.05), CF(0.513, 0.271, 0.158), C("111111"), M.Metal },
++		{ 73058497712944, V(0.264, 0.096, 0.231), CF(0.419, 0.144, 0.041), C("111111"), M.Metal },
++		{ 75203255441817, V(1.274, 0.95, 0.254), CF(2.4, 0.039, 0.048), C("1b2a35"), M.Metal, "Wrap" },
++		{ 78999869953475, V(0.751, 0.156, 0.156), CF(0.328, 0.401, 0.035), C("a3a2a5"), M.Metal },
++		{ 89491504902938, V(1.561, 0.479, 0.457), CF(-1.04, 0.39, 0.048), C("1b2a35"), M.Metal, "Wrap" },
++		{ 90028570217331, V(1.141, 0.075, 0.308), CF(0.693, 0.564, 0.061), C("1b2a35"), M.Metal },
++		{ 91021614341183, V(0.112, 0.238, 0.227), CF(0.927, 0.088, 0.061), C("111111"), M.Metal },
++		{ 91165655238836, V(0.397, 0.601, 0.138), CF(-1.991, 0.596, 0.048), C("1b2a35"), M.Metal },
++	},
++	["KPFD-408"] = {
++		{ 104608495326439, V(0.563, 0.176, 0.05), CF(0.955, 0.278, -0.102), C("5b5d69"), M.Metal },
++		{ 108914041207720, V(0.643, 0.22, 0.106), CF(-1.497, 0.538, 0.094), C("636363"), M.Metal },
++		{ 111893472447075, V(4.968, 1.281, 0.225), CF(0, 0.243, 0.001), C("636363"), M.Metal },
++		{ 130036401750119, V(0.953, 1.28, 0.146), CF(0.651, -0.243, -0.037), C("636363"), M.Metal, "Wrap" },
++		{ 72176058490451, V(0.603, 0.258, 0.152), CF(0.976, 0.473, -0.015), C("a3a2a5"), M.Metal },
++		{ 78150311320011, V(0.445, 0.247, 0.177), CF(-0.152, 0.169, -0.058), C("5b5d69"), M.Metal },
++		{ 86198140412463, V(3.815, 0.959, 0.211), CF(0.564, 0.167, 0.001), C("6c584b"), M.Metal, "Wrap" },
++	},
++	["Forge Tac SCAR L"] = {
++		{ 101429409365126, V(4.786, 1.205, 0.354), CF(0.746, 0.088, -0.068), C("a0844f"), M.Metal, "Wrap" },
++		{ 109225416231736, V(0.115, 0.385, 0.134), CF(-1.439, 0.791, -0.06), C("1b2a35"), M.Metal },
++		{ 119317850824853, V(0.557, 1.26, 0.166), CF(0.256, -0.353, -0.059), C("c7ac78"), M.Metal, "Wrap" },
++		{ 127346658062588, V(2.791, 0.651, 0.358), CF(0.087, 0.081, -0.056), C("1b2a35"), M.Metal },
++		{ 128524833353097, V(0.263, 0.161, 0.32), CF(1.499, 0.664, -0.06), C("1b2a35"), M.SmoothPlastic },
++		{ 135440637581752, V(1.831, 0.315, 0.373), CF(-0.242, 0.417, 0.058), C("1b2a35"), M.Metal },
++		{ 75114784062381, V(0.319, 0.131, 0.254), CF(0.454, 0.043, -0.056), C("1b2a35"), M.Metal },
++		{ 83061905549698, V(0.609, 0.706, 0.17), CF(1.278, -0.4, -0.056), C("bc9b5d"), M.Metal, "Grip" },
++		{ 86902438408962, V(0.073, 0.212, 0.05), CF(0.559, 0.233, 0.058), C("1b2a35"), M.Metal },
++		{ 91392557539708, V(0.143, 1.063, 0.203), CF(3.203, -0.039, -0.068), C("1b2a35"), M.Metal },
++		{ 93293690183747, V(2.949, 0.167, 0.162), CF(-1.8, 0.322, -0.062), C("1b2a35"), M.Metal },
++		{ 97443001837005, V(0.087, 0.293, 0.101), CF(1.563, 0.803, -0.06), C("1b2a35"), M.SmoothPlastic },
++	},
++	["Klobb M-16-A1"] = {
++		{ 101244536467318, V(0.44, 0.875, 0.166), CF(0.632, -0.248, 0), C("cdcdcd"), M.Metal, "Wrap" },
++		{ 104625439399330, V(5.637, 1.306, 0.444), CF(0.756, -0.144, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 127072010608528, V(7.275, 1.307, 0.349), CF(0, 0.143, 0), C("635f62"), M.Metal },
++		{ 129737929888612, V(0.111, 0.206, 0.054), CF(1.147, -0.17, 0), C("635f62"), M.Metal },
++		{ 71881214041939, V(0.073, 0.199, 0.05), CF(0.919, 0.143, 0.111), C("cdcdcd"), M.Metal },
++		{ 73058497712944, V(0.264, 0.096, 0.231), CF(0.821, 0.017, -0.007), C("cdcdcd"), M.Metal },
++		{ 78999869953475, V(0.751, 0.156, 0.156), CF(0.73, 0.273, -0.013), C("a3a2a5"), M.Metal },
++		{ 81828940743651, V(1.245, 0.463, 0.228), CF(0.938, -0.076, 0), C("5b5d69"), M.Metal },
++		{ 90028570217331, V(1.141, 0.075, 0.308), CF(1.094, 0.436, 0.013), C("a3a2a5"), M.Metal },
++		{ 91021614341183, V(0.112, 0.238, 0.227), CF(1.342, -0.039, 0.013), C("cdcdcd"), M.Metal },
++	},
++	["Klobb XR177"] = {
++		{ 101244536467318, V(0.44, 0.875, 0.166), CF(0.397, -0.248, 0), C("cdcdcd"), M.Metal, "Wrap" },
++		{ 115724476849575, V(2.763, 1.118, 0.349), CF(1.27, 0.237, 0), C("2d2b2c"), M.Metal, "Wrap" },
++		{ 129737929888612, V(0.111, 0.206, 0.054), CF(0.918, -0.17, 0), C("635f62"), M.Metal },
++		{ 132781269108747, V(0.6, 0.703, 0.177), CF(1.362, -0.444, 0), C("1b2a35"), M.Metal, "Grip" },
++		{ 70824247424670, V(3.056, 0.172, 0.166), CF(-1.336, 0.315, 0), C("2d2b2c"), M.Metal },
++		{ 71881214041939, V(0.073, 0.199, 0.05), CF(0.687, 0.143, 0.111), C("cdcdcd"), M.Metal },
++		{ 73058497712944, V(0.264, 0.096, 0.231), CF(0.593, 0.016, -0.007), C("cdcdcd"), M.Metal },
++		{ 75203255441817, V(1.274, 0.95, 0.254), CF(2.226, -0.089, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 78999869953475, V(0.751, 0.156, 0.156), CF(0.502, 0.273, -0.013), C("a3a2a5"), M.Metal },
++		{ 81828940743651, V(1.245, 0.463, 0.228), CF(0.71, -0.076, 0), C("303138"), M.Metal },
++		{ 89491504902938, V(1.561, 0.479, 0.457), CF(-0.867, 0.263, 0), C("1b2a35"), M.Metal, "Wrap" },
++		{ 90028570217331, V(1.141, 0.075, 0.308), CF(0.866, 0.436, 0.013), C("5b5d69"), M.Metal },
++		{ 91021614341183, V(0.112, 0.238, 0.227), CF(1.101, -0.04, 0.013), C("cdcdcd"), M.Metal },
++		{ 91165655238836, V(0.397, 0.601, 0.138), CF(-1.818, 0.495, 0), C("2d2b2c"), M.Metal },
++	},
++	["Bernadetta LK-160"] = {
++		{ 109208383572180, V(2.794, 0.264, 0.156), CF(-0.139, 0.782, -0.029), C("1b2a35"), M.Metal },
++		{ 110175725051215, V(2.598, 0.693, 0.312), CF(-0.389, 0.125, -0.029), C("1b2a35"), M.Metal },
++		{ 115197692431672, V(4.45, 1.4, 0.402), CF(0.55, 0, -0.029), C("a3a2a5"), M.Metal, "Wrap" },
++		{ 119317850824853, V(0.557, 1.26, 0.166), CF(0.098, -0.284, -0.025), C("1b2a35"), M.Metal, "Wrap" },
++		{ 123442492783087, V(2.468, 0.217, 0.125), CF(-1.541, 0.363, -0.029), C("1b2a35"), M.Metal },
++		{ 73032650278381, V(0.299, 0.076, 0.241), CF(0.362, 0.031, -0.029), C("1b2a35"), M.Metal },
++		{ 87062109388065, V(0.758, 0.152, 0.334), CF(0.306, 0.35, 0.062), C("1b2a35"), M.Metal },
++	},
++	["FAL"] = {
++		{ 119603292186096, V(7.021, 1.04, 0.312), CF(0, 0.102, -0.078), C("1b2a35"), M.Metal },
++		{ 122043877355257, V(0.664, 0.242, 0.129), CF(1.094, 0.059, 0.035), C("1b2a35"), M.Metal },
++		{ 122269962434994, V(0.85, 0.111, 0.171), CF(0.604, 0.291, 0.149), C("cdcdcd"), M.Metal },
++		{ 136525081181047, V(0.612, 0.2, 0.114), CF(0.479, 0.347, -0.014), C("cdcdcd"), M.Metal },
++		{ 71133642600431, V(0.489, 0.964, 0.118), CF(0.49, -0.14, -0.007), C("1b2a35"), M.Metal, "Wrap" },
++		{ 92198730163036, V(4.805, 1.054, 0.23), CF(0.969, -0.014, -0.017), C("694028"), M.Metal, "Wrap" },
++	},
++	["M-60"] = {
++		{ 107856225254212, V(5.191, 1.431, 0.678), CF(1.356, -0.193, -0.626), C("1b2a35"), M.Metal, "Wrap" },
++		{ 116854964990886, V(7.862, 1.419, 0.891), CF(-0.02, 0.198, -0.496), C("5b5d69"), M.Metal },
++		{ 123986772930564, V(1.49, 0.128, 0.31), CF(1.739, -0.005, -0.756), C("f8f8f8"), M.Metal },
++		{ 136407362165576, V(0.55, 1.036, 1.032), CF(1.266, -0.046, 0.449), C("27462d"), M.Metal, "Wrap" },
++		{ 70510841956512, V(2.415, 0.299, 0.525), CF(2.089, 0.378, -0.408), C("1b2a35"), M.Metal, "Wrap" },
++		{ 91391242082971, V(1.729, 0.21, 0.147), CF(2.472, 0.198, -0.496), C("f8f8f8"), M.Metal },
++		{ 96253847098613, V(0.511, 0.304, 0.748), CF(1.266, 0.231, -0.203), C("efb838"), M.Metal },
++	},
++	["RC BALLISTA"] = {
++		{ 112231192143254, V(1.439, 0.795, 0.179), CF(2.865, -0.109, 0.13), C("a0844f"), M.Metal, "Wrap" },
++		{ 113025557847131, V(1.035, 0.256, 0.499), CF(1.117, 0.155, -0.046), C("1b2a35"), M.Metal },
++		{ 115642450525052, V(0.523, 0.639, 0.142), CF(1.908, -0.478, 0.13), C("1b2a35"), M.Metal },
++		{ 120634416094068, V(0.661, 0.911, 0.184), CF(0.942, -0.302, 0.13), C("1b2a35"), M.Metal },
++		{ 128067987491884, V(3.891, 0.679, 0.246), CF(0.204, -0.003, 0.119), C("a0844f"), M.Metal, "Wrap" },
++		{ 131861342125344, V(3.229, 0.542, 0.239), CF(-0.051, 0.133, 0.13), C("bc9b5d"), M.Metal, "Wrap" },
++		{ 135530427907872, V(7.724, 0.781, 0.258), CF(0, -0.012, 0.13), C("1b2a35"), M.Metal },
++		{ 87491063549054, V(0.279, 0.165, 0.162), CF(1.627, 0.2, 0.123), C("1b2a35"), M.Metal },
++	},
++	["Forge Tac Inception"] = {
++		{ 112754213176404, V(4.714, 0.216, 0.183), CF(0.393, 0.448, 0.173), C("1b2a35"), M.Metal },
++		{ 119233569180120, V(0.933, 1.188, 0.192), CF(1.698, -0.517, 0.173), C("a3a2a5"), M.Metal },
++		{ 125546768595023, V(2.891, 0.339, 0.339), CF(1.559, 0.788, 0.173), C("f8f8f8"), M.SmoothPlastic },
++		{ 125835730144532, V(2.781, 0.44, 0.44), CF(-0.571, 0.221, 0.173), C("1b2a35"), M.Metal },
++		{ 129128259020622, V(2.958, 0.645, 0.523), CF(1.556, 0.788, 0.134), C("1b2a35"), M.SmoothPlastic },
++		{ 134658459122800, V(6.406, 0.233, 0.202), CF(-2.159, 0.221, 0.173), C("a3a2a5"), M.Metal },
++		{ 73008067575098, V(1.753, 0.801, 0.747), CF(2.084, -0.006, -0.053), C("a3a2a5"), M.Metal },
++		{ 74378424711631, V(2.67, 1.465, 0.502), CF(2.152, -0.346, 0.173), C("1b2a35"), M.Metal, "Wrap" },
++		{ 80735889346858, V(3.131, 1.134, 0.506), CF(3.797, -0.063, 0.173), C("1b2a35"), M.Metal, "Wrap" },
++		{ 89088462909556, V(1.828, 1.042, 0.45), CF(-0.117, -0.063, 0.173), C("1b2a35"), M.Metal },
++	},
++	["M-82"] = {
++		{ 100768956642630, V(1.171, 1.276, 0.262), CF(1.919, -0.684, 0.067), C("1b2a35"), M.Metal, "Wrap" },
++		{ 113231647114933, V(3.162, 0.393, 0.393), CF(1.935, 0.621, 0.063), C("80bbdb"), M.SmoothPlastic },
++		{ 118538926603143, V(7.439, 1.334, 0.411), CF(1.919, -0.22, 0.067), C("5b5d69"), M.Metal, "Wrap" },
++		{ 119124435904012, V(3.372, 1.029, 0.299), CF(4.162, -0.324, 0.08), C("1b2a35"), M.Metal },
++		{ 134772627303603, V(0.669, 0.795, 0.211), CF(3.312, -0.859, 0.067), C("1b2a35"), M.Metal, "Grip" },
++		{ 74560231976742, V(1.765, 0.302, 0.572), CF(2.035, 0.07, -0.049), C("1b2a35"), M.Metal },
++		{ 92824576953823, V(3.336, 1.041, 0.524), CF(1.943, 0.802, 0.048), C("1b2a35"), M.SmoothPlastic },
++		{ 95844627012772, V(6.712, 0.303, 0.534), CF(-2.492, 0.012, 0.067), C("1b2a35"), M.Metal },
++	},
+ 	["Default"] = {
+ 		{ 93472379454195, V(1.567, 0.231, 0.025), CF(-0.624, 0, 0), C("dfdfde"), M.Metal, "Blade" },
+ 		{ 116758104962230, V(1.43, 0.49, 0.135), CF(0.693, 0, 0), C("1b2a35"), M.Metal, "Handle" },
+--- ArmoryService.luau
++++ ArmoryService.luau
+@@ -1,4 +1,4 @@
+--- Unlocking guns with keys, and which guns each operator has (Shared/Armory). Saved with the rest of their data; the game place
++-- Unlocking guns with weapon keys, and which guns each operator has (Shared/Armory). Saved with the rest of their data; the game place
+ -- reads it from there when they arrive (its SkinService). What they have is on the player as attributes, for their menu to show.
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+@@ -11,6 +11,7 @@
+ 
+ local SAVE_AFTER = 3 -- seconds after the last change of who has what
+ local LATER = "TRY AGAIN IN A MOMENT"
++local EVERYONE = "everyone" -- instead of an operator, as EquipService has it
+ 
+ local ArmoryService = {}
+ 
+@@ -24,7 +25,7 @@
+ 	end
+ end
+ 
+--- Unlocks a gun for its keys. Returns whether they have it now, and if not, why.
++-- Unlocks a gun for its weapon keys. Returns whether they have it now, and if not, why.
+ function ArmoryService.unlock(_self, player: Player, gun: unknown): (boolean, string?)
+ 	local info = if type(gun) == "string" then Armory.All[gun] else nil
+ 	local unlocked, keys = DataService:unlocked(player), DataService:keys(player)
+@@ -36,7 +37,7 @@
+ 	end
+ 	local have = keys[Armory.Key] or 0
+ 	if have < info.Keys then
+-		return false, `NOT ENOUGH KEYS: {info.Keys - have} MORE NEEDED`
++		return false, `NOT ENOUGH WEAPON KEYS: {info.Keys - have} MORE NEEDED`
+ 	end
+ 	keys[Armory.Key] = if have > info.Keys then have - info.Keys else nil
+ 	table.insert(unlocked, info.Gun)
+@@ -46,34 +47,36 @@
+ 	return true
+ end
+ 
+--- Puts a gun in one of an operator's places (1 to 3). If it is in the other place for main weapons, the two swap. Returns
+--- whether it is there now.
++-- Puts a gun in one of an operator's places (1 to 4), or for EVERYONE in that place of every operator. Where it is in another of
++-- their places, the two swap. Returns whether it is there now.
+ function ArmoryService.assign(_self, player: Player, agent: unknown, place: unknown, gun: unknown): boolean
+ 	local unlocked, arms = DataService:unlocked(player), DataService:arms(player)
+-	if not unlocked or not arms or type(agent) ~= "string" or not table.find(Agents.Order, agent) then
++	if not unlocked or not arms or type(agent) ~= "string" or agent ~= EVERYONE and not table.find(Agents.Order, agent) then
+ 		return false
+ 	elseif type(place) ~= "number" or type(gun) ~= "string" or not Armory.fits(place, gun) then
+ 		return false
+-	elseif not table.find(unlocked, gun) and not Armory.standard(agent, gun) then
++	elseif not table.find(unlocked, gun) and not Armory.standard(gun) then
+ 		return false
+ 	end
+-	local now = Armory.pick(agent, Armory.clean(arms, unlocked)[agent])
+-	local names = {}
+-	for at, entry in now do
+-		names[at] = entry.Gun
+-	end
+-	local other = table.find(names, gun)
+-	if other then
+-		names[other] = names[place]
+-	end
+-	names[place] = gun
+-	local own: { [string]: string } = {}
+-	for at, name in names do
+-		if Agents.All[agent].Guns[at].Gun ~= name then -- (what an operator has anyway isn't saved, so it can still be changed)
+-			own[tostring(at)] = name
++	local allowed = Armory.clean(arms, unlocked)
++	for _, id in if agent == EVERYONE then Agents.Order else { agent } do
++		local names = {}
++		for at, entry in Armory.pick(allowed[id]) do
++			names[at] = entry.Gun
+ 		end
++		local other = table.find(names, gun)
++		if other then
++			names[other] = names[place]
++		end
++		names[place] = gun
++		local own: { [string]: string } = {}
++		for at, name in names do
++			if Armory.Defaults[at] ~= name then -- (what everybody has anyway isn't saved, so it can still be changed)
++				own[tostring(at)] = name
++			end
++		end
++		arms[id] = if next(own) then own else nil
+ 	end
+-	arms[agent] = if next(own) then own else nil
+ 	publish(player)
+ 	local count = (changes[player] or 0) + 1
+ 	changes[player] = count
+--- CrateService.luau
++++ CrateService.luau
+@@ -34,12 +34,12 @@
+ 	return if type(id) == "string" then Config.ById[id] else nil
+ end
+ 
+--- How many at once: a whole number up to the most there can be. One, if it isn't said.
+-local function amountOf(amount: unknown): number?
++-- How many at once: a whole number up to the most there can be (Config.MostAtOnce, unless it is given). One, if it isn't said.
++local function amountOf(amount: unknown, most: number?): number?
+ 	if amount == nil then
+ 		return 1
+ 	end
+-	return if type(amount) == "number" and amount % 1 == 0 and amount >= 1 and amount <= Config.MostAtOnce then amount else nil
++	return if type(amount) == "number" and amount % 1 == 0 and amount >= 1 and amount <= (most or Config.MostAtOnce) then amount else nil
+ end
+ 
+ local function keyOf(id: unknown): Config.Key?
+@@ -57,9 +57,9 @@
+ 	return 1 -- only if rounding left a sliver over: the first is never the rarest
+ end
+ 
+-local function give(self, player: Player, crate: Config.Crate)
++local function give(self, player: Player, crate: Config.Crate, amount: number)
+ 	local crates = DataService:crates(player) :: { [string]: number }
+-	crates[crate.Id] = (crates[crate.Id] or 0) + 1
++	crates[crate.Id] = (crates[crate.Id] or 0) + amount
+ 	self.networker:fire(player, "owned", crates)
+ end
+ 
+@@ -86,19 +86,19 @@
+ 	return true
+ end
+ 
+--- Buys one with Seige Points. Returns whether it worked, and if not, why.
+-function CrateService.buy(self, player: Player, id: unknown): (boolean, string?)
+-	local crate = crateOf(id)
++-- Buys that many with Seige Points: all of them or none. Returns whether it worked, and if not, why.
++function CrateService.buy(self, player: Player, id: unknown, howMany: unknown): (boolean, string?)
++	local crate, amount = crateOf(id), amountOf(howMany, Config.MostBought)
+ 	Policies.load(player)
+ 	-- nothing from here on yields, so two requests at once can't spend the same points
+-	if not crate or not DataService:crates(player) then
++	if not crate or not amount or not DataService:crates(player) then
+ 		return false, "TRY AGAIN IN A MOMENT"
+ 	elseif not Policies.randomItems(player) then
+ 		return false, "CASES AREN'T AVAILABLE IN YOUR REGION"
+ 	end
+-	local paid, why = pay(player, crate.Points)
++	local paid, why = pay(player, crate.Points * amount)
+ 	if paid then
+-		give(self, player, crate)
++		give(self, player, crate, amount)
+ 	end
+ 	return paid, why
+ end
+@@ -191,7 +191,7 @@
+ 		if #receipts > MAX_RECEIPTS then
+ 			table.remove(receipts, 1)
+ 		end
+-		give(self, player, crate)
++		give(self, player, crate, 1)
+ 		self.networker:fire(player, "bought", crate.Id)
+ 	end
+ 	return if DataService:saveNow(player)
+--- XPService.luau
++++ XPService.luau
+@@ -1,4 +1,5 @@
+--- Gives account XP for the matches played in the game place, which notes them down (its HistoryService) for us to take.
++-- Gives account XP and weapon keys for the matches played in the game place, which notes them down (its HistoryService) for us to take.
++-- Weapon keys are MenuConfig.WeaponKeys, for every match. The rest is about XP:
+ -- What a match pays and how much a day can: MenuConfig.MatchXP. The cap goes by their level, and so does what each match
+ -- pays, being a share of the cap. What is kept of a day is how much of the cap is used up, not the XP, so that levelling up
+ -- (and the starter boost fading with it) doesn't change how many matches the day has left.
+@@ -6,7 +7,9 @@
+ local Players = game:GetService("Players")
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
++local Armory = require(ReplicatedStorage.Shared.Armory)
+ local Config = require(ReplicatedStorage.Shared.MenuConfig)
++local CrateService = require(script.Parent.CrateService)
+ local DataService = require(script.Parent.DataService)
+ 
+ local STORE, KEY = "MatchXP", "User_" -- HistoryService's
+@@ -61,6 +64,17 @@
+ 	DataService:add(player, "AccountXP", math.round(cap * part))
+ end
+ 
++-- The weapon keys a match was worth, which they have from now on.
++local function payKeys(player: Player, played: any): number
++	local worth, keys = Config.WeaponKeys[played.mode], DataService:keys(player)
++	if not worth or not keys then
++		return 0
++	end
++	local count = if played.won then worth[2] else worth[1]
++	keys[Armory.Key] = (keys[Armory.Key] or 0) + count
++	return count
++end
++
+ -- Yields. Whether there was anything.
+ local function claim(player: Player): boolean
+ 	-- not taken unless it can be saved
+@@ -71,9 +85,15 @@
+ 	if #waiting == 0 or not player.Parent then
+ 		return false
+ 	end
++	local keys = 0
+ 	for _, played in waiting do
+ 		pay(player, played)
++		keys += payKeys(player, played)
+ 	end
++	if keys > 0 then
++		CrateService:sendKeys(player)
++		player:SetAttribute("KeysEarned", keys) -- for the menu to tell them
++	end
+ 	DataService:saveNow(player)
+ 	return true
+ end
+--- CrateCard.luau
++++ CrateCard.luau
+@@ -1,18 +1,22 @@
+ -- One case on the cases' page: what it looks like, three of the wraps in it, and the buttons.
+---   CrateCard.new(crate, { buy, buyRobux, inside }) -> { frame, fit(width, height, small), count(n), allowed(bool),
+---   robux(price), refuse() }. The main button buys one: they are opened on a screen of their own (OpenPanel).
++--   CrateCard.new(crate, { buy, buyRobux, inside }) -> { frame, fit(width, height, small), count(n), points(n), allowed(bool),
++--   robux(price), refuse() }. The main button runs buy(amount), again and again while it is held, until that returns false: they
++--   are opened on a screen of their own (OpenPanel).
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local TweenService = game:GetService("TweenService")
+ 
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
++local Config = require(Shared:WaitForChild("CrateConfig")) :: any
+ local CrateView = require(script.Parent.CrateView)
++local Holding = require(script.Parent.Holding)
+ local ItemTile = require(script.Parent.ItemTile)
+ local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+ local New = require(script.Parent.Parent.New)
+ local Parts = require(script.Parent.Parent.Parts)
+ local Rarities = require(Shared:WaitForChild("Rarities")) :: any
+ local Skins = require(Shared:WaitForChild("Skins")) :: any
++local Stepper = require(script.Parent.Stepper)
+ 
+ local offset, scale = UDim2.fromOffset, UDim2.fromScale
+ 
+@@ -20,6 +24,7 @@
+ 
+ local ROBUX = utf8.char(0xE002)
+ local SAMPLES = 3
++local EVERY = 0.15 -- seconds between buying and buying again, while the button is held
+ 
+ -- What its knives are like, in a few words.
+ local function knifeWords(crate: any): string
+@@ -95,6 +100,11 @@
+ 	local inside, main = Kit.button("SEE WHAT'S INSIDE", false, 18), Kit.button("", true, 21)
+ 	inside.button.Activated:Connect(actions.inside)
+ 	inside.frame.ZIndex, main.frame.ZIndex = 4, 4
++	local draw: () -> () -- (below)
++	local stepper = Stepper.new(function()
++		draw()
++	end)
++	stepper.frame.ZIndex = 4
+ 	local robux: any = nil
+ 	if crate.ProductId ~= 0 then
+ 		robux = Kit.button(ROBUX, false, 20)
+@@ -121,6 +131,7 @@
+ 		badge,
+ 		inside.frame,
+ 		main.frame,
++		stepper.frame,
+ 		edge,
+ 	}
+ 	for _, tile in tiles do
+@@ -140,10 +151,11 @@
+ 	end)
+ 
+ 	local card = { frame = frame }
+-	local owned, may = 0, true
++	local owned, may, compact = 0, true, false
+ 	local at = offset(0, 0)
+ 
+ 	function card.fit(width: number, height: number, small: boolean)
++		compact = small
+ 		frame.Size = offset(width, height)
+ 		local pad, gap = if small then 8 else 18, if small then 5 else 8
+ 		local press1, press2 = if small then 32 else 52, if small then 26 else 42
+@@ -151,11 +163,14 @@
+ 		local y = height - pad - press1
+ 		at = offset(pad, y)
+ 		main.frame.Position, main.frame.Size = at, offset(if robux then across * 0.62 else across, press1)
+-		main.label.TextSize = if small then 14 else 19
+ 		if robux then
+ 			robux.frame.Position, robux.frame.Size = offset(pad + across * 0.62 + gap, y), offset(across * 0.38 - gap, press1)
+ 			robux.label.TextSize = if small then 13 else 16
+ 		end
++		local step = if small then 26 else 40
++		y -= gap + step
++		stepper.frame.Position = offset(pad, y)
++		stepper.fit(across, step, small)
+ 		y -= gap + press2
+ 		inside.frame.Position, inside.frame.Size = offset(pad, y), offset(across, press2)
+ 		inside.label.TextSize = if small then 11 else 13
+@@ -195,11 +210,14 @@
+ 		picture.Position, picture.Size = offset(pad * 0.5, if small then 4 else 12), offset(width - pad, y - (if small then 6 else 20))
+ 		badge.TextSize = if small then 11 else 13
+ 		badge.Position, badge.Size = offset(0, if small then 16 else 20), offset(0, if small then 19 else 26)
++		draw()
+ 	end
+ 
+-	local function draw()
++	function draw()
+ 		badge.Visible, badge.Text = owned > 0, `YOU OWN {owned}`
+-		Kit.put(main.label, if may then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE")
++		local words = if may then `BUY  ·  {Kit.comma(crate.Points * stepper.amount)} SP` else "UNAVAILABLE"
++		main.label.TextSize = if not compact then 19 elseif #words > 16 then 11 else 14
++		Kit.put(main.label, words)
+ 		main.button.BackgroundTransparency = if may then 0 else 0.6
+ 		if robux then
+ 			robux.frame.Visible = may
+@@ -217,6 +235,11 @@
+ 		draw()
+ 	end
+ 
++	-- How many Seige Points they have: as many as those pay for can be picked.
++	function card.points(points: number)
++		stepper.most(math.min(points // crate.Points, Config.MostBought))
++	end
++
+ 	-- Whether they may buy cases at all.
+ 	function card.allowed(allowed: boolean)
+ 		may = allowed
+@@ -240,11 +263,14 @@
+ 		main.frame.Position = at
+ 	end
+ 
+-	main.button.Activated:Connect(function()
+-		if may then
+-			actions.buy()
++	local wanted = 1
++	Holding.on(main.button, function(times: number): any
++		wanted = if times == 1 then stepper.amount else wanted
++		if not may or stepper.amount < wanted then
++			return false -- (not as many any more: they can't pay for them)
+ 		end
+-	end)
++		return actions.buy(wanted)
++	end, EVERY)
+ 	draw()
+ 	return card
+ end
+--- /dev/null
++++ Crew.luau
+@@ -0,0 +1,70 @@
++-- The operators in a row, to pick whose things a page of the locker shows.
++--   Crew.new(pick) -> { frame, fit(width, small), draw(agent, has) }: pick(id) is called when another one is pressed. fit() makes
++--   it as big as it can be in that width, and returns how high it is. `agent` is the one picked; has(id), if it is given, says
++--   which of them get the green mark: they have on what the page shows.
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local Shared = ReplicatedStorage:WaitForChild("Shared")
++local Agents = require(Shared:WaitForChild("Agents")) :: any
++local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
++local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
++local New = require(script.Parent.Parent.New)
++local Parts = require(script.Parent.Parent.Parts)
++
++local offset, scale = UDim2.fromOffset, UDim2.fromScale
++local MIDDLE = Vector2.new(0.5, 0.5)
++
++local Crew = {}
++
++function Crew.new(pick: (string) -> ())
++	local frame = Kit.holder("Operators", {})
++	local shown = ""
++	local faces = {}
++	for index, id in Agents.Order do
++		local agent = Agents.All[id]
++		-- (the icons have an edge, which is cut off)
++		local face = New "ImageLabel" { Name = "Face", Image = agent.Icon, ScaleType = Enum.ScaleType.Crop, AnchorPoint = MIDDLE, Position = scale(0.5, 0.5), Size = scale(1.12, 1.12) }
++		local bar = New "Frame" { Name = "Bar", AnchorPoint = Vector2.new(0, 1), Position = scale(0, 1), BackgroundColor3 = agent.Color, ZIndex = 3 }
++		local mark = New "Frame" { Name = "Has", AnchorPoint = MIDDLE, Rotation = 45, BackgroundColor3 = Kit.Good, ZIndex = 3, New "UIStroke" { Color = Kit.Night, Thickness = 2 } }
++		local edge, rim = Kit.rim(1.5)
++		local place, button = Kit.pressable(id, { BackgroundTransparency = 0.3, ClipsDescendants = true, face, bar, mark, edge })
++		button.SelectionOrder = 1
++		Button.animate(button)
++		button.Activated:Connect(function()
++			if id ~= shown then
++				pick(id)
++			end
++		end)
++		place.Parent = frame
++		faces[index] = { id = id, frame = place, face = face, bar = bar, mark = mark, rim = rim }
++	end
++
++	local self = { frame = frame }
++
++	function self.fit(width: number, small: boolean): number
++		local apart = if small then 4 else 9
++		local side = math.min(if small then 32 else 66, math.floor((width - apart * (#faces - 1)) / #faces))
++		local long = side * #faces + apart * (#faces - 1)
++		frame.AnchorPoint, frame.Size = Vector2.new(0.5, 1), offset(long, side)
++		for index, face in faces do
++			face.frame.Position, face.frame.Size = offset((index - 1) * (side + apart), 0), offset(side, side)
++			face.bar.Size = UDim2.new(1, 0, 0, if small then 2 else 4)
++			local dot = if small then 5 else 9
++			face.mark.Position, face.mark.Size = UDim2.new(1, -dot, 0, dot), offset(dot, dot)
++		end
++		return side
++	end
++
++	function self.draw(agent: string, has: ((string) -> boolean)?)
++		shown = agent
++		for _, each in faces do
++			local on = each.id == agent
++			each.rim.Color, each.rim.Transparency, each.rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.72, if on then 3 else 1.5
++			each.face.ImageTransparency = if on then 0 else 0.35
++			each.mark.Visible = has ~= nil and has(each.id)
++		end
++	end
++	return self
++end
++
++return Crew
+--- /dev/null
++++ GunPage.luau
+@@ -0,0 +1,802 @@
++-- The locker's first page: every gun and knife in a list on the left, and the one picked big in the middle, to turn round. One they
++-- don't have is only its shadow, behind two chains and a padlock: weapon keys take them off (Armory.Key), which playing matches earns.
++-- On the right is what it is and what can be done with it: unlock it, put it in one of an operator's places or in that place of all of
++-- them, and see its skins. At the foot of the middle are the operators, to pick whose guns these are.
++--   GunPage.new(mine, actions) -> { frame, fit(width, height, small), draw(), show(on), keys(count) }
++--   `mine` is what Crates knows of their skins: { counts (by id), slots (ids by Skins.slot), on (by Skins.slot, for the agent
++--   that is shown), agent (their id) }. actions: agent(id) shows another agent; assign(agent or "everyone", place, gun) and
++--   unlock(gun) ask the server, wait for it and return whether it worked; open(slot) opens a weapon's skins; toggle(id, everyone)
++--   puts a skin on, or takes it off; cases() goes to the cases.
++local Players = game:GetService("Players")
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++local TweenService = game:GetService("TweenService")
++
++local Shared = ReplicatedStorage:WaitForChild("Shared")
++local Agents = require(Shared:WaitForChild("Agents")) :: any
++local Armory = require(Shared:WaitForChild("Armory"))
++local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
++local CreditText = require(script.Parent.Parent:WaitForChild("CreditText"))
++local Crew = require(script.Parent.Crew)
++local menu = script.Parent.Parent:WaitForChild("Menu")
++local Kit = require(menu:WaitForChild("Kit"))
++local New = require(script.Parent.Parent.New)
++local Parts = require(script.Parent.Parent.Parts)
++local Pictures = require(menu:WaitForChild("Pictures")) :: any
++local Rarities = require(Shared:WaitForChild("Rarities")) :: any
++local Skins = require(Shared:WaitForChild("Skins")) :: any
++local Turning = require(script.Parent.Turning)
++local WeaponView = require(script.Parent.WeaponView)
++local Weapons = require(script.Parent.Weapons)
++
++local offset, scale = UDim2.fromOffset, UDim2.fromScale
++local MIDDLE = Vector2.new(0.5, 0.5)
++local HEAVY = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
++local player = Players.LocalPlayer
++
++local GunPage = {}
++
++local EVERYONE = "everyone"
++local TABS = { "PRIMARY", "SIDEARM", "KNIFE" }
++local GROUPS = { -- the headings in the list, and the Kinds under each (Armory)
++	{ { "RIFLES", "Rifle", "Heavy Rifle", "Battle Rifle", "Single Shot Rifle" }, { "SMGS", "SMG" }, { "SHOTGUNS", "Shotgun" }, { "SNIPERS", "Sniper" }, { "LMGS", "LMG" } },
++	{ { "", "Pistol", "Machine Pistol", "Heavy Pistol" } },
++}
++local ABOUT = { -- a few words on each Kind
++	Pistol = "Free every round.",
++	["Machine Pistol"] = "Fast, and free every round.",
++	["Heavy Pistol"] = "Strong, and free every round.",
++	Rifle = "Good at any distance.",
++	["Heavy Rifle"] = "Hits hard, kicks hard.",
++	["Battle Rifle"] = "For longer distances.",
++	["Single Shot Rifle"] = "Make each shot count.",
++	SMG = "For close, fast fights.",
++	Shotgun = "Deadly up close.",
++	Sniper = "One shot from far away.",
++	LMG = "Keeps on firing.",
++	Knife = "Every operator carries one.",
++}
++local SHADOW = Color3.fromRGB(20, 22, 27) -- what one they don't have is darkened to
++local GLOW = "rbxassetid://6673021984"
++local CHAIN_SHAPE, LOCK_SHAPE = 1024 / 74, 512 / 640 -- how wide the pictures are for their height
++local MOVE = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
++local SURE = 3 -- seconds to press UNLOCK again in, which is what does it
++local FALL = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
++
++type Entry = { model: string, tab: number, group: string, info: any, weapon: number, slot: string } -- `weapon`: in Skins.Weapons
++
++local function picture(name: string, image: string, spec: { [any]: any }): ImageLabel
++	spec.Name, spec.Image = name, image
++	spec.ScaleType = Enum.ScaleType.Fit
++	return New "ImageLabel" (spec)
++end
++
++local function keyPicture(spec: { [any]: any }): ImageLabel
++	return picture("Key", Pictures.WeaponKey, spec)
++end
++
++local function heavy(size: number, spec: { [any]: any }): TextLabel
++	local text = Kit.text(size, spec)
++	text.FontFace = HEAVY
++	return text
++end
++
++-- A weapon in the list.
++local function newRow(entry: Entry)
++	local view = WeaponView.new(2.3, { AnchorPoint = Vector2.new(0, 0.5) }, true)
++	local light = New "ImageLabel" { Name = "Light", Image = GLOW, ImageTransparency = 0.55, AnchorPoint = MIDDLE, ZIndex = 0 } -- behind it, or a dark one couldn't be seen
++	local name = heavy(18, { Name = "GunName", Text = string.upper(Weapons.short(Skins.Weapons[entry.weapon].Name)), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
++	local line = Kit.text(13, { Name = "Line", TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
++	local lock = picture("Lock", Pictures.Lock, { AnchorPoint = Vector2.new(1, 0.5), ZIndex = 2 })
++	local mark = New "Frame" { Name = "Carried", AnchorPoint = MIDDLE, Rotation = 45, BackgroundColor3 = Kit.Good, ZIndex = 2 }
++	local lit = New "Frame" { Name = "Lit", Size = scale(1, 1), BackgroundTransparency = 0.8, Visible = false, ZIndex = 0, New "UIGradient" { Transparency = Parts.fade(0, 0, 1, 0.75) } }
++	local edge, rim = Kit.rim(1.5)
++	local place, button = Kit.pressable(entry.model, { BackgroundColor3 = Kit.Night, BackgroundTransparency = 0.36, ClipsDescendants = true, lit, light, view.frame, name, line, lock, mark, edge })
++	Button.animate(button)
++	local row = { entry = entry, frame = place, button = button, y = 0, high = 0 }
++
++	function row.look(on: boolean, have: boolean, carried: boolean, words: string, tone: Color3?)
++		lit.Visible = on
++		rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.84, if on then 2.5 else 1.5
++		lock.Visible, mark.Visible = not have, have and carried
++		view.frame.ImageColor3 = if have then Parts.White else SHADOW
++		name.TextTransparency = if have or on then 0 else 0.35
++		line.Visible, line.Text, line.TextColor3 = on, words, tone or Kit.Soft
++		button.SelectionOrder = if on then -1 else 0 -- a controller starts on the one picked
++	end
++	function row.set(reward: any) -- what is on it, while it can be seen in the list
++		view.set(reward)
++	end
++	function row.fit(y: number, width: number, high: number, on: boolean, small: boolean, moves: boolean)
++		row.y, row.high = y, high
++		local size, at = offset(width, high), offset(0, y)
++		if moves then
++			TweenService:Create(place, MOVE, { Size = size, Position = at }):Play()
++		else
++			place.Size, place.Position = size, at
++		end
++		local wide = math.floor((if small then 62 else 132) * (if on then 1.14 else 1))
++		local from = if small then 4 else 10
++		view.frame.Position, view.frame.Size = UDim2.new(0, from, 0.5, 0), offset(wide, math.floor(wide / 2.3))
++		light.Position, light.Size = UDim2.new(0, from + wide / 2, 0.5, 0), offset(wide * 1.5, wide * 0.95)
++		local x, last = from + wide + (if small then 6 else 14), if small then 20 else 44
++		local text = if small then (if on then 12 else 11) else (if on then 21 else 17)
++		name.TextSize, line.TextSize = text, if small then 9 else 13
++		name.Position, name.Size = UDim2.new(0, x, 0.5, if on then -text else -text / 2 - 1), UDim2.new(1, -x - last, 0, text + 2)
++		line.Position, line.Size = UDim2.new(0, x, 0.5, 3), UDim2.new(1, -x - last, 0, if small then 11 else 16)
++		local tall = if small then 17 else 32
++		lock.Position, lock.Size = UDim2.new(1, if small then -5 else -12, 0.5, 0), offset(tall * LOCK_SHAPE, tall)
++		mark.Position, mark.Size = UDim2.new(1, if small then -11 else -22, 0.5, 0), if small then offset(6, 6) else offset(9, 9)
++	end
++	return row
++end
++
++-- One of the places an operator has guns in, with what is there.
++local function newPlace()
++	local view = WeaponView.new(2.3, { AnchorPoint = MIDDLE }, true)
++	local light = New "ImageLabel" { Name = "Light", Image = GLOW, ImageTransparency = 0.55, AnchorPoint = MIDDLE, ZIndex = 0 }
++	local words = Kit.text(11, { Name = "Words", TextColor3 = Kit.Soft, ZIndex = 2 })
++	local name = heavy(14, { Name = "GunName", TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
++	local edge, rim = Kit.rim(1.5)
++	local place, button = Kit.pressable("Place", { BackgroundTransparency = 0.5, ClipsDescendants = true, light, view.frame, words, name, edge })
++	Button.animate(button)
++	return {
++		frame = place,
++		button = button,
++		set = function(title: string, gun: string, reward: any, on: boolean)
++			words.Text, name.Text = title, gun
++			view.set(reward)
++			rim.Color, rim.Transparency, rim.Thickness = if on then Parts.White else Parts.Line, if on then 0 else 0.72, if on then 2.5 else 1.5
++			words.TextColor3 = if on then Parts.White else Kit.Soft
++		end,
++		clear = function()
++			view.set(nil)
++		end,
++		fit = function(width: number, high: number, small: boolean)
++			place.Size = offset(width, high)
++			local inset = if small then 4 else 9
++			words.TextSize, name.TextSize = if small then 7 else 11, if small then 9 else 13
++			words.Position, words.Size = offset(inset, if small then 3 else 8), UDim2.new(1, -inset * 2, 0, if small then 9 else 13)
++			name.Position, name.Size = UDim2.new(0, inset, 1, if small then -13 else -24), UDim2.new(1, -inset * 2, 0, if small then 11 else 17)
++			local tall = high - (if small then 26 else 50)
++			local wide = math.min(width - inset, tall * 2.3)
++			view.frame.Position, view.frame.Size = UDim2.new(0.5, 0, 0, (if small then 12 else 24) + tall / 2), offset(wide, wide / 2.3)
++			light.Position, light.Size = view.frame.Position, offset(wide * 1.5, wide)
++		end,
++	}
++end
++
++function GunPage.new(mine: any, actions: any)
++	local compact, shown = false, false
++	local tab = 1
++	local picked: { Entry? } = {} -- in each tab
++	local target = 2 -- the place a main weapon is to go in
++	local have = 0 -- weapon keys
++	local waiting = false -- for the server
++	local opening = false -- the chains are coming off
++	local asked: string? = nil -- the gun that UNLOCK was pressed for once
++
++	-- what there is
++	local entries: { Entry } = {}
++	local byModel: { [string]: Entry } = {}
++	local function add(entry: Entry)
++		table.insert(entries, entry)
++		byModel[entry.model] = entry
++	end
++	for at, groups in GROUPS do
++		for _, group in groups do
++			for _, gun in Armory.Order do
++				local info = Armory.All[gun]
++				if table.find(group, info.Kind, 2) then
++					local weapon = Skins.ByModel[gun]
++					add({ model = gun, tab = at, group = group[1], info = info, weapon = weapon, slot = tostring(weapon) })
++				end
++			end
++		end
++	end
++	local knives = {}
++	for id, weapon in Skins.Weapons do
++		if weapon.Knife then
++			table.insert(knives, id)
++		end
++	end
++	table.sort(knives, function(a, b) -- the one everybody has first
++		local plainA, plainB = Skins.Weapons[a].Plain == true, Skins.Weapons[b].Plain == true
++		return if plainA ~= plainB then plainA else a < b
++	end)
++	for _, id in knives do
++		add({ model = Skins.Weapons[id].Model, tab = 3, group = "", info = { Kind = "Knife" }, weapon = id, slot = Skins.KNIFE_SLOT })
++	end
++
++	-- the list
++	local tabs = {}
++	for index, words in TABS do
++		tabs[index] = Kit.button(words, index == 1, 15)
++		tabs[index].button.SelectionOrder = 1
++		Button.animate(tabs[index].button)
++	end
++	local list = New "ScrollingFrame" { Name = "Guns", BackgroundTransparency = 1, ScrollBarThickness = 4, ScrollingDirection = Enum.ScrollingDirection.Y }
++	local rows, headings = {}, {}
++	for _, entry in entries do
++		local row = newRow(entry)
++		row.frame.Parent = list
++		table.insert(rows, row)
++		if entry.group ~= "" and not headings[entry.group] then
++			headings[entry.group] = Kit.rule(entry.group, 14)
++			headings[entry.group].Parent = list
++		end
++	end
++
++	-- the middle
++	local purse = Kit.text(34, { Name = "Count", AutomaticSize = Enum.AutomaticSize.X })
++	purse.FontFace = HEAVY
++	local purseKey = keyPicture({ LayoutOrder = 0 })
++	purse.LayoutOrder = 1
++	local advice = Kit.text(14, { Name = "Advice", Text = "PLAY MATCHES TO EARN WEAPON KEYS", TextColor3 = Kit.Soft, AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2 })
++	local keyRow = Kit.row(12)
++	local keys = Kit.holder("Keys", { AnchorPoint = Vector2.new(0.5, 0), AutomaticSize = Enum.AutomaticSize.X, keyRow, purseKey, purse, advice })
++
++	local glow = New "ImageLabel" { Name = "Glow", Image = GLOW, ImageTransparency = 0.5, AnchorPoint = MIDDLE }
++	local view = WeaponView.new(2, { Size = scale(1, 1) })
++	local surface: TextButton = New "TextButton" { -- a button, so that dragging on a phone doesn't move anything else
++		Name = "Surface",
++		Text = "",
++		AutoButtonColor = false,
++		Selectable = false,
++		BackgroundTransparency = 1,
++		view.frame,
++	}
++	local putBack = Turning.on(surface, view, 0.9)
++	local chains = {}
++	for index = 1, 2 do
++		chains[index] = New "ImageLabel" { Name = "Chain", Image = Pictures.Chain, AnchorPoint = MIDDLE, ZIndex = 2, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.06, 0.9, 0.2, 0, 0.8, 0, 0.94, 0.9, 1, 1) } }
++	end
++	local lock = picture("Lock", Pictures.Lock, { AnchorPoint = MIDDLE, ZIndex = 3 })
++	local seal = Kit.holder("Seal", { ZIndex = 3, chains[1], chains[2], lock })
++
++	local onCrew: (string) -> () -- (below)
++	local crew = Crew.new(function(id)
++		onCrew(id)
++	end)
++
++	-- the right
++	local name = heavy(34, { Name = "GunName", TextTruncate = Enum.TextTruncate.AtEnd })
++	local kind = Kit.text(16, { Name = "Kind", TextColor3 = Kit.Soft })
++	local price = Kit.text(17, { Name = "Price", TextXAlignment = Enum.TextXAlignment.Right })
++	local about = Kit.text(15, { Name = "About", TextColor3 = Color3.fromRGB(200, 204, 211) })
++	local goes = Kit.text(12, { Name = "Goes", Text = "GOES IN", TextColor3 = Kit.Soft })
++	local places = { newPlace(), newPlace(), newPlace() }
++	local main, all, more = Kit.button("", true, 19), Kit.button("EQUIP ON ALL OPERATORS", false, 16), Kit.button("SKINS", false, 16)
++	local payRow = Kit.row(8) -- on the button: what unlocking costs
++	payRow.HorizontalAlignment = Enum.HorizontalAlignment.Center
++	local payWords = Kit.text(19, { Name = "Words", Size = scale(0, 1), AutomaticSize = Enum.AutomaticSize.X })
++	local payKey = keyPicture({ LayoutOrder = 1 })
++	local pay = Kit.holder("Pay", { Size = scale(1, 1), ZIndex = 2, payRow, payWords, payKey, Parent = main.button })
++	local panel = Kit.panel({ Name = "About", AnchorPoint = Vector2.new(1, 1), BackgroundTransparency = 0.2, name, kind, price, about, goes, main.frame, all.frame, more.frame })
++	for _, each in places do
++		each.frame.Parent = panel
++	end
++	for _, each in { main, all, more } do
++		Button.animate(each.button)
++	end
++
++	local frame = Kit.holder("Locker", { Visible = false, list, glow, surface, seal, keys, crew.frame, panel })
++	for _, each in tabs do
++		each.frame.Parent = frame
++	end
++	local self = { frame = frame }
++
++	----------------------------------------------------------------- what they have
++
++	local function unlocked(gun: string): boolean
++		local names = player:GetAttribute(Armory.Unlocked)
++		return Armory.standard(gun) or type(names) == "string" and table.find(string.split(names, ","), gun) ~= nil
++	end
++
++	-- The skins they have for a weapon: for a knife, those of that knife only.
++	local function skinsOf(entry: Entry): { number }
++		local ids = {}
++		for _, id in mine.slots[entry.slot] or {} do
++			if Skins.All[id].Weapon == Skins.Weapons[entry.weapon] then
++				table.insert(ids, id)
++			end
++		end
++		return ids
++	end
++	local function owns(entry: Entry): boolean
++		if entry.tab ~= 3 then
++			return unlocked(entry.model)
++		end
++		return Skins.Weapons[entry.weapon].Plain == true or #skinsOf(entry) > 0
++	end
++	-- The skin that is on a weapon for the agent that is shown.
++	local function wearing(entry: Entry): number?
++		local id = mine.on[entry.slot]
++		return if id and Skins.All[id] and Skins.All[id].Weapon == Skins.Weapons[entry.weapon] then id else nil
++	end
++	local plains: { [string]: any } = {} -- the same table each time, or it would be drawn again
++	local function rewardOf(entry: Entry): any
++		local id = owns(entry) and wearing(entry)
++		if id then
++			return Weapons.reward(id)
++		end
++		plains[entry.model] = plains[entry.model] or { Model = entry.model }
++		return plains[entry.model]
++	end
++	-- Which of an operator's places a weapon is in.
++	local function placeOf(id: string, entry: Entry): number?
++		for at, gun in Armory.guns(id, player) do
++			if gun.Gun == entry.model then
++				return at
++			end
++		end
++		return nil
++	end
++	local function carries(entry: Entry): boolean
++		if entry.tab ~= 3 then
++			return placeOf(mine.agent, entry) ~= nil
++		end
++		local on = mine.on[entry.slot]
++		return if on then wearing(entry) ~= nil else Skins.Weapons[entry.weapon].Plain == true
++	end
++
++	-- The place a gun is offered: where it is, or else in place of the most alike: the same kind, or about the same price.
++	local function offer(entry: Entry)
++		target = placeOf(mine.agent, entry) or 0
++		if entry.tab == 1 and target == 0 then
++			local least = math.huge
++			for at, gun in Armory.guns(mine.agent, player) do
++				local far = if gun.Kind == entry.info.Kind then -1 else math.abs((gun.Price or math.huge) - entry.info.Price)
++				if at > 1 and far < least then
++					target, least = at, far
++				end
++			end
++		end
++		target = math.max(target, 1)
++	end
++
++	----------------------------------------------------------------- showing it
++
++	local function current(): Entry
++		return picked[tab] :: Entry
++	end
++
++	-- Only the weapons that can be seen in the list are drawn.
++	local function drawWeapons()
++		local top, high = list.CanvasPosition.Y, list.Size.Y.Offset
++		for _, row in rows do
++			local seen = shown and row.entry.tab == tab and row.y + row.high > top and row.y < top + high
++			row.set(if seen then rewardOf(row.entry) else nil)
++		end
++	end
++	list:GetPropertyChangedSignal("CanvasPosition"):Connect(drawWeapons)
++
++	-- Puts the rows under each other, the one picked higher than the rest. `moves`: they glide there.
++	local function arrange(moves: boolean)
++		local width = list.Size.X.Offset - (if compact then 7 else 12)
++		local usual, bigger, gap = if compact then 32 else 62, if compact then 46 else 94, if compact then 4 else 7
++		local title = if compact then 16 else 30
++		local y, group = 0, nil
++		for _, heading in headings do
++			heading.Visible = false
++		end
++		for _, row in rows do
++			row.frame.Visible = row.entry.tab == tab
++			if not row.frame.Visible then
++				continue
++			end
++			if row.entry.group ~= group then
++				group = row.entry.group
++				local heading = headings[group]
++				if heading then
++					heading.Visible = true
++					heading.Position, heading.Size = offset(4, y), offset(width - 4, title)
++					local words = heading:FindFirstChild("Words") :: TextLabel?
++					if words then
++						words.TextSize = if compact then 10 else 14
++					end
++					y += title + gap
++				end
++			end
++			local on = row.entry == current()
++			local high = if on then bigger else usual
++			row.fit(y, width, high, on, compact, moves)
++			y += high + gap
++		end
++		list.CanvasSize = offset(0, y - gap)
++		drawWeapons()
++	end
++
++	-- Scrolls so that the one picked can be seen.
++	local function scroll()
++		for _, row in rows do
++			if row.entry == current() and row.entry.tab == tab then
++				local high = list.Size.Y.Offset
++				local at = list.CanvasPosition.Y
++				if row.y < at or row.y + row.high > at + high then
++					list.CanvasPosition = Vector2.new(0, math.clamp(row.y - (high - row.high) / 2, 0, math.max(list.CanvasSize.Y.Offset - high, 0)))
++				end
++			end
++		end
++	end
++
++	local function reach()
++		scroll()
++		task.delay(0.05, scroll) -- (it can only be scrolled as far as the list was before this, until that is drawn)
++	end
++
++	local function seat(part: GuiObject) -- where the chains and the padlock belong
++		part.Position = scale(0.5, 0.5)
++	end
++	local function drawSeal(on: boolean)
++		if opening then
++			return
++		end
++		seal.Visible = on
++		for index, chain in chains do
++			seat(chain)
++			chain.ImageTransparency = 0
++		end
++		seat(lock)
++		lock.Rotation, lock.ImageTransparency = 0, 0
++		view.frame.ImageColor3 = if on then SHADOW else Parts.White
++	end
++
++	-- The padlock drops and the chains are pulled out to both sides.
++	local function unchain()
++		opening = true
++		for _, way in { -9, 8, -5, 0 } do
++			TweenService:Create(lock, TweenInfo.new(0.06), { Rotation = way }):Play()
++			task.wait(0.06)
++		end
++		TweenService:Create(lock, FALL, { Position = UDim2.new(0.5, 0, 0.5, seal.Size.Y.Offset * 0.55), Rotation = 24, ImageTransparency = 1 }):Play()
++		for index, chain in chains do
++			local turned = math.rad(chain.Rotation)
++			local way = Vector2.new(math.cos(turned), math.sin(turned)) * seal.Size.X.Offset * (if index == 1 then -0.7 else 0.7)
++			TweenService:Create(chain, FALL, { Position = UDim2.new(0.5, way.X, 0.5, way.Y), ImageTransparency = 1 }):Play()
++		end
++		TweenService:Create(view.frame, FALL, { ImageColor3 = Parts.White }):Play()
++		task.wait(FALL.Time)
++		opening = false
++		self.draw()
++	end
++
++	-- The panel on the right, from the top down; its height is what is in it.
++	local function fitPanel(entry: Entry, mode: string)
++		local pad, width = if compact then 9 else 24, panel.Size.X.Offset
++		local wide = width - pad * 2
++		local y = pad
++		local function put(part: GuiObject, high: number, gap: number)
++			part.Position, part.Size = offset(pad, y), offset(wide, high)
++			y += high + gap
++		end
++		put(name, if compact then 18 else 38, if compact then 1 else 2)
++		price.Position, price.Size = offset(pad, y), offset(wide, if compact then 12 else 20)
++		put(kind, if compact then 12 else 20, if compact then 2 else 8)
++		put(about, if compact then 12 else 20, if compact then 7 else 20)
++		local count = if mode ~= "guns" then 0 elseif entry.tab == 2 then 1 else 3
++		goes.Visible = count > 0 and not compact
++		if goes.Visible then
++			put(goes, 16, 7)
++		end
++		for index, each in places do
++			each.frame.Visible = index <= count
++			if index <= count then
++				local gap = if compact then 4 else 8
++				local across = math.floor((wide - gap * 2) / 3)
++				each.fit(if count == 1 then across * 2 else across, if compact then 46 else 98, compact)
++				each.frame.Position = offset(pad + (index - 1) * (across + gap), y)
++			end
++		end
++		if count > 0 then
++			y += if compact then 52 else 114
++		end
++		for _, each in { main, all, more } do
++			if each.frame.Visible then
++				put(each.frame, if each == main then (if compact then 30 else 58) else (if compact then 24 else 46), if compact then 5 else 10)
++			end
++		end
++		panel.Size = offset(width, y - (if compact then 5 else 10) + pad)
++	end
++
++	function self.draw()
++		if not shown then
++			view.set(nil)
++			for _, each in places do
++				each.clear()
++			end
++			drawWeapons()
++			return
++		end
++		local entry = current()
++		local knife, got = entry.tab == 3, owns(entry)
++		local agent = Agents.All[mine.agent]
++		local called = string.upper(agent.Name)
++		for index, each in tabs do
++			each.look(index == tab)
++		end
++		purse.Text = Kit.comma(have)
++
++		-- the list
++		for _, row in rows do
++			if row.entry.tab == tab then
++				local on = wearing(row.entry)
++				local skin = on and owns(row.entry) and Skins.All[on]
++				row.look(row.entry == entry, owns(row.entry), carries(row.entry), if skin then string.upper(skin.Wrap.Name) else string.upper(row.entry.info.Kind), if skin then Rarities[skin.Rarity].Color else nil)
++			end
++		end
++		drawWeapons()
++
++		-- the middle
++		local wears = got and wearing(entry)
++		local skin = wears and Skins.All[wears]
++		view.set(rewardOf(entry))
++		glow.ImageColor3 = if skin then Rarities[skin.Rarity].Color else Color3.fromRGB(150, 160, 178)
++		glow.ImageTransparency = if got then 0.5 else 0.15 -- (a shadow needs the light behind it)
++		drawSeal(not got)
++		local guns = Armory.guns(mine.agent, player)
++		crew.frame.Visible = got
++		crew.draw(mine.agent, if knife then nil else function(id)
++			return placeOf(id, entry) ~= nil
++		end)
++
++		-- the right
++		local weapon = Skins.Weapons[entry.weapon]
++		name.Text = string.upper(Weapons.short(weapon.Name))
++		kind.Text = string.upper(entry.info.Kind)
++		price.Visible = not knife
++		CreditText.put(price, if entry.info.Price then `${Kit.comma(entry.info.Price)}` else "FREE")
++		price.TextColor3 = if entry.info.Price then Parts.White else Kit.Good
++		about.Text = if knife and not got then "Comes out of cases." else ABOUT[entry.info.Kind] or ""
++		local many = 0
++		for _, id in skinsOf(entry) do
++			many += mine.counts[id]
++		end
++		more.label.Text = if many > 0 then `SKINS  ·  {many}` else "SKINS"
++		pay.Visible = not knife and not got
++		if not got then
++			local short = (entry.info.Keys or 0) - have
++			all.frame.Visible, more.frame.Visible = false, false
++			main.look(knife or short <= 0)
++			main.label.Text = if knife then "SEE CASES" else ""
++			payWords.Text = if asked == entry.model then `PRESS AGAIN  ·  {entry.info.Keys}` else `UNLOCK  ·  {entry.info.Keys or 0}`
++			payWords.TextColor3 = if short <= 0 then Parts.Black else Parts.White
++			fitPanel(entry, "locked")
++		else
++			local on = if knife then carries(entry) else guns[target] ~= nil and guns[target].Gun == entry.model
++			all.frame.Visible = not knife or not weapon.Plain
++			more.frame.Visible = true
++			main.look(not on)
++			main.label.Text = if on then "EQUIPPED" elseif compact then "EQUIP" else `EQUIP ON {called}`
++			local everywhere = not knife
++			for _, id in Agents.Order do
++				local gun = Armory.guns(id, player)[target]
++				everywhere = everywhere and gun ~= nil and gun.Gun == entry.model
++			end
++			all.label.Text = if everywhere then "EQUIPPED ON ALL" elseif compact then "EQUIP ON ALL" else "EQUIP ON ALL OPERATORS"
++			all.label.TextColor3 = if everywhere then Kit.Good else Parts.White
++			if not knife then
++				for index, each in places do
++					local at = if entry.tab == 2 then 1 else index + 1
++					local there = guns[at]
++					if index == 1 or entry.tab == 1 then
++						each.set(if compact and at > 2 then `{at - 1}` elseif compact and at == 2 then "1" else Armory.Places[at], string.upper(Weapons.short(there.Gun)), rewardOf(byModel[there.Gun]), at == target)
++					end
++				end
++			end
++			fitPanel(entry, if knife then "knife" else "guns")
++		end
++		main.label.TextColor3 = if main.label.Text == "EQUIPPED" then Kit.Good elseif main.button.BackgroundColor3 == Parts.White then Parts.Black else Parts.White
++	end
++
++	local function pick(entry: Entry, moves: boolean)
++		if opening then
++			return
++		end
++		if entry ~= picked[entry.tab] or entry.tab ~= tab then
++			putBack()
++		end
++		tab = entry.tab
++		picked[tab] = entry
++		asked = nil
++		offer(entry)
++		arrange(moves)
++		self.draw()
++	end
++
++	function self.fit(width: number, height: number, small: boolean)
++		compact = small
++		frame.Size = offset(width, height)
++		local left, right, gap = if small then 178 else 408, if small then 186 else 404, if small then 10 else 36
++		local bar = if small then 24 else 44
++		local between = if small then 4 else 8
++		local each = math.floor((left - between * 2) / 3)
++		for index, button in tabs do
++			button.frame.Position, button.frame.Size = offset((index - 1) * (each + between), 0), offset(each, bar)
++			button.label.TextSize = if small then 10 else 15
++		end
++		local from = bar + (if small then 6 else 14)
++		list.Position, list.Size = offset(0, from), offset(left, height - from)
++
++		local x, wide = left + gap, width - left - right - gap * 2
++		local middle = x + wide / 2
++		local top = if small then 28 else 58
++		keyRow.Padding = UDim.new(0, if small then 5 else 12)
++		keys.Position, keys.Size = offset(middle, 0), offset(0, if small then 22 else 46)
++		purseKey.Size = if small then offset(22, 22) else offset(46, 46)
++		purse.TextSize, purse.Size = if small then 17 else 34, scale(0, 1)
++		advice.TextSize, advice.Size = if small then 9 else 14, scale(0, 1)
++
++		local side = crew.fit(wide, small)
++		crew.frame.Position = offset(math.floor(middle), height)
++
++		local high = height - top - side - (if small then 8 else 26)
++		surface.Position, surface.Size = offset(x, top), offset(wide, high)
++		seal.Position, seal.Size = surface.Position, surface.Size
++		view.shape(wide / math.max(high, 1))
++		glow.Position, glow.Size = offset(middle, top + high / 2), offset(wide * 1.05, high * 0.95)
++		-- the chains cross in the middle and reach the corners of it
++		local tall = if small then math.min(high, wide * 0.5) else math.min(high * 0.86, wide * 0.55)
++		local turned = math.deg(math.atan2(tall, wide * 0.94))
++		local length = math.sqrt(tall ^ 2 + (wide * 0.94) ^ 2) * 1.12
++		for index, chain in chains do
++			chain.Size = offset(length, length / CHAIN_SHAPE)
++			chain.Rotation = if index == 1 then turned else -turned
++		end
++		local hang = if small then 72 else 180
++		lock.Size = offset(hang * LOCK_SHAPE, hang)
++
++		panel.Position, panel.Size = offset(width, height), offset(right, panel.Size.Y.Offset)
++		name.TextSize, kind.TextSize, price.TextSize, about.TextSize = if small then 16 else 34, if small then 10 else 16, if small then 11 else 17, if small then 10 else 15
++		payWords.TextSize, payRow.Padding, payKey.Size = if small then 12 else 20, UDim.new(0, if small then 4 else 8), if small then offset(20, 20) else offset(40, 40)
++		main.label.TextSize, all.label.TextSize, more.label.TextSize = if small then 13 else 20, if small then 11 else 16, if small then 11 else 16
++		if picked[tab] then
++			arrange(false)
++			self.draw()
++		end
++	end
++
++	-- The weapons are only there while it can be seen: WeaponView counts on that.
++	function self.show(on: boolean)
++		if on and not shown then
++			for index, each in tabs do -- each tab starts on what the operator has there
++				if not picked[index] then
++					for _, entry in entries do
++						if entry.tab == index and carries(entry) then
++							picked[index] = entry
++							break
++						end
++					end
++					picked[index] = picked[index] or entries[1]
++				end
++			end
++			offer(current())
++		end
++		shown, frame.Visible = on, on
++		if on then
++			arrange(false)
++			reach()
++		end
++		self.draw()
++	end
++
++	-- How many weapon keys they have.
++	function self.keys(count: number)
++		have = count
++		if shown then
++			self.draw()
++		end
++	end
++
++	----------------------------------------------------------------- pressing things
++
++	for _, row in rows do
++		row.button.Activated:Connect(function()
++			pick(row.entry, true)
++		end)
++	end
++	for index, each in tabs do
++		each.button.Activated:Connect(function()
++			if index ~= tab and picked[index] then
++				list.CanvasPosition = Vector2.zero
++				pick(picked[index] :: Entry, false)
++				reach()
++			end
++		end)
++	end
++	onCrew = function(id)
++		actions.agent(id) -- which draws
++		offer(current())
++		self.draw()
++	end
++	for index, each in places do
++		each.button.Activated:Connect(function()
++			target = if tab == 2 then 1 else index + 1
++			self.draw()
++		end)
++	end
++
++	local function wait(work: () -> ())
++		if not waiting and not opening then
++			waiting = true
++			work()
++			waiting = false
++		end
++	end
++	-- Puts the one picked on the operator, or on everyone.
++	local function equip(everyone: boolean)
++		local entry = current()
++		if entry.tab ~= 3 then
++			if actions.assign(if everyone then EVERYONE else mine.agent, target, entry.model) then
++				self.draw()
++			end
++			return
++		end
++		local on = mine.on[entry.slot]
++		if Skins.Weapons[entry.weapon].Plain then
++			if on then
++				actions.toggle(on) -- off, which leaves the one everybody has
++			end
++			return
++		end
++		local id = wearing(entry)
++		if not id then -- the best of its skins
++			for _, other in skinsOf(entry) do
++				local a, b = Skins.All[other], id and Skins.All[id]
++				if not b or Rarities[a.Wrap.Rarity].Order > Rarities[b.Wrap.Rarity].Order then
++					id = other
++				end
++			end
++		end
++		if id then
++			actions.toggle(id, everyone)
++		end
++	end
++	main.button.Activated:Connect(function()
++		wait(function()
++			local entry = current()
++			if owns(entry) then
++				if main.label.Text ~= "EQUIPPED" then
++					equip(false)
++				end
++			elseif entry.tab == 3 then
++				actions.cases()
++			elseif have >= entry.info.Keys and asked ~= entry.model then
++				asked = entry.model
++				self.draw()
++				task.delay(SURE, function()
++					if asked == entry.model then
++						asked = nil
++						self.draw()
++					end
++				end)
++			elseif have >= entry.info.Keys then
++				asked = nil
++				opening = true -- (what the server changes on the way isn't drawn before the chains are off)
++				local done = actions.unlock(entry.model)
++				opening = false
++				if done and shown and entry == current() then
++					unchain()
++				else
++					self.draw()
++				end
++			else
++				actions.unlock(entry.model) -- which says how many are missing
++				for _, way in { -7, 6, -3, 0 } do
++					TweenService:Create(lock, TweenInfo.new(0.06), { Rotation = way }):Play()
++					task.wait(0.06)
++				end
++			end
++		end)
++	end)
++	all.button.Activated:Connect(function()
++		wait(function()
++			equip(true)
++		end)
++	end)
++	more.button.Activated:Connect(function()
++		actions.open(current().slot)
++	end)
++	return self
++end
++
++return GunPage
+--- /dev/null
++++ Holding.luau
+@@ -0,0 +1,63 @@
++-- Buttons that can be held: what they do once when they are pressed, they do again and again while they are held down.
++--   Holding.on(button, act, every): act(times) is run for a press, and while it is held every `every` seconds after the first
++--   (or once it is done, if it takes longer). `times` is how often it has been, this one too. It stops once act returns false.
++local UserInputService = game:GetService("UserInputService")
++
++local Holding = {}
++
++local AFTER = 0.45 -- seconds until a press counts as holding it
++
++local function presses(input: InputObject): boolean
++	local kind = input.UserInputType
++	return kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch or input.KeyCode == Enum.KeyCode.ButtonA
++end
++
++function Holding.on(button: GuiButton, act: (number) -> any, every: number)
++	local now: InputObject? = nil -- what holds it
++	local held = false -- for so long that letting go of it isn't a press of its own
++
++	local function seen(): boolean
++		local at: Instance? = button
++		while at and at:IsA("GuiObject") and at.Visible do
++			at = at.Parent
++		end
++		return at ~= nil and not at:IsA("GuiObject")
++	end
++
++	button.InputBegan:Connect(function(input)
++		if not presses(input) then
++			return
++		end
++		now, held = input, false
++		task.wait(AFTER)
++		local times = 0
++		while now == input and seen() do
++			held = true
++			times += 1
++			if act(times) == false then
++				return
++			end
++			task.wait(every)
++		end
++	end)
++	local function stop(input: InputObject)
++		local same = now and input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType == now.UserInputType and input.KeyCode == now.KeyCode
++		if input == now or same then
++			now = nil
++		end
++	end
++	button.InputEnded:Connect(stop)
++	local ended = UserInputService.InputEnded:Connect(stop) -- (let go of somewhere else)
++	button.Destroying:Once(function()
++		now = nil
++		ended:Disconnect()
++	end)
++	button.Activated:Connect(function()
++		if not held then
++			act(1)
++		end
++		held = false
++	end)
++end
++
++return Holding
+--- OddsPanel.luau
++++ OddsPanel.luau
+@@ -1,7 +1,8 @@
+ -- What is inside a case: the case itself, the button that buys one, and every wrap that can come out of it with its
+ -- chance, by rarity: with a plain key, or with the lucky one.
+ --   OddsPanel.new(buy) -> { frame, fit(width, height, small), show(crate or nil), state(owned, points, allowed, keys), refuse() }
+---   buy(crate) is run by the button. `keys`: how many they have of each, by id.
++--   buy(crate, amount) is run by the button, again and again while it is held, until it returns false. `keys`: how many they
++--   have of each, by id.
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ local TweenService = game:GetService("TweenService")
+ 
+@@ -9,12 +10,14 @@
+ local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
+ local Config = require(Shared:WaitForChild("CrateConfig")) :: any
+ local CrateView = require(script.Parent.CrateView)
++local Holding = require(script.Parent.Holding)
+ local ItemTile = require(script.Parent.ItemTile)
+ local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+ local New = require(script.Parent.Parent.New)
+ local Parts = require(script.Parent.Parent.Parts)
+ local Rarities = require(Shared:WaitForChild("Rarities")) :: any
+ local Skins = require(Shared:WaitForChild("Skins")) :: any
++local Stepper = require(script.Parent.Stepper)
+ local Weapons = require(script.Parent.Weapons)
+ 
+ local offset, scale = UDim2.fromOffset, UDim2.fromScale
+@@ -22,6 +25,7 @@
+ local OddsPanel = {}
+ 
+ local LEFT = 0.42 -- of the width, for the case
++local EVERY = 0.15 -- seconds between buying and buying again, while the button is held
+ local LUCKY: any = nil -- the key with Luck
+ for _, key in Config.Keys do
+ 	LUCKY = if key.Luck then key else LUCKY
+@@ -38,6 +42,24 @@
+ 	return table.concat(names, ", ")
+ end
+ 
++-- What its skins are for: every gun there is, and the default knife, in some of them. They would be too many to name.
++local function gunsOf(ids: { number }): string
++	local guns, others, all = 0, {}, 0
++	for id, weapon in Skins.Weapons do
++		all += if weapon.Knife then 0 else 1
++		if table.find(ids, id) then
++			guns += if weapon.Knife then 0 else 1
++			if weapon.Knife then
++				table.insert(others, id)
++			end
++		end
++	end
++	if guns < all then
++		return namesOf(ids)
++	end
++	return `all {all} guns in the game` .. (if #others > 0 then ` and the {string.lower(namesOf(others))}` else "")
++end
++
+ -- What can come out of it, the rarest first.
+ local function groupsOf(crate: any, key: any): { Group }
+ 	local groups: { Group } = {}
+@@ -104,7 +126,7 @@
+ 	return best or {}
+ end
+ 
+-function OddsPanel.new(buy: (any) -> ())
++function OddsPanel.new(buy: (any, number) -> any)
+ 	local crate: any = nil
+ 	local key: any = nil -- the lucky one, while its chances are shown
+ 	local view: any = nil
+@@ -118,6 +140,10 @@
+ 	about.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Regular)
+ 	local main = Kit.button("", true, 27)
+ 	Button.animate(main.button)
++	local draw: () -> () -- (below)
++	local stepper = Stepper.new(function()
++		draw()
++	end)
+ 	local have = Kit.text(17, { Name = "Have", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true })
+ 	have.FontFace = about.FontFace
+ 
+@@ -138,7 +164,7 @@
+ 		note,
+ 	}
+ 	local panel = Kit.panel({ Name = "Panel", list })
+-	local frame = Kit.holder("Inside", { Visible = false, case, about, main.frame, have, panel })
++	local frame = Kit.holder("Inside", { Visible = false, case, about, stepper.frame, main.frame, have, panel })
+ 	local self = { frame = frame }
+ 	local at = offset(0, 0)
+ 
+@@ -148,8 +174,12 @@
+ 		local across = left - (if small then 14 else 50)
+ 		local press, under = if small then 38 else 62, if small then 30 else 50
+ 		local y = height - under - press - (if small then 0 else 30)
+-		at = offset(0, y)
+-		main.frame.Position, main.frame.Size = at, offset(across, press)
++		local step = if small then 104 else 190
++		stepper.frame.Position = offset(0, y)
++		stepper.fit(step, press, small)
++		step += if small then 6 else 12
++		at = offset(step, y)
++		main.frame.Position, main.frame.Size = at, offset(across - step, press)
+ 		main.label.TextSize = if small then 16 else 20
+ 		have.Position, have.Size, have.TextSize = offset(0, y + press + (if small then 4 else 10)), offset(across, under - 8), if small then 11 else 14
+ 		y -= if small then 34 else 66
+@@ -201,11 +231,11 @@
+ 		list.CanvasSize = offset(0, y + note.TextBounds.Y + 12)
+ 	end
+ 
+-	local function draw()
++	function draw()
+ 		if not crate then
+ 			return
+ 		end
+-		Kit.put(main.label, if allowed then `BUY  ·  {Kit.comma(crate.Points)} SP` else "UNAVAILABLE")
++		Kit.put(main.label, if allowed then `BUY  ·  {Kit.comma(crate.Points * stepper.amount)} SP` else "UNAVAILABLE")
+ 		main.button.BackgroundTransparency = if allowed then 0 else 0.6
+ 		Kit.put(have, "Opening it takes a key. The same skin can come out twice. " .. (if owned > 0 then `You own {owned}.` else `You have {Kit.comma(points)} SP`))
+ 	end
+@@ -217,6 +247,9 @@
+ 
+ 	function self.state(newOwned: number, newPoints: number, newAllowed: boolean, keys: { [string]: number })
+ 		owned, points, allowed = newOwned, newPoints, newAllowed
++		if crate then
++			stepper.most(math.min(points // crate.Points, Config.MostBought))
++		end
+ 		local shown = not LUCKY.Unsold or (keys[LUCKY.Id] or 0) > 0 -- its chances, only for those who can use one
+ 		if switch.frame.Visible ~= shown then
+ 			switch.frame.Visible = shown
+@@ -265,7 +298,7 @@
+ 		for _, condition in Skins.Conditions do
+ 			table.insert(conditions, `{condition.Name} {Config.percent(condition.Chance)}`)
+ 		end
+-		local text = `{if key then "You pick which of these it is for" else "Any gun is one of these, each as likely"}: {namesOf(what.Guns)}. Condition: {table.concat(conditions, ", ")}.`
++		local text = `{if key then "You pick which of these it is for" else "Any gun is one of these, each as likely"}: {gunsOf(what.Guns)}. Condition: {table.concat(conditions, ", ")}.`
+ 		local knives = what.Knives
+ 		if knives then
+ 			text ..= ` Any knife is one of these, each as likely: {namesOf(knives.Ids)}. {if #knives.Wraps > 0 then "A knife can also come" else "It comes"} in any of the gun skins above, each as likely.`
+@@ -282,6 +315,7 @@
+ 			return
+ 		end
+ 		crate, key = what, nil
++		stepper.most(1) -- one of it again (state() says how many there can be)
+ 		if view then
+ 			view.frame:Destroy()
+ 			view = nil
+@@ -311,11 +345,14 @@
+ 		main.frame.Position = at
+ 	end
+ 
+-	main.button.Activated:Connect(function()
+-		if crate and allowed then
+-			buy(crate)
++	local wanted = 1
++	Holding.on(main.button, function(times: number): any
++		wanted = if times == 1 then stepper.amount else wanted
++		if not crate or not allowed or stepper.amount < wanted then
++			return false -- (not as many any more: they can't pay for them)
+ 		end
+-	end)
++		return buy(crate, wanted)
++	end, EVERY)
+ 	return self
+ end
+ 
+--- SkinFilters.luau
++++ SkinFilters.luau
+@@ -107,7 +107,7 @@
+ 		bar[key] = value
+ 	end
+ 	local box = Kit.search("SEARCH BY NAME", { Parent = bar })
+-	local small = false
++	local small, brief = false, false -- `brief`: no room for more on a list than what it is
+ 
+ 	local function active(): boolean
+ 		return #words > 0 or next(picked) ~= nil
+@@ -217,7 +217,7 @@
+ 		table.insert(places, { place = place, label = label, arrow = arrow })
+ 		table.insert(drawn, function()
+ 			local choice = picked[each.title]
+-			label.Text = if choice then choice.name elseif small then each.title else each.all
++			label.Text = if choice then choice.name elseif brief then each.title else each.all
+ 			label.TextColor3 = choice and choice.color or Parts.White
+ 		end)
+ 	end
+@@ -230,6 +230,7 @@
+ 		box.Size, box.TextSize = UDim2.fromOffset(first, height), if small then 11 else 13
+ 		box.PlaceholderText = if small then "SEARCH" else "SEARCH BY NAME"
+ 		local each = (width - first) / #places - gap
++		brief = small or each < 150
+ 		for order, list in places do
+ 			list.place.Position = UDim2.fromOffset(math.floor(first + gap + (order - 1) * (each + gap)), 0)
+ 			list.place.Size = UDim2.fromOffset(math.floor(each), height)
+--- SkinPage.luau
++++ SkinPage.luau
+@@ -1,13 +1,16 @@
+--- One gun's skins (or the knives): all they have on the left, and the one picked on the right, to turn round, put on, look
+--- at up close or sell.
++-- One gun's skins (or the knives), laid out as GunPage is: all they have on the left, the one picked big in the middle, to turn
++-- round, and on the right what can be done with it: put it on an operator or on all of them, look at it up close or sell it. The
++-- operators are at the foot of the middle.
+ --   SkinPage.new(mine, actions, filters) -> { frame, fit(width, height, small), draw(), show(slot or nil) }
+---   `mine` and `filters` are SkinList's. actions: toggle(id) puts a skin on or takes it off, inspect(reward) opens
++--   `mine` is GunPage's, and `filters` SkinFilters'. actions: agent(id) shows another agent; toggle(id, everyone) puts a skin on
++--   the one shown, or takes it off, or puts it on everyone; everywhere(id) says whether everyone has it on; inspect(reward) opens
+ --   InspectPanel, sell(id), cases().
+ local ReplicatedStorage = game:GetService("ReplicatedStorage")
+ 
+ local Shared = ReplicatedStorage:WaitForChild("Shared")
+ local Agents = require(Shared:WaitForChild("Agents")) :: any
+ local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
++local Crew = require(script.Parent.Crew)
+ local ItemTile = require(script.Parent.ItemTile)
+ local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
+ local New = require(script.Parent.Parent.New)
+@@ -22,9 +25,11 @@
+ 
+ local SkinPage = {}
+ 
+-local COLUMNS, SMALL_COLUMNS = 4, 3
++local COLUMNS, SMALL_COLUMNS = 3, 2
+ local GLOW = "rbxassetid://6673021984"
+-local LEFT = 0.5 -- of the width, for the list
++local LEFT = 0.35 -- of the width, for the list
++local FILTERS = 364 -- on a phone, where they need more than that
++local HEAVY = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
+ 
+ function SkinPage.new(mine: any, actions: any, filters: any)
+ 	local slot: string? = nil
+@@ -46,8 +51,10 @@
+ 	local noneWords = Kit.text(17, { Name = "Words", Parent = none.button })
+ 
+ 	-- the one picked
+-	local title = Kit.text(50, { Name = "Title", TextTruncate = Enum.TextTruncate.AtEnd })
+-	local rarity = Kit.text(19, { Name = "Rarity" })
++	local title = Kit.text(34, { Name = "Title", TextTruncate = Enum.TextTruncate.AtEnd })
++	title.FontFace = HEAVY
++	local rarity = Kit.text(16, { Name = "Rarity" })
++	local what = Kit.text(15, { Name = "What", TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd }) -- its weapon and its condition
+ 	local glow = New "ImageLabel" { Name = "Glow", Image = GLOW, ImageTransparency = 0.45, ZIndex = 0 } -- behind the gun, in its rarity's colour
+ 	local view = WeaponView.new(2.1, { Size = scale(1, 1) })
+ 	local surface: TextButton = New "TextButton" { -- a button, so that dragging on a phone doesn't move anything else
+@@ -60,24 +67,23 @@
+ 	}
+ 	local putBack = Turning.on(surface, view, 1)
+ 	local hint = Kit.text(14, { Name = "Hint", Text = "DRAG TO ROTATE  ·  SCROLL TO ZOOM", TextColor3 = Kit.Soft, TextXAlignment = Enum.TextXAlignment.Center })
+-	local equip, look, sell = Kit.button("EQUIP", true, 34), Kit.button("INSPECT", false, 22), Kit.button("SELL", false, 22)
++	local equip, all, look, sell = Kit.button("EQUIP", true, 20), Kit.button("EQUIP ON ALL OPERATORS", false, 16), Kit.button("INSPECT", false, 16), Kit.button("SELL", false, 16)
++	local crew = Crew.new(actions.agent)
++	local panel = Kit.panel({ Name = "About", AnchorPoint = Vector2.new(1, 1), BackgroundTransparency = 0.2, title, rarity, what, equip.frame, all.frame, look.frame, sell.frame })
+ 
+ 	local frame = Kit.holder("Skins", {
+ 		Visible = false,
+-		filters.frame,
+ 		list,
+ 		message,
+ 		none.frame,
+-		title,
+-		rarity,
+ 		glow,
+ 		surface,
+ 		hint,
+-		equip.frame,
+-		look.frame,
+-		sell.frame,
++		crew.frame,
++		panel,
++		filters.frame,
+ 	})
+-	for _, each in { equip, look, sell } do
++	for _, each in { equip, all, look, sell } do
+ 		Button.animate(each.button)
+ 	end
+ 
+@@ -126,6 +132,32 @@
+ 	local plains: { [string]: any } = {} -- the same table each time, or it would be drawn again
+ 
+ 	local compact = false
++	-- The panel on the right, from the top down; its height is what is in it.
++	local function fitPanel()
++		local pad, width = if compact then 9 else 24, panel.Size.X.Offset
++		local wide = width - pad * 2
++		local y = pad
++		local function put(part: GuiObject, high: number, gap: number)
++			part.Position, part.Size = offset(pad, y), offset(wide, high)
++			y += high + gap
++		end
++		put(title, if compact then 18 else 38, if compact then 1 else 2)
++		put(rarity, if compact then 12 else 20, if compact then 1 else 4)
++		put(what, if compact then 12 else 20, if compact then 7 else 20)
++		put(equip.frame, if compact then 30 else 58, if compact then 5 else 10)
++		if picked then
++			put(all.frame, if compact then 24 else 46, if compact then 5 else 10)
++			local gap = if compact then 5 else 10
++			local half = math.floor((wide - gap) / 2)
++			put(look.frame, if compact then 24 else 46, 0)
++			look.frame.Size = offset(half, look.frame.Size.Y.Offset)
++			sell.frame.Size, sell.frame.Position = look.frame.Size, look.frame.Position + offset(wide - half, 0)
++		else
++			y -= if compact then 5 else 10
++		end
++		panel.Size = offset(width, y + pad)
++	end
++
+ 	local function drawPicked()
+ 		local at = slot :: string
+ 		plains[at] = plains[at] or plain()
+@@ -135,10 +167,19 @@
+ 		view.set(if id then Weapons.reward(id) else plains[at])
+ 		local color = if skin then Rarities[skin.Rarity].Color else ItemTile.Plain
+ 		title.Text = string.upper(if skin then skin.Wrap.Name else "No skins yet")
+-		rarity.Text = if not skin then "THEY COME OUT OF CASES" elseif at == Skins.KNIFE_SLOT then `{Rarities[skin.Rarity].Name}  ·  {string.upper(skin.Weapon.Name)}` else Rarities[skin.Rarity].Name
++		rarity.Text = if skin then Rarities[skin.Rarity].Name else "THEY COME OUT OF CASES"
++		what.Text = if skin then string.upper(`{Weapons.short(skin.Weapon.Name)}  ·  {skin.Condition.Name}`) else ""
+ 		rarity.TextColor3, glow.ImageColor3 = if skin then color else Kit.Soft, color
+-		look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil
+-		equip.label.Text = if not skin then "SEE CASES" elseif mine.on[at] == id then "TAKE OFF" elseif compact then "EQUIP" else `EQUIP ON {string.upper(Agents.All[mine.agent].Name)}`
++		local on = id ~= nil and mine.on[at] == id
++		local everywhere = id ~= nil and actions.everywhere(id)
++		all.frame.Visible, look.frame.Visible, sell.frame.Visible = skin ~= nil, skin ~= nil, skin ~= nil
++		equip.label.Text = if not skin then "SEE CASES" elseif on then "TAKE OFF" elseif compact then "EQUIP" else `EQUIP ON {string.upper(Agents.All[mine.agent].Name)}`
++		equip.look(not on)
++		all.label.Text = if everywhere then "EQUIPPED ON ALL" elseif compact then "EQUIP ON ALL" else "EQUIP ON ALL OPERATORS"
++		all.label.TextColor3 = if everywhere then Kit.Good else Parts.White
++		crew.frame.Visible = skin ~= nil
++		crew.draw(mine.agent)
++		fitPanel()
+ 	end
+ 
+ 	local function pick(id: number?)
+@@ -238,38 +279,34 @@
+ 		frame.Size = offset(width, height)
+ 		local left = math.floor(width * LEFT)
+ 		local bar, gap, row = if small then 27 else 36, if small then 6 else 10, if small then 34 else 60
+-		filters.fit(left - 16, bar, small)
++		filters.fit(if small then FILTERS else left - 16, bar, small)
+ 		local from = bar + (if small then 8 else 18)
+ 		list.Position, list.Size = offset(0, from), offset(left, height - from - row - gap)
+ 		message.Position, message.Size, message.TextSize = offset(0, from + (if small then 30 else 80)), offset(left - 16, 40), if small then 12 else 17
+ 		local columns = if small then SMALL_COLUMNS else COLUMNS
+-		cell = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if small then 84 else 172)
++		cell = Vector2.new(math.floor((left - 16 - gap * (columns - 1)) / columns), if small then 84 else 158)
+ 		grid.CellSize, grid.CellPadding = offset(cell.X, cell.Y), offset(gap, gap)
+ 		for _, card in cards do
+ 			fitCard(card.tile)
+ 		end
+ 		none.frame.Position = offset(0, height - row)
+-		none.fit(if small then left - 16 else cell.X * 2 + gap, row, 0, if small then 12 else 14, 0.4)
++		none.fit(left - 16, row, 0, if small then 12 else 14, 0.4)
+ 		noneWords.Position, noneWords.Size, noneWords.TextSize = offset(if small then 8 else 16, 0), scale(0.5, 1), if small then 12 else 14
+ 
+-		local x = left + (if small then 12 else 56)
+-		local wide = width - x
+-		rarity.Position, rarity.Size, rarity.TextSize = offset(x, 0), offset(wide, if small then 14 else 20), if small then 12 else 15
+-		title.Position, title.Size, title.TextSize = offset(x, if small then 13 else 20), offset(wide, if small then 24 else 58), if small then 20 else 54
+-		local press = if small then 36 else 58
+-		local y = height - press
+-		local two = math.floor(wide * 0.277)
+-		local each = if small then 6 else 14
+-		equip.frame.Position, equip.frame.Size = offset(x, y), offset(wide - (two + each) * 2, press)
+-		look.frame.Position, look.frame.Size = offset(x + wide - two * 2 - each, y), offset(two, press)
+-		sell.frame.Position, sell.frame.Size = offset(x + wide - two, y), offset(two, press)
+-		equip.label.TextSize, look.label.TextSize, sell.label.TextSize = if small then 15 else 20, if small then 13 else 16, if small then 13 else 16
+-		y -= if small then 16 else 34
++		local right, side = if small then 186 else 404, if small then 10 else 36
++		local x, wide = left + side - 16, width - left - right - side * 2 + 16
++		local high = crew.fit(wide, small)
++		crew.frame.Position = offset(math.floor(x + wide / 2), height)
++		local y = height - high - (if small then 15 else 34)
+ 		hint.Position, hint.Size, hint.TextSize = offset(x, y), offset(wide, if small then 11 else 16), if small then 9 else 12
+-		local top = if small then 40 else 88
++		local top = if small then from else 0
+ 		surface.Position, surface.Size = offset(x, top), offset(wide, y - top - 4)
+-		glow.Position, glow.Size = offset(x + wide * 0.05, top + (y - top) * 0.02), offset(wide * 0.9, (y - top) * 0.96)
++		glow.Position, glow.Size = offset(x + wide * 0.02, top + (y - top) * 0.02), offset(wide * 0.96, (y - top) * 0.96)
+ 		view.shape(wide / math.max(y - top - 4, 1))
++		panel.Position, panel.Size = offset(width, height), offset(right, panel.Size.Y.Offset)
++		title.TextSize, rarity.TextSize, what.TextSize = if small then 16 else 34, if small then 10 else 16, if small then 10 else 15
++		equip.label.TextSize, all.label.TextSize = if small then 13 else 20, if small then 11 else 16
++		look.label.TextSize, sell.label.TextSize = all.label.TextSize, all.label.TextSize
+ 		if slot then
+ 			self.draw()
+ 		end
+@@ -288,6 +325,11 @@
+ 			actions.cases()
+ 		end
+ 	end)
++	all.button.Activated:Connect(function()
++		if picked and not actions.everywhere(picked) then
++			actions.toggle(picked, true)
++		end
++	end)
+ 	look.button.Activated:Connect(function()
+ 		if picked then
+ 			actions.inspect(Weapons.reward(picked))
+--- /dev/null
++++ Stepper.luau
+@@ -0,0 +1,63 @@
++-- How many to buy: − and +, which can be held, with the number between them.
++--   Stepper.new(changed) -> { frame, fit(width, height, small), most(count), amount }: `amount` is the number, from 1 to what
++--   most() says; changed() is called when it is another.
++local ReplicatedStorage = game:GetService("ReplicatedStorage")
++
++local Button = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UI"):WaitForChild("Button"))
++local Holding = require(script.Parent.Holding)
++local Kit = require(script.Parent.Parent:WaitForChild("Menu"):WaitForChild("Kit"))
++local Parts = require(script.Parent.Parent.Parts)
++
++local Stepper = {}
++
++local EVERY = 0.07 -- seconds between the steps while it is held
++
++function Stepper.new(changed: () -> ())
++	local less, more = Kit.button("−", false, 26), Kit.button("+", false, 26)
++	less.frame.Name, more.frame.Name = "Less", "More"
++	local many = Kit.text(22, { Name = "Amount", TextXAlignment = Enum.TextXAlignment.Center })
++	many.FontFace = Font.new(Parts.Roboto.Family, Enum.FontWeight.Heavy)
++	local self = { frame = Kit.holder("Stepper", { less.frame, many, more.frame }), amount = 1 }
++	local most = 1
++
++	local function draw()
++		many.Text = `×{self.amount}`
++		less.label.TextTransparency, more.label.TextTransparency = if self.amount > 1 then 0 else 0.7, if self.amount < most then 0 else 0.7
++	end
++	local function set(amount: number): boolean
++		amount = math.clamp(amount, 1, most)
++		if amount == self.amount then
++			return false
++		end
++		self.amount = amount
++		draw()
++		changed()
++		return true
++	end
++	for step, each in { [-1] = less, [1] = more } do
++		Button.animate(each.button)
++		Holding.on(each.button, function(): boolean
++			return set(self.amount + step)
++		end, EVERY)
++	end
++
++	-- The most there can be, at least 1.
++	function self.most(count: number)
++		most = math.max(count, 1)
++		if not set(self.amount) then
++			draw()
++		end
++	end
++
++	function self.fit(width: number, height: number, small: boolean)
++		self.frame.Size = UDim2.fromOffset(width, height)
++		less.frame.Size, more.frame.Size = UDim2.fromOffset(height, height), UDim2.fromOffset(height, height)
++		more.frame.Position = UDim2.fromOffset(width - height, 0)
++		many.Position, many.Size = UDim2.fromOffset(height, 0), UDim2.fromOffset(width - height * 2, height)
++		less.label.TextSize, more.label.TextSize, many.TextSize = if small then 17 else 24, if small then 17 else 24, if small then 15 else 21
++	end
++	draw()
++	return self
++end
++
++return Stepper
+--- AgentPanel.luau
++++ AgentPanel.luau
+@@ -67,7 +67,7 @@
+ -- A gun, black, with its name and price under it.
+ local function gunCard(parent: Frame)
+ 	local gun = GunPicture.new({ ZIndex = 2 })
+-	local kind = Kit.text(12, { Name = "Kind", TextColor3 = Kit.Soft, ZIndex = 3 })
++	local kind = Kit.text(12, { Name = "Kind", TextColor3 = Kit.Soft, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+ 	local price = Kit.text(16, { Name = "Price", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3 })
+ 	local name = heavy("GunName", { TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+ 	local wash = Kit.wash(Parts.White, 0.32)
+@@ -85,8 +85,8 @@
+ 		fit = function(small: boolean)
+ 			local inset, line = if small then 6 else 12, if small then 10 else 14
+ 			kind.TextSize, price.TextSize, name.TextSize = line - 1, line, if small then 10 else 15
+-			kind.Position, kind.Size = offset(inset, if small then 3 else 9), UDim2.new(1, -inset * 2, 0, line + 2)
+-			price.Position, price.Size = kind.Position, kind.Size
++			kind.Position, kind.Size = offset(inset, if small then 3 else 9), UDim2.new(1, -inset * 2 - (if small then 28 else 54), 0, line + 2)
++			price.Position, price.Size = kind.Position, UDim2.new(1, -inset * 2, 0, line + 2)
+ 			local foot = if small then 15 else 30
+ 			name.Position, name.Size = UDim2.new(0, inset, 1, -foot), UDim2.new(1, -inset * 2, 0, if small then 12 else 20)
+ 			gun.frame.Position = offset(inset, if small then 13 else 26)
+@@ -168,8 +168,11 @@
+ 		piece.Parent = parts
+ 	end
+ 	local items, guns, between = {}, {}, {}
++	for place in Armory.Places do
++		guns[place] = gunCard(parts)
++	end
+ 	for index = 1, 3 do
+-		items[index], guns[index] = itemRow(parts), gunCard(parts)
++		items[index] = itemRow(parts)
+ 		between[index] = if index > 1 then New "Frame" { Name = "Between", BackgroundTransparency = 0.9, Parent = parts } else nil
+ 	end
+ 
+@@ -252,9 +255,9 @@
+ 		end
+ 		head(shoots)
+ 		local across = if compact then 6 else 14
+-		local third = math.floor((width - across * 2) / 3)
++		local each = math.floor((width - across * (#guns - 1)) / #guns)
+ 		for index, gun in guns do
+-			gun.frame.Position, gun.frame.Size = offset((index - 1) * (third + across), math.floor(at)), offset(third, math.floor(gunHigh))
++			gun.frame.Position, gun.frame.Size = offset((index - 1) * (each + across), math.floor(at)), offset(each, math.floor(gunHigh))
+ 			gun.fit(compact)
+ 		end
+ 		at += gunHigh
+--- Pictures.luau
++++ Pictures.luau
+@@ -9,6 +9,10 @@
+ 	-- Seige Points: one, and what the shop sells, the least first (made by art/currency/coins.py)
+ 	Coin = "rbxassetid://88748312766437",
+ 	Bundles = { "rbxassetid://85347475812389", "rbxassetid://139341018791614", "rbxassetid://103051473878985", "rbxassetid://128251788094175" },
++	-- a gun that is still locked: the chain and the padlock over it, and the key that takes them off (made by art/keys/unlock.py)
++	Chain = "rbxassetid://95247088360616",
++	Lock = "rbxassetid://86966226441783",
++	WeaponKey = "rbxassetid://93943654366054",
+ 	-- each agent from the hips up on nothing, by their id in Agents
+ 	Agents = {
+ 		Striker1 = "rbxassetid://73797784240247", -- Ace
+--- Crates.luau
++++ Crates.luau
+@@ -21,12 +21,12 @@
+ local Kit = require(components:WaitForChild("Menu"):WaitForChild("Kit")) :: any
+ local folder = components:WaitForChild("Crates")
+ local CrateCard = require(folder:WaitForChild("CrateCard")) :: any
++local GunPage = require(folder:WaitForChild("GunPage")) :: any
+ local InspectPanel = require(folder:WaitForChild("InspectPanel")) :: any
+ local OddsPanel = require(folder:WaitForChild("OddsPanel")) :: any
+ local OpenPanel = require(folder:WaitForChild("OpenPanel")) :: any
+ local Opening = require(folder:WaitForChild("Opening")) :: any
+ local SkinFilters = require(folder:WaitForChild("SkinFilters")) :: any
+-local SkinList = require(folder:WaitForChild("SkinList")) :: any
+ local SkinPage = require(folder:WaitForChild("SkinPage")) :: any
+ local WeaponView = require(folder:WaitForChild("WeaponView")) :: any
+ local Weapons = require(folder:WaitForChild("Weapons")) :: any
+@@ -57,7 +57,7 @@
+ local owned: { [string]: number } = {}
+ local keys: { [string]: number } = {} -- how many of each key, the same way
+ local points, allowed = 0, true
+-local mine = { -- their skins, as the server last said. SkinList and SkinPage look in here
++local mine = { -- their skins, as the server last said. GunPage and SkinPage look in here
+ 	counts = {} :: { [number]: number }, -- how many of each
+ 	slots = {} :: { [string]: { number } }, -- the ones they have for each gun, by Skins.slot
+ 	on = {} :: { [string]: number }, -- what is on, by the same, for the agent the locker shows
+@@ -279,6 +279,7 @@
+ local function refresh()
+ 	for _, crate in Config.List do
+ 		cards[crate.Id].count(owned[crate.Id] or 0)
++		cards[crate.Id].points(points)
+ 	end
+ 	inside.state(crateOpen and owned[crateOpen.Id] or 0, points, allowed, keys)
+ 	opener.count(owned)
+@@ -309,14 +310,16 @@
+ 	return first, second, third
+ end
+ 
+-local function buy(self, crate: any, method: string)
+-	local ok, why = ask(self, method, crate.Id)
++-- Returns whether it worked.
++local function buy(self, crate: any, method: string, amount: number?): boolean
++	local ok, why = ask(self, method, crate.Id, amount)
+ 	if ok == false then
+ 		say(why or "TRY AGAIN IN A MOMENT")
+ 		task.spawn(if view == "inside" then inside.refuse else cards[crate.Id].refuse)
+ 	elseif ok and method == "buy" then
+-		say(`{crate.Name} BOUGHT`)
++		say(if amount and amount > 1 then `{amount} × {crate.Name} BOUGHT` else `{crate.Name} BOUGHT`)
+ 	end
++	return ok == true
+ end
+ 
+ local function buyKey(self, key: any, amount: number)
+@@ -425,8 +428,8 @@
+ 	shop = New "ScrollingFrame" { Name = "Cases", BackgroundTransparency = 1, ScrollBarThickness = 4, ScrollingDirection = Enum.ScrollingDirection.X, Parent = root }
+ 	for _, crate in Config.List do
+ 		local card = CrateCard.new(crate, {
+-			buy = function()
+-				buy(Crates, crate, "buy")
++			buy = function(amount)
++				return buy(Crates, crate, "buy", amount)
+ 			end,
+ 			buyRobux = function()
+ 				buy(Crates, crate, "buyRobux")
+@@ -439,8 +442,8 @@
+ 		card.frame.Parent = shop
+ 		cards[crate.Id] = card
+ 	end
+-	inside = OddsPanel.new(function(crate)
+-		buy(Crates, crate, "buy")
++	inside = OddsPanel.new(function(crate, amount)
++		return buy(Crates, crate, "buy", amount)
+ 	end)
+ 	local function toCases()
+ 		go("shop")
+@@ -454,8 +457,7 @@
+ 		end,
+ 		cases = toCases,
+ 	})
+-	guns = SkinList.new(mine, {
+-		layer = layer,
++	guns = GunPage.new(mine, {
+ 		agent = showAgent,
+ 		assign = function(agent, place, name)
+ 			return askArmory("assign", agent, place, name)
+@@ -470,12 +472,13 @@
+ 		open = function(slot)
+ 			go("gun", slot)
+ 		end,
+-		none = function()
+-			say("NO SKINS FOR THIS GUN YET")
+-		end,
++		toggle = toggleSkin,
++		cases = toCases,
+ 	})
+ 	gun = SkinPage.new(mine, {
++		agent = showAgent,
+ 		toggle = toggleSkin,
++		everywhere = isOn,
+ 		inspect = function(reward)
+ 			InspectPanel.show(layer, reward, Stage.small)
+ 		end,
+@@ -542,6 +545,14 @@
+ 	end
+ 	drawSkins()
+ 	task.spawn(loadSkins)
++	local function earned() -- the weapon keys from the matches they have just come back from (XPService)
++		local count = player:GetAttribute("KeysEarned")
++		if type(count) == "number" and count > 0 then
++			say(if count == 1 then "+1 WEAPON KEY" else `+{count} WEAPON KEYS`)
++		end
++	end
++	player:GetAttributeChangedSignal("KeysEarned"):Connect(earned)
++	earned()
+ 	for _, crate in Config.List do
+ 		if crate.ProductId ~= 0 then
+ 			task.spawn(function()
