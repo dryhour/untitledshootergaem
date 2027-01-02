@@ -1,5 +1,7 @@
 # What a locked gun has on it in the locker, and the weapon key that opens it: a length of chain, a padlock and the key.
-#   blender -b --factory-startup --python unlock.py -- <chain|lock|key> <width> <samples> <out.png>
+# `body` and `shackle` are the padlock in two, in the same place in their pictures, so that it can be opened: the shackle goes behind.
+# `upright` is the key from straight ahead, standing on its tip, to put in the lock and turn.
+#   blender -b --factory-startup --python unlock.py -- <chain|lock|body|shackle|key|upright> <width> <samples> <out.png>
 import bpy, math, sys, os
 from mathutils import Vector, Matrix
 which, size, samples, out = sys.argv[sys.argv.index("--") + 1:][:4]
@@ -52,26 +54,31 @@ if which == "chain":
     long = (LINKS - 1) * step + LONG + .06
     tall, look, ortho, deg, up = .78 / long, (0, 0, 0), long, 0, 0
     wide = 3.4 # (for the lights)
-elif which == "lock":
+elif which in ("lock", "body", "shackle"):
     B, H, D = 2.0, 1.62, .86
     slab(round_box(B, H, .26), D, .085, BRASS)
     for z in (.55, -.55): slab(round_box(B + .05, .13, .05, 0, z), D + .05, .02, DARK)
     slab(diamond(.56), .16, .05, BRASS, -D / 2 - .03); slab(diamond(.40), .08, .02, DARK, -D / 2 - .10)
     slab(circle(.12, 0, .08), .08, .01, BRASS, -D / 2 - .13); slab([(-.06, .05), (.06, .05), (.10, -.22), (-.10, -.22)], .08, .01, BRASS, -D / 2 - .131)
     R, leg = .60, .40
-    arch = [Vector((-R, 0, H / 2 - .1))] + [Vector((-R, 0, H / 2 + leg * k / 4)) for k in range(5)]
+    left, right = (1.25, .32) if which == "shackle" else (.1, .1) # how far its legs go down: the left one stays in the lock
+    arch = [Vector((-R, 0, H / 2 - left))] + [Vector((-R, 0, H / 2 + leg * k / 4)) for k in range(5)]
     arch += [Vector((-R * math.cos(a), 0, H / 2 + leg + R * math.sin(a))) for a in [math.pi * k / 28 for k in range(1, 28)]]
-    arch += [Vector((R, 0, H / 2 + leg * (1 - k / 4))) for k in range(5)] + [Vector((R, 0, H / 2 - .1))]
+    arch += [Vector((R, 0, H / 2 + leg * (1 - k / 4))) for k in range(5)] + [Vector((R, 0, H / 2 - right))]
     tube(arch, .185, STEEL)
     for x in (-R, R): slab(circle(.27), .10, .03, DARK).matrix_world = Matrix.Translation((x, 0, H / 2 + .03))
+    for o in list(S.collection.objects): # one part of it only
+        if which != "lock" and (o.name.startswith("Tube")) != (which == "shackle"): bpy.data.objects.remove(o)
     tall, look, ortho, deg, up, wide = 1.25, (0, 0, .46), None, 16, 7, 2.56
 else:
     slab(diamond(1.0, 0, .92), .36, .08, BRASS, holes=(diamond(.50, 0, .92),))
     slab(round_box(.92, .30, .06, 0, -.02), .50, .06, BRASS)
     slab(round_box(.40, 1.9, .07, 0, -1.02), .34, .05, BRASS)
     for z, w in ((-1.76, .62), (-1.24, .48)): slab(round_box(w, .32, .06, .14 + w / 2, z), .26, .045, BRASS)
-    for o in S.collection.objects: o.matrix_world = Matrix.Rotation(math.radians(-24), 4, "Y") @ o.matrix_world
-    tall, look, ortho, deg, up, wide = 1, (.08, 0, -.02), None, 10, 8, 3.92
+    tall, look, ortho, deg, up, wide = 2, (0, 0, -.02), None, 0, 0, 2.1
+    if which == "key":
+        for o in S.collection.objects: o.matrix_world = Matrix.Rotation(math.radians(-24), 4, "Y") @ o.matrix_world
+        tall, look, ortho, deg, up, wide = 1, (.08, 0, -.02), None, 10, 8, 3.92
 
 cam = bpy.data.cameras.new("Cam"); co = bpy.data.objects.new("Cam", cam); S.collection.objects.link(co); S.camera = co
 d = Vector((math.sin(math.radians(deg)) * math.cos(math.radians(up)), -math.cos(math.radians(deg)) * math.cos(math.radians(up)), math.sin(math.radians(up))))

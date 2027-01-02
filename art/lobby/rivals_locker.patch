@@ -4,6 +4,8 @@ scripts are only in Studio, so this is for a copy that doesn't have it.
     (Armory: 1, 2 or 3 each), which playing any match pays (MenuConfig.WeaponKeys, XPService). They can't be bought.
   - GunPage is the locker's first page now, and SkinPage has the same shape; Crew is their row of operators. SkinList and GunPicker
     aren't used any more. A gun or a skin can be put on all operators at once.
+  - What they have is at the top of the list. Chains is what hangs over a locked gun and how it moves: the chains are thrown on and the
+    padlock snaps shut, they swing a little, and a key opens it and they fall.
   - Cases: pick how many (Stepper), up to CrateConfig.MostBought; holding BUY goes on buying (Holding).
   - Every gun and knife has skins and is in the cases (Skins.Weapons 16 to 42, WeaponModels).
 The pictures of the chain, the padlock and the key are from art/keys.
@@ -17,6 +19,7 @@ Where each script is:
   ServerScriptService.Services.ArmoryService
   ServerScriptService.Services.CrateService
   ServerScriptService.Services.XPService
+  StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.Chains
   StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.CrateCard
   StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.Crew
   StarterPlayer.StarterPlayerScripts.Interface.Components.Crates.GunPage
@@ -729,6 +732,423 @@ Apply with: patch -p0 < rivals_locker.patch
  	DataService:saveNow(player)
  	return true
  end
+--- /dev/null
++++ Chains.luau
+@@ -0,0 +1,414 @@
++-- What hangs over a gun that is locked: two chains across it, and a padlock where they cross. The chains are thrown on and the
++-- padlock snaps shut; they hang there, never quite still; and a key opens the padlock, which falls and lets the chains go.
++--   Chains.new() -> { frame, fit(width, height, small), hang(on), rattle(strength), open(count, gone) }
++--   hang(true) throws them on, and hang(false) takes them away at once; nothing runs while they are away. rattle() shakes them: 1
++--   is for a padlock that won't open. open() waits until they are off, or are taken away. The key comes from where `count` is on
++--   the screen, and gone() is called when the chains let go.
++local ContentProvider = game:GetService("ContentProvider")
++local GuiService = game:GetService("GuiService")
++local RunService = game:GetService("RunService")
++
++local menu = script.Parent.Parent:WaitForChild("Menu")
++local Kit = require(menu:WaitForChild("Kit"))
++local New = require(script.Parent.Parent.New)
++local Pictures = require(menu:WaitForChild("Pictures")) :: any
++
++local offset, scale = UDim2.fromOffset, UDim2.fromScale
++local MIDDLE = Vector2.new(0.5, 0.5)
++
++-- The chain's picture (art/keys/unlock.py) is cut through the middle of each link, where a bend can't be seen.
++local LONG, HIGH = 1024, 74
++local CUTS = { 0 }
++for link = 0, 17 do
++	table.insert(CUTS, math.round(50.5 + 54.3 * link))
++end
++table.insert(CUTS, LONG)
++local LINK = 54.3
++local LAST = #CUTS - 1 -- it is held at the cuts 2 and LAST, and what sticks out past those goes on straight
++local FADED = 3 -- links at each end that are seen through: in one piece while it hangs, as cuts show there
++
++local LOCK_SHAPE, KEY_SHAPE = 512 / 640, 256 / 512
++-- In the padlock's pictures: where the leg is that its shackle turns round, its keyhole (from the middle), and how far above the
++-- middle it hangs from.
++local LEG, HOLE, HANG = 142 / 512, Vector2.new(-0.07, 0.172), 0.36
++local KEY_WAY, KEY_TIP, KEY_DEEP = 125, 0.47, 0.32 -- how the key is turned when it goes in, where its tip is, and how much goes in
++
++-- How the chains swing, in links and seconds: how tight they are (and once they are let go), what they weigh, and how soon they
++-- are still; and how the padlock does.
++local TIGHT, LOOSE, WEIGHT, CALM, STIFF = 10000, 1400, 90, 5, 45
++local SWING, STILL = 100, 3.2
++local TICK = 1 / 240
++
++-- When it happens, in seconds.
++local THROW = 0.26 -- how long a chain takes
++local ON = { Chains = { 0.26, 0.33 }, Drop = 0.25, Hit = 0.4, Shut = 0.52 }
++local OFF = { There = 0.36, In = 0.48, Turn = 0.52, Turned = 0.66, Pop = 0.68, Go = 0.88, Done = 1.42 }
++local GLINT, GLINT_TIME = 4, 1.2 -- a light runs over them this often, and for this long
++local DIM = 0.84 -- how bright they are without it
++
++local Chains = {}
++
++local function part(at: number, from: number, to: number): number -- how far `at` is from one to the other, 0 to 1
++	return math.clamp((at - from) / (to - from), 0, 1)
++end
++
++-- How see-through a chain is at a place on it, 0 to 1 from one end to the other.
++local function fadeAt(at: number): number
++	local near = math.min(at, 1 - at)
++	if near >= 0.2 then
++		return 0
++	end
++	return if near <= 0 then 1 elseif near < 0.06 then 1 - near / 0.06 * 0.1 else (0.2 - near) / 0.14 * 0.9
++end
++
++-- A piece of a chain, from one cut to another.
++local function newPiece(first: number, last: number, parent: Instance)
++	local fade = New "UIGradient" { Enabled = false }
++	local links = New "ImageLabel" {
++		Name = "Links",
++		Image = Pictures.Chain,
++		ImageRectOffset = Vector2.new(CUTS[first], 0),
++		ImageRectSize = Vector2.new(CUTS[last] - CUTS[first], HIGH),
++		AnchorPoint = MIDDLE,
++		Visible = false,
++		ZIndex = 2,
++		Parent = parent,
++		fade,
++	}
++	return { first = first, last = last, links = links, fade = fade, faded = "", lit = 0 }
++end
++
++-- `way` is 1 for the chain that comes down from the left, and -1 for the other.
++local function newRope(way: number, parent: Instance)
++	local moving, hanging = {}, {} -- the pieces it is made of then
++	for piece = 1, LAST do
++		moving[piece] = newPiece(piece, piece + 1, parent)
++	end
++	hanging[1] = newPiece(1, FADED + 2, parent)
++	for piece = FADED + 2, LAST - FADED - 1 do
++		table.insert(hanging, moving[piece])
++	end
++	table.insert(hanging, newPiece(LAST - FADED, LAST + 1, parent))
++	return { way = way, slide = 0, tight = TIGHT, loose = false, off = {}, speed = {}, moving = moving, hanging = hanging, shown = {} }
++end
++
++function Chains.new()
++	local shine = {}
++	for index = 1, 2 do
++		local dim = Color3.new(DIM, DIM, DIM)
++		shine[index] = New "UIGradient" {
++			Rotation = 24,
++			Offset = Vector2.new(-1, 0),
++			Color = ColorSequence.new({
++				ColorSequenceKeypoint.new(0, dim),
++				ColorSequenceKeypoint.new(0.36, dim),
++				ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
++				ColorSequenceKeypoint.new(0.64, dim),
++				ColorSequenceKeypoint.new(1, dim),
++			}),
++		}
++	end
++	local shackle = New "ImageLabel" { Name = "Shackle", Image = Pictures.LockShackle, ZIndex = 1, shine[1] }
++	local body = New "ImageLabel" { Name = "Body", Image = Pictures.LockBody, Size = scale(1, 1), ZIndex = 2, shine[2] }
++	local cut = New "UIGradient" { Rotation = 90, Enabled = false } -- hides as much of the key as is in the padlock
++	local key = New "ImageLabel" { Name = "Key", Image = Pictures.KeyUpright, AnchorPoint = MIDDLE, Visible = false, ZIndex = 3, cut }
++	local lock = Kit.holder("Lock", { AnchorPoint = MIDDLE, ZIndex = 3, shackle, body, key })
++	local frame = Kit.holder("Seal", { Visible = false, ZIndex = 3, lock })
++	local ropes = { newRope(1, frame), newRope(-1, frame) }
++	task.spawn(ContentProvider.PreloadAsync, ContentProvider, { shackle, body, key, ropes[1].moving[1].links }) -- (they'd miss their own entry)
++
++	local self = { frame = frame }
++	local length, angle, high = 1, 0, 1 -- of the chains, and the padlock's height
++	local mode, time, clock, left = "", 0, 0, 0 -- `time` since they began to come on or off
++	local events: { { any } } = {} -- { time, what happens then }
++	local turn, spin = 0, 0 -- the padlock's, in degrees
++	local from = Vector2.zero -- where the key comes from
++	local running: RBXScriptConnection? = nil
++
++	-- Hits a chain at one of its links.
++	local function pluck(rope: any, at: number, kick: number)
++		for node = 3, LAST - 1 do
++			rope.speed[node] += kick * math.exp(-((node - at) / 3) ^ 2)
++		end
++	end
++
++	local function swing(calm: boolean)
++		for index, rope in ropes do
++			local off, speed = rope.off, rope.speed
++			local sway = if calm then 0 else 0.55 * math.sin(clock * 1.9 + index * 2.1)
++			local wave = if calm then 0 else 1.4 * math.sin(clock * 1.15 + index)
++			for node = 3, LAST - 1 do
++				local across = (node - 2) / (LAST - 2)
++				speed[node] += TICK * (
++					rope.tight * (off[node - 1] + off[node + 1] - 2 * off[node])
++					+ STIFF * (speed[node - 1] + speed[node + 1] - 2 * speed[node])
++					+ WEIGHT * (1 + sway + wave * math.sin(across * math.pi * 2))
++					- CALM * speed[node]
++				)
++			end
++			for node = 3, LAST - 1 do
++				off[node] += speed[node] * TICK
++			end
++			if rope.loose then -- its upper end isn't held any more
++				local tip, next = if rope.way > 0 then 2 else LAST, if rope.way > 0 then 3 else LAST - 1
++				speed[tip] += TICK * (rope.tight * (off[next] - off[tip]) + STIFF * (speed[next] - speed[tip]) + WEIGHT)
++				off[tip] += speed[tip] * TICK
++			end
++			off[1], off[LAST + 1] = 2 * off[2] - off[3], 2 * off[LAST] - off[LAST - 1]
++		end
++		spin += TICK * (-SWING * turn - STILL * spin)
++		turn += TICK * spin
++	end
++
++	local places = {} -- of the cuts: { x, y, how far along it is }
++	local function drawRope(rope: any, glint: number)
++		local size = length / LONG
++		local cos, sin = math.cos(angle), math.sin(angle) * rope.way
++		for node, place in CUTS do
++			local along = (place - LONG / 2) * size + rope.slide * length
++			places[node] = Vector3.new(along * cos, along * sin + rope.off[node] * LINK * size, along / length + 0.5)
++		end
++		local pieces = if rope.slide == 0 then rope.hanging else rope.moving
++		if pieces ~= rope.shown then
++			for _, piece in rope.shown do
++				piece.links.Visible = false
++			end
++			rope.shown = pieces
++		end
++		local before: number? = nil
++		for _, piece in pieces do
++			local a, b = places[piece.first], places[piece.last]
++			local links = piece.links
++			links.Visible = a.Z < 1 and b.Z > 0
++			if links.Visible then
++				local dx, dy = b.X - a.X, b.Y - a.Y
++				local way = math.atan2(dy, dx)
++				local solid = fadeAt(a.Z) == 0 and fadeAt(b.Z) == 0
++				local lap = if solid then 1.5 + math.abs(way - (before or way)) * HIGH * size else 1 -- (or there would be a gap where it bends)
++				before = way
++				links.Position = UDim2.new(0.5, (a.X + b.X) / 2, 0.5, (a.Y + b.Y) / 2)
++				links.Size = offset(math.sqrt(dx * dx + dy * dy) + lap, HIGH * size)
++				links.Rotation = math.deg(way)
++				local faded = if solid then "" else string.format("%.2f %.2f", a.Z, b.Z)
++				if faded ~= piece.faded then
++					piece.faded = faded
++					piece.fade.Enabled = not solid
++					local steps = if piece.last - piece.first > 1 then 14 else 1
++					local points = {}
++					for step = 0, steps do
++						points[step + 1] = NumberSequenceKeypoint.new(step / steps, fadeAt(a.Z + (b.Z - a.Z) * step / steps))
++					end
++					piece.fade.Transparency = NumberSequence.new(points)
++				end
++				local middle = (piece.first + piece.last - 1) / 2 / LAST
++				local lit = math.floor((DIM + (1 - DIM) * math.max(1 - math.abs(middle - glint) / 0.13, 0)) * 255)
++				if lit ~= piece.lit then
++					piece.lit = lit
++					links.ImageColor3 = Color3.fromRGB(lit, lit, lit)
++				end
++			end
++		end
++	end
++
++	-- The padlock: how big it is for how big it should be, how see-through, how far its shackle is up and turned to the side, how far
++	-- it has fallen and how much it has turned on the way.
++	local function drawLock(big: number, clear: number, up: number, aside: number, fell: number, turned: number)
++		local tall = high * big
++		local link = LINK * length / LONG
++		local hung = (ropes[1].off[10] + ropes[1].off[11] + ropes[2].off[10] + ropes[2].off[11]) / 4 * link
++		local way = math.rad(turned)
++		lock.Size = offset(tall * LOCK_SHAPE, tall)
++		lock.Position = UDim2.new(0.5, -math.sin(way) * HANG * tall, 0.5, (math.cos(way) - 1) * HANG * tall + hung + fell)
++		lock.Rotation = turned
++		local thin = 1 - 0.6 * aside
++		shackle.Position, shackle.Size = scale(LEG * (1 - thin), -up * 0.131), scale(thin, 1)
++		shackle.ImageTransparency, body.ImageTransparency, key.ImageTransparency = clear, clear, clear
++	end
++
++	-- The key: from where the count of them is to the padlock, turning on the way; in; and round.
++	local function drawKey()
++		local there, deep = part(time, 0, OFF.There), part(time, OFF.There, OFF.In) ^ 2
++		there = if there < 0.5 then 2 * there * there else 1 - (2 - 2 * there) ^ 2 / 2
++		local tall = high * 0.62 * (0.5 + 0.5 * there)
++		local way = math.rad(KEY_WAY * there)
++		local ahead = Vector2.new(-math.sin(way), math.cos(way)) -- where its tip points
++		local hole = Vector2.new(HOLE.X * LOCK_SHAPE, HOLE.Y) * high
++		local stop = hole + ahead * ((KEY_DEEP + 0.14) * deep - 0.14 - KEY_TIP) * tall
++		local at = from:Lerp(stop, there) - Vector2.new(0, math.sin(there * math.pi) * high * 0.2)
++		key.Visible = true
++		key.Position, key.Rotation = UDim2.new(0.5, at.X, 0.5, at.Y), math.deg(way)
++		key.Size = offset(tall * KEY_SHAPE * (1 - 0.7 * part(time, OFF.Turn, OFF.Turned)), tall)
++		local inside = (KEY_DEEP + 0.14) * deep - 0.14
++		cut.Enabled = inside > 0
++		if inside > 0 then
++			local edge = 0.5 + KEY_TIP - inside
++			cut.Transparency = NumberSequence.new({
++				NumberSequenceKeypoint.new(0, 0),
++				NumberSequenceKeypoint.new(edge, 0),
++				NumberSequenceKeypoint.new(edge + 0.01, 1),
++				NumberSequenceKeypoint.new(1, 1),
++			})
++		end
++	end
++
++	local function stop()
++		if running then
++			running:Disconnect()
++			running = nil
++		end
++		frame.Visible, mode, events = false, "", {}
++	end
++
++	-- Moves everything on by `dt` seconds.
++	function self.step(dt: number)
++		local calm = GuiService.ReducedMotionEnabled
++		dt = math.min(dt, 0.1)
++		time += dt
++		clock += dt
++		left += dt
++		for index = #events, 1, -1 do
++			if time >= events[index][1] then
++				table.remove(events, index)[2]()
++			end
++		end
++		while left >= TICK do
++			left -= TICK
++			swing(calm)
++		end
++		local glint = (clock % GLINT) / GLINT_TIME
++		local light = if calm then -1 else glint * 1.5 - 0.25
++		for _, each in shine do
++			each.Offset = Vector2.new(math.clamp((glint - 0.5) * 2.4, -1, 1), 0)
++		end
++		if mode == "off" then
++			local gone = math.max(time - OFF.Go, 0)
++			for index, rope in ropes do
++				rope.slide = rope.way * 1.2 * part(gone, (index - 1) * 0.06, 0.44 + (index - 1) * 0.06) ^ 1.8
++				drawRope(rope, light)
++			end
++			drawKey()
++			local way = turn + 60 * gone + 60 * gone * gone
++			drawLock(1, part(gone, 0.2, 0.42), part(time, OFF.Pop, OFF.Pop + 0.06), part(time, OFF.Pop + 0.08, OFF.Pop + 0.18), high * (-1.3 * gone + 10 * gone * gone), way)
++			if time >= OFF.Done then
++				stop()
++			end
++			return
++		end
++		for index, rope in ropes do
++			rope.slide = -rope.way * 1.15 * (1 - part(time, ON.Chains[index] - THROW, ON.Chains[index]) ^ 1.3)
++			drawRope(rope, light)
++		end
++		local drop = part(time, ON.Drop, ON.Hit)
++		local sway = if calm then 0 else 2.4 * math.sin(clock * 1.5) * part(time, 0.7, 2)
++		drawLock(1 + 0.9 * (1 - drop * drop), 1 - math.min(drop * 2, 1), 1 - part(time, ON.Shut - 0.05, ON.Shut), 0, 0, turn + sway)
++	end
++
++	function self.hang(on: boolean)
++		stop()
++		if not on then
++			return
++		end
++		mode, time, turn, spin = "on", 0, 0, 0
++		key.Visible = false
++		for _, rope in ropes do
++			rope.tight, rope.loose = TIGHT, false
++			for node in CUTS do
++				local still = WEIGHT / 2 / TIGHT * (node - 2) * (LAST - node)
++				local wave = if node > 2 and node < LAST then 0.55 * math.sin(node * 0.9) else 0
++				rope.off[node], rope.speed[node] = still + wave, 0
++			end
++		end
++		if GuiService.ReducedMotionEnabled then
++			time = 1
++		else
++			events = {
++				{ ON.Chains[1], function()
++					pluck(ropes[1], 10, 12)
++				end },
++				{ ON.Chains[2], function()
++					pluck(ropes[2], 11, 12)
++				end },
++				{ ON.Hit, function()
++					pluck(ropes[1], 10.5, 24)
++					pluck(ropes[2], 10.5, 24)
++					spin = 75
++				end },
++				{ ON.Shut, function()
++					pluck(ropes[1], 10.5, -7)
++					pluck(ropes[2], 10.5, -7)
++					spin -= 55
++				end },
++			}
++		end
++		frame.Visible = true
++		running = RunService.PreRender:Connect(self.step)
++		self.step(0)
++	end
++
++	function self.rattle(strength: number)
++		if mode ~= "on" then
++			return
++		end
++		for shake = 0, 3 do
++			local way = if shake % 2 == 0 then 1 else -1
++			table.insert(events, { time + shake * 0.075, function()
++				spin += way * (if shake == 0 then 190 else 300) * strength * (1 - shake * 0.2)
++				pluck(ropes[1], 7, way * 16 * strength)
++				pluck(ropes[2], 13, -way * 16 * strength)
++			end })
++		end
++	end
++
++	function self.open(count: GuiObject, gone: () -> ())
++		if mode ~= "on" then
++			gone()
++			return
++		end
++		if GuiService.ReducedMotionEnabled then
++			stop()
++			gone()
++			return
++		end
++		local real = frame.AbsoluteSize.X / math.max(frame.Size.X.Offset, 1) -- (the menu may be scaled)
++		from = (count.AbsolutePosition + count.AbsoluteSize / 2 - frame.AbsolutePosition - frame.AbsoluteSize / 2) / math.max(real, 0.01)
++		mode, time = "off", 0
++		events = {
++			{ OFF.In, function() -- it is pushed in
++				spin -= 60
++			end },
++			{ OFF.Turn, function()
++				spin += 120
++			end },
++			{ OFF.Pop, function()
++				spin -= 90
++				pluck(ropes[1], 10.5, -16)
++				pluck(ropes[2], 10.5, -16)
++			end },
++			{ OFF.Go, function()
++				for _, rope in ropes do
++					rope.tight, rope.loose = LOOSE, true
++					pluck(rope, 10.5, 14)
++				end
++				task.spawn(gone)
++			end },
++		}
++		while mode == "off" do
++			task.wait()
++		end
++	end
++
++	-- The chains cross in the middle, and reach into the corners of what they are on.
++	function self.fit(width: number, height: number, small: boolean)
++		frame.Size = offset(width, height)
++		local tall = if small then math.min(height, width * 0.5) else math.min(height * 0.86, width * 0.55)
++		angle = math.atan2(tall, width * 0.94)
++		length = math.sqrt(tall ^ 2 + (width * 0.94) ^ 2) * 1.12
++		high = if small then 72 else 180
++		if mode ~= "" then
++			self.step(0)
++		end
++	end
++	return self
++end
++
++return Chains
 --- CrateCard.luau
 +++ CrateCard.luau
 @@ -1,18 +1,22 @@
@@ -936,9 +1356,10 @@ Apply with: patch -p0 < rivals_locker.patch
 +return Crew
 --- /dev/null
 +++ GunPage.luau
-@@ -0,0 +1,802 @@
-+-- The locker's first page: every gun and knife in a list on the left, and the one picked big in the middle, to turn round. One they
-+-- don't have is only its shadow, behind two chains and a padlock: weapon keys take them off (Armory.Key), which playing matches earns.
+@@ -0,0 +1,800 @@
++-- The locker's first page: every gun and knife in a list on the left, those they have at the top, and the one picked big in the
++-- middle, to turn round. One they don't have is only its shadow, behind two chains and a padlock (Chains): weapon keys take them
++-- off (Armory.Key), which playing matches earns.
 +-- On the right is what it is and what can be done with it: unlock it, put it in one of an operator's places or in that place of all of
 +-- them, and see its skins. At the foot of the middle are the operators, to pick whose guns these are.
 +--   GunPage.new(mine, actions) -> { frame, fit(width, height, small), draw(), show(on), keys(count) }
@@ -954,6 +1375,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +local Agents = require(Shared:WaitForChild("Agents")) :: any
 +local Armory = require(Shared:WaitForChild("Armory"))
 +local Button = require(Shared:WaitForChild("UI"):WaitForChild("Button"))
++local Chains = require(script.Parent.Chains)
 +local CreditText = require(script.Parent.Parent:WaitForChild("CreditText"))
 +local Crew = require(script.Parent.Crew)
 +local menu = script.Parent.Parent:WaitForChild("Menu")
@@ -996,10 +1418,11 @@ Apply with: patch -p0 < rivals_locker.patch
 +}
 +local SHADOW = Color3.fromRGB(20, 22, 27) -- what one they don't have is darkened to
 +local GLOW = "rbxassetid://6673021984"
-+local CHAIN_SHAPE, LOCK_SHAPE = 1024 / 74, 512 / 640 -- how wide the pictures are for their height
++local LOCK_SHAPE = 512 / 640 -- how wide its picture is for its height
 +local MOVE = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 +local SURE = 3 -- seconds to press UNLOCK again in, which is what does it
-+local FALL = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
++local LIGHT = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) -- once the chains let go of it
++local OWNED, LOCKED = "OWNED", "LOCKED" -- the headings for what they have, and for the rest where that isn't in groups
 +
 +type Entry = { model: string, tab: number, group: string, info: any, weapon: number, slot: string } -- `weapon`: in Skins.Weapons
 +
@@ -1113,6 +1536,8 @@ Apply with: patch -p0 < rivals_locker.patch
 +	local waiting = false -- for the server
 +	local opening = false -- the chains are coming off
 +	local asked: string? = nil -- the gun that UNLOCK was pressed for once
++	local sealed: Entry? = nil -- the gun that the chains are on
++	local arranged = "" -- the order the list is in (ranked)
 +
 +	-- what there is
 +	local entries: { Entry } = {}
@@ -1159,9 +1584,11 @@ Apply with: patch -p0 < rivals_locker.patch
 +		local row = newRow(entry)
 +		row.frame.Parent = list
 +		table.insert(rows, row)
-+		if entry.group ~= "" and not headings[entry.group] then
-+			headings[entry.group] = Kit.rule(entry.group, 14)
-+			headings[entry.group].Parent = list
++		for _, words in { OWNED, if entry.group == "" then LOCKED else entry.group } do
++			if not headings[words] then
++				headings[words] = Kit.rule(words, 14)
++				headings[words].Parent = list
++			end
 +		end
 +	end
 +
@@ -1185,12 +1612,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +		view.frame,
 +	}
 +	local putBack = Turning.on(surface, view, 0.9)
-+	local chains = {}
-+	for index = 1, 2 do
-+		chains[index] = New "ImageLabel" { Name = "Chain", Image = Pictures.Chain, AnchorPoint = MIDDLE, ZIndex = 2, New "UIGradient" { Transparency = Parts.fade(0, 1, 0.06, 0.9, 0.2, 0, 0.8, 0, 0.94, 0.9, 1, 1) } }
-+	end
-+	local lock = picture("Lock", Pictures.Lock, { AnchorPoint = MIDDLE, ZIndex = 3 })
-+	local seal = Kit.holder("Seal", { ZIndex = 3, chains[1], chains[2], lock })
++	local seal = Chains.new()
 +
 +	local onCrew: (string) -> () -- (below)
 +	local crew = Crew.new(function(id)
@@ -1218,7 +1640,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +		Button.animate(each.button)
 +	end
 +
-+	local frame = Kit.holder("Locker", { Visible = false, list, glow, surface, seal, keys, crew.frame, panel })
++	local frame = Kit.holder("Locker", { Visible = false, list, glow, surface, seal.frame, keys, crew.frame, panel })
 +	for _, each in tabs do
 +		each.frame.Parent = frame
 +	end
@@ -1309,8 +1731,24 @@ Apply with: patch -p0 < rivals_locker.patch
 +	end
 +	list:GetPropertyChangedSignal("CanvasPosition"):Connect(drawWeapons)
 +
++	-- The rows of this tab in the order they are shown in: those they have first. And that order in words, to tell it from another.
++	local function ranked(): ({ any }, string)
++		local order, words = {}, {}
++		for _, have in { true, false } do
++			for index, row in rows do
++				if row.entry.tab == tab and owns(row.entry) == have then
++					table.insert(order, row)
++					table.insert(words, index * (if have then 1 else -1))
++				end
++			end
++		end
++		return order, table.concat(words, " ")
++	end
++
 +	-- Puts the rows under each other, the one picked higher than the rest. `moves`: they glide there.
 +	local function arrange(moves: boolean)
++		local order
++		order, arranged = ranked()
 +		local width = list.Size.X.Offset - (if compact then 7 else 12)
 +		local usual, bigger, gap = if compact then 32 else 62, if compact then 46 else 94, if compact then 4 else 7
 +		local title = if compact then 16 else 30
@@ -1320,21 +1758,19 @@ Apply with: patch -p0 < rivals_locker.patch
 +		end
 +		for _, row in rows do
 +			row.frame.Visible = row.entry.tab == tab
-+			if not row.frame.Visible then
-+				continue
-+			end
-+			if row.entry.group ~= group then
-+				group = row.entry.group
-+				local heading = headings[group]
-+				if heading then
-+					heading.Visible = true
-+					heading.Position, heading.Size = offset(4, y), offset(width - 4, title)
-+					local words = heading:FindFirstChild("Words") :: TextLabel?
-+					if words then
-+						words.TextSize = if compact then 10 else 14
-+					end
-+					y += title + gap
++		end
++		for _, row in order do
++			local heads = if owns(row.entry) then OWNED elseif row.entry.group == "" then LOCKED else row.entry.group
++			if heads ~= group then
++				group = heads
++				local heading = headings[heads]
++				heading.Visible = true
++				heading.Position, heading.Size = offset(4, y), offset(width - 4, title)
++				local words = heading:FindFirstChild("Words") :: TextLabel?
++				if words then
++					words.TextSize = if compact then 10 else 14
 +				end
++				y += title + gap
 +			end
 +			local on = row.entry == current()
 +			local high = if on then bigger else usual
@@ -1363,40 +1799,27 @@ Apply with: patch -p0 < rivals_locker.patch
 +		task.delay(0.05, scroll) -- (it can only be scrolled as far as the list was before this, until that is drawn)
 +	end
 +
-+	local function seat(part: GuiObject) -- where the chains and the padlock belong
-+		part.Position = scale(0.5, 0.5)
-+	end
-+	local function drawSeal(on: boolean)
-+		if opening then
-+			return
++	-- The chains are thrown on again for each gun, and only then.
++	local function drawSeal(entry: Entry?)
++		if entry ~= sealed then
++			sealed = entry
++			seal.hang(entry ~= nil)
 +		end
-+		seal.Visible = on
-+		for index, chain in chains do
-+			seat(chain)
-+			chain.ImageTransparency = 0
-+		end
-+		seat(lock)
-+		lock.Rotation, lock.ImageTransparency = 0, 0
-+		view.frame.ImageColor3 = if on then SHADOW else Parts.White
++		view.frame.ImageColor3 = if entry then SHADOW else Parts.White
 +	end
 +
-+	-- The padlock drops and the chains are pulled out to both sides.
++	-- A key opens the padlock, and the gun goes up to those they have.
 +	local function unchain()
 +		opening = true
-+		for _, way in { -9, 8, -5, 0 } do
-+			TweenService:Create(lock, TweenInfo.new(0.06), { Rotation = way }):Play()
-+			task.wait(0.06)
-+		end
-+		TweenService:Create(lock, FALL, { Position = UDim2.new(0.5, 0, 0.5, seal.Size.Y.Offset * 0.55), Rotation = 24, ImageTransparency = 1 }):Play()
-+		for index, chain in chains do
-+			local turned = math.rad(chain.Rotation)
-+			local way = Vector2.new(math.cos(turned), math.sin(turned)) * seal.Size.X.Offset * (if index == 1 then -0.7 else 0.7)
-+			TweenService:Create(chain, FALL, { Position = UDim2.new(0.5, way.X, 0.5, way.Y), ImageTransparency = 1 }):Play()
-+		end
-+		TweenService:Create(view.frame, FALL, { ImageColor3 = Parts.White }):Play()
-+		task.wait(FALL.Time)
++		payWords.Text = "UNLOCKING"
++		seal.open(purseKey, function()
++			TweenService:Create(view.frame, LIGHT, { ImageColor3 = Parts.White }):Play()
++		end)
 +		opening = false
 +		self.draw()
++		if shown then
++			reach()
++		end
 +	end
 +
 +	-- The panel on the right, from the top down; its height is what is in it.
@@ -1439,12 +1862,18 @@ Apply with: patch -p0 < rivals_locker.patch
 +
 +	function self.draw()
 +		if not shown then
++			drawSeal(nil)
 +			view.set(nil)
 +			for _, each in places do
 +				each.clear()
 +			end
 +			drawWeapons()
 +			return
++		elseif opening then
++			return -- (all of it changes once the chains are off)
++		end
++		if select(2, ranked()) ~= arranged then -- they have another one
++			arrange(true)
 +		end
 +		local entry = current()
 +		local knife, got = entry.tab == 3, owns(entry)
@@ -1471,7 +1900,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +		view.set(rewardOf(entry))
 +		glow.ImageColor3 = if skin then Rarities[skin.Rarity].Color else Color3.fromRGB(150, 160, 178)
 +		glow.ImageTransparency = if got then 0.5 else 0.15 -- (a shadow needs the light behind it)
-+		drawSeal(not got)
++		drawSeal(if got then nil else entry)
 +		local guns = Armory.guns(mine.agent, player)
 +		crew.frame.Visible = got
 +		crew.draw(mine.agent, if knife then nil else function(id)
@@ -1570,20 +1999,10 @@ Apply with: patch -p0 < rivals_locker.patch
 +
 +		local high = height - top - side - (if small then 8 else 26)
 +		surface.Position, surface.Size = offset(x, top), offset(wide, high)
-+		seal.Position, seal.Size = surface.Position, surface.Size
++		seal.frame.Position = surface.Position
++		seal.fit(wide, high, small)
 +		view.shape(wide / math.max(high, 1))
 +		glow.Position, glow.Size = offset(middle, top + high / 2), offset(wide * 1.05, high * 0.95)
-+		-- the chains cross in the middle and reach the corners of it
-+		local tall = if small then math.min(high, wide * 0.5) else math.min(high * 0.86, wide * 0.55)
-+		local turned = math.deg(math.atan2(tall, wide * 0.94))
-+		local length = math.sqrt(tall ^ 2 + (wide * 0.94) ^ 2) * 1.12
-+		for index, chain in chains do
-+			chain.Size = offset(length, length / CHAIN_SHAPE)
-+			chain.Rotation = if index == 1 then turned else -turned
-+		end
-+		local hang = if small then 72 else 180
-+		lock.Size = offset(hang * LOCK_SHAPE, hang)
-+
 +		panel.Position, panel.Size = offset(width, height), offset(right, panel.Size.Y.Offset)
 +		name.TextSize, kind.TextSize, price.TextSize, about.TextSize = if small then 16 else 34, if small then 10 else 16, if small then 11 else 17, if small then 10 else 15
 +		payWords.TextSize, payRow.Padding, payKey.Size = if small then 12 else 20, UDim.new(0, if small then 4 else 8), if small then offset(20, 20) else offset(40, 40)
@@ -1621,6 +2040,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +	-- How many weapon keys they have.
 +	function self.keys(count: number)
 +		have = count
++		purse.Text = Kit.comma(count)
 +		if shown then
 +			self.draw()
 +		end
@@ -1702,6 +2122,7 @@ Apply with: patch -p0 < rivals_locker.patch
 +			elseif have >= entry.info.Keys and asked ~= entry.model then
 +				asked = entry.model
 +				self.draw()
++				seal.rattle(0.5)
 +				task.delay(SURE, function()
 +					if asked == entry.model then
 +						asked = nil
@@ -1719,11 +2140,8 @@ Apply with: patch -p0 < rivals_locker.patch
 +					self.draw()
 +				end
 +			else
++				seal.rattle(1)
 +				actions.unlock(entry.model) -- which says how many are missing
-+				for _, way in { -7, 6, -3, 0 } do
-+					TweenService:Create(lock, TweenInfo.new(0.06), { Rotation = way }):Play()
-+					task.wait(0.06)
-+				end
 +			end
 +		end)
 +	end)
@@ -2314,7 +2732,7 @@ Apply with: patch -p0 < rivals_locker.patch
  		at += gunHigh
 --- Pictures.luau
 +++ Pictures.luau
-@@ -9,6 +9,10 @@
+@@ -9,6 +9,13 @@
  	-- Seige Points: one, and what the shop sells, the least first (made by art/currency/coins.py)
  	Coin = "rbxassetid://88748312766437",
  	Bundles = { "rbxassetid://85347475812389", "rbxassetid://139341018791614", "rbxassetid://103051473878985", "rbxassetid://128251788094175" },
@@ -2322,6 +2740,9 @@ Apply with: patch -p0 < rivals_locker.patch
 +	Chain = "rbxassetid://95247088360616",
 +	Lock = "rbxassetid://86966226441783",
 +	WeaponKey = "rbxassetid://93943654366054",
++	LockBody = "rbxassetid://77912436188808", -- the padlock in two, to open it, and the key from straight ahead
++	LockShackle = "rbxassetid://70980746620319",
++	KeyUpright = "rbxassetid://95632876653736",
  	-- each agent from the hips up on nothing, by their id in Agents
  	Agents = {
  		Striker1 = "rbxassetid://73797784240247", -- Ace
